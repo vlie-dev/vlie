@@ -15,12 +15,12 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::positioning::declaration_header;
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
-use crate::semantic::common::ident_text;
 use crate::class_kind::OBJECT_NO_ARG_METHODS;
+use crate::semantic::common::ident_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The Java type-declaration syntax kinds that introduce a named type into their

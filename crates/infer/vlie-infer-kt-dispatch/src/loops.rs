@@ -50,7 +50,9 @@ pub fn constant_true_test<'db>(body: &Body<'db>, test: ExprId<'db>) -> bool {
 pub fn register_lambda_args<'db>(ctx: &mut InferenceContext<'db>, args: &[ExprId<'db>]) {
     if ctx.refinements.has_active_loop() {
         for &arg in args {
-            if let Some(lambda) = vlie_infer_kt_call::contracts::unwrap_annotated_lambda(&ctx.bwsm.body, arg) {
+            if let Some(lambda) =
+                vlie_infer_kt_call::contracts::unwrap_annotated_lambda(&ctx.bwsm.body, arg)
+            {
                 ctx.loop_lambda_args.insert(lambda);
             }
         }
@@ -78,16 +80,21 @@ pub fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'d
         .get(call)
         .copied()
         .flatten()
-        .map(|(owner, index)| vlie_ty_members::inline_argument::InlineCallee::Function(owner, index))
+        .map(|(owner, index)| {
+            vlie_ty_members::inline_argument::InlineCallee::Function(owner, index)
+        })
         .or_else(|| {
             ctx.in_progress
                 .constructor_resolutions
                 .get(&call)
                 .copied()
-                .map(|(owner, index)| vlie_ty_members::inline_argument::InlineCallee::Constructor(owner, index))
+                .map(|(owner, index)| {
+                    vlie_ty_members::inline_argument::InlineCallee::Constructor(owner, index)
+                })
         });
     for (index, &arg) in args.iter().enumerate() {
-        let Some(lambda) = vlie_infer_kt_call::contracts::unwrap_annotated_lambda(&hir.body, arg) else {
+        let Some(lambda) = vlie_infer_kt_call::contracts::unwrap_annotated_lambda(&hir.body, arg)
+        else {
             continue;
         };
         if ctx.bwsm.is_function_expression(lambda) {

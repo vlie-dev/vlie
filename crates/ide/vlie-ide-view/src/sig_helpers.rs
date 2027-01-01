@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use vlie_def::{ClassViewKey, ConstructorItem, FunctionItem, MemberDeclKind, MemberItem, Modifiers, TypeRef};
+use vlie_def::{
+    ClassViewKey, ConstructorItem, FunctionItem, MemberDeclKind, MemberItem, Modifiers, TypeRef,
+};
 use vlie_hir::MemberId;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
@@ -38,18 +40,12 @@ pub fn takes<'db>(
         )
     });
     let most = parameters.len();
-    arguments == most
-        || variadic && arguments + 1 >= most
-        || optional && arguments < most
+    arguments == most || variadic && arguments + 1 >= most || optional && arguments < most
 }
 
 /// Whether `ty` is a Java checked exception type (neither `RuntimeException`
 /// nor `Error`).
-pub fn is_checked_exception<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> bool {
+pub fn is_checked_exception<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
     let TypeKind::Applied { base, .. } = ty.kind(db) else {
         return false;
     };

@@ -1561,7 +1561,12 @@ fn a_feature_gated_level_follows_the_files_features() {
 fn every_gated_level_names_a_known_kotlin_feature() {
     for &kind in DiagnosticKind::ALL {
         if let LevelRule::Gated { feature, .. } = kind.level_rule() {
-            assert_eq!(kind.language(), vlie_core::Language::Kotlin, "{}", kind.code());
+            assert_eq!(
+                kind.language(),
+                vlie_core::Language::Kotlin,
+                "{}",
+                kind.code()
+            );
             assert!(
                 vlie_core::kotlin_feature(feature).is_some(),
                 "{} depends on {feature}, which KOTLIN_FEATURES doesn't list",

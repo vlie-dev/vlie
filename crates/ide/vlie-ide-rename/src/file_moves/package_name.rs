@@ -6,10 +6,10 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::make::{Identifier, NameContext};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::formatting::line_ending;
 

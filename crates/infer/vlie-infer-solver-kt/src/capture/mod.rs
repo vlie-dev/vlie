@@ -23,8 +23,8 @@ use vlie_def::{ClassViewKey, Variance};
 use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
-use crate::{InferVar, InferenceSession};
 use super::kotlin_nullable;
+use crate::{InferVar, InferenceSession};
 
 /// Maximum nesting depth when unfolding nested captured-type bounds during
 /// approximation, matching K2's `AbstractTypeApproximator` depth limit so
@@ -584,13 +584,19 @@ fn approximate_type_with_targets<'db>(
                     && second.is_bare(db, WellKnownType::KotlinAny)
                     && second.nullability(db) == Nullability::NotNull
                 {
-                    values.push((vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, *first), true));
+                    values.push((
+                        vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, *first),
+                        true,
+                    ));
                 } else if nullability == Nullability::NotNull
                     && let [first, second] = parts.as_slice()
                     && first.is_bare(db, WellKnownType::KotlinAny)
                     && first.nullability(db) == Nullability::NotNull
                 {
-                    values.push((vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, *second), true));
+                    values.push((
+                        vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, *second),
+                        true,
+                    ));
                 } else {
                     let built = Type::new(
                         db,

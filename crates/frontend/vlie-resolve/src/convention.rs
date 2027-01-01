@@ -8,8 +8,8 @@
 //! compares the literal of its own. `componentN` is a name pattern, not one
 //! name, and has no entry.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 macro_rules! convention_names {
     ( $( $(#[$vmeta:meta])* $variant:ident = $name:literal, )+ ) => {

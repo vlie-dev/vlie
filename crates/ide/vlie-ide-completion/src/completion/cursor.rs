@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::queries::ParseResult;
 use vlie_parser::token_cache::{Edit, TokenCache, TokenSnapshot};
 use vlie_parser::{ParseMode, SyntaxNode, SyntaxToken, TextEdit, incremental_reparse, parse_text};
+use vlie_syntax_kind::SyntaxKind;
 
 const MARKER: &str = "__VLIE_CURSOR__";
 const FALLBACK_SUFFIX: &str = " }";

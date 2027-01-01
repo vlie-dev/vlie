@@ -9,11 +9,11 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{ExprId, FunctionLoc};
 use vlie_infer::ExtensionKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type};
 
 use crate::callables::{CallableLookup, CallableTarget, KotlinCallable, kotlin_callables};

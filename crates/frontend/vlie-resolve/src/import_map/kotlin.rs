@@ -7,8 +7,8 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{Name, Visibility};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use crate::types::ImportTarget;

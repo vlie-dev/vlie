@@ -5,10 +5,10 @@
 
 use smol_str::SmolStr;
 use vlie_core::JavaVersion;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_parser::ast::java::{self, make};
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::clash::{ParamSource, ResolvedSignature};
 use super::declaration::{

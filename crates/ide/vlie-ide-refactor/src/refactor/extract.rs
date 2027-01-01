@@ -10,9 +10,9 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::{ContentHash, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, positioning::significant_range};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Type, TypeFlags, TypeKind};
 
 use super::change_signature::effects::{Evaluation, tokens};

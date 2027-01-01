@@ -4,19 +4,19 @@
 //! Annotation, modifier, declaration dispatch, object-literal, and class-body
 //! parsing steps for [`KtDriver`] (`REQ-9889`).
 
-use vlie_runtime::depth::DepthGuard;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_runtime::depth::DepthGuard;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::types::KtTypeTask;
 use super::{KtDriver, KtTask};
-use vlie_syntax::parser::core::{
-    BodyContext, Checkpoint, MemberBodies, NewlineState, SpeculationAt as At,
-};
 use crate::declarations::{
     self, AnnotationKind, ClassBody, ConsumedModifiers, FunHeader, PropertyPart,
 };
 use crate::{statements, types};
+use vlie_syntax::parser::core::{
+    BodyContext, Checkpoint, MemberBodies, NewlineState, SpeculationAt as At,
+};
 use vlie_syntax::parser::marker::Marker;
 
 /// Continuation state for a `@Name(...)` or a `@[A B(...)]`.

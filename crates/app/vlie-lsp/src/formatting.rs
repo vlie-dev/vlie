@@ -255,4 +255,3 @@ pub fn register(router: &mut Router<ServerState>) {
         }
     });
 }
-

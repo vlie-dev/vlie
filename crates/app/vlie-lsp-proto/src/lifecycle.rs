@@ -209,4 +209,3 @@ where
         self.inner.emit(event)
     }
 }
-

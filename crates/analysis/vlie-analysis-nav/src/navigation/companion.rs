@@ -4,9 +4,9 @@
 //! Kotlin companion objects declared without a name.
 
 use rowan::TextSize;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::declarations::{header_name, source_type, type_name};
 use super::lookup::token_that;

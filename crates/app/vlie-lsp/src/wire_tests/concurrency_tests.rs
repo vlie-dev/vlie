@@ -112,9 +112,8 @@ async fn many_concurrent_requests_never_deadlock_main_loop() {
             .request::<WaitRequest, _>(move |_, params| {
                 let wait_release = wait_release.clone();
                 async move {
-                    let _ =
-                        tokio::time::timeout(Duration::from_secs(30), wait_release.notified())
-                            .await;
+                    let _ = tokio::time::timeout(Duration::from_secs(30), wait_release.notified())
+                        .await;
                     Ok(params)
                 }
             })

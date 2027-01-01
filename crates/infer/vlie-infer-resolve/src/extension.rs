@@ -23,7 +23,6 @@ pub enum ExtensionKind {
     Property,
 }
 
-
 /// The class the extension `name`, from source or a class file, declares as
 /// its receiver; `None` for one that names no class.
 pub fn receiver_class<'db>(
@@ -46,13 +45,15 @@ pub fn receiver_class<'db>(
     };
     let class = match library {
         Some((owner, member_index, written)) => {
-            if let Some(resolved) = vlie_ty_members::member_parameters::resolve_kotlin_member_type_ref(
-                ctx.db,
-                ctx.fim(),
-                owner,
-                member_index,
-                &written,
-            ) {
+            if let Some(resolved) =
+                vlie_ty_members::member_parameters::resolve_kotlin_member_type_ref(
+                    ctx.db,
+                    ctx.fim(),
+                    owner,
+                    member_index,
+                    &written,
+                )
+            {
                 match resolved.kind(ctx.db) {
                     TypeKind::Applied { base, .. } => *base,
                     _ => return None,
@@ -89,7 +90,6 @@ pub fn receiver_class<'db>(
         Nullability::Unknown,
     ))
 }
-
 
 /// The declared type of a non-extension top-level Kotlin property, or `None`
 /// when it cannot be read.
@@ -138,4 +138,3 @@ pub fn top_level_property_type<'db>(
         _ => None,
     }
 }
-

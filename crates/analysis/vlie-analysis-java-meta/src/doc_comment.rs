@@ -16,13 +16,13 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::doc_comment::{
     AttachedComment, DocComment, DocTag, attached_comment, documented_declarations,
     is_anonymous_class_body,
 };
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 pub(crate) mod references;
 

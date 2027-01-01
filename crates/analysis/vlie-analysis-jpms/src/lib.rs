@@ -29,7 +29,10 @@ pub use module_graph::{ModuleGraph, module_diagnostics};
 pub use references::use_site;
 pub use semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-use vlie_analysis_nav::{argument_labels, counters, file_availability, is_test_source, navigation, reference_types, spelling, symbol};
+use vlie_analysis_nav::{
+    argument_labels, counters, file_availability, is_test_source, navigation, reference_types,
+    spelling, symbol,
+};
 use vlie_salsa::Db;
 
 /// Size this crate's LRU memo capacities to `cap`.

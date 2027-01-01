@@ -403,8 +403,12 @@ impl InheritedConflictReason {
     pub fn kind(self) -> vlie_diagnostics::DiagnosticKind {
         match self {
             Self::UnrelatedDefaults => vlie_diagnostics::DiagnosticKind::InheritsUnrelatedDefaults,
-            Self::DefaultAndAbstract => vlie_diagnostics::DiagnosticKind::InheritsDefaultAndAbstract,
-            Self::IncompatibleReturns => vlie_diagnostics::DiagnosticKind::InheritsIncompatibleReturns,
+            Self::DefaultAndAbstract => {
+                vlie_diagnostics::DiagnosticKind::InheritsDefaultAndAbstract
+            }
+            Self::IncompatibleReturns => {
+                vlie_diagnostics::DiagnosticKind::InheritsIncompatibleReturns
+            }
         }
     }
 }
@@ -518,26 +522,35 @@ pub fn intersection_conflict<'db>(
     // the intersection gives the component.
     let substituted = |base: TypeId<'db>, args: &[Type<'db>], ty: Type<'db>| {
         let error = Type::new_error(db);
-        vlie_ty_hierarchy::type_resolve::substitute_owner_type_params(db, base, ty, args, Some(error))
+        vlie_ty_hierarchy::type_resolve::substitute_owner_type_params(
+            db,
+            base,
+            ty,
+            args,
+            Some(error),
+        )
     };
     let mut reaches: FxHashMap<(usize, TypeId<'db>), Option<Option<Vec<Type<'db>>>>> =
         FxHashMap::default();
     for (set_idx, (base, args, set)) in sets.iter().enumerate() {
         for &owner in &set.order {
-            let reach = vlie_ty_subtype::override_return::owner_reach(db, view, *base, owner).map(|reach| {
-                reach.map(|types| {
-                    types
-                        .into_iter()
-                        .map(|t| substituted(*base, args, t))
-                        .collect()
-                })
-            });
+            let reach = vlie_ty_subtype::override_return::owner_reach(db, view, *base, owner).map(
+                |reach| {
+                    reach.map(|types| {
+                        types
+                            .into_iter()
+                            .map(|t| substituted(*base, args, t))
+                            .collect()
+                    })
+                },
+            );
             reaches.insert((set_idx, owner), reach);
         }
     }
     let returned = |(set_idx, m): (usize, &Method<'db>)| {
         let (base, args, _) = &sets[set_idx];
-        let ret = vlie_ty_members::member_parameters::declared_return(db, &fim, *base, m.owner, m.index)?;
+        let ret =
+            vlie_ty_members::member_parameters::declared_return(db, &fim, *base, m.owner, m.index)?;
         let ret = substituted(*base, args, ret);
         (!ret.has_error(db)).then_some(ret)
     };
@@ -585,7 +598,14 @@ pub fn intersection_conflict<'db>(
                 && (idx_a == idx_b || same_reach(idx_a, a.owner, idx_b, b.owner))
         },
         true,
-        &|a, b| vlie_ty_members::member_parameters::returns_compatible(db, view, returned(a)?, returned(b)?),
+        &|a, b| {
+            vlie_ty_members::member_parameters::returns_compatible(
+                db,
+                view,
+                returned(a)?,
+                returned(b)?,
+            )
+        },
     );
     let returns = |c: &InheritedConflict| c.reason == InheritedConflictReason::IncompatibleReturns;
     conflicts
@@ -605,7 +625,9 @@ fn same_declaration<'db>(
     b: &Method<'db>,
 ) -> bool {
     let as_declared = |m: &Method<'db>| {
-        vlie_ty_members::member_parameters::erased_parameter_names(db, view, m.owner, m.owner, m.index)
+        vlie_ty_members::member_parameters::erased_parameter_names(
+            db, view, m.owner, m.owner, m.index,
+        )
     };
     a.owner == b.owner && (a.index == b.index || as_declared(a) == as_declared(b))
 }
@@ -825,11 +847,7 @@ pub fn parameterized_collisions<'db>(
 /// a class body, so the enum isn't implicitly final (JLS 8.9), and the enum
 /// leaves an abstract method unimplemented (`ClassSymbol.markAbstractIfNeeded`).
 /// A constant without a class body then creates an abstract class.
-pub fn enum_marked_abstract<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    enum_class: TypeId<'db>,
-) -> bool {
+pub fn enum_marked_abstract<'db>(db: &'db dyn Db, from: FileId, enum_class: TypeId<'db>) -> bool {
     source_class(db, vlie_def::ClassViewKey::of_file(db, from), enum_class)
         .is_some_and(|item| item.is_implicitly_sealed_enum())
         && first_unimplemented_abstract(db, from, enum_class).is_some()
@@ -866,8 +884,6 @@ pub fn source_class<'db>(
     let loc = vlie_def::locate_class_path(tree, &t.fqn(db).class_path)?;
     vlie_def::navigate_class_item(tree, &loc).cloned()
 }
-
-
 
 #[cfg(test)]
 mod tests {

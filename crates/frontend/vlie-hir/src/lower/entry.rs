@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::queries::item_tree;
 use vlie_def::{FileAstId, Item, MemberItem};
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::scopes::BodyScopes;
 use crate::{Body, BodySites, BodySourceMap, BodyWithSourceMap, FunctionLoc, PatId};

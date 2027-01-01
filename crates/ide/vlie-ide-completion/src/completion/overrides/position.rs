@@ -6,10 +6,10 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::Visibility;
 use vlie_parser::positioning::significant_token_before;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::member_stub::Written;
 

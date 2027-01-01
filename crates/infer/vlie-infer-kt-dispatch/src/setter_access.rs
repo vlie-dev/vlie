@@ -6,10 +6,10 @@
 //! increment and a compound assignment that writes back all call. The
 //! property of a Java getter has the setter the class pairs with it, or none.
 
-use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use smol_str::SmolStr;
 use vlie_def::{MemberDecl, MemberDeclKind, Modifiers, Visibility, queries::item_tree};
 use vlie_hir::{BodyOwner, Expr, ExprId, InnerMember};
+use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 
@@ -54,7 +54,9 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
         };
     }
     // The parameter a lambda declares no list for is never assignable.
-    if write != Write::Undecided && vlie_infer_java_func::implicit_it::implicit_it(ctx, target).is_some() {
+    if write != Write::Undecided
+        && vlie_infer_java_func::implicit_it::implicit_it(ctx, target).is_some()
+    {
         report_read_only(ctx, target, SmolStr::new_static("it"));
         return;
     }
@@ -189,7 +191,8 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
         let Some(setter) = setter_visibility else {
             return;
         };
-        let hidden = |v: Visibility| vlie_infer_java_call::resolve::member_access_denied(ctx, owner, v);
+        let hidden =
+            |v: Visibility| vlie_infer_java_call::resolve::member_access_denied(ctx, owner, v);
         if hidden(visibility) || !hidden(setter) || !write.needs_setter(ctx) {
             return;
         }
@@ -383,7 +386,8 @@ fn write_java_property<'db>(
 ) {
     let Some((owner, member_index)) = property.setter(ctx, target) else {
         // A supertype that doesn't resolve may declare the setter.
-        if vlie_ty_hierarchy::supertypes::hierarchy_resolved(ctx.db, ctx.view, property.receiver()) {
+        if vlie_ty_hierarchy::supertypes::hierarchy_resolved(ctx.db, ctx.view, property.receiver())
+        {
             ctx.in_progress
                 .diagnostics
                 .push(vlie_diagnostics::Diagnostic::with_args(

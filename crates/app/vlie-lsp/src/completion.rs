@@ -57,9 +57,9 @@ mod tests {
 
     use crate::cancellation::SERVER_CANCELLED;
     use crate::executor::CancelHandle;
-    use crate::wire_tests::Wire;
     use crate::router::Router;
     use crate::server::ServerState;
+    use crate::wire_tests::Wire;
 
     #[test]
     fn overlapping_completion_edits_normalize_reversed_endpoints() {

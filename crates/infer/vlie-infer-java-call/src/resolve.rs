@@ -138,7 +138,6 @@ pub fn access_denied<'db>(
     !vlie_resolve::visible_by_origin(ctx.db, owner, visibility, from_file, &from_package)
 }
 
-
 /// JLS §4.10.2 capture conversion at the receiver of a member access, followed
 /// immediately by upward projection (`SPC-0580`, "Capture conversion").
 ///
@@ -180,7 +179,6 @@ pub fn capture_receiver<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -
     )
 }
 
-
 /// K04002 at `range` for a Kotlin operator that calls `function`, a member
 /// or a top-level function its visibility hides from the code under
 /// inference.
@@ -194,7 +192,6 @@ pub fn check_function_visible<'db>(
     }
 }
 
-
 /// Check member visible.
 pub fn check_member_visible<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -205,7 +202,6 @@ pub fn check_member_visible<'db>(
     let range = ctx.access_range(expr_id);
     check_member_visible_at(ctx, owner, member_index, range);
 }
-
 
 /// [`check_member_visible`] for a use reported at `range`.
 pub fn check_member_visible_at<'db>(
@@ -231,7 +227,6 @@ pub fn check_member_visible_at<'db>(
     }
     report_inaccessible_member_at(ctx, range, owner, visibility, member_name);
 }
-
 
 /// Classify an unresolved base name that may head a dotted qualifier
 /// (`com.nosuch.Pkg.field`). Walks the enclosing `FIELD_ACCESS_EXPR` chain from
@@ -326,7 +321,6 @@ pub fn classify_qualifier<'db>(
     QualifierOutcome::Resolved
 }
 
-
 /// Whether code in the function under inference may not call a constructor
 /// of `owner` declared with `visibility`. A protected constructor of another
 /// package is reached through `super(..)` or an anonymous class (JLS
@@ -339,7 +333,6 @@ pub fn constructor_access_denied<'db>(
 ) -> bool {
     access_denied(ctx, owner, visibility, true)
 }
-
 
 /// Return the declared superclass type for `super` expressions.
 ///
@@ -385,7 +378,6 @@ pub fn enclosing_superclass_type<'db>(
     enclosing_named_superclass_type(ctx)
 }
 
-
 /// The type of `owner`'s field `member_idx`, declared `ty`, read through the
 /// receiver type `site`, which sees `owner` as `owner_ty`: `owner`'s own
 /// parameters take `owner_ty`'s arguments, and an enclosing class's take the
@@ -427,7 +419,6 @@ pub fn field_type_through_receiver<'db>(
     substitute_receiver_args(ctx, owner, ty, receiver_args)
 }
 
-
 /// The type an unqualified access to a member of `owner` is made on (JLS
 /// 15.12.1, 15.11): the receiver of the extension around the access or the
 /// innermost enclosing class, applied to its own type parameters, that is
@@ -444,13 +435,14 @@ pub fn implicit_receiver_for_owner<'db>(
                 return false;
             };
             *base == owner
-                || vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view,*self_ty)
-                    .iter()
-                    .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner))
+                || vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+                    ctx.db, ctx.view, *self_ty,
+                )
+                .iter()
+                .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner))
         })
         .unwrap_or_else(|| enclosing_class_type_with_identity_args(ctx))
 }
-
 
 /// The receiver supplying a lexically selected property. Private Kotlin
 /// properties are visible only through their declaring class, never through
@@ -468,7 +460,6 @@ pub fn implicit_receiver_for_property<'db>(
     }
     implicit_receiver_for_owner(ctx, owner)
 }
-
 
 /// JLS §15.12.1: an unqualified method invocation is invoked on `this`, so a
 /// member `owner` declares reaches the enclosing type's own class type
@@ -505,7 +496,6 @@ pub fn implicit_self_type_args_for_owner<'db>(
         .find_map(|self_ty| owner_args_seen_from(ctx, self_ty, owner))
 }
 
-
 /// The access the type `type_id` declares when it forbids the body being
 /// typed to use the type, `None` when the body may use it. Both languages
 /// use the declaration's visibility in the current compilation view.
@@ -539,7 +529,6 @@ pub fn inaccessible_type_visibility<'db>(
     (!visible).then_some(visibility)
 }
 
-
 /// Whether a subtype in `access_pkg` inherits field `member_idx` of `owner`
 /// (JLS 8.2) and the function under inference may access it.
 pub fn inherited_field_accessible<'db>(
@@ -557,7 +546,6 @@ pub fn inherited_field_accessible<'db>(
     !not_inherited && !member_access_denied(ctx, owner, vis)
 }
 
-
 /// A simple type name in the signature of `ctx.func`, a member of a local
 /// or anonymous class, as the scopes around the class give it
 /// (`supertypes::body_class_signature_name`). jetty's `new Rule() { Handler
@@ -572,7 +560,6 @@ pub fn inner_signature_type_name<'db>(
 ) -> Option<vlie_infer_ctx::context::BodyTypeName<'db>> {
     innermost_class(ctx).and_then(|class| body_class_signature_type_name(ctx, class, name))
 }
-
 
 /// `owner`'s type arguments as a Java call through `receiver` sees them in its
 /// candidates' parameter types: the receiver capture-converted (JLS 5.1.10),
@@ -609,7 +596,6 @@ pub fn java_captured_type_args<'db>(
     Some(type_args_as_solved(ctx, owner, &args))
 }
 
-
 /// Whether the Kotlin body under inference can't access member
 /// `member_index` of `owner`, a class file javac compiled, whose access flags
 /// are those Kotlin reads. A Kotlin class file's are not: they leave out what
@@ -638,7 +624,6 @@ pub fn java_class_file_member_denied<'db>(
         Visibility::Internal | Visibility::Public => false,
     }
 }
-
 
 /// Whether the top receiver type comes from an attributed callback input.
 /// Unlike a recovery expression typed as the top class, these three lexical
@@ -688,7 +673,6 @@ pub fn known_callback_top<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -
         || ctx.lambda_targets.keys().copied().any(supplies)
 }
 
-
 /// Whether a member of the Kotlin class `owner` that is `private` or
 /// `protected` is hidden from the function under inference: a private one is
 /// visible inside the class that declares it, its nested classes included,
@@ -722,7 +706,6 @@ pub fn kotlin_class_access_denied<'db>(
                 && !supertypes_fully_resolved(ctx, *class)
     })
 }
-
 
 /// Classify a bare Kotlin name that resolved to nothing and heads a dotted access
 /// (`com.example.Foo`, `nonexistent.member`). Reconstructs the dotted-qualifier
@@ -793,7 +776,6 @@ pub fn kotlin_classify_qualifier<'db>(
     KtQualifier::Resolved
 }
 
-
 /// Whether the Kotlin body under inference can't access the source member
 /// `member_index` of `owner`. A private one is accessible in the class that
 /// declares it and in the classes nested there, and a companion object's in
@@ -818,7 +800,6 @@ pub fn kotlin_member_denied<'db>(
         })
 }
 
-
 /// Whether the Kotlin body under inference can't reach the source member
 /// `member_index` of `owner` through a receiver of the class `site`, so that
 /// an extension of the name comes before it. A subclass has no private member
@@ -838,9 +819,11 @@ pub fn kotlin_member_hidden<'db>(
                 .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
 }
 
-
 /// The visibility of a lexical Kotlin name in the body that reads it.
-pub fn kotlin_path_visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+pub fn kotlin_path_visible<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
     match *candidate {
         ResolvedName::Member {
             owner,
@@ -856,7 +839,9 @@ pub fn kotlin_path_visible<'db>(ctx: &InferenceContext<'db>, candidate: &Resolve
             // A private member of a superclass is not inherited even inside
             // the class that declares it.
             crate::receivers::extension_type(ctx, None)
-                .and_then(|ty| vlie_infer_java_func::receivers::class_with_members_of(ctx, ty, owner))
+                .and_then(|ty| {
+                    vlie_infer_java_func::receivers::class_with_members_of(ctx, ty, owner)
+                })
                 .is_none_or(|ty| match *ty.kind(ctx.db) {
                     TypeKind::Applied { base, .. } => {
                         !kotlin_member_hidden(ctx, base, owner, member_index)
@@ -867,7 +852,6 @@ pub fn kotlin_path_visible<'db>(ctx: &InferenceContext<'db>, candidate: &Resolve
         _ => true,
     }
 }
-
 
 /// Whether every field or property `name` that a receiver of type `receiver`
 /// declares or inherits is hidden from the Kotlin body under inference
@@ -885,7 +869,6 @@ pub fn kotlin_property_hidden<'db>(
 ) -> bool {
     kotlin_property_hidden_for_use(ctx, receiver, name, scope, vlie_def::KotlinApiUseSite::Read)
 }
-
 
 /// Kotlin property hidden for use.
 pub fn kotlin_property_hidden_for_use<'db>(
@@ -937,7 +920,8 @@ pub fn kotlin_property_hidden_for_use<'db>(
                 saw_field = true;
             }
         }
-        for &super_ty in vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site).iter()
+        for &super_ty in
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site).iter()
         {
             let Some((owner, index, is_property)) = declared(super_ty, site_scope) else {
                 continue;
@@ -958,7 +942,6 @@ pub fn kotlin_property_hidden_for_use<'db>(
     }
     saw_hidden
 }
-
 
 /// The type of the non-method member at `member_index` of `owner`, a local or
 /// anonymous class: a local class's field or property type. Method returns are
@@ -982,7 +965,6 @@ pub fn local_or_anon_member_type<'db>(
         },
     }
 }
-
 
 /// The declared bounds `declared` of the captures of `args`, with the bound
 /// of each `? extends` / `out` projection met (JLS 5.1.10 / K2). Which of the
@@ -1011,7 +993,9 @@ pub fn meet_wildcard_bounds<'db>(
             CaptureMode::Java => Nullability::Unknown,
             CaptureMode::Kotlin
                 if vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, bound)
-                    && vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, declared) =>
+                    && vlie_ty_hierarchy::kotlin_nullability::holds_null(
+                        ctx.db, ctx.view, declared,
+                    ) =>
             {
                 Nullability::Nullable
             }
@@ -1056,7 +1040,6 @@ pub fn meet_wildcard_bounds<'db>(
         .collect()
 }
 
-
 /// The greatest lower bound of a wildcard's bound and the declared bound of
 /// the parameter of `owner` it stands for (JLS 5.1.10): the narrower of the
 /// two when one is a subtype of the other, and their intersection otherwise.
@@ -1073,8 +1056,11 @@ pub fn meet_with_declared_bound<'db>(
         None => {
             let nullability = match mode {
                 CaptureMode::Kotlin
-                    if vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, bound)
-                        && vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, declared) =>
+                    if vlie_ty_hierarchy::kotlin_nullability::holds_null(
+                        ctx.db, ctx.view, bound,
+                    ) && vlie_ty_hierarchy::kotlin_nullability::holds_null(
+                        ctx.db, ctx.view, declared,
+                    ) =>
                 {
                     Nullability::Nullable
                 }
@@ -1089,7 +1075,6 @@ pub fn meet_with_declared_bound<'db>(
     }
 }
 
-
 /// Whether code in the function under inference may not use a member of
 /// `owner` declared with `visibility`, a constructor excepted, which
 /// [`constructor_access_denied`] decides.
@@ -1100,7 +1085,6 @@ pub fn member_access_denied<'db>(
 ) -> bool {
     access_denied(ctx, owner, visibility, false)
 }
-
 
 /// Whether `name` resolves to a **type** (source or classpath). A bare type name
 /// in value position is a static-access receiver (`System.out`, `Math.max`) or a
@@ -1114,7 +1098,6 @@ pub fn name_resolves_as_type<'db>(
 ) -> bool {
     resolve_read_name_as_type_id(ctx, name, at).is_some()
 }
-
 
 /// The type of `receiver.field_name` where the name is a type nested in
 /// `owner`: a static type reference (`Outer.Inner`), not a field. Its own
@@ -1152,7 +1135,12 @@ pub fn nested_type_access<'db>(
         ) && !ctx.in_progress.is_type_name(receiver_expr)
         {
             let owner_ty = if vlie_infer_ctx::utils::has_unprintable_type(ctx.db, receiver_t) {
-                vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull)
+                vlie_ty_hierarchy::supertypes::erased_class_type(
+                    ctx.db,
+                    ctx.view,
+                    owner,
+                    Nullability::NotNull,
+                )
             } else {
                 receiver_t
             };
@@ -1189,7 +1177,6 @@ pub fn nested_type_access<'db>(
     None
 }
 
-
 /// `owner`'s type arguments as `self_ty`, or one of its supertypes, gives
 /// them.
 pub fn owner_args_seen_from<'db>(
@@ -1208,16 +1195,19 @@ pub fn owner_args_seen_from<'db>(
     if *self_tid == owner {
         return Some(type_args_as_solved(ctx, owner, args));
     }
-    vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, capture_receiver(ctx, self_ty))
-        .iter()
-        .find_map(|super_ty| match super_ty.kind(ctx.db) {
-            TypeKind::Applied { base, args, .. } if *base == owner => {
-                Some(type_args_as_solved(ctx, owner, args))
-            }
-            _ => None,
-        })
+    vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+        ctx.db,
+        ctx.view,
+        capture_receiver(ctx, self_ty),
+    )
+    .iter()
+    .find_map(|super_ty| match super_ty.kind(ctx.db) {
+        TypeKind::Applied { base, args, .. } if *base == owner => {
+            Some(type_args_as_solved(ctx, owner, args))
+        }
+        _ => None,
+    })
 }
-
 
 /// What a name read with no call finds at `scope`. In Kotlin no function is
 /// among them, except a Java method that is itself read as a property.
@@ -1228,7 +1218,6 @@ pub fn path_candidates<'db>(
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
     path_candidates_for_use(ctx, scope, name, false)
 }
-
 
 /// Path candidates for use.
 pub fn path_candidates_for_use<'db>(
@@ -1284,7 +1273,6 @@ pub fn path_candidates_for_use<'db>(
     )
 }
 
-
 /// The upward projection (JLS 4.10.5) of `ty`, a member's type read through a
 /// receiver whose `owner` arguments `receiver_args` include wildcards, in its
 /// type-argument positions. Capture makes each such type parameter of
@@ -1329,7 +1317,6 @@ pub fn project_wildcard_args<'db>(
     projector.project_type(ty, 0)
 }
 
-
 /// Whether the Kotlin body under inference can call `candidate`, a member
 /// function, through a receiver of the class `site`.
 pub fn reaches_candidate<'db>(
@@ -1344,7 +1331,6 @@ pub fn reaches_candidate<'db>(
                 if kotlin_member_hidden(ctx, site, owner, member_index)
         )
 }
-
 
 /// The component types of the record a record pattern names (JLS 14.30.1),
 /// in declaration order, with the record's type arguments substituted from
@@ -1380,7 +1366,14 @@ pub fn record_component_types<'db>(
             .type_decl(*base)
             .record_component_type_refs(ctx.db)?
             .iter()
-            .map(|t| vlie_infer_ctx::context::resolve_type_ref_with_owner(ctx.db, ctx.fim(), t, Some(*base)))
+            .map(|t| {
+                vlie_infer_ctx::context::resolve_type_ref_with_owner(
+                    ctx.db,
+                    ctx.fim(),
+                    t,
+                    Some(*base),
+                )
+            })
             .collect(),
     };
     if vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() {
@@ -1412,8 +1405,9 @@ pub fn record_component_types<'db>(
             // A record's arguments can also be fixed by its parameterized
             // supertype, e.g. Wrapper<T> implements G<T> matched by G<Shape>.
             if !vlie_infer_ctx::utils::is_java(ctx)
-                || vlie_ty_subtype::castability::pattern_subtype_applicable(ctx.db, ctx.view, *matched, *base)
-                    != Some(true)
+                || vlie_ty_subtype::castability::pattern_subtype_applicable(
+                    ctx.db, ctx.view, *matched, *base,
+                ) != Some(true)
             {
                 return None;
             }
@@ -1436,7 +1430,6 @@ pub fn record_component_types<'db>(
             .collect(),
     )
 }
-
 
 /// Records `expr_id` as the enum entry `entry` of `base`, or as the one
 /// object of `leaves`, and returns its type.
@@ -1473,7 +1466,6 @@ pub fn record_context_name<'db>(
         Nullability::NotNull,
     ))
 }
-
 
 /// Resolve-then-flag bridge for [`infer_path`]'s bare-name fallback, for the
 /// `Namespace::Value` case — a bare name resolving to a *type* is handled
@@ -1539,7 +1531,6 @@ pub fn report_bare_name_inaccessible<'db>(
     true
 }
 
-
 /// J04006 / K04004 — a bare or imported type reference resolves, but the
 /// type's own access modifier (not a member's) forbids use from here.
 /// Distinct from `InaccessibleEnclosingType` (J04004), which is about
@@ -1581,7 +1572,6 @@ pub fn report_inaccessible_type<'db>(
         ));
 }
 
-
 /// Reports the type `type_ref` names, written at `site` in the expression
 /// `expr_id`, when nothing declares it.
 pub fn report_unresolved_type_name<'db>(
@@ -1602,7 +1592,9 @@ pub fn report_unresolved_type_name<'db>(
         return;
     }
     // A bare in-scope type parameter (`new T[]`, `(T) x`) is not an unknown type.
-    if qualifier.is_empty() && vlie_infer_ctx::utils::in_scope_type_param_names(ctx).contains(name_str) {
+    if qualifier.is_empty()
+        && vlie_infer_ctx::utils::in_scope_type_param_names(ctx).contains(name_str)
+    {
         return;
     }
     // Resolves in workspace source or on the classpath → not unresolved.
@@ -1695,7 +1687,6 @@ pub fn report_unresolved_type_name<'db>(
     });
 }
 
-
 /// J06007: report a `Named` type reference (in a cast, `new`, or `instanceof`
 /// position) that resolves to no source **or classpath** type and is not an
 /// in-scope type parameter. Sound now that the JDK is on the classpath — stdlib
@@ -1731,7 +1722,6 @@ pub fn report_unresolved_type_ref<'db>(
         .and_then(|creation| creation.class_type);
     report_unresolved_type_name(ctx, expr_id, type_ref, site);
 }
-
 
 /// The right operand of a Kotlin equality that context-sensitive resolution
 /// takes from the left operand's type: a bare name of an enum entry or
@@ -1774,7 +1764,6 @@ pub fn resolve_context_operand<'db>(
     }
     Some(record_context_name(ctx, expr_id, base, entry, &leaves))
 }
-
 
 /// Resolve a `new` expression's own type reference, preferring a named local
 /// class of the enclosing method (see `local_class_type_id`) before falling
@@ -1871,7 +1860,6 @@ pub fn resolve_new_class_type<'db>(
     }
 }
 
-
 /// [`resolve_qualifier_as_type_id`] for a name that is read. Where a Kotlin
 /// name denotes several classifiers of one scope, it reads the only one that
 /// has a value.
@@ -1886,7 +1874,6 @@ pub fn resolve_read_name_as_type_id<'db>(
             .flatten()
     })
 }
-
 
 /// The type an `is` check or `is` condition names. A bare name that ordinary
 /// resolution doesn't find is a classifier nested in the expected type
@@ -1930,7 +1917,6 @@ pub fn resolve_tested_type<'db>(
     written
 }
 
-
 /// A type argument written in the body, resolved through the scope
 /// [`resolve_type_ref_in_body_scope`] reads at `at`, its wildcard kept.
 pub fn resolve_type_arg_in_body_scope<'db>(
@@ -1951,7 +1937,6 @@ pub fn resolve_type_arg_in_body_scope<'db>(
         other => TypeArg::Invariant(resolve_type_ref_in_body_scope_depth(ctx, other, at, depth)),
     }
 }
-
 
 /// Resolve a `TypeRef` *written in the body* — a local variable's declared
 /// type (`Stmt::Let`), a call's explicit type argument
@@ -1979,7 +1964,6 @@ pub fn resolve_type_ref_in_body_scope<'db>(
     resolve_type_ref_in_body_scope_depth(ctx, type_ref, at, 0)
 }
 
-
 /// Resolve type ref in body scope depth.
 pub fn resolve_type_ref_in_body_scope_depth<'db>(
     ctx: &InferenceContext<'db>,
@@ -2001,7 +1985,9 @@ pub fn resolve_type_ref_in_body_scope_depth<'db>(
     })
     .take_while(|f| f.inner_step(ctx.db).is_some())
     {
-        if let Some(frame) = vlie_ty_hierarchy::declared_bounds::function_type_params(ctx.db, body_func) {
+        if let Some(frame) =
+            vlie_ty_hierarchy::declared_bounds::function_type_params(ctx.db, body_func)
+        {
             inner_frames.push(frame);
         }
     }
@@ -2122,7 +2108,6 @@ pub fn resolve_type_ref_in_body_scope_depth<'db>(
     )
 }
 
-
 /// Resolve `type_ref` with all enclosing inner-method type-parameter frames
 /// (`inner_frames`, innermost-first), local classes in scope at `at`, the
 /// enclosing local/anonymous class scopes, and the outermost declaring
@@ -2190,7 +2175,6 @@ pub fn resolve_with_inner_frames<'db>(
     )
 }
 
-
 /// `ty`, a member type `owner` declares, as a receiver whose `owner` type
 /// arguments are `receiver_args` sees it: captured and projected upward, so
 /// a wildcard argument takes its bound and a `? super` of it widens to `?`
@@ -2209,7 +2193,6 @@ pub fn substitute_receiver_args<'db>(
         &type_args_as_solved(ctx, owner, receiver_args),
     )
 }
-
 
 /// Convert a class's actual type arguments (`Applied { args, .. }`) into the
 /// `solved` slice `substitute_class_type_params` expects, capture-converting a
@@ -2276,4 +2259,3 @@ pub fn type_args_as_solved<'db>(
     }
     solved
 }
-

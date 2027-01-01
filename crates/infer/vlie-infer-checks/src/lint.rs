@@ -36,12 +36,12 @@
 //!   type whose type names a type variable of its class (JLS 4.8), the same
 //!   category.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, PrimitiveType, TypeKind};
 
@@ -1138,8 +1138,11 @@ fn redundant_local_types<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<Diagn
         if !standalone || !single_declarator(ctx, *pat) {
             continue;
         }
-        let declared =
-            vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, ctx.pat_position(*pat));
+        let declared = vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+            ctx,
+            type_ref,
+            ctx.pat_position(*pat),
+        );
         let init_ty = match ctx.expr_ty(*init) {
             InferTy::Resolved(t) => t,
             InferTy::IntLiteral => ctx.value_type(PrimitiveType::Int),
@@ -1193,25 +1196,31 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
             owner,
             member_index: index,
         };
-        let Some((params_owner, count)) = vlie_infer_resolve::overload::method_type_params(ctx, &candidate)
+        let Some((params_owner, count)) =
+            vlie_infer_resolve::overload::method_type_params(ctx, &candidate)
         else {
             continue;
         };
         if count != type_args.len() {
             continue;
         }
-        let Some(declared) =
-            vlie_infer_ctx::state::Candidate::of(ctx, &candidate, vlie_infer_ctx::state::Site::Declared)
-                .filter(|declared| !declared.varargs)
-        else {
+        let Some(declared) = vlie_infer_ctx::state::Candidate::of(
+            ctx,
+            &candidate,
+            vlie_infer_ctx::state::Site::Declared,
+        )
+        .filter(|declared| !declared.varargs) else {
             continue;
         };
         let params = declared.params;
         if params.len() != args.len() {
             continue;
         }
-        let explicit =
-            vlie_infer_java_call::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(id));
+        let explicit = vlie_infer_java_call::overload::explicit_type_arg_types(
+            ctx,
+            type_args,
+            ctx.expr_position(id),
+        );
         let strip = |t: vlie_types::Type<'db>| t.with_nullability_stripped(ctx.db);
         let mut bound = vec![false; count];
         let mut redundant = true;
@@ -1305,7 +1314,8 @@ fn field_assigned_through_raw<'db>(
     {
         return None;
     }
-    let InferTy::Resolved(declared) = vlie_infer_kt_lookup::resolve::member_type_from_index(ctx, owner, index)
+    let InferTy::Resolved(declared) =
+        vlie_infer_kt_lookup::resolve::member_type_from_index(ctx, owner, index)
     else {
         return None;
     };

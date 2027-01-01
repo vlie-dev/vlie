@@ -13,19 +13,19 @@ use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::{AnnotatedDeclarations, Annotation};
 use vlie_parser::ast::kotlin::{HasParamList, HasParams, KtPropertyDecl};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::constant::Constant;
 
 use super::{Suppression, SuppressionSource};
+use crate::annotation_syntax::element_values;
 use crate::navigation::{
     alias_class, annotation_name, enclosing_class_path, file_bodies, qualified_symbol,
 };
-use crate::annotation_syntax::element_values;
 
 /// The suppression annotations of one file, in source order.
 pub(super) struct Annotations<'db> {

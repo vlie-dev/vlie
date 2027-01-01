@@ -14,8 +14,8 @@ use vlie_infer_ctx::refinements::{NarrowTarget, place_read};
 
 use vlie_infer_java_call::receivers::kotlin_this;
 use vlie_infer_java_call::receivers_tower::lexical_receivers;
-use vlie_infer_java_func::receivers::class_with_members_of;
 use vlie_infer_java_call::resolve::path_candidates;
+use vlie_infer_java_func::receivers::class_with_members_of;
 use vlie_infer_java_func::resolve::{implicit_receiver_candidates, value_candidate};
 use vlie_infer_solve::resolve::path_scope;
 
@@ -50,16 +50,20 @@ pub fn resolve_narrow_target<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     // A prepass can identify local writes directly in the
                     // scope tree. Only a member needs the receiver tower.
                     if let Some(local) = ctx.resolve_local(expr)
-                        && vlie_infer_java_func::resolve::is_local_read(ctx, &ResolvedName::Local(local))
+                        && vlie_infer_java_func::resolve::is_local_read(
+                            ctx,
+                            &ResolvedName::Local(local),
+                        )
                     {
                         return Some(NarrowTarget::Local(local));
                     }
                     let candidates = path_candidates(ctx, path_scope(ctx, expr), name);
-                    resolved = if !candidates
-                        .first()
-                        .is_some_and(|candidate| vlie_infer_java_func::resolve::is_local_read(ctx, candidate))
-                        && let Some(crate::extension_property::ImplicitProperty::Declared(found, _)) =
-                            crate::extension_property::before::<Walk>(ctx, expr, name, &candidates)
+                    resolved = if !candidates.first().is_some_and(|candidate| {
+                        vlie_infer_java_func::resolve::is_local_read(ctx, candidate)
+                    }) && let Some(
+                        crate::extension_property::ImplicitProperty::Declared(found, _),
+                    ) =
+                        crate::extension_property::before::<Walk>(ctx, expr, name, &candidates)
                     {
                         found
                     } else {
@@ -305,10 +309,7 @@ impl<'db> CalledOn<'db> {
     /// The implicit receiver that supplies the property `name`, which a lookup
     /// in the scopes around a call found: the declared extension around the
     /// body, or an enclosing class. `None` for any other declaration.
-    pub fn found_in_scope(
-        ctx: &InferenceContext<'db>,
-        name: &ResolvedName<'db>,
-    ) -> Option<Self> {
+    pub fn found_in_scope(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {
         let receiver = match *name {
             ResolvedName::Member { owner, .. } => {
                 PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner))
@@ -424,8 +425,12 @@ pub fn receiver_chain_stability<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     leaf_name: &smol_str::SmolStr,
 ) -> ChainStability {
     let receiver_type = field_receiver_type(ctx, receiver, leaf_owner);
-    let leaf =
-        vlie_infer_java_func::resolve::member_property_stability(ctx, leaf_owner, leaf_member, receiver_type);
+    let leaf = vlie_infer_java_func::resolve::member_property_stability(
+        ctx,
+        leaf_owner,
+        leaf_member,
+        receiver_type,
+    );
     let body = &ctx.bwsm.body;
     if matches!(body.exprs[receiver], Expr::This { .. }) {
         return match leaf {
@@ -489,64 +494,63 @@ pub fn receiver_chain_stability<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     None => return ChainStability::Untrackable,
                 }
             }
-            _ => {
-                match resolve_narrow_target::<Walk>(ctx, node) {
-                    Some(place @ (NarrowTarget::Local(_) | NarrowTarget::Captured { .. })) => {
-                        if let Some((owner, binding)) = root_binding(ctx, &place)
-                            && delegated_local(ctx, owner, binding)
+            _ => match resolve_narrow_target::<Walk>(ctx, node) {
+                Some(place @ (NarrowTarget::Local(_) | NarrowTarget::Captured { .. })) => {
+                    if let Some((owner, binding)) = root_binding(ctx, &place)
+                        && delegated_local(ctx, owner, binding)
+                    {
+                        let name = binding_name(ctx, owner, binding);
+                        first_err.get_or_insert((
+                            vlie_diagnostics::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+                            name,
+                        ));
+                    }
+                    let representative = ctx.refinements.representative(&place);
+                    for target in [&place, &representative] {
+                        if identity_unstable(ctx, node, target)
+                            && let Some((owner, binding)) = root_binding(ctx, target)
                         {
                             let name = binding_name(ctx, owner, binding);
-                            first_err.get_or_insert((
-                                vlie_diagnostics::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
-                                name,
-                            ));
-                        }
-                        let representative = ctx.refinements.representative(&place);
-                        for target in [&place, &representative] {
-                            if identity_unstable(ctx, node, target)
-                                && let Some((owner, binding)) = root_binding(ctx, target)
-                            {
-                                let name = binding_name(ctx, owner, binding);
-                                first_err.get_or_insert((vlie_diagnostics::DiagnosticKind::KCapturedVariableSmartcastImpossible, name));
-                                break;
-                            }
+                            first_err.get_or_insert((vlie_diagnostics::DiagnosticKind::KCapturedVariableSmartcastImpossible, name));
+                            break;
                         }
                     }
-                    Some(NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_)) => {}
-                    Some(NarrowTarget::Property { name, .. }) => {
-                        let member = match ctx.in_progress.path_resolutions.get(node) {
-                            Some(
-                                ResolvedName::Member {
-                                    owner,
-                                    member_index,
-                                }
-                                | ResolvedName::Extension {
-                                    receiver: owner,
-                                    member_index,
-                                },
-                            ) => Some((*owner, *member_index)),
-                            _ => None,
-                        };
-                        let Some((owner, member_index)) = member else {
-                            return ChainStability::Untrackable;
-                        };
-                        let implicit = vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner);
-                        match vlie_infer_java_func::resolve::member_property_stability(
-                            ctx,
-                            owner,
-                            member_index,
-                            implicit,
-                        ) {
-                            Some(Ok(())) => {}
-                            Some(Err(kind)) => {
-                                first_err.get_or_insert((kind, name));
-                            }
-                            None => return ChainStability::Untrackable,
-                        }
-                    }
-                    _ => return ChainStability::Untrackable,
                 }
-            }
+                Some(NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_)) => {}
+                Some(NarrowTarget::Property { name, .. }) => {
+                    let member = match ctx.in_progress.path_resolutions.get(node) {
+                        Some(
+                            ResolvedName::Member {
+                                owner,
+                                member_index,
+                            }
+                            | ResolvedName::Extension {
+                                receiver: owner,
+                                member_index,
+                            },
+                        ) => Some((*owner, *member_index)),
+                        _ => None,
+                    };
+                    let Some((owner, member_index)) = member else {
+                        return ChainStability::Untrackable;
+                    };
+                    let implicit =
+                        vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner);
+                    match vlie_infer_java_func::resolve::member_property_stability(
+                        ctx,
+                        owner,
+                        member_index,
+                        implicit,
+                    ) {
+                        Some(Ok(())) => {}
+                        Some(Err(kind)) => {
+                            first_err.get_or_insert((kind, name));
+                        }
+                        None => return ChainStability::Untrackable,
+                    }
+                }
+                _ => return ChainStability::Untrackable,
+            },
         }
     }
     if let Some((kind, property_name)) = first_err {
@@ -571,7 +575,10 @@ pub fn receiver_chain_stability<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 /// cast needs of the place it casts (Kotlin specification, "Smart cast sink
 /// stability"). A local, captured or not, that a closure reassigns is for the
 /// caller to judge.
-pub fn is_stable_sink<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
+pub fn is_stable_sink<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> bool {
     let body = &ctx.bwsm.body;
     let read = place_read(body, expr);
     if let Expr::FieldAccess { receiver, name } = &body.exprs[read] {

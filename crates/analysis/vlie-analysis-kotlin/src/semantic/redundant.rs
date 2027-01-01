@@ -6,10 +6,10 @@
 //! setter parameter type that the property already fixes.
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ExpandedType, Name, expand_kotlin_type};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::resolution::is_type_node;
 use vlie_analysis_jpms::semantic::{

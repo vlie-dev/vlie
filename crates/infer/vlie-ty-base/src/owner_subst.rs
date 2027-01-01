@@ -92,4 +92,3 @@ fn map_owner_type_params<'db>(
         (of == owner && !param.is_capture_placeholder_of(db, owner)).then(|| replace(param, index))
     })
 }
-

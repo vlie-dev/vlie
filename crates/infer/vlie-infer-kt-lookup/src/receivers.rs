@@ -12,7 +12,6 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 use vlie_infer_ctx::state::Site;
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
@@ -33,7 +32,6 @@ pub struct Reached<'db> {
     pub dispatch: Option<Type<'db>>,
 }
 
-
 impl<'db> std::ops::Deref for Reached<'db> {
     type Target = ResolvedName<'db>;
 
@@ -41,7 +39,6 @@ impl<'db> std::ops::Deref for Reached<'db> {
         &self.name
     }
 }
-
 
 impl<'db> Reached<'db> {
     /// `name` as it is declared.
@@ -66,7 +63,11 @@ impl<'db> Reached<'db> {
     }
 
     /// The member extension `name` through the dispatch receiver `dispatch`.
-    pub fn through(ctx: &InferenceContext<'db>, name: ResolvedName<'db>, dispatch: Type<'db>) -> Self {
+    pub fn through(
+        ctx: &InferenceContext<'db>,
+        name: ResolvedName<'db>,
+        dispatch: Type<'db>,
+    ) -> Self {
         let dispatch = generic_owner(ctx, &name).map(|_| dispatch);
         Self { name, dispatch }
     }
@@ -79,8 +80,8 @@ impl<'db> Reached<'db> {
         implicits: &mut Option<Vec<(Type<'db>, rustc_hash::FxHashSet<TypeId<'db>>)>>,
         name: &ResolvedName<'db>,
     ) -> smallvec::SmallVec<[Self; 1]> {
-        let owner =
-            generic_owner(ctx, name).filter(|_| vlie_infer_solve::call::is_extension_function(ctx, name));
+        let owner = generic_owner(ctx, name)
+            .filter(|_| vlie_infer_solve::call::is_extension_function(ctx, name));
         let mut each: smallvec::SmallVec<[Self; 1]> = smallvec::SmallVec::new();
         if let Some(owner) = owner {
             let receivers = implicits.get_or_insert_with(|| {
@@ -92,9 +93,10 @@ impl<'db> Reached<'db> {
                             if let TypeKind::Applied { base, .. } = class.kind(ctx.db) {
                                 owners.insert(*base);
                             }
-                            for sup in
-                                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
-                                    .iter()
+                            for sup in vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+                                ctx.db, ctx.view, class,
+                            )
+                            .iter()
                             {
                                 if let TypeKind::Applied { base, .. } = sup.kind(ctx.db) {
                                     owners.insert(*base);
@@ -207,4 +209,3 @@ impl<'db> Reached<'db> {
         self.dispatch.is_some()
     }
 }
-

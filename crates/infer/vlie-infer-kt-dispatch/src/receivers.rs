@@ -11,9 +11,8 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
-use vlie_infer_ctx::state::Candidate;
 use vlie_def::FieldScope;
+use vlie_infer_ctx::state::Candidate;
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
 /// body or, for a property, in its accessors'. In a member of a class the
@@ -37,16 +36,19 @@ pub fn all_member_extensions<'db>(
         let sites: Vec<(Type<'db>, std::sync::Arc<[Type<'db>]>)> = member_classes(ctx, receiver.ty)
             .into_iter()
             .map(|site| {
-                let supers = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
+                let supers =
+                    vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
                 (site, supers)
             })
             .collect();
         let functions = sites.iter().flat_map(|(site, supers)| {
             let site = *site;
             std::iter::once(site)
-                .chain(vlie_infer_resolve::call::overriders_first(ctx, supers, &|class| {
-                    vlie_infer_resolve::call::declares_method_named(ctx, class, name)
-                }))
+                .chain(vlie_infer_resolve::call::overriders_first(
+                    ctx,
+                    supers,
+                    &|class| vlie_infer_resolve::call::declares_method_named(ctx, class, name),
+                ))
                 .flat_map(move |declaring| {
                     declared_extension_functions(ctx, site, supers, declaring, name)
                         .into_iter()
@@ -72,13 +74,15 @@ pub fn all_member_extensions<'db>(
                 std::iter::once(site)
                     .chain(extra_supers.iter().copied())
                     .flat_map(move |declaring| {
-                        vlie_infer_java_call::extension_property::declared_by(ctx, declaring, name, use_site)
-                            .into_iter()
-                            .map(move |property| {
-                                let signature =
-                                    Candidate::extension_property(ctx, &property, Some(site));
-                                (property, signature)
-                            })
+                        vlie_infer_java_call::extension_property::declared_by(
+                            ctx, declaring, name, use_site,
+                        )
+                        .into_iter()
+                        .map(move |property| {
+                            let signature =
+                                Candidate::extension_property(ctx, &property, Some(site));
+                            (property, signature)
+                        })
                     })
             });
             found.extend(one_per_signature(ctx, properties));
@@ -86,7 +90,6 @@ pub fn all_member_extensions<'db>(
     }
     found
 }
-
 
 /// The extension functions named `name` that `class` declares and the code
 /// can access through `site_ty`, the class it is reached through (whose
@@ -108,7 +111,12 @@ pub fn declared_extension_functions<'db>(
         .into_iter()
         .filter(|&index| {
             !vlie_infer_java_call::resolve::kotlin_member_hidden(ctx, site, owner, index)
-                && !vlie_infer_solve::call::replaced_by_delegation(ctx, site, supers, (owner, index))
+                && !vlie_infer_solve::call::replaced_by_delegation(
+                    ctx,
+                    site,
+                    supers,
+                    (owner, index),
+                )
         })
         .map(|member_index| ResolvedName::Member {
             owner,
@@ -120,7 +128,6 @@ pub fn declared_extension_functions<'db>(
         })
         .collect()
 }
-
 
 /// The extension functions named `name` that `accepts` takes among the
 /// members of a receiver of type `receiver`, those of the first of its
@@ -141,17 +148,19 @@ pub fn extension_functions_of<'db>(
     member_classes(ctx, receiver)
         .into_iter()
         .find_map(|class| {
-            let supers = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
+            let supers =
+                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
             std::iter::once(class)
-                .chain(vlie_infer_resolve::call::overriders_first(ctx, &supers, &|class| {
-                    vlie_infer_resolve::call::declares_method_named(ctx, class, name)
-                }))
+                .chain(vlie_infer_resolve::call::overriders_first(
+                    ctx,
+                    &supers,
+                    &|class| vlie_infer_resolve::call::declares_method_named(ctx, class, name),
+                ))
                 .map(|declaring| declared(class, &supers, declaring))
                 .find(|functions| !functions.is_empty())
         })
         .unwrap_or_default()
 }
-
 
 /// The property `name` a receiver of type `receiver` has, its own or an
 /// inherited one, and its type there.
@@ -163,7 +172,6 @@ pub fn member_property<'db>(
 ) -> Option<(ResolvedName<'db>, Type<'db>)> {
     member_property_for_use(ctx, receiver, name, scope, vlie_def::KotlinApiUseSite::Read)
 }
-
 
 /// The declarations of `members` without those an earlier one has the
 /// signature of: a receiver's member scope holds one for an override and the
@@ -197,4 +205,3 @@ pub fn one_per_signature<'db>(
     }
     found
 }
-

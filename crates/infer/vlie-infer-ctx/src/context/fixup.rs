@@ -13,7 +13,9 @@ impl<'db> InferenceContext<'db> {
         mut self,
         captured_subjects: Vec<ExprId<'db>>,
         discarded_lambdas: impl FnOnce(&Self, &[Option<Type<'db>>]) -> Vec<ExprId<'db>>,
-        extract_facts: impl FnOnce(crate::state::LoweringFactsInput<'_, 'db>) -> crate::state::BodyLoweringFacts<'db>,
+        extract_facts: impl FnOnce(
+            crate::state::LoweringFactsInput<'_, 'db>,
+        ) -> crate::state::BodyLoweringFacts<'db>,
     ) -> (
         InferenceResult<'db>,
         Option<crate::state::BodyLoweringFacts<'db>>,
@@ -134,7 +136,8 @@ impl<'db> InferenceContext<'db> {
                 if pending.recorded_smart_cast {
                     self.smart_casts.remove(&expr);
                 }
-                if pending.kind == vlie_diagnostics::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                if pending.kind
+                    == vlie_diagnostics::DiagnosticKind::KCapturedVariableSmartcastImpossible
                 {
                     // This is the original local read, not the result of an
                     // implicit invocation. An invalidated narrowing cannot
@@ -509,41 +512,39 @@ impl<'db> InferenceContext<'db> {
 
         let lowering_facts = if self.record_lowering_facts {
             let captured_mutable_locals = self.captured_mutable_locals.entries_for_lowering();
-            Some(extract_facts(
-                crate::state::LoweringFactsInput {
-                    db,
-                    file: self.file,
-                    view: self.view,
-                    sam_rule,
-                    body: &self.bwsm.body,
-                    expr_types: &expr_types,
-                    solved_postponed: &solved_postponed,
-                    members: &mut members,
-                    method_type_args: &method_type_args,
-                    java_invocations: self.in_progress.invocations,
-                    kotlin_invocations: self.kotlin_invocations,
-                    intrinsic_signatures: self.intrinsic_signatures,
-                    polymorphic_cast_targets: &self.polymorphic_cast_targets,
-                    assignment_targets: self.in_progress.assignment_targets,
-                    functional_targets: self.functional_targets,
-                    lambda_targets: self.lambda_targets,
-                    reference_sites: self.reference_sites,
-                    raw_method_ref_qualifiers: &self.in_progress.raw_method_ref_qualifiers,
-                    kotlin_callable_refs: self.kotlin_callable_refs,
-                    kotlin_reference_sites: self.kotlin_reference_sites,
-                    lambda_receiver_scopes: &self.lambda_receiver_scopes,
-                    implicit_lambda_labels: &self.implicit_lambda_labels,
-                    captured_mutable_locals,
-                    valid_conversions: self.valid_conversions,
-                    call_arg_targets: self.call_arg_targets,
-                    operator_targets: self.operator_targets,
-                    sam_conversions: self.sam_conversions,
-                    smart_casts: &self.smart_casts,
-                    smart_cast_declared_types: self.smart_cast_declared_types,
-                    contextual_integer_types: &self.in_progress.contextual_integer_types,
-                    discarded_lambda_values: &discarded_lambda_values,
-                },
-            ))
+            Some(extract_facts(crate::state::LoweringFactsInput {
+                db,
+                file: self.file,
+                view: self.view,
+                sam_rule,
+                body: &self.bwsm.body,
+                expr_types: &expr_types,
+                solved_postponed: &solved_postponed,
+                members: &mut members,
+                method_type_args: &method_type_args,
+                java_invocations: self.in_progress.invocations,
+                kotlin_invocations: self.kotlin_invocations,
+                intrinsic_signatures: self.intrinsic_signatures,
+                polymorphic_cast_targets: &self.polymorphic_cast_targets,
+                assignment_targets: self.in_progress.assignment_targets,
+                functional_targets: self.functional_targets,
+                lambda_targets: self.lambda_targets,
+                reference_sites: self.reference_sites,
+                raw_method_ref_qualifiers: &self.in_progress.raw_method_ref_qualifiers,
+                kotlin_callable_refs: self.kotlin_callable_refs,
+                kotlin_reference_sites: self.kotlin_reference_sites,
+                lambda_receiver_scopes: &self.lambda_receiver_scopes,
+                implicit_lambda_labels: &self.implicit_lambda_labels,
+                captured_mutable_locals,
+                valid_conversions: self.valid_conversions,
+                call_arg_targets: self.call_arg_targets,
+                operator_targets: self.operator_targets,
+                sam_conversions: self.sam_conversions,
+                smart_casts: &self.smart_casts,
+                smart_cast_declared_types: self.smart_cast_declared_types,
+                contextual_integer_types: &self.in_progress.contextual_integer_types,
+                discarded_lambda_values: &discarded_lambda_values,
+            }))
         } else {
             None
         };
@@ -1374,7 +1375,6 @@ pub fn ground<'db>(db: &'db dyn Db, ty: Type<'db>, what: &str) -> Type<'db> {
     Type::new_error(db)
 }
 
-
 /// Conditional operands and switch results share their enclosing invocation
 /// or lambda result context (JLS 15.25.3, 15.28.1). Keep nested calls open
 /// until the target is available, even across a mixture of the two forms.
@@ -1585,4 +1585,3 @@ pub fn branch_result_is_postponed<'db>(
         }
     }
 }
-

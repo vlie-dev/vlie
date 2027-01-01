@@ -71,10 +71,7 @@ pub(super) fn read_range(value: &Value) -> Option<(Pos, Pos)> {
 /// applies them: every range refers to the original text, and edits at one
 /// position apply in their array order. `None` when an edit names a range
 /// outside the text or two edits overlap.
-pub(in crate::servers::scenarios) fn apply_edits(
-    text: &str,
-    edits: &[Value],
-) -> Option<String> {
+pub(in crate::servers::scenarios) fn apply_edits(text: &str, edits: &[Value]) -> Option<String> {
     let mut spans = Vec::with_capacity(edits.len());
     for edit in edits {
         let (start, end) = read_range(edit.get("range")?)?;

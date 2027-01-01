@@ -10,9 +10,9 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_subtype::SubtypeChecker;
 
-use vlie_infer_ctx::state::Candidate;
 use crate::kotlin_call_diagnostics::KotlinChoice;
 use crate::kotlin_call_selection::KotlinSelection;
+use vlie_infer_ctx::state::Candidate;
 
 /// Outcome of resolving one delegate-operator convention by name over a
 /// receiver type. Also reused by [`super::convention`] for the `for`-loop
@@ -46,7 +46,6 @@ pub fn applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .applicable_candidate()
         .is_some()
 }
-
 
 /// What the extensions `extensions`, which take the arity, answer a
 /// convention call on `receiver` with arguments of the types `args`.
@@ -126,7 +125,9 @@ pub fn extension_outcome<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     .map(|(actual, formal)| {
                         let formal = match (&candidate.type_params, &solved) {
                             (Some(own), Some(solved)) => {
-                                vlie_infer_ctx::utils::substitute_type_params(ctx, own.owner, formal, solved)
+                                vlie_infer_ctx::utils::substitute_type_params(
+                                    ctx, own.owner, formal, solved,
+                                )
                             }
                             _ => formal,
                         };
@@ -152,7 +153,6 @@ pub fn extension_outcome<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     )
 }
 
-
 /// Resolve the operator convention `name` over `receiver`, called with
 /// arguments of the types `args`: the methods of the receiver's type first,
 /// its own and inherited ones, then the extension functions in scope at the
@@ -173,10 +173,11 @@ pub fn lookup_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) -> OperatorLookup<'db> {
     let arity = args.len();
     let classes = vlie_infer_java_func::receivers::member_classes(ctx, receiver);
-    let members: Vec<_> = vlie_infer_kt_dispatch::kotlin_call::members_of_classes(ctx, &classes, name, false)
-        .into_iter()
-        .map(|(_, member)| member)
-        .collect();
+    let members: Vec<_> =
+        vlie_infer_kt_dispatch::kotlin_call::members_of_classes(ctx, &classes, name, false)
+            .into_iter()
+            .map(|(_, member)| member)
+            .collect();
     let applicable: Vec<&Candidate<'db>> = members
         .iter()
         .map(|member| &member.candidate)
@@ -185,7 +186,9 @@ pub fn lookup_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let operators: Vec<&Candidate<'db>> = applicable
         .iter()
         .copied()
-        .filter(|candidate| vlie_infer_kt_dispatch::operator_selection::is_operator(ctx, &candidate.name))
+        .filter(|candidate| {
+            vlie_infer_kt_dispatch::operator_selection::is_operator(ctx, &candidate.name)
+        })
         .collect();
     if !operators.is_empty() {
         return member_outcome::<Walk>(ctx, &operators, args);
@@ -220,7 +223,9 @@ pub fn lookup_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             continue;
         }
         // An extension's receiver is its first parameter here.
-        let Some(extension) = vlie_infer_kt_dispatch::operator_selection::operator_extension(ctx, &name) else {
+        let Some(extension) =
+            vlie_infer_kt_dispatch::operator_selection::operator_extension(ctx, &name)
+        else {
             continue;
         };
         let (Some(&formal), Some(result)) = (
@@ -261,7 +266,6 @@ pub fn lookup_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     extension_outcome::<Walk>(ctx, receiver, &extensions, args)
 }
-
 
 /// What the methods `candidates`, which take the arity, answer a convention
 /// call with arguments of the types `args`.
@@ -310,7 +314,6 @@ pub fn member_outcome<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     )
 }
 
-
 /// The candidates of `candidates` that a call with arguments of the types
 /// `args` may call: the most specific one that takes them, each that does
 /// where inference can't prefer one, or none. A lone candidate is that of
@@ -343,4 +346,3 @@ pub fn select_overloads<'a, 'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         KotlinChoice::None | KotlinChoice::Several | KotlinChoice::Undecided => applicable,
     }
 }
-

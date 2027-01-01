@@ -159,8 +159,8 @@ impl AnnotatedDeclarations {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_syntax::parser::ParseMode;
     use crate::parse_java;
+    use vlie_syntax::parser::ParseMode;
 
     fn annotations(source: &str) -> Vec<Annotation> {
         parse_java(source, ParseMode::Full)

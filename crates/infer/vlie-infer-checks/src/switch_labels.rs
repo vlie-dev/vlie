@@ -26,8 +26,8 @@ use vlie_salsa::TypeId;
 use vlie_types::constant::Constant;
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
-use vlie_ty_subtype::SubtypeChecker;
 use vlie_infer_ctx::context::InferenceContext;
+use vlie_ty_subtype::SubtypeChecker;
 
 /// How a switch's selector type decides what its constant labels may be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -128,7 +128,9 @@ fn named<'db>(
                 None => match selector {
                     Some(Selector::Enum(tid))
                         if !qualified
-                            && vlie_infer_java_func::resolve::type_declares_enum_constant(ctx, tid, name) =>
+                            && vlie_infer_java_func::resolve::type_declares_enum_constant(
+                                ctx, tid, name,
+                            ) =>
                     {
                         Named::EnumConstant {
                             owner: tid,
@@ -263,23 +265,24 @@ pub fn check_case_label<'db>(
             _ => {}
         },
         Selector::Integral | Selector::String if value.is_none() && named == Named::Variable => {
-            let fits = match vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
-                Some(
-                    vlie_types::constant::Operand::Primitive(p)
-                    | vlie_types::constant::Operand::Boxed(p),
-                ) => {
-                    selector == Selector::Integral
-                        && matches!(
-                            p,
-                            PrimitiveType::Byte
-                                | PrimitiveType::Short
-                                | PrimitiveType::Char
-                                | PrimitiveType::Int
-                        )
-                }
-                Some(vlie_types::constant::Operand::String) => selector == Selector::String,
-                _ => false,
-            };
+            let fits =
+                match vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
+                    Some(
+                        vlie_types::constant::Operand::Primitive(p)
+                        | vlie_types::constant::Operand::Boxed(p),
+                    ) => {
+                        selector == Selector::Integral
+                            && matches!(
+                                p,
+                                PrimitiveType::Byte
+                                    | PrimitiveType::Short
+                                    | PrimitiveType::Char
+                                    | PrimitiveType::Int
+                            )
+                    }
+                    Some(vlie_types::constant::Operand::String) => selector == Selector::String,
+                    _ => false,
+                };
             if fits
                 && let InferTy::Resolved(selector_ty) = selector_ty
                 && !selector_ty.has_error(ctx.db)
@@ -296,16 +299,21 @@ pub fn check_case_label<'db>(
         Selector::Integral | Selector::String => {}
         Selector::PrimitivePreview(p) => match value {
             None if named == Named::Variable => {
-                let compatible =
-                    match vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
-                        Some(
-                            vlie_types::constant::Operand::Primitive(q)
-                            | vlie_types::constant::Operand::Boxed(q),
-                        ) => {
-                            q == p || vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(q, p)
-                        }
-                        _ => false,
-                    };
+                let compatible = match vlie_infer_solve::flow::java_operand(
+                    ctx.db,
+                    &InferTy::Resolved(label_ty),
+                ) {
+                    Some(
+                        vlie_types::constant::Operand::Primitive(q)
+                        | vlie_types::constant::Operand::Boxed(q),
+                    ) => {
+                        q == p
+                            || vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(
+                                q, p,
+                            )
+                    }
+                    _ => false,
+                };
                 if compatible {
                     push(ctx, DiagnosticKind::PatternOrEnumConstantRequired, label);
                 }

@@ -10,7 +10,6 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_subtype::SubtypeChecker;
 
-
 /// Outcome of resolving one delegate-operator convention by name over a
 /// receiver type. Also reused by [`super::convention`] for the `for`-loop
 /// (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions,
@@ -153,26 +152,31 @@ pub fn check_delegate_contract<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             // A non-resolvable delegate expression has no delegate candidate
             // to join. Its getter must fit the declared type through the open
             // variables' declared bounds, before body constraints fix them.
-            Some(vlie_infer_ctx::utils::replace_infer_vars(ctx.db, result, &|id, _| {
-                let bounds: Vec<_> = ctx
-                    .pcla
-                    .bounds(id)
-                    .filter(|bound| {
-                        bound.source.is_from_declared_bound() && !bound.ty.has_solver_state(ctx.db)
-                    })
-                    .map(|bound| bound.ty)
-                    .collect();
-                match bounds.as_slice() {
-                    [] => vlie_ty_base::kotlin_view::top_class(ctx.db, ctx.view)
-                        .with_top_nullability(ctx.db, Nullability::Nullable),
-                    [bound] => *bound,
-                    _ => Type::new(
-                        ctx.db,
-                        TypeKind::Intersection(bounds.into_boxed_slice()),
-                        Nullability::NotNull,
-                    ),
-                }
-            }))
+            Some(vlie_infer_ctx::utils::replace_infer_vars(
+                ctx.db,
+                result,
+                &|id, _| {
+                    let bounds: Vec<_> = ctx
+                        .pcla
+                        .bounds(id)
+                        .filter(|bound| {
+                            bound.source.is_from_declared_bound()
+                                && !bound.ty.has_solver_state(ctx.db)
+                        })
+                        .map(|bound| bound.ty)
+                        .collect();
+                    match bounds.as_slice() {
+                        [] => vlie_ty_base::kotlin_view::top_class(ctx.db, ctx.view)
+                            .with_top_nullability(ctx.db, Nullability::Nullable),
+                        [bound] => *bound,
+                        _ => Type::new(
+                            ctx.db,
+                            TypeKind::Intersection(bounds.into_boxed_slice()),
+                            Nullability::NotNull,
+                        ),
+                    }
+                },
+            ))
         } else {
             None
         }
@@ -216,7 +220,6 @@ pub fn check_delegate_contract<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 
     get_ty
 }
-
 
 /// Prepare the directional result constraint of the selected delegate getter
 /// against the written property type. Factory inference substitutes the
@@ -341,4 +344,3 @@ pub fn prepare_delegate_constraint<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     );
     Some(())
 }
-

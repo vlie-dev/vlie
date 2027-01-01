@@ -11,9 +11,8 @@
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_diagnostics::Severity;
-use vlie_syntax_kind::{SyntaxKind, SyntaxKind::*};
 use vlie_def::{InlineParamKind, Modifiers, Visibility};
+use vlie_diagnostics::Severity;
 use vlie_hir::flow::FlowSkeleton;
 use vlie_hir::{
     DefKind, DetachedBody, Expr, ExprId, FunctionLoc, InferenceResult, MemberId, Pat, PatId,
@@ -22,6 +21,7 @@ use vlie_infer::InlineCallee;
 use vlie_parser::ast::kotlin::labels::{ReturnTarget, return_target, used_label};
 use vlie_parser::{ParseMode, SyntaxNode};
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::{SyntaxKind, SyntaxKind::*};
 use vlie_types::{Nullability, Type, TypeKind};
 
 use super::declaration::may_read;

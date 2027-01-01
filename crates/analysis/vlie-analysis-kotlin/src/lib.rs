@@ -13,8 +13,7 @@ use vlie_analysis_nav::{navigation, reference_types};
 
 /// Re-exports of the shared semantic check framework alongside the Kotlin
 /// semantic checks under `crate::semantic::kotlin` paths.
-pub(crate) mod semantic_bridge {
-}
+pub(crate) mod semantic_bridge {}
 
 /// Test-only Kotlin diagnostic pipeline combining syntax, resolution, typing,
 /// flow, Kotlin semantic, and Kotlin HIR checks with source suppression.

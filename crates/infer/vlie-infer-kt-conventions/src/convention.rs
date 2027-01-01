@@ -41,17 +41,21 @@ pub fn check_invoke_modifier<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return;
     }
     if resolved_class_receiver(ctx, &InferTy::Resolved(value)).is_some()
-        && let OperatorLookup::Found(_, _, true, _) = lookup_operator::<Walk>(ctx, at, value, name, args)
+        && let OperatorLookup::Found(_, _, true, _) =
+            lookup_operator::<Walk>(ctx, at, value, name, args)
     {
         let range = ctx.expr_diagnostic_range(at);
         report_missing_modifier(ctx, range, name);
     }
 }
 
-
 /// K18005: the convention `name` is answered only by a function without the
 /// `operator` modifier.
-pub fn report_missing_modifier(ctx: &mut InferenceContext<'_>, range: rowan::TextRange, name: &str) {
+pub fn report_missing_modifier(
+    ctx: &mut InferenceContext<'_>,
+    range: rowan::TextRange,
+    name: &str,
+) {
     if !range.is_empty() {
         crate::kotlin_call_diagnostics::report_kotlin_overload(
             ctx,
@@ -61,4 +65,3 @@ pub fn report_missing_modifier(ctx: &mut InferenceContext<'_>, range: rowan::Tex
         );
     }
 }
-

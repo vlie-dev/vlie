@@ -28,7 +28,6 @@ pub struct Property<'db> {
     pub dispatch: Option<Type<'db>>,
 }
 
-
 impl<'db> Property<'db> {
     /// Check the selected dispatch receiver and publish constraints of the
     /// selected extension receiver.
@@ -50,11 +49,16 @@ impl<'db> Property<'db> {
             } else {
                 formal
             };
-            vlie_infer_java_func::call::record_postponed_from_expected(ctx, expr, self.receiver, formal, None);
+            vlie_infer_java_func::call::record_postponed_from_expected(
+                ctx,
+                expr,
+                self.receiver,
+                formal,
+                None,
+            );
         }
     }
 }
-
 
 /// The source declaration of a property that is member `index` of `owner`,
 /// or of its file when `owner` is the file's facade, with where it is.
@@ -85,4 +89,3 @@ pub fn source_property<'a, 'db>(
     };
     Some((file, loc, index, property))
 }
-

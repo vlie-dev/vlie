@@ -32,7 +32,6 @@ pub fn erased_array_component<'db>(
         .unwrap_or_else(|| vlie_infer_solve::overload::erasure(ctx, element))
 }
 
-
 /// Preserve array component erasure and primitive storage. Kotlin maps both
 /// a JVM primitive and its wrapper to the same classifier, but their array
 /// descriptors differ (for example `int[]` and `Integer[]`).
@@ -47,9 +46,10 @@ pub fn erased_override_array<'db>(
         _ => None,
     };
     let primitive = match raw_element.map(vlie_def::TypeRef::unannotated) {
-        Some(vlie_def::TypeRef::Primitive(p)) => {
-            vlie_ty_base::kotlin_view::primitive_of(ctx.db, vlie_infer_ctx::context::primitive_type(ctx.db, *p))
-        }
+        Some(vlie_def::TypeRef::Primitive(p)) => vlie_ty_base::kotlin_view::primitive_of(
+            ctx.db,
+            vlie_infer_ctx::context::primitive_type(ctx.db, *p),
+        ),
         Some(_) => None,
         None => match array.kind(ctx.db) {
             TypeKind::Applied { base, .. } => {
@@ -80,7 +80,6 @@ pub fn erased_override_array<'db>(
         Nullability::NotNull,
     ))
 }
-
 
 /// Whether two methods declare one signature: the same type parameter
 /// bounds and parameter types, type arguments included and nullness aside,
@@ -116,4 +115,3 @@ pub fn same_signature<'db>(
             .all(|(x, y)| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)))
         && a.params.iter().zip(&b.params).all(|(x, y)| same(x, y))
 }
-

@@ -9,9 +9,9 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::{declared_class, significant_text, source_text};
 use crate::semantic::{

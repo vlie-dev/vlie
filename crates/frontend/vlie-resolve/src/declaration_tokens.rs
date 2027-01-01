@@ -4,9 +4,9 @@
 //! The tokens of a file's declarations: all it shows other files, so every
 //! block body is left out.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 /// Visit the kind and text of each token of `file`'s declarations, out of
 /// the ones the declaration hash covers, so files of equal hash refer to

@@ -25,9 +25,9 @@ use std::time::{Duration, Instant};
 use rowan::{TextRange, TextSize};
 use serde::{Deserialize, Serialize};
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, TextEdit};
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
 
 use crate::streams::report;

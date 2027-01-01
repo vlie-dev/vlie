@@ -684,13 +684,13 @@ pub use edits::name_slot;
 use edits::rename_uses;
 use hiding::hiding;
 pub use hiding::{local_changes, surroundings};
+use occurrences::text_occurrences;
+use override_names::FamilyNames;
+use shadowing::{expression_scopes, in_scope, is_simple_name, scopes_overlap, shadowing};
 pub use vlie_ide_core::identifier::{
     fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name,
     kotlin_path, kotlin_quoted,
 };
-use occurrences::text_occurrences;
-use override_names::FamilyNames;
-use shadowing::{expression_scopes, in_scope, is_simple_name, scopes_overlap, shadowing};
 
 #[cfg(test)]
 mod java_name_tests;

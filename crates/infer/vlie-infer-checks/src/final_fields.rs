@@ -21,8 +21,8 @@
 //! knows.
 
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{ClassKind, MemberItem, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId, Pat};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;

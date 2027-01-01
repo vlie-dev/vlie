@@ -80,9 +80,7 @@ impl UriMapper {
                     ))
                 })
                 .max_by_key(|&(depth, order, _, _)| (depth, order))
-                .map(|(_, _, root, relative)| {
-                    uri::from_path(&vlie_core::join_path(root, relative))
-                })
+                .map(|(_, _, root, relative)| uri::from_path(&vlie_core::join_path(root, relative)))
         };
         if let Some(mapped) = map(canonical) {
             return mapped;

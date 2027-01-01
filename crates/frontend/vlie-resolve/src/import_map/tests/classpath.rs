@@ -517,15 +517,11 @@ fn nested_type_lookup_and_inheritance_respect_compilation_class_view() {
         [
             vlie_salsa::JarEntry::new(
                 jar_old.clone(),
-                *vlie_runtime::hash_archive(&jar_old)
-                    .unwrap()
-                    .as_bytes(),
+                *vlie_runtime::hash_archive(&jar_old).unwrap().as_bytes(),
             ),
             vlie_salsa::JarEntry::new(
                 jar_new.clone(),
-                *vlie_runtime::hash_archive(&jar_new)
-                    .unwrap()
-                    .as_bytes(),
+                *vlie_runtime::hash_archive(&jar_new).unwrap().as_bytes(),
             ),
         ]
         .as_slice(),

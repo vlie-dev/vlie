@@ -53,8 +53,13 @@ fn read_result<'db>(
             let source = db.lookup_file(file)?;
             let tree = vlie_def::declarations_in(db, view, source);
             let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
-            let inferred =
-                vlie_ty_base::provider::inferred_member_return_type(db, view, source, &loc, member_index)?;
+            let inferred = vlie_ty_base::provider::inferred_member_return_type(
+                db,
+                view,
+                source,
+                &loc,
+                member_index,
+            )?;
             (read.instantiate)(inferred)
         }
         // A source method without a return type returns `void`; a class

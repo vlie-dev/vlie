@@ -31,12 +31,16 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use parking_lot::Mutex;
 use rayon::prelude::*;
+use vlie_core::{KotlinVersion, Language};
 use vlie_fixtures::inferred_types::{
     CompilerTypeRow, TYPE_ROW_PREFIX, TYPE_SIDECAR_SUFFIX, TypeCoordinates, TypeSnapshot,
     decode_type_json, fixture_type_hash,
 };
-use vlie_core::{KotlinVersion, Language};
-use vlie_fixtures::{FixtureCompiler, FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, ReferencePins, Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict, declared_module, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option, split_multi_file_fixture};
+use vlie_fixtures::{
+    FixtureCompiler, FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, ReferencePins,
+    Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict, declared_module,
+    fixture_header_line, fixture_source_hash, is_kotlin_fixture_option, split_multi_file_fixture,
+};
 use walkdir::WalkDir;
 
 use crate::oracle::{KeyMap, workspace_root};

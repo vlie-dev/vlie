@@ -98,7 +98,8 @@ fn ensure_in(
     jdk: Option<&Path>,
 ) -> Result<PathBuf> {
     let Some(download) = desc.install.source.download() else {
-        let _ = writeln!(std::io::stderr(), 
+        let _ = writeln!(
+            std::io::stderr(),
             "Building {} {} in {}",
             desc.name,
             desc.version,
@@ -115,7 +116,8 @@ fn ensure_in(
     if is_installed(&dir, &fingerprint) && desc.entry(&dir).is_ok() {
         return Ok(dir);
     }
-    let _ = writeln!(std::io::stderr(), 
+    let _ = writeln!(
+        std::io::stderr(),
         "Installing {} {} into {}",
         desc.name,
         desc.version,
@@ -158,7 +160,8 @@ fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
     if is_installed(&dir, &fingerprint) && java.is_file() {
         return Ok(home);
     }
-    let _ = writeln!(std::io::stderr(), 
+    let _ = writeln!(
+        std::io::stderr(),
         "Installing {} {} into {}",
         pin.vendor,
         pin.release,
@@ -412,7 +415,12 @@ fn build(commands: &[Vec<String>], dir: &Path, jdk: Option<&Path>) -> Result<()>
         let Some((program, rest)) = args.split_first() else {
             continue;
         };
-        let _ = writeln!(std::io::stderr(), "Running {} in {}", args.join(" "), dir.display());
+        let _ = writeln!(
+            std::io::stderr(),
+            "Running {} in {}",
+            args.join(" "),
+            dir.display()
+        );
         let mut command = Command::new(program);
         command
             .args(rest)
@@ -490,7 +498,11 @@ fn remove(path: &Path) -> Result<u64> {
         fs::remove_file(path)
     }
     .with_context(|| format!("removing {}", path.display()))?;
-    let _ = writeln!(std::io::stderr(), "Removed {} ({bytes} bytes)", path.display());
+    let _ = writeln!(
+        std::io::stderr(),
+        "Removed {} ({bytes} bytes)",
+        path.display()
+    );
     Ok(bytes)
 }
 

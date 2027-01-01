@@ -41,7 +41,6 @@ use vlie_resolve::ResolvedName;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Whether a member access's receiver names a type or a package rather than
 /// a value.
 pub fn denotes_type<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {

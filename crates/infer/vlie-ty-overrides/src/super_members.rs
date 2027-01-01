@@ -437,13 +437,15 @@ fn effective_declarations<'db>(
                 found.push(Declaration {
                     owner,
                     member: (java, member.member_index),
-                    signature: MemberSig::Method(vlie_ty_members::member_parameters::erased_parameter_names(
-                        db,
-                        view,
-                        start,
-                        java,
-                        member.member_index,
-                    )),
+                    signature: MemberSig::Method(
+                        vlie_ty_members::member_parameters::erased_parameter_names(
+                            db,
+                            view,
+                            start,
+                            java,
+                            member.member_index,
+                        ),
+                    ),
                     is_abstract: member.modifiers.contains(Modifiers::ABSTRACT),
                     is_private: false,
                 });
@@ -519,8 +521,6 @@ pub fn delegated_interfaces<'db>(
             .collect()
     })
 }
-
-
 
 #[cfg(test)]
 mod tests {

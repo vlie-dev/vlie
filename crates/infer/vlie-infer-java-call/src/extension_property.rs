@@ -9,7 +9,6 @@ use vlie_types::{Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// A selected extension property and its type through both receivers.
 use vlie_infer_resolve::extension_property::Level;
 
@@ -30,7 +29,6 @@ pub fn declared_by<'db>(
         .filter(|candidate| visible(ctx, candidate))
         .collect()
 }
-
 
 /// The accepted properties of the nearest level and the dispatch receiver
 /// that supplies them. The lexical resolver still handles imported and
@@ -82,9 +80,10 @@ pub fn in_scope<'db>(
                 return false;
             };
             visible(ctx, candidate)
-                && !dispatches
-                    .iter()
-                    .any(|ty| vlie_infer_java_func::receivers::class_with_members_of(ctx, *ty, owner).is_some())
+                && !dispatches.iter().any(|ty| {
+                    vlie_infer_java_func::receivers::class_with_members_of(ctx, *ty, owner)
+                        .is_some()
+                })
                 && accepts(candidate, None)
         },
     );
@@ -95,7 +94,6 @@ pub fn in_scope<'db>(
             .find_map(through)
     })
 }
-
 
 /// The extension properties named `name` that `accepts` takes among the
 /// members of a dispatch receiver of type `dispatch` the code can access,
@@ -114,7 +112,8 @@ pub fn of_dispatch<'db>(
                 return None;
             };
             let supers = if vlie_hir::is_local_or_anonymous(ctx.db, base) {
-                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec()
+                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
+                    .to_vec()
             } else {
                 Vec::new()
             };
@@ -127,7 +126,6 @@ pub fn of_dispatch<'db>(
         })
         .unwrap_or_default()
 }
-
 
 /// Whether the code can access the member property `candidate` names.
 pub fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
@@ -143,4 +141,3 @@ pub fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) 
         _ => false,
     }
 }
-

@@ -34,11 +34,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::JavaVersion;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{
     BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, HirNode, MemberId, TypeRefSource,
 };
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::constant::Constant;
 use vlie_types::{Nullability, Type, TypeKind};
 

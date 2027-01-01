@@ -9,11 +9,11 @@ use rowan::{NodeOrToken, TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{MemberDeclKind, MemberItem, TypeRef};
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use super::cursor::CursorSyntax;

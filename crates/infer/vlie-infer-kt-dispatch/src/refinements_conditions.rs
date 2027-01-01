@@ -8,14 +8,15 @@ use vlie_core::Language;
 use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_types::{Nullability, Type, TypeKind};
 
-use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_impl};
-use vlie_infer_ctx::refinements::{NarrowTarget, Narrowing, NarrowingVec, bool_literal, collect_assigned_targets, common_facts, is_non_null_bool, place_read};
-use vlie_infer_ctx::refinements::facts::is_null_expr;
 use crate::equality::Equality;
 use crate::refinements_facts::{non_null_facts, type_facts};
+use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_impl};
+use vlie_infer_ctx::refinements::facts::is_null_expr;
+use vlie_infer_ctx::refinements::{
+    NarrowTarget, Narrowing, NarrowingVec, bool_literal, collect_assigned_targets, common_facts,
+    is_non_null_bool, place_read,
+};
 use vlie_infer_kt_call::narrow_places::resolve_fact_target;
-
-
 
 #[derive(Default)]
 struct ConditionFacts<'db> {
@@ -202,7 +203,9 @@ pub fn extract_narrowings<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     // A value different from the literal fallback must have
                     // come from the non-null left operand.
                     facts.outcome(fallback).clear();
-                    facts.outcome(!fallback).extend(non_null_facts::<Walk>(ctx, lhs));
+                    facts
+                        .outcome(!fallback)
+                        .extend(non_null_facts::<Walk>(ctx, lhs));
                 }
             }
             Step::CompareBool {
@@ -221,7 +224,9 @@ pub fn extract_narrowings<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                         facts.outcome(!equal).clear();
                     }
                     let mut proved = ConditionFacts::default();
-                    proved.outcome(equal).extend(non_null_facts::<Walk>(ctx, subject));
+                    proved
+                        .outcome(equal)
+                        .extend(non_null_facts::<Walk>(ctx, subject));
                     proved.clear_written(&facts.writes);
                     proved.positive.append(&mut facts.positive);
                     proved.negative.append(&mut facts.negative);
@@ -231,7 +236,8 @@ pub fn extract_narrowings<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                         && let Some(target) =
                             resolve_fact_target::<Walk>(ctx, place_read(&ctx.bwsm.body, subject))
                         && !facts.writes.iter().any(|w| target.is_within(w))
-                        && let Some(case) = vlie_infer_ctx::when_case::case_in_progress(ctx, literal)
+                        && let Some(case) =
+                            vlie_infer_ctx::when_case::case_in_progress(ctx, literal)
                     {
                         facts
                             .outcome(!equal)
@@ -357,7 +363,9 @@ fn compares_as_non_null<'db>(
         return ty.nullability(ctx.db) != Nullability::Nullable;
     }
     match ty.nullability(ctx.db) {
-        Nullability::NotNull => !vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, ty),
+        Nullability::NotNull => {
+            !vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, ty)
+        }
         // kotlinc types a Java constant as non-null.
         Nullability::Unknown => vlie_resolve::constant::kotlin_constant_value_in(
             ctx.db,
@@ -461,7 +469,9 @@ fn atomic_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             }
             // JLS 15.20.2 narrows only the pattern variable in Java.
             if ctx.fim().language != Language::Java {
-                facts.outcome(!negated).extend(type_facts::<Walk>(ctx, *expr, ty));
+                facts
+                    .outcome(!negated)
+                    .extend(type_facts::<Walk>(ctx, *expr, ty));
                 if let Some(target) = resolve_fact_target::<Walk>(ctx, place_read(body, *expr)) {
                     facts
                         .outcome(*negated)
@@ -478,7 +488,9 @@ fn atomic_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             let rhs_writes = assigned_targets_of(ctx, *rhs);
             let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
             if let Some(subject) = null_comparison_subject(ctx, *lhs, *rhs) {
-                facts.outcome(!equal).extend(non_null_facts::<Walk>(ctx, subject));
+                facts
+                    .outcome(!equal)
+                    .extend(non_null_facts::<Walk>(ctx, subject));
                 if let Some(target) = resolve_fact_target::<Walk>(ctx, subject) {
                     if let Some(imp) = ctx.refinements.implications_for(&target) {
                         facts.outcome(equal).extend(imp.on_null.iter().cloned());
@@ -498,7 +510,9 @@ fn atomic_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 facts.writes.extend(rhs_writes);
             } else {
                 if let Some(subject) = equality_non_null_subject(ctx, lhs, rhs) {
-                    facts.outcome(equal).extend(non_null_facts::<Walk>(ctx, subject));
+                    facts
+                        .outcome(equal)
+                        .extend(non_null_facts::<Walk>(ctx, subject));
                     if subject == *lhs && !facts.outcome(equal).is_empty() && !rhs_writes.is_empty()
                     {
                         facts.clear_written(&rhs_writes);
@@ -510,16 +524,19 @@ fn atomic_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     BinaryOp::RefEq | BinaryOp::RefNe => Equality::Identity,
                     _ => Equality::Structural,
                 };
-                let (of_left, of_right) = crate::equality::equal_type_facts::<Walk>(ctx, *lhs, *rhs, equality);
+                let (of_left, of_right) =
+                    crate::equality::equal_type_facts::<Walk>(ctx, *lhs, *rhs, equality);
                 facts.outcome(equal).extend(of_left);
                 facts.outcome(equal).extend(of_right);
                 // Where the operands compared unequal, each place among them
                 // is not the value of the other.
                 if ctx.fim().language != Language::Java {
                     for (operand, value) in [(*lhs, *rhs), (*rhs, *lhs)] {
-                        if let Some(target) = resolve_fact_target::<Walk>(ctx, place_read(body, operand))
+                        if let Some(target) =
+                            resolve_fact_target::<Walk>(ctx, place_read(body, operand))
                             && !facts.writes.iter().any(|w| target.is_within(w))
-                            && let Some(case) = vlie_infer_ctx::when_case::case_in_progress(ctx, value)
+                            && let Some(case) =
+                                vlie_infer_ctx::when_case::case_in_progress(ctx, value)
                         {
                             facts
                                 .outcome(!equal)

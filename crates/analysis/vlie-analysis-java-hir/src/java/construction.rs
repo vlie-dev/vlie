@@ -6,12 +6,12 @@
 //! and member uses in a constructor's early construction context (J24002).
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassKind, MemberItem, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{FunctionLoc, InnerClass, InnerMember};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::HirFileCheck;
 use crate::semantic::SemanticContext;

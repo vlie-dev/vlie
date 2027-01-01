@@ -43,9 +43,7 @@ fn parse_type_param(p: &mut Parser) {
     // modifier among them. Annotations alone are children of the parameter.
     let at = crate::declarations::skip_annotations(p, 0);
     if is_type_param_modifier_at(p, at) {
-        crate::declarations::parse_modifiers_while(p, |p| {
-            is_type_param_modifier_at(p, 0)
-        });
+        crate::declarations::parse_modifiers_while(p, |p| is_type_param_modifier_at(p, 0));
     } else {
         while p.at(SyntaxKind::AT) {
             crate::declarations::parse_annotation(p);

@@ -4,8 +4,8 @@
 //! Folding ranges from the green syntax tree (REQ-8802).
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::document::SyntaxDocument;
 

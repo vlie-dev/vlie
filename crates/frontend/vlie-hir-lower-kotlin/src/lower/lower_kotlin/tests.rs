@@ -6,11 +6,11 @@
 //! directly construct (`REQ-9420`).
 
 use rowan::GreenNodeBuilder;
-use vlie_runtime::depth;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_runtime::depth;
 use vlie_salsa::TestDb;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::lower::class_init::{class_init_parts, supertype_by_delegate};
 use crate::lower::lower_kotlin::driver::{run_block, run_expr, run_stmt_or_expr};

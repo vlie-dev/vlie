@@ -8,12 +8,12 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassViewKey, FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation::{
     declaration_node, declaration_node_at, def_location, header_name, symbol_view, type_decl,

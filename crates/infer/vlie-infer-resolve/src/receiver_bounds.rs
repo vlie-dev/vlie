@@ -90,12 +90,15 @@ pub fn receiver_bound_classes<'db>(
                 if !seen_vars.insert((*owner, *index)) {
                     continue;
                 }
-                if let Some(written) = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
-                    ctx.db, ctx.view, *owner, *index,
-                ) {
+                if let Some(written) =
+                    vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                        ctx.db, ctx.view, *owner, *index,
+                    )
+                {
                     pending.extend(written.into_iter().rev());
                 } else {
-                    let resolved = vlie_infer_ctx::utils::resolve_type_param_bound_types(ctx, *owner, *index);
+                    let resolved =
+                        vlie_infer_ctx::utils::resolve_type_param_bound_types(ctx, *owner, *index);
                     pending.extend(resolved.into_iter().rev());
                     let siblings = vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(
                         ctx.db, ctx.view, *owner, *index,
@@ -156,4 +159,3 @@ pub fn has_incomplete_members<'db>(ctx: &InferenceContext<'db>, actual: Type<'db
             .any(|class| !vlie_infer_ctx::utils::supertypes_fully_resolved(ctx, class)),
     }
 }
-

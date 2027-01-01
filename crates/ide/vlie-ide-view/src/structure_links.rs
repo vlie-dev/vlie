@@ -5,9 +5,9 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxToken;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::document::SyntaxDocument;
 use crate::navigation::{self, Destination};

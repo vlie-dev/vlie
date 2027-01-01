@@ -8,10 +8,10 @@ use std::str::FromStr;
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::{JavaVersion, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{TypeRef, Visibility};
 use vlie_parser::ParseMode;
 use vlie_parser::ast::java::make::{Identifier, NameContext};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::refactor::change_signature::Refusal;
 

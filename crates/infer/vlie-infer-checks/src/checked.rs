@@ -38,14 +38,16 @@ mod argument;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{MemberItem, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{BindingId, CatchClause, Expr, ExprId, HirNode, each_child};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
+use vlie_infer_ctx::context::{
+    InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner,
+};
 use vlie_ty_subtype::SubtypeChecker;
-use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner};
 
 pub use argument::argument_exceptions;
 
@@ -196,7 +198,11 @@ fn override_equivalent_throws<'db>(
         TypeKind::TypeParam { owner, index } => {
             vlie_infer_resolve::call::type_param_member_bounds(ctx, *owner, *index)
         }
-        _ => vlie_ty_hierarchy::declared_bounds::applied_bound_parts_in_view(db, ctx.view, *receiver_ty),
+        _ => vlie_ty_hierarchy::declared_bounds::applied_bound_parts_in_view(
+            db,
+            ctx.view,
+            *receiver_ty,
+        ),
     }
     .into_iter()
     .filter_map(|t| base_tid(db, t))
@@ -469,7 +475,9 @@ fn invocation_receiver<'db>(
             receiver: Some(r), ..
         } => *r,
         Expr::Call { receiver: None, .. } => {
-            return Some(vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner));
+            return Some(vlie_infer_java_call::resolve::implicit_receiver_for_owner(
+                ctx, owner,
+            ));
         }
         Expr::New { .. } => call,
         Expr::NewAnonymous {
@@ -733,11 +741,12 @@ fn verify_type_param_bounds<'db>(
         if !seen.insert((cur_owner, cur_index)) {
             continue;
         }
-        let bounds =
-            vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(db, ctx.view, cur_owner, cur_index)
-                .unwrap_or_else(|| {
-                    vlie_infer_ctx::utils::resolve_type_param_bound_types(ctx, cur_owner, cur_index)
-                });
+        let bounds = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+            db, ctx.view, cur_owner, cur_index,
+        )
+        .unwrap_or_else(|| {
+            vlie_infer_ctx::utils::resolve_type_param_bound_types(ctx, cur_owner, cur_index)
+        });
         for bound in bounds {
             let mut stack = vec![bound];
             while let Some(cur) = stack.pop() {
@@ -910,10 +919,12 @@ fn inner_member_throws<'db>(
     }
     let creator = vlie_hir::declaring_function(ctx.db, ctx.func);
     match step.class {
-        vlie_hir::InnerClass::Anonymous(anon_index) => vlie_ty_base::provider::inference_cyclic(ctx.db, creator)
-            .anonymous_creation_throws(anon_index)
-            .flatten()
-            .map(|slice| slice.to_vec()),
+        vlie_hir::InnerClass::Anonymous(anon_index) => {
+            vlie_ty_base::provider::inference_cyclic(ctx.db, creator)
+                .anonymous_creation_throws(anon_index)
+                .flatten()
+                .map(|slice| slice.to_vec())
+        }
         vlie_hir::InnerClass::Local(local_index) => {
             let body = &vlie_hir::function_body(ctx.db, creator).body;
             let class = vlie_hir::local_class_type_id(ctx.db, body, creator, local_index)?;
@@ -1346,7 +1357,9 @@ impl<'a, 'db> Walker<'a, 'db> {
         // marks the constructor `GENERATEDCONSTR`), at the class.
         let diagnostic = if vlie_hir::is_default_constructor(self.db(), self.ctx.func) {
             // The class the constructor belongs to, a local one included.
-            let class_name = match vlie_infer_java_func::resolve::enclosing_class_type(self.ctx).kind(self.db()) {
+            let class_name = match vlie_infer_java_func::resolve::enclosing_class_type(self.ctx)
+                .kind(self.db())
+            {
                 TypeKind::Applied { base, .. } => simple_name(self.ctx, *base),
                 _ => SmolStr::default(),
             };

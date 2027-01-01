@@ -5,10 +5,10 @@
 //! read by completion through the same argument mapping and applicability
 //! that resolve the call.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rowan::TextRange;
 use vlie_def::{KotlinValueParam, LastArgument};
 use vlie_hir::{Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type};
@@ -254,4 +254,3 @@ fn fits<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .applicable_candidate()
         .is_some()
 }
-

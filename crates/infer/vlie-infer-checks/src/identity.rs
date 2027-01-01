@@ -15,12 +15,12 @@
 //! call, constructor and method reference resolutions, and the sites
 //! lowering records for them.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId, JavacSite};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 
@@ -74,13 +74,18 @@ pub fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
                     arguments(ctx, owner, index, args, &mut out);
                     explicit_type_arguments(ctx, id, owner, index, &mut out);
                 }
-                let extended =
-                    vlie_ty_hierarchy::supertypes::anonymous_class_superclass(ctx.db, *anonymous_type_id);
+                let extended = vlie_ty_hierarchy::supertypes::anonymous_class_superclass(
+                    ctx.db,
+                    *anonymous_type_id,
+                );
                 if let Some(extended) = extended {
                     // The creation names the class, and the anonymous class
                     // extends it, so javac reads a diamond's inferred type
                     // twice (`visitNewClass`, `attribClass`).
-                    if vlie_ty_hierarchy::supertypes::is_diamond_anonymous(ctx.db, *anonymous_type_id) {
+                    if vlie_ty_hierarchy::supertypes::is_diamond_anonymous(
+                        ctx.db,
+                        *anonymous_type_id,
+                    ) {
                         diamond_creation(ctx, id, extended, 2, &mut out);
                     }
                     if let Some((owner, index)) = constructor {
@@ -357,7 +362,9 @@ fn anonymous_super_call<'db>(
         if !param_requires_identity(ctx.db, ctx.file, owner, index, param) {
             continue;
         }
-        let ty = vlie_infer_ctx::context::substitute_owner_type_params(ctx.db, owner, declared, &args, None);
+        let ty = vlie_infer_ctx::context::substitute_owner_type_params(
+            ctx.db, owner, declared, &args, None,
+        );
         if ty.has_error(ctx.db) || !is_value_based_class(ctx.db, ctx.view, ty) {
             continue;
         }

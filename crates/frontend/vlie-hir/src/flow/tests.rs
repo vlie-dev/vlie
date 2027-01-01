@@ -947,8 +947,8 @@ class Host {
 #[test]
 fn unmatched_anonymous_class_sweep_is_sub_quadratic() {
     use rowan::{TextRange, TextSize};
-    use vlie_syntax_kind::SyntaxKind;
     use vlie_def::{Name, TypeRef};
+    use vlie_syntax_kind::SyntaxKind;
 
     let n: u32 = 512;
     let mut db = vlie_salsa::TestDb::new();

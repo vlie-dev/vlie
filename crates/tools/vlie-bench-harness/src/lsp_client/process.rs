@@ -126,11 +126,7 @@ fn end_tree(child: &mut Child) {
 impl Client {
     /// Start `command` and talk to it over its standard streams, writing its
     /// error output to `stderr` when one is given.
-    pub fn spawn(
-        command: Command,
-        stderr: Option<&Path>,
-        responder: Responder,
-    ) -> Result<Self> {
+    pub fn spawn(command: Command, stderr: Option<&Path>, responder: Responder) -> Result<Self> {
         let mut server = Server::start(command, Stdio::piped(), Stdio::piped(), stderr)?;
         let stdin = server.child.stdin.take().context("the server's stdin")?;
         let stdout = server.child.stdout.take().context("the server's stdout")?;

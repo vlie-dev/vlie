@@ -3,15 +3,15 @@
 
 //! Type-dependent branch coverage of Java switches and Kotlin `when`s.
 
-use vlie_ty_subtype::SubtypeChecker;
-use vlie_infer_ctx::context::InferenceContext;
 use vlie_core::{KotlinVersion, KotlincChange, TargetVersions};
 use vlie_hir::flow::WhenCoverage;
 use vlie_hir::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat,
     PatId, TypeRefSource, WhenCase,
 };
+use vlie_infer_ctx::context::InferenceContext;
 use vlie_salsa::{Db, TypeId, WellKnownType};
+use vlie_ty_subtype::SubtypeChecker;
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 /// Where a component of a subject's type comes from, from the one that every
@@ -236,9 +236,11 @@ fn subject_components<'db>(
             TypeKind::TypeParam { owner, index } => {
                 components.push((component, origin));
                 pending.extend(
-                    vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(db, view, *owner, *index)
-                        .into_iter()
-                        .map(|bound| (bound, nonnull, origin.max(Origin::Bound))),
+                    vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(
+                        db, view, *owner, *index,
+                    )
+                    .into_iter()
+                    .map(|bound| (bound, nonnull, origin.max(Origin::Bound))),
                 );
             }
             _ if !ty.has_error(db) => components.push((component, origin)),
@@ -403,7 +405,11 @@ pub fn covers<'db>(
     }
 }
 
-pub fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> WhenDomain<'db> {
+pub fn when_cases<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    ty: Type<'db>,
+) -> WhenDomain<'db> {
     if matches!(ty.kind(db), TypeKind::Primitive(PrimitiveType::Boolean))
         || base_type_id(db, ty).is_some_and(|id| id.fqn(db).is(WellKnownType::KotlinBoolean))
     {
@@ -423,7 +429,8 @@ pub fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>)
         if decl.kind(db) == vlie_def::DeclKind::Error {
             return WhenDomain::Unreadable;
         }
-        let Some(subclasses) = vlie_ty_hierarchy::subtypes::kotlin_sealed_subtypes(db, from, root) else {
+        let Some(subclasses) = vlie_ty_hierarchy::subtypes::kotlin_sealed_subtypes(db, from, root)
+        else {
             return WhenDomain::Open;
         };
         if !subclasses.complete {
@@ -600,4 +607,3 @@ fn is_subtype_id<'db>(
     };
     checker.is_subtype(mk(sub), mk(sup))
 }
-

@@ -8,7 +8,6 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 
@@ -62,17 +61,13 @@ pub fn consumer_visible_type<'db>(
     ty
 }
 
-
 /// Like [`supertypes_fully_resolved`], but a **Kotlin builtin** ancestor (`Int`,
 /// `String`, `Any`, …) counts as fully known rather than an opaque gap — its stub
 /// metadata is loaded from `.kotlin_builtins`, so its member table (and hence any
 /// `invoke` operator) is completely readable. Used by callability analysis, where
 /// the builtin value types are exactly the common non-source callees. Any other
 /// classpath (bytecode) ancestor remains an unknown gap.
-pub fn member_closure_complete<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver_t: Type<'db>,
-) -> bool {
+pub fn member_closure_complete<'db>(ctx: &InferenceContext<'db>, receiver_t: Type<'db>) -> bool {
     // The class of a function type declares `invoke` alone, and its
     // supertypes nothing beyond `Any`.
     if let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db)
@@ -112,7 +107,6 @@ pub fn member_closure_complete<'db>(
     }
     true
 }
-
 
 /// Push child [`Type`]s of `ty` onto an iterative post-order traversal stack.
 pub fn push_type_children<'db>(
@@ -164,4 +158,3 @@ pub fn push_type_children<'db>(
         _ => {}
     }
 }
-

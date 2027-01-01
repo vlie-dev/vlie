@@ -8,12 +8,12 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, Item, KotlinValueParam, MemberItem, TypeRef};
 use vlie_hir::{BindingId, Body, DefKind, Expr, FunctionLoc, MemberId, Pat, Stmt};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Type, TypeKind};
 
 use crate::access::Access;

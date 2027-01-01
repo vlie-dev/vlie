@@ -359,8 +359,8 @@ impl Prefetch {
         let pool = Scheduler::current()
             .map(|(scheduler, _)| scheduler)
             .filter(Scheduler::is_worker);
-        let interruptible =
-            vlie_runtime::cancellation::is_scoped() || tokio::runtime::Handle::try_current().is_ok();
+        let interruptible = vlie_runtime::cancellation::is_scoped()
+            || tokio::runtime::Handle::try_current().is_ok();
         loop {
             self.workers.retain_mut(|(_, worker)| !worker.finished());
             if self.workers.is_empty() {

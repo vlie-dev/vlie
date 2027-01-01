@@ -263,8 +263,16 @@ pub fn run(args: &CompareArgs) -> Result<()> {
     validate_records(&base, &change)?;
 
     let _ = writeln!(std::io::stdout(), "base:   {}", base.conditions.describe());
-    let _ = writeln!(std::io::stdout(), "change: {}", change.conditions.describe());
-    let _ = write!(std::io::stdout(), "{}", conditions_note(&base.conditions, &change.conditions));
+    let _ = writeln!(
+        std::io::stdout(),
+        "change: {}",
+        change.conditions.describe()
+    );
+    let _ = write!(
+        std::io::stdout(),
+        "{}",
+        conditions_note(&base.conditions, &change.conditions)
+    );
 
     let rows = compare(&base, &change);
     let unmatched = unmatched(&base, &change);
@@ -279,7 +287,8 @@ pub fn run(args: &CompareArgs) -> Result<()> {
         );
     }
     let _ = writeln!(std::io::stdout());
-    let _ = writeln!(std::io::stdout(), 
+    let _ = writeln!(
+        std::io::stdout(),
         "| project | figure | base | change | difference | threshold | verdict |\n\
          | --- | --- | --- | --- | --- | --- | --- |"
     );
@@ -289,7 +298,10 @@ pub fn run(args: &CompareArgs) -> Result<()> {
 
     if !unmatched.is_empty() {
         let _ = writeln!(std::io::stdout());
-        let _ = writeln!(std::io::stdout(), "Measured in one record alone, so not compared:");
+        let _ = writeln!(
+            std::io::stdout(),
+            "Measured in one record alone, so not compared:"
+        );
         let _ = writeln!(std::io::stdout());
         for figure in &unmatched {
             let _ = writeln!(std::io::stdout(), "- {figure}");
@@ -301,9 +313,15 @@ pub fn run(args: &CompareArgs) -> Result<()> {
         let _ = writeln!(std::io::stdout());
         let _ = writeln!(std::io::stdout(), "Counted work that changed:");
         let _ = writeln!(std::io::stdout());
-        let _ = writeln!(std::io::stdout(), "| project | counter | base | change |\n| --- | --- | --- | --- |");
+        let _ = writeln!(
+            std::io::stdout(),
+            "| project | counter | base | change |\n| --- | --- | --- | --- |"
+        );
         for (project, counter, before, after) in &counts {
-            let _ = writeln!(std::io::stdout(), "| {project} | {counter} | {before} | {after} |");
+            let _ = writeln!(
+                std::io::stdout(),
+                "| {project} | {counter} | {before} | {after} |"
+            );
         }
     }
 
@@ -320,17 +338,22 @@ pub fn run(args: &CompareArgs) -> Result<()> {
     }
     // REQ-7413: a regression goes into the pull request with a flamegraph of
     // the regressed run.
-    let _ = writeln!(std::io::stdout(), "Regressed: attach a flamegraph of each regressed run to the pull request:");
+    let _ = writeln!(
+        std::io::stdout(),
+        "Regressed: attach a flamegraph of each regressed run to the pull request:"
+    );
     let jobs = if change.conditions.jobs == "auto" {
         String::new()
     } else {
         format!(" --jobs {}", change.conditions.jobs)
     };
     for project in regressed {
-        let _ = writeln!(std::io::stdout(), 
+        let _ = writeln!(
+            std::io::stdout(),
             "  cargo flamegraph --profile dist -p vlied --bin vlied -o target/bench/{}-{}-{project}.svg \
              -- --oneshot check tests/.cache/check-corpus/{project}{jobs}",
-            change.conditions.revision, change.label
+            change.conditions.revision,
+            change.label
         );
     }
     Ok(())

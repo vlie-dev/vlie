@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use vlie_core::{FileId, Language};
-use vlie_diagnostics::DiagnosticKind;
 use vlie_def::ImportItem;
 use vlie_def::queries::item_tree;
+use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb};
 
 use super::super::*;

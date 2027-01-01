@@ -8,7 +8,6 @@ use vlie_types::{Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// One method of a Kotlin call through a receiver, as a member of the
 /// receiver's type, with the enclosing type the supertype clause that
 /// reaches its declaring class gives, which a result naming an enclosing
@@ -57,4 +56,3 @@ pub fn is_same_parameter<'db>(
         _ => false,
     }
 }
-

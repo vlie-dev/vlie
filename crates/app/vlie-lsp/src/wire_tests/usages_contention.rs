@@ -16,9 +16,9 @@ use vlie_core::ContentHash;
 use vlie_def::persist::StoreEntry;
 use vlie_vfs::ChangeKind;
 
+use crate::bridge::Client;
 use crate::server::ServerState;
 use crate::usages::*;
-use crate::bridge::Client;
 use crate::wire_tests::Wire;
 
 /// How long one state of the server may take to come.

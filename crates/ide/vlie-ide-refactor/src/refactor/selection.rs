@@ -6,7 +6,6 @@
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_core::{ContentHash, Language};
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_hir::DefKind;
 use vlie_parser::{
     AstNode, SyntaxNode,
@@ -14,6 +13,7 @@ use vlie_parser::{
     positioning::significant_range,
 };
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::change_signature::effects::Evaluation;
 

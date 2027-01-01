@@ -293,4 +293,3 @@ impl<St> LspService for Router<St> {
         }
     }
 }
-

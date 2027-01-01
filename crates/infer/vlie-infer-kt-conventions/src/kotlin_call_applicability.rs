@@ -7,13 +7,13 @@
 use vlie_hir::ExprId;
 use vlie_types::{Type, TypeKind};
 
-use vlie_infer_kt_plugins::callable_ref_mod as callable_ref;
 use vlie_infer_ctx::context::InferenceContext;
-use vlie_ty_subtype::SubtypeChecker;
+use vlie_infer_kt_lookup::solve::{self, Problem};
+use vlie_infer_kt_plugins::callable_ref_mod as callable_ref;
 use vlie_infer_kt_plugins::callable_ref_mod::CallableRefFit;
 use vlie_infer_resolve::overload::candidate_generics;
 use vlie_infer_solve::overload::lambda_arity_fits;
-use vlie_infer_kt_lookup::solve::{self, Problem};
+use vlie_ty_subtype::SubtypeChecker;
 
 use vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate;
 
@@ -33,12 +33,14 @@ pub trait KotlinCandidateApplicabilityOps<'db>: Sized {
     /// `open`, while non-generic (or non-parameter-mentioning) receivers are
     /// subtype-checked directly so mismatched concrete or function receivers
     /// are rejected (`KProperty<String?>` vs `KProperty<Iterable<String?>>`).
-    fn check_extension_receiver(        &mut self,
+    fn check_extension_receiver(
+        &mut self,
         ctx: &InferenceContext<'db>,
         generics: Option<&(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: &mut Vec<(Type<'db>, Type<'db>)>,
     ) -> bool;
-    fn check_open_generics(        &mut self,
+    fn check_open_generics(
+        &mut self,
         ctx: &InferenceContext<'db>,
         generics: Option<(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: Vec<(Type<'db>, Type<'db>)>,
@@ -49,7 +51,6 @@ pub trait KotlinCandidateApplicabilityOps<'db>: Sized {
 }
 
 impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
-
     /// Whether this candidate's mapped parameters accept `args` (with HIR
     /// expressions `expressions`), recording `adapted_callable_refs` when a
     /// callable-reference argument fits only through adaptation.
@@ -77,12 +78,17 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         let mut deferred_refs = Vec::new();
         let mut body_bounds = Vec::new();
         let lambda_return_resolution = !expressions.is_empty()
-            && vlie_infer_kt_call::kotlin_call_priority::has_lambda_return_resolution(ctx, &self.signature.name);
+            && vlie_infer_kt_call::kotlin_call_priority::has_lambda_return_resolution(
+                ctx,
+                &self.signature.name,
+            );
         for (index, (&param, &arg)) in params.iter().zip(args).enumerate() {
             let expr = expressions.get(index).copied();
             let arg = if lambda_return_resolution {
                 expr.and_then(|lambda| {
-                    vlie_infer_kt_plugins::integer_literal::contextual_lambda_type(ctx, lambda, param, arg)
+                    vlie_infer_kt_plugins::integer_literal::contextual_lambda_type(
+                        ctx, lambda, param, arg,
+                    )
                 })
                 .unwrap_or(arg)
             } else {
@@ -103,7 +109,8 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
                     continue;
                 }
                 if let Some(expr) = expr
-                    && let Some(kind) = crate::kotlin_call_postponed::joint_argument::<Walk>(ctx, expr, param)
+                    && let Some(kind) =
+                        crate::kotlin_call_postponed::joint_argument::<Walk>(ctx, expr, param)
                 {
                     joined.push(solve::Joined {
                         pair: open.len(),
@@ -225,7 +232,8 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
     /// `open`, while non-generic (or non-parameter-mentioning) receivers are
     /// subtype-checked directly so mismatched concrete or function receivers
     /// are rejected (`KProperty<String?>` vs `KProperty<Iterable<String?>>`).
-    fn check_extension_receiver(        &mut self,
+    fn check_extension_receiver(
+        &mut self,
         ctx: &InferenceContext<'db>,
         generics: Option<&(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: &mut Vec<(Type<'db>, Type<'db>)>,
@@ -266,7 +274,8 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         false
     }
 
-    fn check_open_generics(        &mut self,
+    fn check_open_generics(
+        &mut self,
         ctx: &InferenceContext<'db>,
         generics: Option<(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: Vec<(Type<'db>, Type<'db>)>,
@@ -358,7 +367,8 @@ fn untyped_lambda_accepts_param<'db>(
     {
         return false;
     }
-    vlie_infer_solve::func::literal_meets_function_type(ctx, expr, params.len(), param).unwrap_or(true)
+    vlie_infer_solve::func::literal_meets_function_type(ctx, expr, params.len(), param)
+        .unwrap_or(true)
 }
 
 fn substitute_callable_inputs<'db>(
@@ -430,7 +440,8 @@ fn substitute_callable_inputs<'db>(
             // For SAM or aliased callable targets, keep any type parameter
             // referenced in the callable's return type unsolved so output
             // constraints still participate in the joint solve.
-            let return_ty = vlie_infer_kt_plugins::callable_ref_mod::callable_target_return(ctx, param);
+            let return_ty =
+                vlie_infer_kt_plugins::callable_ref_mod::callable_target_return(ctx, param);
             let filtered: Vec<Type<'db>> = solved
                 .iter()
                 .enumerate()
@@ -523,7 +534,9 @@ fn check_concrete_arg<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         )
         .inconsistent;
     }
-    if let Some(leaves) = expr.and_then(|e| crate::kotlin_call_postponed::branch_results::<Walk>(ctx, e)) {
+    if let Some(leaves) =
+        expr.and_then(|e| crate::kotlin_call_postponed::branch_results::<Walk>(ctx, e))
+    {
         return leaves.into_iter().all(|(leaf, nullable_target)| {
             let target = if nullable_target {
                 param.or_null(ctx.db)
@@ -591,7 +604,9 @@ fn check_concrete_arg<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && !checker.is_subtype(actual, param)
         && let Some(target) = vlie_infer_kt_lookup::functional::function_type(param, ctx)
         && let Some((parameters, ret, suspend)) =
-            vlie_ty_subtype::subtype_checker::function_value_signature_in_view(ctx.db, ctx.view, actual, true)
+            vlie_ty_subtype::subtype_checker::function_value_signature_in_view(
+                ctx.db, ctx.view, actual, true,
+            )
     {
         let actual_fn = Type::new(
             ctx.db,

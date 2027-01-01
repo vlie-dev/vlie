@@ -7,8 +7,8 @@
 
 use smol_str::SmolStr;
 use vlie_core::{KotlinVersion, KotlincChange};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::TypeRef;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -45,8 +45,11 @@ pub fn infer_sam_constructor_call<'db>(
         None
     };
     let mut sam_class = if !type_args.is_empty() {
-        let witnesses =
-            vlie_infer_java_call::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
+        let witnesses = vlie_infer_java_call::overload::explicit_type_arg_types(
+            ctx,
+            type_args,
+            ctx.expr_position(expr_id),
+        );
         InferTy::Resolved(Type::new(
             ctx.db,
             TypeKind::Applied {
@@ -161,7 +164,8 @@ fn check_sam_constructor_flexibility<'db>(
     let InferTy::Resolved(target) = ctx.table.shallow_resolve(constructed.clone()) else {
         return false;
     };
-    let Some((_, expected_ret)) = vlie_infer_resolve::func::extract_sam_signature(target, ctx) else {
+    let Some((_, expected_ret)) = vlie_infer_resolve::func::extract_sam_signature(target, ctx)
+    else {
         return false;
     };
     if vlie_infer_solver::contains_unresolved_type(db, expected_ret)

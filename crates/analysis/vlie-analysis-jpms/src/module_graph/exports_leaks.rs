@@ -16,12 +16,12 @@ use std::sync::Arc;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, Name, TypeRef, Visibility};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::import_map::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, WellKnownAnnotation};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::module_path::{ModulePath, path_modules};
 use super::{

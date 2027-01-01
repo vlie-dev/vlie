@@ -7,7 +7,6 @@ use vlie_types::{Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
 /// call's arguments. `on` says which receiver of the call that is. `None` when the receiver has no such property that the
@@ -17,10 +16,7 @@ use vlie_infer_resolve::invoke::unwrap_callable_type;
 /// The function type as which a value of the type `value` is called on a
 /// receiver: for a reference to an extension function, the one it is besides
 /// its reflection class, and the flexible lower bound or the value itself otherwise.
-pub fn extension_function_of<'db>(
-    ctx: &InferenceContext<'db>,
-    value: Type<'db>,
-) -> Type<'db> {
+pub fn extension_function_of<'db>(ctx: &InferenceContext<'db>, value: Type<'db>) -> Type<'db> {
     let unwrapped = unwrap_callable_type(ctx.db, value);
     let TypeKind::Intersection(parts) = unwrapped.kind(ctx.db) else {
         return unwrapped;
@@ -48,7 +44,6 @@ pub fn extension_function_of<'db>(
         })
         .unwrap_or(unwrapped)
 }
-
 
 /// The parameters and result of the function type `value` as a call at
 /// `expr` with `count` arguments gives them: its receiver is the first
@@ -92,7 +87,6 @@ pub fn function_value_params<'db>(
     Some((params, *ret))
 }
 
-
 /// Whether `ty` is a function type with a receiver.
 pub fn is_receiver_function<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     matches!(
@@ -103,4 +97,3 @@ pub fn is_receiver_function<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> 
         }
     )
 }
-

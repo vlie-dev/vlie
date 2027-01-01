@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn primitive_preview_gates_follow_compiling_jdk() {
         use vlie_core::{JavaVersion, TargetVersions};
-use vlie_diagnostics::DiagnosticKind as K;
+        use vlie_diagnostics::DiagnosticKind as K;
         for source in [
             "class T { boolean f(Object o) { return o instanceof int i; } }",
             "class T { void f(boolean b) { switch (b) { default -> {} } } }",
@@ -518,8 +518,8 @@ use vlie_diagnostics::DiagnosticKind as K;
     #[test]
     fn source_path_miss_is_per_compilation_scope() {
         use std::collections::BTreeMap;
-        use vlie_diagnostics::DiagnosticKind::SourceFileWithoutClass;
         use vlie_core::Language;
+        use vlie_diagnostics::DiagnosticKind::SourceFileWithoutClass;
         use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
 
         let main = CompilationId {
@@ -861,7 +861,7 @@ use vlie_diagnostics::DiagnosticKind as K;
     #[test]
     fn a_file_outside_the_default_build_reports_no_error_that_a_feature_makes() {
         use vlie_core::TargetVersions;
-use vlie_diagnostics::DiagnosticKind::KWrappedLhsInAssignment;
+        use vlie_diagnostics::DiagnosticKind::KWrappedLhsInAssignment;
 
         for forbidden in [false, true] {
             let (mut db, file) =

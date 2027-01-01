@@ -486,8 +486,8 @@ fn ambiguous_kotlin_facade_package_names_keep_recovery_candidates() {
 /// continues to see the JVM members.
 #[test]
 fn binary_jar_kotlin_vs_java_member_lookup() {
-    let fixtures =
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let load = |jar_name: &str, class_path: &str| {
         let bytes = vlie_stubs::JarReader::from_path(&fixtures.join(jar_name))
             .unwrap()

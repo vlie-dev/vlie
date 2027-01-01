@@ -20,9 +20,7 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax::lexer::{self, Lexed};
 use vlie_syntax::parser::core::Parser;
 use vlie_syntax::parser::token_source::TokenSource;
-use vlie_syntax::parser::{
-    AstNode, Entry, JAVA_FILE_KIND, Parse, ParseMode, ParseResult, run_raw,
-};
+use vlie_syntax::parser::{AstNode, Entry, JAVA_FILE_KIND, Parse, ParseMode, ParseResult, run_raw};
 use vlie_syntax_kind::SyntaxKind;
 
 /// Parse a Java method or constructor body starting at `{`.

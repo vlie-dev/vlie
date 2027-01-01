@@ -6,9 +6,9 @@
 use rowan::NodeOrToken;
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::kotlin::{HasParams, KtParamList};
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
 use crate::{
@@ -31,10 +31,7 @@ mod when;
 // ── Entry points ──────────────────────────────────────────────────────────────
 
 /// Lower Kotlin function parameters to HIR PatId list.
-pub fn lower_params<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    func_node: &SyntaxNode,
-) -> Box<[PatId<'db>]> {
+pub fn lower_params<'db>(ctx: &mut LoweringCtx<'db>, func_node: &SyntaxNode) -> Box<[PatId<'db>]> {
     let Some(param_list) =
         child_node(func_node, SyntaxKind::KT_PARAM_LIST).and_then(KtParamList::cast)
     else {
@@ -271,10 +268,7 @@ pub(super) fn lower_kt_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
 
 /// Lower executable script statements in file scope. Declarations have their
 /// own bodies and remain available through the script's file-level resolver.
-pub fn lower_script_statements<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    root: &SyntaxNode,
-) -> ExprId<'db> {
+pub fn lower_script_statements<'db>(ctx: &mut LoweringCtx<'db>, root: &SyntaxNode) -> ExprId<'db> {
     let mut stmts = Vec::new();
     let mut opened = 0usize;
     for child in root.children() {

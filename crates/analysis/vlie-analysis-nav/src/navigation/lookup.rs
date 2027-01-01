@@ -4,11 +4,11 @@
 //! Shared semantic lookup for source references.
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{DefKind, ExprId, FunctionLoc};
 use vlie_parser::ast::java::CallExpr;
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::declarations::{body_class_member_declared_here, header_parameter_declared_here};
 use super::qualified::in_header;

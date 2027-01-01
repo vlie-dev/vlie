@@ -8,7 +8,6 @@
 //! A use whose requirement isn't known here refuses the change.
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_def::{ClassViewKey, TypeRef};
 use vlie_hir::{DefKind, MemberId};
 use vlie_infer::SubtypeChecker;
@@ -16,6 +15,7 @@ use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
 use vlie_resolve::constant::body_constants;
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use super::after::inside;

@@ -211,7 +211,7 @@ fn classified_record_types_reach_synthesized_members() {
 #[test]
 fn reextracted_local_declarations_use_the_same_annotation_scope() {
     use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
+    use vlie_syntax_kind::SyntaxKind;
 
     let mut db = TestDb::new();
     db.add_java("package javax.annotation; public @interface CheckForNull {}");

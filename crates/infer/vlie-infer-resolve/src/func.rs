@@ -29,7 +29,6 @@ pub struct Callback<'db> {
     pub has_inputs: bool,
 }
 
-
 impl<'db> Callback<'db> {
     pub fn input_types(self, ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
         match self.param.kind(ctx.db) {
@@ -43,7 +42,6 @@ impl<'db> Callback<'db> {
     }
 }
 
-
 /// Callbackinputalias.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CallbackInputAlias<'db> {
@@ -53,7 +51,6 @@ pub struct CallbackInputAlias<'db> {
     pub representative: Type<'db>,
 }
 
-
 /// The selected callback's original input variable and the proper type
 /// available for its member lookup before the enclosing variable is fixed.
 pub struct CallbackInputView<'db> {
@@ -61,7 +58,6 @@ pub struct CallbackInputView<'db> {
     pub target: Expected<'db>,
     pub representatives: Vec<(InferVarId, Type<'db>)>,
 }
-
 
 /// Precomputed override metadata for one method-reference candidate.
 pub struct CandidateOverrideInfo<'db> {
@@ -73,9 +69,7 @@ pub struct CandidateOverrideInfo<'db> {
     pub erasures: Option<Box<[String]>>,
 }
 
-
 pub use vlie_infer_ctx::state::ExactMethodRef;
-
 
 /// The codes a lambda body that misses its target's result is reported under.
 pub const LAMBDA_BODY_KINDS: [vlie_diagnostics::DiagnosticKind; 5] = [
@@ -85,7 +79,6 @@ pub const LAMBDA_BODY_KINDS: [vlie_diagnostics::DiagnosticKind; 5] = [
     vlie_diagnostics::DiagnosticKind::LambdaMissingReturnValue,
     vlie_diagnostics::DiagnosticKind::LambdaConditionalBodyForVoid,
 ];
-
 
 /// What a method reference's qualifier names, as far as its applicability
 /// is concerned.
@@ -101,7 +94,6 @@ pub enum MethodRefOwner<'db> {
     },
 }
 
-
 /// How a scope level answers a call, by the priority of its declarations.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Priority {
@@ -111,7 +103,6 @@ pub enum Priority {
     /// asked before.
     Low,
 }
-
 
 /// The method or constructor a method reference names, as
 /// [`member_signature`] reads it.
@@ -124,14 +115,12 @@ pub struct RefMember<'db> {
     pub member_index: Option<u32>,
 }
 
-
 /// All methods visible through a qualifier, before applying a target type.
 pub struct ReferenceMembers<'db> {
     pub tid: TypeId<'db>,
     pub qualifier: Type<'db>,
     pub candidates: Vec<ResolvedName<'db>>,
 }
-
 
 /// The one type every result expression of a lambda body has, compared
 /// with nullability stripped throughout, or `None` when two differ.
@@ -158,7 +147,6 @@ pub fn agreed_return_type<'db>(
     agreed.map(|(t, _)| InferTy::Resolved(t))
 }
 
-
 /// Align expected to args.
 pub fn align_expected_to_args<'db, T: Clone>(
     ctx: &InferenceContext<'db>,
@@ -179,7 +167,6 @@ pub fn align_expected_to_args<'db, T: Clone>(
     aligned.push(per_param[per_param.len() - 1].clone());
     aligned
 }
-
 
 /// A context anonymous function is a function value. Its written context
 /// parameters precede its ordinary parameters in the structural function
@@ -206,13 +193,11 @@ pub fn anonymous_context_params<'a, 'db>(
     }
 }
 
-
 /// Whether a method of `declared` parameters, the last a variable-arity one
 /// when `variable_arity`, can take `actuals` arguments (JLS 15.12.2.1).
 pub fn arity_admits(declared: usize, variable_arity: bool, actuals: usize) -> bool {
     actuals == declared || (variable_arity && actuals >= declared.saturating_sub(1))
 }
-
 
 /// Index directed bare-variable lower/equal dependencies (and reverse upper
 /// bounds) once per partial instantiation so reachability queries run in
@@ -240,7 +225,6 @@ pub fn build_shallow_input_adjacency<'db>(
     adj
 }
 
-
 /// The result a method reference reads off a bytecode member: its return
 /// type, resolved by `resolve`. A class file's method always states one,
 /// `void` included, so a member with none has an unknown result, `Error`,
@@ -252,7 +236,6 @@ pub fn bytecode_member_result<'db>(
 ) -> Type<'db> {
     return_type.map_or_else(|| Type::new_error(db), resolve)
 }
-
 
 /// The receiver, value parameters and suspension kind a callback obtains
 /// from its target. The result is deliberately excluded from eager input
@@ -289,11 +272,14 @@ pub fn callback_input_shape<'db>(
     }
 }
 
-
 /// Whether the Kotlin lambda literal `lambda` gives `Unit` whatever its last
 /// statement is, because the function type expected of it has the result
 /// `ret`, which is `Unit`. An anonymous function has the result it declares.
-pub fn coerces_to_unit<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, ret: Type<'db>) -> bool {
+pub fn coerces_to_unit<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    ret: Type<'db>,
+) -> bool {
     !vlie_infer_ctx::utils::is_java(ctx)
         && !ctx.bwsm.is_function_expression(lambda)
         && (vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, ret)
@@ -304,7 +290,6 @@ pub fn coerces_to_unit<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, re
                     id, flavour: vlie_types::InferVarFlavour::BuilderReceiver,
                 } if ctx.pcla.has_unit_upper_bound(ctx.db, *id))))
 }
-
 
 /// Collect the normal value-producing tail expressions of `expr` within a
 /// single callable body, descending through control-flow wrappers (`Block`,
@@ -365,7 +350,6 @@ pub fn collect_normal_exit_exprs<'db>(
     }
 }
 
-
 /// Every `return`'s *value* expression reachable from `root` without
 /// crossing into a nested lambda's own body — see
 /// [`lambda_block_return_value_type`]'s doc comment for why this walk exists,
@@ -401,7 +385,6 @@ pub fn collect_reachable_return_values<'db>(
     }
 }
 
-
 /// What a constructor reference `C::new` to the class `tid` creates: a
 /// generic class's type arguments are inferred as a diamond's are (JLS
 /// 15.13.1), never left raw, so the ones not inferred here are unknown.
@@ -420,7 +403,6 @@ pub fn constructor_ref_result<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>
         Nullability::NotNull,
     )
 }
-
 
 /// `declared` re-aligned to one entry per *argument*, expanding a trailing
 /// vararg parameter into its own element type once per argument that lands in
@@ -478,7 +460,6 @@ pub fn expand_vararg_params<'db>(
         .collect()
 }
 
-
 /// Extract function type.
 pub fn extract_function_type<'db>(
     ty: &InferTy<'db>,
@@ -498,7 +479,6 @@ pub fn extract_function_type<'db>(
     }
 }
 
-
 /// [`vlie_infer_kt_lookup::functional::function_type`]'s parameter and return types.
 pub fn extract_sam_signature<'db>(
     ty: Type<'db>,
@@ -506,7 +486,6 @@ pub fn extract_sam_signature<'db>(
 ) -> Option<(Vec<Type<'db>>, Type<'db>)> {
     vlie_infer_ctx::provider::sam_function_shape(ty, ctx).map(|(_, params, ret, _)| (params, ret))
 }
-
 
 /// The parameter types a method reference's method is invoked with for the
 /// function type's parameters `actuals`: `declared` itself at its own arity,
@@ -547,7 +526,6 @@ pub fn invoked_params<'db>(
     (expanded.len() == actuals).then_some(expanded)
 }
 
-
 /// Whether a Kotlin `fun` expression or local `fun` is written with a block
 /// body (`fun f() { ... }`) rather than an expression body (`fun f() = e`).
 /// The source node decides, because an expression body such as
@@ -563,7 +541,6 @@ pub fn is_block_body<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> b
         .is_some_and(|ptr| ptr.kind() == vlie_syntax_kind::SyntaxKind::KT_BLOCK)
 }
 
-
 /// Whether `ty` is, to a Kotlin lambda, a `FunctionN`, the class a function
 /// type stands for. Against it a lambda stays a function, which `add { 1 }`
 /// in a subclass of `ArrayList<() -> Int>` passes.
@@ -572,7 +549,6 @@ pub fn is_function_n<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
         && matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
             if vlie_ty_base::function_class::is_kotlin_function_class(ctx.db, *base))
 }
-
 
 /// Is own type param.
 pub fn is_own_type_param<'db>(
@@ -585,7 +561,6 @@ pub fn is_own_type_param<'db>(
         TypeKind::TypeParam { owner: ty_owner, .. } if Some(*ty_owner) == owner
     )
 }
-
 
 /// The type a Kotlin lambda's numeric literal result `literal` has against
 /// the function type's expected result `expected`: that type when the
@@ -620,7 +595,6 @@ pub fn kotlin_literal_result<'db>(
     }
 }
 
-
 /// Whether control reaches the end of the lambda block `body` by javac's
 /// liveness, which reads on past an unreachable statement. A block that holds
 /// a node recovery left missing may have lost its `return`, so it never does.
@@ -648,13 +622,11 @@ pub fn lambda_block_ends_alive<'db>(ctx: &InferenceContext<'db>, body: ExprId<'d
     )
 }
 
-
 /// Whether the body of the Java lambda `lambda` is written as a
 /// conditional or a `switch` expression.
 pub fn lambda_body_is_conditional<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
     ctx.java_sites().has_conditional_lambda_body(&lambda)
 }
-
 
 /// Whether the Java lambda `lambda`, with any parentheses around it, is an
 /// argument of an invocation.
@@ -662,14 +634,10 @@ pub fn lambda_is_argument<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>)
     ctx.java_sites().is_argument_lambda(&lambda)
 }
 
-
 /// Whether the lambda `lambda` declares no parameter types, or declares
 /// them with `var` (JLS 15.27.1): an implicitly typed lambda, whose
 /// parameters take their types from the target.
-pub fn lambda_is_implicitly_typed<'db>(
-    ctx: &InferenceContext<'db>,
-    lambda: ExprId<'db>,
-) -> bool {
+pub fn lambda_is_implicitly_typed<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
     let Expr::Lambda { param_types, .. } = &ctx.bwsm.body.exprs[lambda] else {
         return false;
     };
@@ -677,7 +645,6 @@ pub fn lambda_is_implicitly_typed<'db>(
         .iter()
         .all(|t| t.as_ref().is_none_or(TypeRef::is_var))
 }
-
 
 /// The `label@` a function literal is written under.
 pub fn lambda_label<'db>(
@@ -689,7 +656,6 @@ pub fn lambda_label<'db>(
         _ => None,
     }
 }
-
 
 /// Whether `first`, a function type's first parameter, may be a subtype of
 /// the class `class` whatever the variables it names still open resolve to,
@@ -708,24 +674,32 @@ pub fn may_be_subclass_of<'db>(
     first: Type<'db>,
     class: TypeId<'db>,
 ) -> bool {
-    let class =
-        || vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, class, Nullability::Unknown);
+    let class = || {
+        vlie_ty_hierarchy::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            class,
+            Nullability::Unknown,
+        )
+    };
     match first.kind(ctx.db) {
         TypeKind::Primitive(_) => false,
         TypeKind::Applied { base, .. } if base.origin(ctx.db) == DeclOrigin::Error => true,
         TypeKind::Array(_) if first.has_error(ctx.db) => true,
         TypeKind::Applied { base, .. } => {
-            let first_erased =
-                vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, *base, Nullability::Unknown);
-            vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view)
-                .is_subtype(first_erased, class())
+            let first_erased = vlie_ty_hierarchy::supertypes::erased_class_type(
+                ctx.db,
+                ctx.view,
+                *base,
+                Nullability::Unknown,
+            );
+            vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(first_erased, class())
         }
         TypeKind::Array(_) => vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view)
             .is_subtype(first.with_nullability_stripped(ctx.db), class()),
         _ => true,
     }
 }
-
 
 /// The indices of `tid`'s own members named `method_name` (constructors for
 /// `new`).
@@ -815,7 +789,6 @@ pub fn member_indices<'db>(
     .collect()
 }
 
-
 /// Whether the member at `member_index` of `owner` is a static method.
 pub fn member_is_static_ref<'db>(
     ctx: &InferenceContext<'db>,
@@ -825,7 +798,6 @@ pub fn member_is_static_ref<'db>(
     ctx.method_modifiers(owner, member_index)
         .is_some_and(|m| m.contains(vlie_def::Modifiers::STATIC))
 }
-
 
 /// The type an instance method of a reference is a member of: `member_of`
 /// when the caller knows it, and for an unbound reference otherwise the SAM's
@@ -845,7 +817,6 @@ pub fn member_receiver<'db>(
             .flatten()
     })
 }
-
 
 /// `tid` itself, followed by its transitive supertypes (as bare owner
 /// `TypeId`s, dropping their own type arguments) — the search order a
@@ -875,7 +846,8 @@ pub fn owner_chain<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<Ty
     // and through an interface, is one owner, so each of its methods is one
     // member of `tid` and a reference to it stays exact (JLS 15.13.1).
     for super_ty in
-        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_ty).iter()
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_ty)
+            .iter()
     {
         if let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db)
             && seen.insert(*base)
@@ -885,7 +857,6 @@ pub fn owner_chain<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<Ty
     }
     chain
 }
-
 
 /// The type of the parameter `param` of a function literal with `signature`,
 /// written as `written`: a `vararg` parameter is the array of its arguments.
@@ -901,7 +872,6 @@ pub fn parameter_type<'db>(
         written
     }
 }
-
 
 /// The parameter types a method reference to a method with `declared`
 /// parameters takes, given the function type's `actuals`. A generic method's
@@ -924,7 +894,6 @@ pub fn referenced_params<'db>(
     }
 }
 
-
 /// The index of the active function literal frame the `return` expression
 /// `ret_expr` returns from, `None` when that is the function under inference.
 pub fn return_frame<'db>(ctx: &InferenceContext<'db>, ret_expr: ExprId<'db>) -> Option<usize> {
@@ -933,7 +902,6 @@ pub fn return_frame<'db>(ctx: &InferenceContext<'db>, ret_expr: ExprId<'db>) -> 
         ctx.lambda_return_frames.iter().map(|frame| &frame.scope),
     )
 }
-
 
 /// Follow only bare-variable dependencies from the input's lower and equal
 /// bounds. The reverse orientation of an upper bound carries the same edge.
@@ -956,17 +924,12 @@ pub fn shallow_input_dependencies(
     dependencies
 }
 
-
 /// Whether `expr` is a lambda that writes no parameter type, so its receiver
 /// and parameters come from the function type it is passed to.
-pub fn takes_inputs_from_target<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-) -> bool {
+pub fn takes_inputs_from_target<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
     matches!(&ctx.bwsm.body.exprs[expr], Expr::Lambda { param_types, .. }
         if param_types.iter().flatten().all(|written| written.is_var()))
 }
-
 
 /// A proper target supplies a bottom-bodied lambda's result, and a revised
 /// function-shaped result of a postponed callback supplies the descriptor of
@@ -985,9 +948,9 @@ pub fn uses_contextual_function_result<'db>(
                 && matches!(target.kind(ctx.db), TypeKind::Function { .. })
                 && matches!(actual.kind(ctx.db), TypeKind::Function { .. })
                 && !actual.has_error(ctx.db)
-                && vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view).is_assignable(actual, target))
+                && vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view)
+                    .is_assignable(actual, target))
 }
-
 
 /// Whether the argument `arg` in a variable-arity method's last position,
 /// with as many arguments as parameters, meets the element type (JLS
@@ -1022,4 +985,3 @@ pub fn vararg_slot_takes_element<'db>(
         _ => None,
     }
 }
-

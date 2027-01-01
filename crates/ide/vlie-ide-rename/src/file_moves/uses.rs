@@ -6,10 +6,10 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::package_of;
 use crate::references::{Reference, ReferenceKind};

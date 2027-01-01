@@ -8,7 +8,6 @@ use vlie_types::InferTy;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
@@ -55,4 +54,3 @@ pub fn deferred_lambda_meets_no_interface<'db>(
         ));
     true
 }
-

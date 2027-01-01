@@ -16,11 +16,11 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{OverrideVisibilityIndex, TypeRef, Visibility};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_jpms::semantic::common::{declared_class, is_interface, is_kotlin_local};
 use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

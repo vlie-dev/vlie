@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
-pub(super) use vlie_syntax::parser::core::Parser;
 pub(super) use vlie_diagnostics::DiagnosticKind;
+pub(super) use vlie_syntax::parser::core::Parser;
 pub(super) use vlie_syntax_kind::SyntaxKind;
 
 #[path = "statements/00_block_and_dispatch.rs"]

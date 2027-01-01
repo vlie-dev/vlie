@@ -36,10 +36,7 @@ pub fn binary_numeric_promotion(a: PrimitiveType, b: PrimitiveType) -> Primitive
 
 /// The common widened numeric primitive for a conditional expression's branches
 /// (JLS §5.1.2, Table 15.25-B), or `None` when either operand is `boolean`.
-pub fn common_primitive_widening(
-    a: PrimitiveType,
-    b: PrimitiveType,
-) -> Option<PrimitiveType> {
+pub fn common_primitive_widening(a: PrimitiveType, b: PrimitiveType) -> Option<PrimitiveType> {
     use PrimitiveType::*;
     match (a, b) {
         (Byte, Byte) => Some(Byte),
@@ -120,8 +117,6 @@ pub fn is_boxed_class<'db>(
     };
     class_name.as_str() == expected
 }
-
-
 
 #[cfg(test)]
 mod tests {

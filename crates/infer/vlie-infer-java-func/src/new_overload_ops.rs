@@ -3,19 +3,20 @@
 
 //! Slice of `new_overload_ops` in `vlie-infer-java-func`.
 
+use crate::receivers::class_with_members_of;
 use vlie_def::MemberDeclKind;
 use vlie_hir::MemberId;
-use vlie_salsa::TypeId;
-use vlie_types::{Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::NewOverload;
-use crate::receivers::class_with_members_of;
+use vlie_salsa::TypeId;
+use vlie_types::{Type, TypeKind};
 
 /// Operations on [`vlie_infer_ctx::state::ReferencedAfter`].
 pub trait ReferencedAfterOps<'a, 'db>: Sized {
     /// What the change makes of a reference that writes `name` for one of
     /// `candidates` in `class`; `None` where it leaves them.
-    fn of(        ctx: &'a InferenceContext<'db>,
+    fn of(
+        ctx: &'a InferenceContext<'db>,
         name: &str,
         class: Type<'db>,
         candidates: &[MemberId<'db>],
@@ -23,10 +24,10 @@ pub trait ReferencedAfterOps<'a, 'db>: Sized {
 }
 
 impl<'a, 'db> ReferencedAfterOps<'a, 'db> for vlie_infer_ctx::state::ReferencedAfter<'a, 'db> {
-
     /// What the change makes of a reference that writes `name` for one of
     /// `candidates` in `class`; `None` where it leaves them.
-    fn of(        ctx: &'a InferenceContext<'db>,
+    fn of(
+        ctx: &'a InferenceContext<'db>,
         name: &str,
         class: Type<'db>,
         candidates: &[MemberId<'db>],
@@ -54,7 +55,6 @@ impl<'a, 'db> ReferencedAfterOps<'a, 'db> for vlie_infer_ctx::state::ReferencedA
     }
 }
 
-
 /// Is constructor.
 pub fn is_constructor<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
     ctx.type_decl(member.owner)
@@ -62,17 +62,18 @@ pub fn is_constructor<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -
         .is_some_and(|member| matches!(member.kind, MemberDeclKind::Constructor { .. }))
 }
 
-
 /// Whether a value of type `ty` has `overload` for a member.
-pub fn reaches<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, overload: &NewOverload<'db>) -> bool {
+pub fn reaches<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    overload: &NewOverload<'db>,
+) -> bool {
     let class = overload.member.owner;
     class_with_members_of(ctx, ty, class).is_some()
         && (overload.inherited || names_class(ctx, ty, class))
 }
 
-
 /// Names class.
 pub fn names_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, class: TypeId<'db>) -> bool {
     matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class)
 }
-

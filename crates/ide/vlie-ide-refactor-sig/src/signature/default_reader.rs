@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::JavaFeature;
-use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_def::{MemberDecl, MemberDeclKind, Modifiers};
 use vlie_hir::{DefKind, DetachedBody, Expr, ExprId, InferenceResult, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_types::{PrimitiveType, Type, TypeKind};
 
 use super::clash::class_constructors;

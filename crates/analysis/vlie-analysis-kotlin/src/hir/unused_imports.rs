@@ -17,7 +17,6 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body};
 use vlie_infer::inference;
 use vlie_parser::positioning::significant_range;
@@ -26,6 +25,7 @@ use vlie_resolve::{
     ConventionName, ImportTarget, is_component_name, operator_functions, operator_tokens,
 };
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_java_hir::HirFileCheck;
 use vlie_analysis_jpms::semantic::SemanticContext;

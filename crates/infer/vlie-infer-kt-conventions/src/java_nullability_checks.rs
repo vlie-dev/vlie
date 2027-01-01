@@ -4,21 +4,21 @@
 //! Warning-mode diagnostic emitters (`K12013`–`K12017`) and read-only
 //! collection mutability helpers for Kotlin callers of Java declarations.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind, WarningEnhancementOrigin};
 
 use vlie_infer_ctx::context::InferenceContext;
-use vlie_ty_subtype::SubtypeChecker;
 use vlie_infer_ctx::state::Candidate;
+use vlie_ty_subtype::SubtypeChecker;
 
-use vlie_ty_overrides::java_nullability::fqn_dotted;
 use crate::java_nullability_sam::collect_lambda_returned_exprs;
+use vlie_ty_overrides::java_nullability::fqn_dotted;
 
 /// Resolved call, property, or operator target for post-selection receiver
 /// warning checks (`K12014`–`K12016`).
@@ -169,8 +169,9 @@ pub fn check_enhanced_dispatch_receiver<'db>(
             let printer = ctx.type_printer();
             let enhanced_str = printer.display_type(enhanced);
             if top_is_explicit {
-                let non_null =
-                    printer.display_type(vlie_ty_hierarchy::kotlin_nullability::non_null(db, ctx.view, enhanced));
+                let non_null = printer.display_type(
+                    vlie_ty_hierarchy::kotlin_nullability::non_null(db, ctx.view, enhanced),
+                );
                 ctx.in_progress.diagnostics.push(Diagnostic::with_args(
                     kind,
                     range,
@@ -201,8 +202,12 @@ pub fn check_enhanced_dispatch_receiver<'db>(
         && actual_base != enhanced_base
         && is_read_only_collection_of_mutable(db, *enhanced_base, *actual_base)
     {
-        let target_ext =
-            vlie_infer_kt_lookup::receivers::Reached::on_value(ctx, access_expr, target.resolved, enhanced);
+        let target_ext = vlie_infer_kt_lookup::receivers::Reached::on_value(
+            ctx,
+            access_expr,
+            target.resolved,
+            enhanced,
+        );
         if let Some(ext) = Candidate::extension_function(ctx, &target_ext, target_ext.site(ctx)) {
             if let Some(&ext_recv) = ext.params.first()
                 && let TypeKind::Applied { base: ext_base, .. } = ext_recv.kind(db)
@@ -312,7 +317,9 @@ pub fn check_enhanced_builtin_operator_receiver<'db>(
     let printer = ctx.type_printer();
     let enhanced_str = printer.display_type(enhanced);
     if top_is_explicit {
-        let non_null = printer.display_type(vlie_ty_hierarchy::kotlin_nullability::non_null(db, ctx.view, enhanced));
+        let non_null = printer.display_type(vlie_ty_hierarchy::kotlin_nullability::non_null(
+            db, ctx.view, enhanced,
+        ));
         ctx.in_progress.diagnostics.push(Diagnostic::with_args(
             kind,
             range,
@@ -366,7 +373,8 @@ pub fn check_call_arguments_for_warning_mismatch<'db>(
         if matches!(ctx.bwsm.body.exprs[arg_expr], Expr::Lambda { .. }) {
             let expected_ret = match expected.kind(ctx.db) {
                 TypeKind::Function { ret, .. } => Some(*ret),
-                _ => vlie_infer_resolve::func::extract_sam_signature(expected, ctx).map(|(_, ret)| ret),
+                _ => vlie_infer_resolve::func::extract_sam_signature(expected, ctx)
+                    .map(|(_, ret)| ret),
             };
             if let Some(ret) = expected_ret {
                 let replace = ctx
@@ -437,7 +445,12 @@ fn selected_target_accepts_nullable_receiver<'db>(
     target: &SelectedReceiverTarget<'_, 'db>,
 ) -> bool {
     let db = ctx.db;
-    let target = vlie_infer_kt_lookup::receivers::Reached::on_value(ctx, access_expr, target.resolved, enhanced);
+    let target = vlie_infer_kt_lookup::receivers::Reached::on_value(
+        ctx,
+        access_expr,
+        target.resolved,
+        enhanced,
+    );
     let Some(ext) = Candidate::extension_function(ctx, &target, target.site(ctx)) else {
         return false;
     };
@@ -475,7 +488,9 @@ fn selected_target_available_on_read_only<'db>(
     // with the same name AND compatible arity (or a shown read-only Java member).
     if !matches!(ro_base.origin(db), DeclOrigin::Error) {
         let mut classes = vec![ro_base];
-        for sup in vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, enhanced).iter() {
+        for sup in
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, enhanced).iter()
+        {
             if let TypeKind::Applied { base, .. } = sup.kind(db) {
                 classes.push(*base);
             }
@@ -623,4 +638,3 @@ fn mutable_collection_display_name<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> &'
         _ => "kotlin/collections/MutableCollection",
     }
 }
-

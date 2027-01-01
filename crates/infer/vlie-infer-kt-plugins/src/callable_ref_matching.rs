@@ -307,7 +307,8 @@ fn match_aligned<'db>(
     {
         let mut checker = target_checker(ctx);
         if !checker.is_assignable(ret, exp_ret) {
-            if vlie_ty_base::kotlin_view::is_unit(db, ctx.view, exp_ret) && !expected.kind.is_reflection()
+            if vlie_ty_base::kotlin_view::is_unit(db, ctx.view, exp_ret)
+                && !expected.kind.is_reflection()
             {
                 ret = exp_ret;
                 adapted = true;
@@ -395,13 +396,15 @@ fn reflected_class_for<'db>(
     suspend: bool,
 ) -> Option<Type<'db>> {
     match candidate.kind {
-        CallableKind::Property { mutable } => vlie_ty_base::function_class::reflected_property_class(
-            ctx.db,
-            ctx.view,
-            candidate.receiver_param,
-            ret,
-            mutable,
-        ),
+        CallableKind::Property { mutable } => {
+            vlie_ty_base::function_class::reflected_property_class(
+                ctx.db,
+                ctx.view,
+                candidate.receiver_param,
+                ret,
+                mutable,
+            )
+        }
         CallableKind::Function | CallableKind::Constructor => {
             let fn_ty = Type::new(
                 ctx.db,
@@ -522,7 +525,8 @@ fn vararg_elem_and_array<'db>(
         let array = vlie_ty_base::kotlin_view::vararg_parameter(ctx.db, ctx.view, formal);
         (formal, array)
     } else {
-        let elem = vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, formal).unwrap_or(formal);
+        let elem =
+            vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, formal).unwrap_or(formal);
         let array = vlie_ty_base::kotlin_view::vararg_parameter(ctx.db, ctx.view, elem);
         (elem, array)
     }
@@ -714,4 +718,3 @@ fn standalone_type<'db>(
 pub fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     !vlie_infer_java_func::func::type_is_unsolved(ctx, ty)
 }
-

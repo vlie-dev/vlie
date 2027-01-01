@@ -51,8 +51,14 @@ pub(super) fn quick_fix_choices<'a>(
     let (db, file) = ctx.file();
     if diagnostic.kind == DiagnosticKind::KUnresolvedReference && file.language(db).is_kotlin() {
         let root = ctx.root();
-        let candidates =
-            import_candidates(db, file, Some(root), diagnostic.kind, diagnostic.range, name);
+        let candidates = import_candidates(
+            db,
+            file,
+            Some(root),
+            diagnostic.kind,
+            diagnostic.range,
+            name,
+        );
         if candidates.is_empty() {
             return Cow::Owned(Vec::new());
         }

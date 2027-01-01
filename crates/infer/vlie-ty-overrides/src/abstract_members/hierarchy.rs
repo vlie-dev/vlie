@@ -372,8 +372,9 @@ fn declared_methods<'db>(
     class: TypeId<'db>,
     t: TypeId<'db>,
 ) -> Option<(Shape, Vec<InheritedMethod<'db>>)> {
-    let erasures =
-        |index| vlie_ty_members::member_parameters::erased_parameter_names(db, view, class, t, index);
+    let erasures = |index| {
+        vlie_ty_members::member_parameters::erased_parameter_names(db, view, class, t, index)
+    };
     let from_members = |kind: ClassKind, modifiers: Modifiers, members: &[vlie_def::MemberItem]| {
         let shape = class_shape(kind, modifiers);
         let methods = members

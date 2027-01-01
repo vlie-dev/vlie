@@ -9,9 +9,9 @@ use vlie_hir::{ExprId, HirNode, each_child};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::kotlin_call_selection::KotlinSelection;
-use vlie_infer_kt_call::kotlin_call_mapping::{CandidateMapping, candidate_is_java};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::Candidate;
+use vlie_infer_kt_call::kotlin_call_mapping::{CandidateMapping, candidate_is_java};
 use vlie_infer_resolve::overload::arg_type;
 
 /// What a Kotlin call selects among its candidates.
@@ -62,7 +62,8 @@ pub fn kotlin_choice<'a, 'db>(
     };
     if selection.applicable_signature_has_error(ctx)
         || receiver.is_some_and(|ty| {
-            ty.has_error(ctx.db) || vlie_infer_solve::receiver_bounds::has_incomplete_members(ctx, ty)
+            ty.has_error(ctx.db)
+                || vlie_infer_solve::receiver_bounds::has_incomplete_members(ctx, ty)
         })
         || arg_tys.iter().any(|ty| {
             let ty = arg_type(ctx, ty);
@@ -142,7 +143,8 @@ pub fn diagnose_kt_call_application<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
 ) -> bool {
-    let reported = report_kt_call_application::<Walk>(ctx, expr_id, method_name, selection, args, arg_tys);
+    let reported =
+        report_kt_call_application::<Walk>(ctx, expr_id, method_name, selection, args, arg_tys);
     if reported {
         ctx.in_progress.reported_calls.insert(expr_id);
     }
@@ -788,7 +790,9 @@ pub fn kt_arguments_are_judged<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // fallback) that is not a sound basis for applicability either. Skip to
     // avoid a redundant cascade on top of whatever diagnosed the failure —
     // possibly in a later pipeline stage this pass can't see directly.
-    !args.iter().any(|a| arg_subtree_has_error_expr::<Walk>(ctx, *a))
+    !args
+        .iter()
+        .any(|a| arg_subtree_has_error_expr::<Walk>(ctx, *a))
 }
 
 /// Whether `ty` is a function type or contains one within its structure.
@@ -833,7 +837,10 @@ fn mentions_function_type_bounded<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 /// initializer of an inferred immutable local read there, whose recovery type
 /// can reach the argument. It visits the argument and each such initializer
 /// once, never the body around them.
-fn arg_subtree_has_error_expr<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
+fn arg_subtree_has_error_expr<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    arg: ExprId<'db>,
+) -> bool {
     let body = &ctx.bwsm.body;
     let mut roots = vec![arg];
     let mut visited = rustc_hash::FxHashSet::default();

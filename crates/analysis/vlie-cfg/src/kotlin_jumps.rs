@@ -5,16 +5,16 @@
 //! lambda, and a `return` its lambda doesn't allow.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::queries::item_tree;
 use vlie_def::{InlineParamKind, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
     BindingId, BodyOwner, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId,
     FunctionLoc, HirNode, InferenceResult, InnerMember, LabelId, Pat, StmtId, each_child,
 };
 use vlie_infer::InlineCallee;
 use vlie_salsa::{Db, resolve_target_versions};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::flow::unannotated;
 

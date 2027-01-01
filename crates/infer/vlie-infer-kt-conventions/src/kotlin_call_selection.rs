@@ -3,9 +3,9 @@
 
 //! Applicability and specificity for a single level of Kotlin's overload tower.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use crate::kotlin_call_applicability::KotlinCandidateApplicabilityOps as _;
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Type};
 
@@ -14,11 +14,11 @@ use vlie_infer_ctx::state::Candidate;
 use vlie_infer_kt_call::overload::callback_shapes_fit;
 use vlie_infer_resolve::overload::arg_type;
 
-use vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate;
-use vlie_infer_kt_call::kotlin_call_mapping::CandidateMapping;
 use vlie_infer_kt_call::kotlin_call::ConvertedParameters;
+use vlie_infer_kt_call::kotlin_call_mapping::CandidateMapping;
 use vlie_infer_kt_call::kotlin_call_priority::has_low_priority;
 use vlie_infer_kt_dispatch::kotlin_call::with_explicit_type_args;
+use vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate;
 
 /// Selection and recovery within a single Kotlin scope level. A caller asks
 /// the next level only when this one has no applicable candidate.
@@ -465,4 +465,3 @@ fn duplicate_library_projection<'db>(
         _ => false,
     }
 }
-

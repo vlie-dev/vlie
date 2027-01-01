@@ -23,8 +23,8 @@ use std::sync::Arc;
 use rowan::{GreenNode, TextRange};
 
 pub use vlie_core::Language;
-use vlie_runtime::depth::MAX_NATIVE_DEPTH;
 use vlie_diagnostics::Diagnostic;
+use vlie_runtime::depth::MAX_NATIVE_DEPTH;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::lexer;
@@ -435,4 +435,3 @@ pub fn incremental_reparse_with(
     errors.sort_by_key(|e| (e.range.start(), e.range.end()));
     Some((new_green, errors))
 }
-

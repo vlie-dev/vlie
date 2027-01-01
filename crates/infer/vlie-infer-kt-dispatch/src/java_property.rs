@@ -3,11 +3,10 @@
 
 //! Slice of `java_property` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use vlie_hir::ExprId;
+use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 
 use vlie_infer_ctx::context::InferenceContext;
-
 
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
@@ -23,4 +22,3 @@ pub fn call_value<'db>(
     property.use_getter(ctx, expr);
     ctx.java_property_calls.insert(expr);
 }
-

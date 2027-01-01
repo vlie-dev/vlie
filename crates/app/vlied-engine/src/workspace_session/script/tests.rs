@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
-use vlie_runtime::scheduler::Scheduler;
 use vlie_lsp::session::WorkspaceActor;
+use vlie_runtime::scheduler::Scheduler;
 use vlie_script::{Arguments, Attached, Script};
 
 use super::*;

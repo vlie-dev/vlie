@@ -80,7 +80,6 @@ pub fn check_varargs_element_accessible<'db>(
         ));
 }
 
-
 /// Report the first argument of a call to the lone candidate `single`,
 /// whose type parameters are inferred, that no inference can make
 /// applicable: one whose parameter `concrete` says mentions none of them
@@ -157,7 +156,6 @@ pub fn diagnose_inferred_candidate_argument<'db>(
     true
 }
 
-
 /// The types of a call's explicit type arguments, `C.<String>m(...)` or
 /// `m<String>(...)`. They are written at the call, which stands at `at`, so
 /// they resolve in the body's scope there.
@@ -172,7 +170,6 @@ pub fn explicit_type_arg_types<'db>(
         .collect()
 }
 
-
 /// The types of the explicit type arguments written at the invocation
 /// `expr_id` ([`written_type_args`]), as [`explicit_type_arg_types`] reads
 /// them.
@@ -186,7 +183,6 @@ pub fn explicit_type_args_at<'db>(
         ctx.expr_position(expr_id),
     )
 }
-
 
 /// Whether the Java instance member `candidate` is reached through a raw
 /// type, so that it has the erasure of its declared type (JLS 4.8),
@@ -220,13 +216,9 @@ pub fn is_erased_by_raw_type<'db>(
     site.is_some_and(|site| member_of_raw_type(ctx, *owner, site))
 }
 
-
 /// Whether the code under inference may use `candidate`, a member of some
 /// class, by its declared access (JLS 6.6).
-pub fn member_accessible<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> bool {
+pub fn member_accessible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
     match candidate {
         ResolvedName::Member {
             owner,
@@ -239,7 +231,6 @@ pub fn member_accessible<'db>(
     }
 }
 
-
 /// Whether two Java candidates' signatures are override-equivalent (JLS
 /// 8.4.2): either is a subsignature of the other.
 pub fn override_equivalent<'db>(
@@ -249,7 +240,6 @@ pub fn override_equivalent<'db>(
 ) -> bool {
     subsignature(ctx, a, b) || subsignature(ctx, b, a)
 }
-
 
 /// Whether the Java candidate `a` overrides or hides `b` (JLS 8.4.8.1,
 /// 8.4.8.2, 9.4.1.1), as javac's `Resolve.mostSpecific` asks it: `a` is
@@ -278,7 +268,6 @@ pub fn overrides<'db>(ctx: &InferenceContext<'db>, a: &Candidate<'db>, b: &Candi
         && overridable_in(ctx, *ob, *ib, *oa)
         && subsignature(ctx, a, b)
 }
-
 
 /// Report lambda arity fault.
 pub fn report_lambda_arity_fault<'db>(
@@ -333,7 +322,6 @@ pub fn report_lambda_arity_fault<'db>(
         ));
 }
 
-
 /// J11003 for the argument at `index`, which the lone candidate of the call
 /// `expr_id` rejects against its parameter `param`, reported where javac's
 /// form of method diagnostics puts it (ADR-0586): the compact form at the
@@ -387,7 +375,6 @@ pub fn report_rejected_argument<'db>(
     }
 }
 
-
 /// [`Tie`] for the maximally specific Java candidates `a` and `b`, as
 /// javac's `Resolve.mostSpecific` decides it: the same method reached twice
 /// is one choice, and of two whose signatures are override-equivalent (JLS
@@ -413,4 +400,3 @@ pub fn tie<'db>(ctx: &InferenceContext<'db>, a: &Candidate<'db>, b: &Candidate<'
         _ => Tie::Neither,
     }
 }
-

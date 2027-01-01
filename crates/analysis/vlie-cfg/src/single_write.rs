@@ -17,12 +17,12 @@ use vlie_hir::{
 };
 use vlie_salsa::Db;
 
+use crate::effective_finality::inner_class_uses;
+use crate::flow::unannotated;
 use vlie_cfg_core::bitset::BitSet;
 use vlie_cfg_core::cfg::{BasicBlock, Cfg, CfgOp};
 use vlie_cfg_core::dataflow::{Analysis, Direction, solve};
 use vlie_cfg_core::definite_assignment::graphs_with_lambdas;
-use crate::effective_finality::inner_class_uses;
-use crate::flow::unannotated;
 
 /// Result of single-write analysis for a function or initializer body.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

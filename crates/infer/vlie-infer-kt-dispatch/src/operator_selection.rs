@@ -3,8 +3,8 @@
 
 //! Slice of `operator_selection` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_def::Modifiers;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{Type, TypeKind};
@@ -127,4 +127,3 @@ pub fn overrides_operator<'db>(
                 })
         })
 }
-

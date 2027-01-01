@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use vlie_core::Language;
-use vlie_fixtures::{KotlinTestSectionKind, split_kotlin_testdata_sections, split_multi_file_fixture, strip_kotlin_diagnostic_markers};
+use vlie_fixtures::{
+    KotlinTestSectionKind, split_kotlin_testdata_sections, split_multi_file_fixture,
+    strip_kotlin_diagnostic_markers,
+};
 use walkdir::WalkDir;
 
 use super::check::report::READ_ERROR;

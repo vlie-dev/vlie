@@ -7,8 +7,8 @@ use rowan::NodeOrToken;
 use vlie_syntax_kind::SyntaxKind::{self, *};
 
 use crate::{Expr, ParenExpr};
-use vlie_syntax::parser::AstNode;
 use vlie_parser_java::expressions::{PREFIX_BP, infix_binding_power};
+use vlie_syntax::parser::AstNode;
 
 use super::build;
 

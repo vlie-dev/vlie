@@ -8,11 +8,11 @@
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{
     BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, Pat, Stmt,
 };
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::Cfg;
 use crate::flow::{expr_range, is_kotlin_file};

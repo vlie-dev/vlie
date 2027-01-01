@@ -34,7 +34,6 @@ pub fn may_have_unknown_invoke<'db>(ctx: &InferenceContext<'db>, value: Type<'db
             .any(|class| !vlie_infer_resolve::resolve::member_closure_complete(ctx, class))
 }
 
-
 /// The call names the property, not the `invoke` it reaches.
 pub fn record_property<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -55,7 +54,6 @@ pub fn record_property<'db>(
             .insert(call.expr_id, Some((owner, member_index)));
     }
 }
-
 
 /// K12006: `call` calls a value of the type `callee`, a function type that
 /// may be null.
@@ -83,4 +81,3 @@ pub fn report_nullable_function<'db>(
             [smol_str::SmolStr::new(&display)],
         ));
 }
-

@@ -18,8 +18,8 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{is_used_as_expression, is_value_required};
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_ast_kotlin::KtType;
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 
 /// Returns true if `node` has a child token of `kind`.

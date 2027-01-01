@@ -217,8 +217,8 @@ mod tests {
 
     #[test]
     fn accessors_navigate_real_tree() {
+        use crate::parse_java;
         use vlie_syntax::parser::ParseMode;
-    use crate::parse_java;
 
         let parse = parse_java("class Foo { int x; }", ParseMode::Full);
         let file: SourceFile = parse.tree();
@@ -239,8 +239,8 @@ mod tests {
 
     #[test]
     fn positional_nth_accessors_pick_operands() {
+        use crate::parse_java;
         use vlie_syntax::parser::ParseMode;
-    use crate::parse_java;
 
         let parse = parse_java("class T { boolean f() { return 1 < 2; } }", ParseMode::Full);
         let bin = parse
@@ -255,8 +255,8 @@ mod tests {
 
     #[test]
     fn closing_brace_token_accessor_resolves() {
+        use crate::parse_java;
         use vlie_syntax::parser::ParseMode;
-    use crate::parse_java;
 
         // Regression: the `}` token-accessor must resolve to R_BRACE. A doc-comment
         // parsing bug once bound `}` to TEMPLATE_ENTRY_END, so `r_brace_token()` was
@@ -274,8 +274,8 @@ mod tests {
 
     /// The invocation of each constructor body in `source`, as its text.
     fn invocations(source: &str) -> Vec<Option<String>> {
+        use crate::parse_java;
         use vlie_syntax::parser::ParseMode;
-    use crate::parse_java;
 
         let parse = parse_java(source, ParseMode::Full);
         parse
@@ -346,8 +346,8 @@ mod tests {
 
     #[test]
     fn import_module_decl_accessors() {
+        use crate::parse_java;
         use vlie_syntax::parser::ParseMode;
-    use crate::parse_java;
 
         let parse = parse_java(
             "import java.util.List;\nimport module java.base;\nimport module com.acme.api;\nclass C {}",
@@ -387,11 +387,11 @@ mod tests {
 
     #[test]
     fn java_parse_entry_points_return_source_file() {
-        use vlie_syntax::parser::ParseMode;
         use crate::{
-            parse_java, parse_java_at, parse_java_expr, parse_java_module,
-            parse_java_type, parse_java_type_params,
+            parse_java, parse_java_at, parse_java_expr, parse_java_module, parse_java_type,
+            parse_java_type_params,
         };
+        use vlie_syntax::parser::ParseMode;
 
         let unit: SourceFile = parse_java("package p; class C {}", ParseMode::Full).tree();
         assert_eq!(unit.syntax().kind(), SyntaxKind::SOURCE_FILE);

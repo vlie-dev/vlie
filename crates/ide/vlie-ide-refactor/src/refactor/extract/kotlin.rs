@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{
     AstNode, SyntaxNode,
     ast::kotlin::{KtExpr, make},
 };
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{PrimitiveType, Type, TypeKind};
 
 use crate::refactor::change_signature::effects::results;

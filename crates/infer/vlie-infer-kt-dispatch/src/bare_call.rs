@@ -3,17 +3,17 @@
 
 //! Slice of `bare_call` in `vlie-infer-kt-dispatch`.
 
+use vlie_hir::ExprId;
 use vlie_infer_kt_call::candidate::CandidateFunctionValueOps as _;
 use vlie_infer_kt_lookup::candidate::CandidateOps as _;
-use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_infer_ctx::state::{Candidate, Site};
-use vlie_infer_kt_call::kotlin_call_priority::has_low_priority;
 use vlie_infer_java_call::receivers_tower::ScopedReceiver;
+use vlie_infer_kt_call::kotlin_call_priority::has_low_priority;
 use vlie_infer_kt_lookup::receivers::Reached;
 
 /// Declarations of one name in one layer.
@@ -32,7 +32,8 @@ pub fn candidates_for_bare<'db>(
     expr: ExprId<'db>,
     name: &Reached<'db>,
 ) -> Vec<Candidate<'db>> {
-    let Some(InferTy::Resolved(ty)) = vlie_infer_kt_call::call::value_callee_type(ctx, expr, name) else {
+    let Some(InferTy::Resolved(ty)) = vlie_infer_kt_call::call::value_callee_type(ctx, expr, name)
+    else {
         return candidate(ctx, expr, name).into_iter().collect();
     };
     let ty = vlie_infer_resolve::invoke::unwrap_callable_type(ctx.db, ty);
@@ -53,7 +54,6 @@ pub fn candidates_for_bare<'db>(
     forms
 }
 
-
 /// Collect the remaining visible overloads after Kotlin call selection fails.
 pub fn extend_navigation_candidates<'db>(
     ctx: &InferenceContext<'db>,
@@ -63,7 +63,8 @@ pub fn extend_navigation_candidates<'db>(
     candidates: &mut Vec<ResolvedName<'db>>,
 ) {
     let mut seen: rustc_hash::FxHashSet<ResolvedName<'db>> = candidates.iter().cloned().collect();
-    let receiver_type = receiver.map(|r| vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(r)));
+    let receiver_type =
+        receiver.map(|r| vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(r)));
     loop {
         ctx.db.unwind_if_revision_cancelled();
         let layer = in_scope(ctx, expr, name, &|candidate| {
@@ -87,7 +88,6 @@ pub fn extend_navigation_candidates<'db>(
         }
     }
 }
-
 
 /// The shapes in which a bare call can invoke the value `name` of the function
 /// type `ty`. An extension function type takes its receiver from the implicit
@@ -121,7 +121,6 @@ pub fn function_value_forms<'db>(
     forms
 }
 
-
 /// Keeps the functions among the declarations of one layer where it has any: a
 /// function comes before the call of a value beside it.
 pub fn functions_first<'db>(
@@ -139,7 +138,6 @@ pub fn functions_first<'db>(
     names
 }
 
-
 /// Whether a member that one of `receivers` has, or a declaration in scope
 /// around `expr`, is called `name` and has low priority.
 pub fn has_low_priority_callee<'db>(
@@ -149,7 +147,8 @@ pub fn has_low_priority_callee<'db>(
     receivers: &[ScopedReceiver<'db>],
 ) -> bool {
     let member = |class: Type<'db>| {
-        let supers = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
+        let supers =
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
         std::iter::once(class)
             .chain(supers.iter().copied())
             .filter_map(|class| match class.kind(ctx.db) {
@@ -176,7 +175,6 @@ pub fn has_low_priority_callee<'db>(
             && !in_scope(ctx, expr, name, &|name| has_low_priority(ctx, name)).is_empty()
 }
 
-
 /// Projects `candidate`'s parameters into the order of `args` when the
 /// call's parameter names, defaults, or `vararg` shape are known, returning
 /// `None` when the call's arguments cannot bind to `candidate`.
@@ -187,7 +185,12 @@ pub fn map_candidate_for_shape<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !vlie_infer_ctx::utils::is_java(ctx) {
-        if !vlie_infer_kt_call::kotlin_call_mapping::apply_expected_argument_mapping(ctx, &mut candidate, call, args) {
+        if !vlie_infer_kt_call::kotlin_call_mapping::apply_expected_argument_mapping(
+            ctx,
+            &mut candidate,
+            call,
+            args,
+        ) {
             return None;
         }
         if candidate.kotlin_mapping.is_some() {
@@ -196,7 +199,6 @@ pub fn map_candidate_for_shape<'db>(
     }
     candidate.takes_arity(args.len()).then_some(candidate)
 }
-
 
 /// A name with no structural candidate can still denote a nominal value
 /// whose invoke operator is resolved by the value-call path. An `invoke` of
@@ -211,8 +213,9 @@ pub fn unmapped_value_can_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     name: &ResolvedName<'db>,
 ) -> bool {
     crate::call::called_value_type::<Walk>(ctx, expr, name).is_none_or(|ty| match ty {
-        InferTy::Resolved(value) => vlie_infer_java_func::invoke::may_have_unknown_invoke(ctx, value),
+        InferTy::Resolved(value) => {
+            vlie_infer_java_func::invoke::may_have_unknown_invoke(ctx, value)
+        }
         literal => !vlie_infer_kt_call::call::value_not_invokable(ctx, expr, &literal),
     })
 }
-

@@ -29,4 +29,3 @@ pub fn extension_takes<'db>(
         .filter_map(|found| operator_extension(ctx, found))
         .any(|found| found.takes_arity(1) && extension_result(ctx, &found, receiver).is_some())
 }
-

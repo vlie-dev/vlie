@@ -13,10 +13,10 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_java_func::call::ReceiverCall;
 
 use crate::operator_selection::Selection;
-use vlie_infer_resolve::operator_selection::Inapplicable;
-use vlie_infer_solve::operator_selection::Miss;
 use vlie_infer_resolve::assign_plugin::ASSIGN;
 use vlie_infer_resolve::assign_plugin::written;
+use vlie_infer_resolve::operator_selection::Inapplicable;
+use vlie_infer_solve::operator_selection::Miss;
 
 /// Type the assignment `expr_id` as the call of `assign` on `target` with
 /// `value`, which has to return `Unit`.
@@ -45,7 +45,9 @@ pub fn infer_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         // An operator leaves its one member's arguments to the check of the
         // operand; the value of an assignment has no other check.
         Selection::Absent(Miss::Arguments(Inapplicable::OneMember)) => {
-            if vlie_infer_kt_conventions::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(ctx, &args, &arg_tys) {
+            if vlie_infer_kt_conventions::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(
+                ctx, &args, &arg_tys,
+            ) {
                 let range = operator_call::operator_range(ctx, expr_id);
                 vlie_infer_kt_conventions::kotlin_call_diagnostics::report_kotlin_overload(
                     ctx,
@@ -82,4 +84,3 @@ pub fn infer_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ));
     }
 }
-

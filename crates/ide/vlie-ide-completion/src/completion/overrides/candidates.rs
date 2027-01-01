@@ -8,10 +8,10 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Type, TypeKind};
 
 use super::super::unlowered::declared_inner_class;

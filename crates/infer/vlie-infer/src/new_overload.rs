@@ -6,8 +6,8 @@
 //! A call that means `old` won over every other overload already, so the
 //! selection among `old` and the new one alone tells whether it still does.
 
-use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
 use vlie_infer_kt_lookup::candidate::CandidateOps as _;
+use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
 
 use std::cell::OnceCell;
 use std::cmp::Ordering;
@@ -19,12 +19,12 @@ use vlie_resolve::{ImportTarget, ResolvedName, StaticImport};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_infer_ctx::state::{Candidate, Receiver, Site};
-use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
-use vlie_infer_ctx::state::CallSelection;
-use vlie_infer_java_func::receivers::class_with_members_of;
-use vlie_infer_ctx::context::InferenceContext;
 use crate::{ChangedSignatures, NewOverload};
+use vlie_infer_ctx::context::InferenceContext;
+use vlie_infer_ctx::state::CallSelection;
+use vlie_infer_ctx::state::{Candidate, Receiver, Site};
+use vlie_infer_java_func::receivers::class_with_members_of;
+use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
 
 /// The calls and method references of the body that no longer mean the method
 /// they mean once `changes` adds its overloads, in the order the body holds
@@ -63,7 +63,6 @@ pub fn lost_calls<'db>(
     lost
 }
 
-
 /// What a new overload is to the method a call means.
 enum Standing<'db> {
     /// The call never looks at it.
@@ -73,7 +72,6 @@ enum Standing<'db> {
     /// The call finds it first, and looks no further.
     Before(Site<'db>),
 }
-
 
 /// How near an import or a package brings a method to a call. A nearer one
 /// comes first (JLS 6.4.1, and Kotlin's order of scopes).
@@ -87,7 +85,6 @@ pub enum Level {
     All,
 }
 
-
 /// What stands before the `::` of a method reference.
 #[derive(Copy, Clone)]
 enum Reference<'db> {
@@ -100,7 +97,6 @@ enum Reference<'db> {
         unbound: bool,
     },
 }
-
 
 /// A call or a method reference with the method that it means.
 pub struct Call<'a, 'db> {
@@ -116,7 +112,6 @@ pub struct Call<'a, 'db> {
     /// The imports of the file, read when a call needs them.
     imports: &'a OnceCell<Vec<StaticImport<'db>>>,
 }
-
 
 impl<'db> Reference<'db> {
     /// The reference `id`, which writes a qualifier.
@@ -137,7 +132,6 @@ impl<'db> Reference<'db> {
         matches!(self, Self::Qualified { .. })
     }
 }
-
 
 impl<'a, 'db> Call<'a, 'db> {
     pub fn of(
@@ -250,8 +244,9 @@ impl<'a, 'db> Call<'a, 'db> {
             );
         }
         // The written call maps its own arguments, and `args` aren't those.
-        let candidates =
-            vlie_infer_kt_dispatch::kotlin_call::with_explicit_type_args(ctx, candidates, self.id, &types);
+        let candidates = vlie_infer_kt_dispatch::kotlin_call::with_explicit_type_args(
+            ctx, candidates, self.id, &types,
+        );
         let arguments: Vec<_> = arguments
             .iter()
             .map(|ty| vlie_infer_resolve::overload::arg_type(ctx, ty))
@@ -562,7 +557,9 @@ impl<'a, 'db> Call<'a, 'db> {
             }
         }
         if !vlie_infer_ctx::utils::is_java(ctx) {
-            for function in vlie_infer_kt_plugins::callable_ref_mod::referenced_names(ctx, self.id, name) {
+            for function in
+                vlie_infer_kt_plugins::callable_ref_mod::referenced_names(ctx, self.id, name)
+            {
                 let level = match function {
                     ResolvedName::Member {
                         owner,
@@ -591,7 +588,9 @@ impl<'a, 'db> Call<'a, 'db> {
             && self.name_after(overload).is_some_and(|name| {
                 vlie_infer_kt_plugins::callable_ref_mod::referenced_names(ctx, self.id, name)
                     .iter()
-                    .any(|found| vlie_infer_resolve::call::is_local_function_declaration(ctx, found))
+                    .any(|found| {
+                        vlie_infer_resolve::call::is_local_function_declaration(ctx, found)
+                    })
             })
     }
 
@@ -647,7 +646,6 @@ impl<'a, 'db> Call<'a, 'db> {
     }
 }
 
-
 /// Whether a method that takes arguments of the types `arguments` is the first
 /// of `candidates` alone.
 fn settles_on_first<'db>(
@@ -658,10 +656,10 @@ fn settles_on_first<'db>(
     if vlie_infer_ctx::utils::is_java(ctx) {
         CallSelection::among(ctx, candidates, arguments, &[]).settles_on_first()
     } else {
-        KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, arguments, &[]).settles_on_first(ctx)
+        KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, arguments, &[])
+            .settles_on_first(ctx)
     }
 }
-
 
 /// Whether one of `candidates` takes arguments of the types `arguments`.
 fn applies<'db>(
@@ -673,11 +671,11 @@ fn applies<'db>(
         let found = CallSelection::among(ctx, candidates, arguments, &[]);
         found.applicable_candidate().is_some()
     } else {
-        let found = KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, arguments, &[]);
+        let found =
+            KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, arguments, &[]);
         found.applicable_candidate().is_some()
     }
 }
-
 
 /// Whether `candidate` is a static method of Java code.
 fn is_static_candidate<'db>(ctx: &InferenceContext<'db>, candidate: &Candidate<'db>) -> bool {
@@ -685,13 +683,11 @@ fn is_static_candidate<'db>(ctx: &InferenceContext<'db>, candidate: &Candidate<'
         if is_static(ctx, MemberId::new(owner, member_index)))
 }
 
-
 /// Whether `name` is a method that `changes` rewrites with its uses.
 pub fn is_followed<'db>(changes: &ChangedSignatures<'db>, name: &ResolvedName<'db>) -> bool {
     matches!(*name, ResolvedName::Member { owner, member_index }
         if changes.followed.contains(&MemberId::new(owner, member_index)))
 }
-
 
 /// Member name.
 pub fn member_name(member: MemberId<'_>) -> ResolvedName<'_> {
@@ -701,13 +697,11 @@ pub fn member_name(member: MemberId<'_>) -> ResolvedName<'_> {
     }
 }
 
-
 fn is_constructor<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
     ctx.type_decl(member.owner)
         .member(ctx.db, member.index)
         .is_some_and(|member| matches!(member.kind, MemberDeclKind::Constructor { .. }))
 }
-
 
 fn is_method<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
     ctx.type_decl(member.owner)
@@ -715,13 +709,11 @@ fn is_method<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
         .is_some_and(|member| matches!(member.kind, MemberDeclKind::Method { .. }))
 }
 
-
 fn is_static<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
     ctx.type_decl(member.owner)
         .member(ctx.db, member.index)
         .is_some_and(|member| member.modifiers.contains(Modifiers::STATIC))
 }
-
 
 /// Whether a value of type `ty` has `overload` for a member.
 fn reaches<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, overload: &NewOverload<'db>) -> bool {
@@ -729,7 +721,6 @@ fn reaches<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, overload: &NewOverlo
     class_with_members_of(ctx, ty, class).is_some()
         && (overload.inherited || names_class(ctx, ty, class))
 }
-
 
 /// How near an import or the package brings `member`, no member of a class
 /// around the call, to a call that writes `name`.
@@ -758,7 +749,6 @@ fn level_of<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>, name: &str)
     }
 }
 
-
 /// As [`level_of`], for a top-level function that the source `file` declares.
 fn level_of_function(ctx: &InferenceContext<'_>, file: FileId, name: &str) -> Level {
     if ctx.fim().explicit.contains_key(name) {
@@ -775,11 +765,9 @@ fn level_of_function(ctx: &InferenceContext<'_>, file: FileId, name: &str) -> Le
     }
 }
 
-
 fn names_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, class: TypeId<'db>) -> bool {
     matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class)
 }
-
 
 fn class_type<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> Type<'db> {
     let kind = TypeKind::Applied {

@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use rowan::{NodeOrToken, TextRange};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, LastArgument, MemberDeclKind, TypeRef, map_kotlin_arguments};
 use vlie_hir::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId,
 };
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::access::Access;

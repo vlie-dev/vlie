@@ -45,4 +45,3 @@ pub fn bind_accessor_params<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     true
 }
-

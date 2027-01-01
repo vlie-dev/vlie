@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+pub(super) use vlie_diagnostics::DiagnosticKind;
 pub(super) use vlie_syntax::parser::core::Parser;
 pub(super) use vlie_syntax::parser::marker::CompletedMarker;
-pub(super) use vlie_diagnostics::DiagnosticKind;
 pub(super) use vlie_syntax_kind::SyntaxKind;
 
 #[path = "types/01_public_api.rs"]

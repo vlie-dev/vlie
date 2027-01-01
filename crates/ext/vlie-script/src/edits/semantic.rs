@@ -12,14 +12,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Cancelled;
 use smol_str::SmolStr;
 use vlie_analysis::{Jobs, Schedule};
-use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{LineIndex, SyntaxNode};
+use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
 use vlie_service::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
 use vlie_service::{ChangedFile, dependent_files};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
 
@@ -296,8 +296,7 @@ impl SemanticGate<'_> {
         if !tx.creates.is_empty() {
             let canonical_root = Vfs::canonical_path(self.root);
             for (path, _) in &mut tx.creates {
-                let target =
-                    vlie_core::join_path(self.root, &vlie_core::path_from_logical(path));
+                let target = vlie_core::join_path(self.root, &vlie_core::path_from_logical(path));
                 let canonical = Vfs::canonical_path(&target);
                 if !canonical.starts_with(&canonical_root) {
                     return Err(raised(format!(

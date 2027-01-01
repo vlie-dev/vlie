@@ -9,8 +9,8 @@
 use rowan::{NodeOrToken, WalkEvent};
 use text_size::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::comments::{Comments, is_verbatim};
 use crate::cst::first_sig_token;

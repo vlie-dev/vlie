@@ -15,8 +15,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::refinements::{NarrowTarget, Narrowing};
 use vlie_infer_kt_call::narrow_places::resolve_fact_target;
 
-
-
 /// Facts established by one outcome of a boolean condition.
 pub type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
 
@@ -57,9 +55,11 @@ pub fn non_null_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             } => {
                 if let InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
                     && !cast_ty.has_error(ctx.db)
-                    && let Some(target) = resolve_fact_target::<Walk>(ctx, place_read(body, *operand))
+                    && let Some(target) =
+                        resolve_fact_target::<Walk>(ctx, place_read(body, *operand))
                 {
-                    let narrowed = vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, cast_ty);
+                    let narrowed =
+                        vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, cast_ty);
                     facts.push((target, Narrowing::IsType(narrowed)));
                 }
                 value = *operand;
@@ -121,8 +121,9 @@ pub fn type_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     expr: ExprId<'db>,
     ty: Type<'db>,
 ) -> NarrowingVec<'db> {
-    let is_type =
-        |place| resolve_fact_target::<Walk>(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
+    let is_type = |place| {
+        resolve_fact_target::<Walk>(ctx, place).map(|target| (target, Narrowing::IsType(ty)))
+    };
     if let Some(fact) = is_type(expr) {
         let target = fact.0.clone();
         let mut facts = vec![fact];
@@ -211,7 +212,9 @@ pub fn type_excludes_null<'db>(
             TypeKind::TypeParam { owner, index } => {
                 if ty.nullability(db) == vlie_types::Nullability::NotNull
                     && let Some(bounds) =
-                        vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)
+                        vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                            db, view, *owner, *index,
+                        )
                 {
                     pending.extend(bounds);
                 }
@@ -247,10 +250,7 @@ pub fn place_read<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
 }
 
 /// Bool literal.
-pub fn bool_literal<'db>(
-    expr_id: ExprId<'db>,
-    exprs: &la_arena::Arena<Expr<'db>>,
-) -> Option<bool> {
+pub fn bool_literal<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> Option<bool> {
     match &exprs[expr_id] {
         Expr::Literal(lit) => match lit.kind {
             vlie_hir::LiteralKind::Bool(b) => Some(b),

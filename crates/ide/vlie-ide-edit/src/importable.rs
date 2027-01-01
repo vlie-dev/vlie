@@ -45,10 +45,7 @@ impl ClasspathType {
 
 /// `items`, unwinding a cancelled request on the way. It is asked once for
 /// many items, because reading one takes less than asking.
-pub fn cancellable<T>(
-    db: &dyn Db,
-    items: impl Iterator<Item = T>,
-) -> impl Iterator<Item = T> {
+pub fn cancellable<T>(db: &dyn Db, items: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
     const STRIDE: usize = 1_024;
     items.enumerate().map(|(at, item)| {
         if at.is_multiple_of(STRIDE) {
@@ -152,11 +149,7 @@ pub fn qualified(container: &str, name: &str) -> SmolStr {
 }
 
 /// Whether an import in `from` can name the classpath type `ty`.
-pub fn classpath_type_is_importable(
-    db: &dyn Db,
-    from: SourceFile,
-    ty: &ClasspathType,
-) -> bool {
+pub fn classpath_type_is_importable(db: &dyn Db, from: SourceFile, ty: &ClasspathType) -> bool {
     package_is_importable(from.language(db), &ty.package)
         && classpath_type_is_nameable(db, from, &ty.fqn)
 }

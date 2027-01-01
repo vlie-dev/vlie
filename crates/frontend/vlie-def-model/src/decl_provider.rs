@@ -310,11 +310,7 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// in a compilation at `versions` (see
     /// [`vlie_stubs::ClassStub::rejected_at`]); `None` for a source
     /// declaration and a class file javac reads.
-    fn rejected_at(
-        &self,
-        _db: &dyn Db,
-        _versions: &vlie_core::TargetVersions,
-    ) -> Option<SmolStr> {
+    fn rejected_at(&self, _db: &dyn Db, _versions: &vlie_core::TargetVersions) -> Option<SmolStr> {
         None
     }
 

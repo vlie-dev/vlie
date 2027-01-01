@@ -8,10 +8,10 @@
 use std::fmt::Write as _;
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_parser::AstNode;
 use vlie_parser::lexer::java_literal::{java_char_value, java_string_value};
 use vlie_salsa::{Db, TypeId};
+use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use super::default_expr::applied;

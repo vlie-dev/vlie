@@ -8,7 +8,6 @@ use vlie_types::{InferTy, Nullability};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
@@ -55,7 +54,6 @@ pub fn check_component_on_nullable<'db>(
         .push(vlie_diagnostics::Diagnostic::new(kind, range));
 }
 
-
 /// K12009: a `for`-loop iterates a nullable expression.
 ///
 /// `for (x in xs)` desugars to a synthetic `xs.iterator()` call carrying no
@@ -84,7 +82,6 @@ pub fn check_iterator_on_nullable<'db>(
         ));
 }
 
-
 /// Assignment conversion (JLS 5.2) of `value`, typed `value_ty`, to
 /// `target_ty`, in a Java assignment context: a local or field initializer,
 /// an assignment, a `return` value or an array initializer's element. A value
@@ -100,7 +97,6 @@ pub fn check_java_assignment<'db>(
 ) {
     check_java_conversion(ctx, value, value_ty, target_ty, Conversion::Assignment);
 }
-
 
 /// K12011: a bound callable reference (`s::length`) is taken on a nullable
 /// receiver.
@@ -132,7 +128,6 @@ pub fn check_unsafe_callable_reference<'db>(
             [smol_str::SmolStr::new(&display)],
         ));
 }
-
 
 /// Whether the receiver's type has a sound source for the unsafe-call check.
 pub fn known_unsafe_call_receiver<'db>(
@@ -208,13 +203,11 @@ pub fn known_unsafe_call_receiver<'db>(
     else {
         return false;
     };
-    vlie_ty_members::member_parameters::declared_signature(ctx.db, ctx.view, owner, member_index).is_some_and(
-        |signature| {
+    vlie_ty_members::member_parameters::declared_signature(ctx.db, ctx.view, owner, member_index)
+        .is_some_and(|signature| {
             signature.ret.is_some() && (completed_type_args || signature.type_params.is_empty())
-        },
-    )
+        })
 }
-
 
 /// Whether `receiver` resolves to a parameter or local variable.
 pub fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
@@ -234,7 +227,6 @@ pub fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>
         Some(vlie_resolve::ResolvedName::Captured { .. })
     ) || vlie_infer_java_func::implicit_it::implicit_it(ctx, receiver).is_some()
 }
-
 
 /// Emit K12004 once Kotlin call selection has determined that no applicable
 /// nullable-receiver extension answered the call.
@@ -256,7 +248,6 @@ pub fn report_unsafe_call<'db>(
     let range = ctx.expr_diagnostic_range(receiver);
     report_unsafe_receiver(ctx, range, &display);
 }
-
 
 /// Emit K12008 once Kotlin infix call selection has determined that no
 /// applicable nullable-receiver extension answered the call.
@@ -280,4 +271,3 @@ pub fn report_unsafe_infix_call<'db>(
             [smol_str::SmolStr::new(&display)],
         ));
 }
-

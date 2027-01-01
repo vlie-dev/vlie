@@ -7,11 +7,11 @@ use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use super::NullabilityScope;
-use vlie_ty_hierarchy::type_resolve::{substitute_owner_type_params};
+use crate::override_table::TableMember;
+use vlie_ty_hierarchy::type_resolve::substitute_owner_type_params;
 use vlie_ty_members::member_parameters::{
     declared_signature, java_enhancements, resolve_kotlin_member_type_ref,
 };
-use crate::override_table::TableMember;
 
 /// The source of a qualifier determines what an unadorned type variable
 /// means. Mapped Kotlin members and predefined JDK signatures model the
@@ -250,11 +250,14 @@ fn predefined_signature<'db>(
         return None;
     }
     let arguments = vlie_ty_subtype::override_return::owner_reach(db, ctx.view, owner, declaring)??;
-    let enclosing = vlie_ty_subtype::override_return::owner_enclosing(db, ctx.view, owner, declaring);
+    let enclosing =
+        vlie_ty_subtype::override_return::owner_enclosing(db, ctx.view, owner, declaring);
     let resolve = |reference: &vlie_def::TypeRef| {
         let ty = resolve_kotlin_member_type_ref(db, ctx.fim(), declaring, index, reference)?;
         let ty = substitute_owner_type_params(db, declaring, ty, &arguments, None);
-        Some(vlie_ty_hierarchy::type_resolve::substitute_enclosing(db, enclosing, ty))
+        Some(vlie_ty_hierarchy::type_resolve::substitute_enclosing(
+            db, enclosing, ty,
+        ))
     };
     Some(Signature {
         params: signature.params.iter().map(resolve).collect(),

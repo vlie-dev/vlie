@@ -462,7 +462,10 @@ mod tests {
             .lint_generated(true)
             .rule_params(BTreeMap::from([(
                 SmolStr::new("J60001"),
-                BTreeMap::from([(SmolStr::new("max"), vlie_diagnostics::RuleParamValue::Int(120))]),
+                BTreeMap::from([(
+                    SmolStr::new("max"),
+                    vlie_diagnostics::RuleParamValue::Int(120),
+                )]),
             )]))
             .group_overrides(BTreeMap::from([(unused_group, None)]))
             .path_lints(path_lints.clone())

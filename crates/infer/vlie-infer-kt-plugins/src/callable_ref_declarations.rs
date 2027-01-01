@@ -4,8 +4,8 @@
 //! Local-function and constructor candidate collection for Kotlin callable
 //! references.
 
-use vlie_diagnostics::DiagnosticKind;
 use vlie_def::{DeclKind, KotlinValueParam, Modifiers, TypeRef, Visibility};
+use vlie_diagnostics::DiagnosticKind;
 use vlie_hir::Expr;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
@@ -180,7 +180,9 @@ fn generic_local_function_candidate<'db>(
             return Some(found);
         }
         let probe = TypeRef::named([], vlie_def::Name::new(ident));
-        match vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, &probe, at).kind(db) {
+        match vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, &probe, at)
+            .kind(db)
+        {
             TypeKind::TypeParam { owner, index } => {
                 Some(vlie_infer_ctx::context::BodyTypeName::TypeVariable {
                     owner: *owner,
@@ -328,8 +330,9 @@ pub fn collect_class_constructors_with_outer<'db>(
         // `diamond_constructor_candidates` results.
         if !matches!(cand.result.probe().kind(db), TypeKind::Applied { base, .. } if *base == class)
         {
-            cand.result =
-                CandidateResult::declared(vlie_infer_solve::resolve::identity_class_type(ctx, class));
+            cand.result = CandidateResult::declared(
+                vlie_infer_solve::resolve::identity_class_type(ctx, class),
+            );
         }
         if let Some(outer_ty) = outer {
             cand.result = cand.result.map(|ty| {

@@ -10,13 +10,11 @@ use vlie_infer_ctx::context::InferenceContext;
 /// Assign.
 pub const ASSIGN: &str = "assign";
 
-
 /// Whether the body's compilation configures the plugin.
 pub fn is_configured(ctx: &InferenceContext<'_>) -> bool {
     vlie_salsa::kotlinc_options_of(ctx.db, ctx.func.file(ctx.db))
         .is_some_and(|options| options.assignment_annotations().next().is_some())
 }
-
 
 /// Whether `annotation` on source class `class` names `expected_fqn`,
 /// supporting both top-level and nested annotation class paths.
@@ -37,9 +35,15 @@ pub fn matches_source_annotation<'db>(
         return resolved.fqn_ref(ctx.db).display() == expected_fqn;
     }
     let (package, simple) = expected_fqn.rsplit_once('.').unwrap_or(("", expected_fqn));
-    vlie_ty_hierarchy::identity::names_annotation(ctx.db, class, Some(class), annotation, package, simple)
+    vlie_ty_hierarchy::identity::names_annotation(
+        ctx.db,
+        class,
+        Some(class),
+        annotation,
+        package,
+        simple,
+    )
 }
-
 
 /// Resolve nested binary tail.
 pub fn resolve_nested_binary_tail<'db>(
@@ -67,7 +71,6 @@ pub fn resolve_nested_binary_tail<'db>(
     None
 }
 
-
 /// `target` without the annotations and the safe call around it.
 pub fn written<'db>(ctx: &InferenceContext<'db>, mut target: ExprId<'db>) -> ExprId<'db> {
     loop {
@@ -78,4 +81,3 @@ pub fn written<'db>(ctx: &InferenceContext<'db>, mut target: ExprId<'db>) -> Exp
         };
     }
 }
-

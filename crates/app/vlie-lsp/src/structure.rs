@@ -333,4 +333,3 @@ pub(crate) fn destination_uri(
         start.character + 1
     ))
 }
-

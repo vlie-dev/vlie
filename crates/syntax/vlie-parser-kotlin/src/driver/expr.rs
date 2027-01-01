@@ -3,8 +3,8 @@
 
 //! Expression parsing steps for [`KtDriver`].
 
-use vlie_runtime::depth::DepthGuard;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_runtime::depth::DepthGuard;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::decl::KtDeclTask;
@@ -42,7 +42,8 @@ impl KtDriver<'_, '_> {
         let Some(target) = self.last_expr else {
             return;
         };
-        if !is_assignment_op(self.p.current()) || crate::newlines::interrupted_with_newline(self.p) {
+        if !is_assignment_op(self.p.current()) || crate::newlines::interrupted_with_newline(self.p)
+        {
             return;
         }
         let Some(_depth) = vlie_runtime::depth::enter() else {

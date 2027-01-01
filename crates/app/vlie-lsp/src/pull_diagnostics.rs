@@ -272,8 +272,8 @@ mod protocol_tests {
 
     use serde_json::{Value, json};
 
-    use crate::wire_tests::Wire;
     use crate::uri;
+    use crate::wire_tests::Wire;
 
     async fn request(wire: &mut Wire, id: i64, method: &str, params: Value) -> Value {
         wire.send_request(id, method, params).await;

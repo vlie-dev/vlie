@@ -6,19 +6,21 @@
 
 use std::time::{Duration, Instant};
 
-use vlie_bench_harness::record::Unit;
 use crate::servers::catalog::Spec;
-use vlie_bench_harness::judge::{self, failed};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::{REQUEST_TIMEOUT, Session};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
 #[cfg(test)]
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge::{self, failed};
+use vlie_bench_harness::outcome::Outcome;
+use vlie_bench_harness::record::Unit;
 
 use super::{Doc, InFlight, ONCE, at_position, offered};
 
-use vlie_bench_harness::soak::{COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit, within_memory_budget};
+use vlie_bench_harness::soak::{
+    COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit, within_memory_budget,
+};
 
 pub(super) fn run(session: &mut Session<'_>) {
     let Some(spec) = offered(session, "O1") else {
@@ -143,7 +145,10 @@ fn record_answers(
     session: &mut Session<'_>,
     spec: &Spec,
     label: &str,
-    answered: Vec<(usize, anyhow::Result<vlie_bench_harness::lsp_client::Response>)>,
+    answered: Vec<(
+        usize,
+        anyhow::Result<vlie_bench_harness::lsp_client::Response>,
+    )>,
 ) {
     for (window, answer) in answered {
         let sample = judge::judge(answer, false, |a| check::completion_has(a, label));

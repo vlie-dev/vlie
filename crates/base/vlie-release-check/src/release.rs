@@ -305,7 +305,14 @@ pub fn check_and_notify(notify: impl FnOnce(String) -> bool) {
     };
     let executable = executable.canonicalize().unwrap_or(executable);
     let transport = UreqReleaseTransport::from_env();
-    let _ = check_with(&dir, &transport, &SystemClock, &current, &executable, notify);
+    let _ = check_with(
+        &dir,
+        &transport,
+        &SystemClock,
+        &current,
+        &executable,
+        notify,
+    );
 }
 
 #[cfg(test)]

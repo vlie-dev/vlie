@@ -8,9 +8,9 @@
 //! does.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxElement, SyntaxNode};
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 /// Where in a body class's declaration a signature type is written, which
 /// decides the scopes its names are read in (JLS 6.3, 8.1.4).

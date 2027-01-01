@@ -73,7 +73,8 @@ use vlie_infer_solve::overload::met_by_form;
 pub trait CallSelectionOps<'db>: Sized {
     /// The selection at a call among `candidates`, through `receiver` or the
     /// implicit `this`, with the explicit type arguments `type_args`.
-    fn of_call(        ctx: &InferenceContext<'db>,
+    fn of_call(
+        ctx: &InferenceContext<'db>,
         candidates: &[ResolvedName<'db>],
         arg_tys: &[InferTy<'db>],
         args: &[ExprId<'db>],
@@ -83,7 +84,8 @@ pub trait CallSelectionOps<'db>: Sized {
     ) -> Self;
     /// The selection at a call among `lists`, each read where the call
     /// reaches it, with the explicit type arguments `type_args`.
-    fn of_candidates(        ctx: &InferenceContext<'db>,
+    fn of_candidates(
+        ctx: &InferenceContext<'db>,
         lists: Vec<Candidate<'db>>,
         arg_tys: &[InferTy<'db>],
         args: &[ExprId<'db>],
@@ -92,7 +94,8 @@ pub trait CallSelectionOps<'db>: Sized {
     /// The selection among `lists`, read with no explicit type arguments,
     /// for arguments of the types `arg_types`. `args` are the argument
     /// expressions; empty when there are none to hand.
-    fn among(        ctx: &InferenceContext<'db>,
+    fn among(
+        ctx: &InferenceContext<'db>,
         lists: Vec<Candidate<'db>>,
         arg_types: &[Type<'db>],
         args: &[ExprId<'db>],
@@ -108,7 +111,8 @@ pub trait CallSelectionOps<'db>: Sized {
     /// candidate in the winning phase.
     fn has_unique_most_specific(&self) -> bool;
     /// Retain the overload pool for navigation when selection has no winner.
-    fn record_navigation_candidates(        &self,
+    fn record_navigation_candidates(
+        &self,
         ctx: &mut InferenceContext<'db>,
         expr: ExprId<'db>,
         names: impl Iterator<Item = ResolvedName<'db>>,
@@ -133,20 +137,17 @@ pub trait CallSelectionOps<'db>: Sized {
     /// `Attr.checkIdInternal` gives a method selected for an erroneous
     /// argument an erroneous type, so nothing is said of a member the type
     /// of an unrelated overload lacks.
-    fn invocation_type(        &self,
-        ctx: &InferenceContext<'db>,
-        typed: InferTy<'db>,
-    ) -> InferTy<'db>;
+    fn invocation_type(&self, ctx: &InferenceContext<'db>, typed: InferTy<'db>) -> InferTy<'db>;
     /// The first phase with an applicable candidate and the candidates
     /// applicable in it; no candidate in the loose phase when none applies.
     fn applicable(&self) -> (Phase, Vec<&Candidate<'db>>);
 }
 
 impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
-
     /// The selection at a call among `candidates`, through `receiver` or the
     /// implicit `this`, with the explicit type arguments `type_args`.
-    fn of_call(        ctx: &InferenceContext<'db>,
+    fn of_call(
+        ctx: &InferenceContext<'db>,
         candidates: &[ResolvedName<'db>],
         arg_tys: &[InferTy<'db>],
         args: &[ExprId<'db>],
@@ -160,7 +161,8 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
 
     /// The selection at a call among `lists`, each read where the call
     /// reaches it, with the explicit type arguments `type_args`.
-    fn of_candidates(        ctx: &InferenceContext<'db>,
+    fn of_candidates(
+        ctx: &InferenceContext<'db>,
         lists: Vec<Candidate<'db>>,
         arg_tys: &[InferTy<'db>],
         args: &[ExprId<'db>],
@@ -186,7 +188,8 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
     /// The selection among `lists`, read with no explicit type arguments,
     /// for arguments of the types `arg_types`. `args` are the argument
     /// expressions; empty when there are none to hand.
-    fn among(        ctx: &InferenceContext<'db>,
+    fn among(
+        ctx: &InferenceContext<'db>,
         lists: Vec<Candidate<'db>>,
         arg_types: &[Type<'db>],
         args: &[ExprId<'db>],
@@ -243,25 +246,30 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
     }
 
     /// Every candidate of the call.
-    fn candidates(&self) -> &[Candidate<'db>] {        &self.lists
+    fn candidates(&self) -> &[Candidate<'db>] {
+        &self.lists
     }
 
     /// The candidates selection chose among.
-    fn pool(&self) -> &[Candidate<'db>] {        self.accessible.as_deref().unwrap_or(&self.lists)
+    fn pool(&self) -> &[Candidate<'db>] {
+        self.accessible.as_deref().unwrap_or(&self.lists)
     }
 
     /// Whether selection already chose among the accessible subset because an
     /// accessible candidate applied.
-    fn chose_accessible(&self) -> bool {        self.accessible.is_some()
+    fn chose_accessible(&self) -> bool {
+        self.accessible.is_some()
     }
 
     /// Whether JLS 15.12.2.5 identified a unique most specific applicable
     /// candidate in the winning phase.
-    fn has_unique_most_specific(&self) -> bool {        self.has_unique_best
+    fn has_unique_most_specific(&self) -> bool {
+        self.has_unique_best
     }
 
     /// Retain the overload pool for navigation when selection has no winner.
-    fn record_navigation_candidates(        &self,
+    fn record_navigation_candidates(
+        &self,
         ctx: &mut InferenceContext<'db>,
         expr: ExprId<'db>,
         names: impl Iterator<Item = ResolvedName<'db>>,
@@ -281,12 +289,14 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
     }
 
     /// The selected candidate: `None` when no phase has an applicable one.
-    fn best(&self) -> Option<&Candidate<'db>> {        self.best.map(|i| &self.pool()[i])
+    fn best(&self) -> Option<&Candidate<'db>> {
+        self.best.map(|i| &self.pool()[i])
     }
 
     /// Whether the call invokes the first of the candidates it was made
     /// among, and is not ambiguous.
-    fn settles_on_first(&self) -> bool {        // Selection among the accessible ones alone leaves out the others.
+    fn settles_on_first(&self) -> bool {
+        // Selection among the accessible ones alone leaves out the others.
         let considered =
             self.accessible.is_none() || self.lists.first().is_some_and(|first| first.accessible);
         considered && self.best == Some(0) && self.has_unique_best
@@ -297,13 +307,15 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
     /// specific, which the diagnosis reports as ambiguous, else the one
     /// `recovery_candidate` takes, so a call selection rejected is typed
     /// from the same selection its diagnosis reads.
-    fn typed_candidate(&self, arg_count: usize) -> Option<&Candidate<'db>> {        self.applicable_candidate()
+    fn typed_candidate(&self, arg_count: usize) -> Option<&Candidate<'db>> {
+        self.applicable_candidate()
             .or_else(|| recovery_candidate(&self.lists, arg_count))
     }
 
     /// The selected candidate, else the first applicable one when none is
     /// most specific: `None` when no candidate applies.
-    fn applicable_candidate(&self) -> Option<&Candidate<'db>> {        self.best()
+    fn applicable_candidate(&self) -> Option<&Candidate<'db>> {
+        self.best()
     }
 
     /// The type of the call, typed `typed` through its
@@ -312,10 +324,7 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
     /// `Attr.checkIdInternal` gives a method selected for an erroneous
     /// argument an erroneous type, so nothing is said of a member the type
     /// of an unrelated overload lacks.
-    fn invocation_type(        &self,
-        ctx: &InferenceContext<'db>,
-        typed: InferTy<'db>,
-    ) -> InferTy<'db> {
+    fn invocation_type(&self, ctx: &InferenceContext<'db>, typed: InferTy<'db>) -> InferTy<'db> {
         if self.undecided {
             ctx.error_ty()
         } else {
@@ -325,14 +334,14 @@ impl<'db> CallSelectionOps<'db> for vlie_infer_ctx::state::CallSelection<'db> {
 
     /// The first phase with an applicable candidate and the candidates
     /// applicable in it; no candidate in the loose phase when none applies.
-    fn applicable(&self) -> (Phase, Vec<&Candidate<'db>>) {        let pool = self.pool();
+    fn applicable(&self) -> (Phase, Vec<&Candidate<'db>>) {
+        let pool = self.pool();
         match &self.applicable {
             Some((phase, applicable)) => (*phase, applicable.iter().map(|&i| &pool[i]).collect()),
             None => (Phase::Loose, Vec::new()),
         }
     }
 }
-
 
 /// The function type arities a functional argument can meet.
 #[derive(Copy, Clone, Debug)]
@@ -344,7 +353,6 @@ pub enum FunctionArity<'db> {
     OfMethodRef(ExprId<'db>),
 }
 
-
 impl<'db> FunctionArity<'db> {
     pub fn admits(self, ctx: &InferenceContext<'db>, arity: usize) -> bool {
         match self {
@@ -355,7 +363,6 @@ impl<'db> FunctionArity<'db> {
         }
     }
 }
-
 
 /// What a lambda or method-reference argument's own syntax says about the
 /// targets it can meet. Either needs a functional interface target.
@@ -376,7 +383,6 @@ pub struct LambdaShape<'db> {
     pub exact: Option<vlie_infer_resolve::func::ExactMethodRef<'db>>,
 }
 
-
 /// §15.12.2: the first phase in which any candidate is applicable, with the
 /// candidates applicable in it. `potential` marks the candidates that are
 /// potentially applicable (§15.12.2.1), from [`potentially_applicable`]; an
@@ -391,7 +397,6 @@ pub fn applicable_by_phase<'a, 'db>(
     let (phase, applicable) = applicable_indices(ctx, lists, args, exprs, potential)?;
     Some((phase, applicable.into_iter().map(|i| &lists[i]).collect()))
 }
-
 
 /// The indices into `lists` of the candidates applicable in `phase`.
 pub fn applicable_in<'db>(
@@ -413,7 +418,6 @@ pub fn applicable_in<'db>(
         .collect()
 }
 
-
 /// [`applicable_by_phase`] as indices into `lists`.
 pub fn applicable_indices<'db>(
     ctx: &InferenceContext<'db>,
@@ -429,7 +433,6 @@ pub fn applicable_indices<'db>(
     })
 }
 
-
 /// The [`Candidate`] of each of `candidates` that names a method, a
 /// constructor or a top-level function whose declaration can be read, as the
 /// call reaches it: unqualified, through the Java receiver `receiver`, or as
@@ -442,7 +445,9 @@ pub fn candidate_param_lists<'db>(
 ) -> Vec<Candidate<'db>> {
     let site = match receiver {
         _ if is_implicit_self => Site::ImplicitSelf,
-        Some(receiver) if vlie_infer_ctx::utils::is_java(ctx) => Site::Receiver(Receiver::written(receiver)),
+        Some(receiver) if vlie_infer_ctx::utils::is_java(ctx) => {
+            Site::Receiver(Receiver::written(receiver))
+        }
         _ => Site::Declared,
     };
     candidates
@@ -450,7 +455,6 @@ pub fn candidate_param_lists<'db>(
         .filter_map(|c| Candidate::of(ctx, c, site))
         .collect()
 }
-
 
 /// Whether the explicitly typed lambda `lambda` is compatible with `param`, a
 /// formal naming no type parameter of the candidate (JLS 18.2.1, 15.27.3):
@@ -489,7 +493,9 @@ pub fn explicit_lambda_fits<'db>(
     {
         return false;
     }
-    if vlie_ty_base::kotlin_view::is_unit(db, ctx.view, function.ret) || function.ret.has_error(ctx.db) {
+    if vlie_ty_base::kotlin_view::is_unit(db, ctx.view, function.ret)
+        || function.ret.has_error(ctx.db)
+    {
         return true;
     }
     let mut checker = SubtypeChecker::new(db, ctx.view);
@@ -514,7 +520,6 @@ pub fn explicit_lambda_fits<'db>(
         }),
     })
 }
-
 
 /// Fallback specificity selection when [`java_most_specific`] finds no unique
 /// winner: a later candidate replaces the current best only on a strict,
@@ -542,7 +547,6 @@ pub fn fallback_most_specific<'db>(
     }
     (!applicable.is_empty()).then_some(best)
 }
-
 
 /// §15.12.2.5: for an explicitly typed lambda or an exact method reference
 /// `arg`, the functional interface `sa` is more specific than the unrelated
@@ -597,10 +601,12 @@ pub fn functional_more_specific<'db>(
     }
 }
 
-
 /// The shape of the lambda or method reference `a`, `None` for any other
 /// expression.
-pub fn functional_shape<'db>(ctx: &InferenceContext<'db>, a: ExprId<'db>) -> Option<LambdaShape<'db>> {
+pub fn functional_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    a: ExprId<'db>,
+) -> Option<LambdaShape<'db>> {
     {
         match &ctx.bwsm.body.exprs[a] {
             vlie_hir::Expr::Lambda {
@@ -644,16 +650,18 @@ pub fn functional_shape<'db>(ctx: &InferenceContext<'db>, a: ExprId<'db>) -> Opt
                 // JLS §15.12.2.1: an exact method reference whose compile-time
                 // declaration returns `void` is not potentially compatible with
                 // a value-returning functional interface.
-                let is_exact_void =
-                    exact_res.is_some_and(|t| vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, t));
+                let is_exact_void = exact_res
+                    .is_some_and(|t| vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, t));
                 Some(LambdaShape {
                     value_ok: !is_exact_void,
                     void_ok: true,
                     result: exact_res.and_then(|t| match t.kind(ctx.db) {
                         TypeKind::Unit => None,
-                        TypeKind::Primitive(p) => Some(
-                            vlie_ty_subtype::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view),
-                        ),
+                        TypeKind::Primitive(p) => {
+                            Some(vlie_ty_subtype::subtype_checker::primitives::boxed_type(
+                                *p, ctx.db, ctx.view,
+                            ))
+                        }
                         _ => Some(t),
                     }),
                     arity: FunctionArity::OfMethodRef(a),
@@ -666,7 +674,6 @@ pub fn functional_shape<'db>(ctx: &InferenceContext<'db>, a: ExprId<'db>) -> Opt
     }
 }
 
-
 /// Whether Java specificity identifies a unique declaration.
 pub fn has_unique_most_specific<'db>(
     ctx: &InferenceContext<'db>,
@@ -676,7 +683,6 @@ pub fn has_unique_most_specific<'db>(
 ) -> bool {
     java_most_specific(ctx, phase, applicable, args).is_some()
 }
-
 
 /// Whether `args` apply to a candidate in `phase` (§15.12.2.2–4).
 ///
@@ -850,7 +856,6 @@ pub fn is_applicable<'db>(
     }
 }
 
-
 /// Whether `ty` is a class, enum or record type, an array or a primitive,
 /// none of which is a functional interface, so no lambda or method
 /// reference is potentially compatible with it (JLS 15.12.2.1): `coldest(int)`
@@ -896,7 +901,6 @@ pub fn is_never_functional<'db>(
     }
 }
 
-
 /// The position in `applicable` of the one method a Java invocation selects
 /// among them (JLS 15.12.2.5), `None` when the call is ambiguous.
 ///
@@ -940,7 +944,6 @@ pub fn java_most_specific<'db>(
     }
 }
 
-
 /// JLS §15.27.2/§15.27.3: a lambda argument's own body shape — not its
 /// already-resolved `Type`, which by this point is some concrete `Function`
 /// regardless of which target it was pushed against — structurally rules out
@@ -958,7 +961,6 @@ pub fn lambda_compat_shapes<'db>(
 ) -> Vec<Option<LambdaShape<'db>>> {
     args.iter().map(|&a| functional_shape(ctx, a)).collect()
 }
-
 
 /// Whether every lambda argument's own body shape (from
 /// [`lambda_compat_shapes`]) is compatible with the corresponding parameter's
@@ -979,7 +981,6 @@ pub fn lambda_shapes_match<'db>(
                 .is_none_or(|s| shape_matches(ctx, s, *param_ty, own_owner))
         })
 }
-
 
 /// How the argument expression `leaf` meets `param`, a formal of the
 /// candidate under test, `generic_param` when it names the candidate's own
@@ -1051,7 +1052,6 @@ pub fn leaf_meets_formal<'db>(
     }
 }
 
-
 /// The position in `applicable` of the one of several tied abstract Java
 /// methods, at `tied`, JLS 15.12.2.5 selects (javac's
 /// `Types.mergeAbstracts`): every one abstract and of one declared
@@ -1115,7 +1115,6 @@ pub fn merge_abstracts<'db>(
         })
 }
 
-
 /// §15.12.2.5 for an explicitly typed lambda or an exact method reference
 /// `arg` whose two function types return a primitive and a reference: the
 /// one returning what `arg`'s results are, primitives or references, is the
@@ -1170,7 +1169,6 @@ pub fn mixed_result_more_specific<'db>(
     Some(results_primitive == primitive(ret_a))
 }
 
-
 /// §15.12.2.5: whether `a` is more specific than `b` for this call in `phase`.
 ///
 /// When `b` is generic this is §18.5.4: `b`'s type parameters are the
@@ -1201,7 +1199,8 @@ pub fn more_specific<'db>(
         }
     }
     let generics = candidate_generics(ctx, b);
-    let mut rigid = rustc_hash::FxHashSet::clone(vlie_infer_java_func::resolve::rigid_type_param_owners(ctx));
+    let mut rigid =
+        rustc_hash::FxHashSet::clone(vlie_infer_java_func::resolve::rigid_type_param_owners(ctx));
     if let Some(own_a) = a.type_params.as_ref() {
         rigid.insert(own_a.owner);
     }
@@ -1276,7 +1275,6 @@ pub fn more_specific<'db>(
     }
 }
 
-
 /// Whether the nested generic invocation or diamond `arg`, whose inference
 /// stays open as `call`, is compatible with `formal`, a type naming no
 /// variable of the enclosing candidate (JLS 18.5.1, 18.5.2.1): its context,
@@ -1298,7 +1296,6 @@ pub fn nested_call_fits<'db>(
     ctx.formal_fits.borrow_mut().insert(key, fits);
     fits
 }
-
 
 /// [`nested_call_fits`] without the memo.
 pub fn nested_problem_fits<'db>(
@@ -1346,7 +1343,6 @@ pub fn nested_problem_fits<'db>(
     .inconsistent
 }
 
-
 /// Whether `arg` is a Java explicitly typed lambda or exact method reference,
 /// the arguments §15.12.2.5 compares functional interfaces for.
 pub fn pertinent_functional_arg<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
@@ -1364,7 +1360,6 @@ pub fn pertinent_functional_arg<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'d
         _ => false,
     }
 }
-
 
 /// §15.12.2.1: which candidates the lambda and method-reference arguments in
 /// `args` leave potentially applicable, by phase. Phases are searched only
@@ -1416,7 +1411,6 @@ pub fn potentially_applicable<'db>(
     }
 }
 
-
 /// The shapes of the lambda and method-reference results of each Java
 /// conditional or `switch` argument in `args` (JLS 15.12.2.1: a conditional
 /// is potentially compatible when each of its results is, and javac checks a
@@ -1443,7 +1437,6 @@ pub fn result_shapes<'db>(
         .collect()
 }
 
-
 /// Whether the results of each conditional or `switch` argument, by their
 /// shapes in `results` ([`result_shapes`]), each meet the parameter at its
 /// position.
@@ -1459,7 +1452,6 @@ pub fn result_shapes_match<'db>(
             .all(|s| shape_matches(ctx, s, *param_ty, own_owner))
     })
 }
-
 
 /// Whether a search among `candidates` with the argument types `arg_tys`,
 /// through the Java receiver `receiver`, finds two or more maximally
@@ -1484,7 +1476,6 @@ pub fn search_is_ambiguous<'db>(
             .any(|t| t.has_error(ctx.db))
         && !has_unique_most_specific(ctx, phase, &applicable, &[])
 }
-
 
 /// Overload selection (JLS §15.12.2): the most specific candidate of the first
 /// phase that has an applicable one — see [`CallSelection`]. `None` when no
@@ -1518,7 +1509,6 @@ pub fn select_best_candidate<'db>(
     .map(|c| c.name.clone())
 }
 
-
 /// Most-specific selection among the candidates of `lists` at `applicable`,
 /// as an index into `lists`, paired with whether [`java_most_specific`]
 /// identified a unique most specific applicable candidate (otherwise falling
@@ -1538,7 +1528,6 @@ pub fn select_most_specific_index<'db>(
     (best, false)
 }
 
-
 /// Whether a lambda or method reference of `shape` is potentially compatible
 /// with `param_ty` (JLS 15.12.2.1).
 pub fn shape_matches<'db>(
@@ -1554,13 +1543,17 @@ pub fn shape_matches<'db>(
         return !is_never_functional(ctx, param_ty, own_owner)
             && match (shape.arity, shape.literal) {
                 (FunctionArity::Exactly(count), Some(literal)) => {
-                    vlie_infer_solve::func::literal_meets_function_type(ctx, literal, count, param_ty)
-                        .unwrap_or(true)
+                    vlie_infer_solve::func::literal_meets_function_type(
+                        ctx, literal, count, param_ty,
+                    )
+                    .unwrap_or(true)
                 }
                 _ => true,
             };
     }
-    let Some((sam_params, sam_ret)) = vlie_infer_resolve::func::extract_sam_signature(param_ty, ctx) else {
+    let Some((sam_params, sam_ret)) =
+        vlie_infer_resolve::func::extract_sam_signature(param_ty, ctx)
+    else {
         // A class, an enum or a primitive is never a functional
         // interface. An interface whose single method can't be
         // read, from a classpath gap, is left alone.
@@ -1582,7 +1575,6 @@ pub fn shape_matches<'db>(
             .result
             .is_none_or(|result| classes_related(ctx, result, sam_ret))
 }
-
 
 /// Whether arguments `args` whose types, `pertinent`, didn't wholly resolve
 /// leave open which of the candidates `lists` the call invokes, and those it
@@ -1670,4 +1662,3 @@ pub fn undecided<'db>(
         .next()
         .is_some_and(|first| results.any(|result| result != first))
 }
-

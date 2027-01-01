@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{BodyWithSourceMap, Expr, FunctionLoc, ScopeIdx, ScopeKind};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 /// The body of `file` the cursor at `at` sits in and the scope of that body
 /// in force there: the scope a name typed at `at` resolves in.

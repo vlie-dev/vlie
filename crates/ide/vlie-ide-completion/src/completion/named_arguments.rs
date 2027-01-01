@@ -6,9 +6,9 @@
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::positioning::significant_token_before;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::items::parameter_texts;
 use super::{CompletionItem, CompletionKind, simple_item};

@@ -634,7 +634,10 @@ pub fn anonymous_class_type_id<'db>(
 /// first. A search outward for a range a body's site records ends here:
 /// what starts before the body belongs to an outer one, and a site never
 /// holds it.
-pub fn ancestors_in_body(node: &SyntaxNode, body_base: TextSize) -> impl Iterator<Item = SyntaxNode> {
+pub fn ancestors_in_body(
+    node: &SyntaxNode,
+    body_base: TextSize,
+) -> impl Iterator<Item = SyntaxNode> {
     node.ancestors()
         .take_while(move |ancestor| ancestor.text_range().start() >= body_base)
 }

@@ -18,11 +18,11 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::FileAstId;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use vlie_def::ClassViewKey;
 

@@ -289,8 +289,6 @@ fn is_floating_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
     )
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,7 +10,6 @@ use vlie_types::{InferTy, Nullability, Type};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_infer_java_call::resolve::implicit_receiver_for_owner;
@@ -45,7 +44,12 @@ pub fn apply_local_smartcast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             kind,
             property_name: name,
         };
-        return match apply_member_smartcast::<Walk, _>(ctx, expr_id, InferTy::Resolved(base), |_| stability) {
+        return match apply_member_smartcast::<Walk, _>(
+            ctx,
+            expr_id,
+            InferTy::Resolved(base),
+            |_| stability,
+        ) {
             InferTy::Resolved(ty) => ty,
             _ => base,
         };
@@ -53,7 +57,6 @@ pub fn apply_local_smartcast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     record_local_smartcast(ctx, expr_id, owner, binding, base, narrowed);
     narrowed
 }
-
 
 /// Apply smart-cast narrowing and stability reporting for a member or
 /// qualified property read, computing `stability` only after confirming the
@@ -79,7 +82,9 @@ pub fn apply_member_smartcast<
     };
     ctx.smart_casts.remove(&expr_id);
     ctx.property_receivers.remove(&expr_id);
-    let Some(target) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, expr_id) else {
+    let Some(target) =
+        vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, expr_id)
+    else {
         return base;
     };
     if ctx.refinements.narrows_receivers()
@@ -125,12 +130,14 @@ pub fn apply_member_smartcast<
                     expr_id,
                     vlie_infer_ctx::context::UnstableTypeTest {
                         narrowed,
-                        demands: smallvec::smallvec![vlie_infer_ctx::context::SmartcastDemand::Member(
-                            vlie_infer_ctx::context::UnstableSmartcast {
-                                declared: t,
-                                report,
-                            },
-                        )],
+                        demands: smallvec::smallvec![
+                            vlie_infer_ctx::context::SmartcastDemand::Member(
+                                vlie_infer_ctx::context::UnstableSmartcast {
+                                    declared: t,
+                                    report,
+                                },
+                            )
+                        ],
                     },
                 );
                 base
@@ -170,7 +177,6 @@ pub fn apply_member_smartcast<
     InferTy::Resolved(narrowed)
 }
 
-
 /// K17001–K17004: apply the same member-property smart cast as
 /// [`member_smartcast`] to a field-access read: `this.x`, whose guard
 /// [`vlie_infer_kt_call::narrow_places::resolve_narrow_target`] keys by the same receiver, including when
@@ -203,7 +209,6 @@ pub fn field_smartcast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         _ => base,
     }
 }
-
 
 /// Compute the smart-cast type and any deferred stability diagnostic for the
 /// member property `(owner, member_index)` of `on` invoked as a value at `call`
@@ -277,8 +282,8 @@ pub fn member_callee_cast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             kind,
             property_name,
         } => {
-            let unstable_report =
-                (!vlie_infer_ctx::utils::has_unprintable_type(ctx.db, narrowed)).then(|| {
+            let unstable_report = (!vlie_infer_ctx::utils::has_unprintable_type(ctx.db, narrowed))
+                .then(|| {
                     let display = ctx.type_printer().display_type(narrowed);
                     let range = ctx.expr_diagnostic_range(call);
                     vlie_diagnostics::Diagnostic::with_args(
@@ -297,7 +302,6 @@ pub fn member_callee_cast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// The type of a member property of `on`, declared as `declared`, under the
 /// smart casts that hold where `call` calls its value.
 pub fn member_callee_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -309,7 +313,6 @@ pub fn member_callee_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     vlie_infer_kt_call::narrow_places::callee_narrow_target::<Walk>(ctx, call, on)
         .map_or(declared, |target| ctx.callee_type(call, &target, declared))
 }
-
 
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
 /// report that it is impossible. Called for a `ResolvedName::Member`
@@ -340,4 +343,3 @@ pub fn member_smartcast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         }
     })
 }
-

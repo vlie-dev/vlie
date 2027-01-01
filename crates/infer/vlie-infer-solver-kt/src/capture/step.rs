@@ -119,7 +119,9 @@ pub(super) fn eval_type<'db>(
                             true,
                         ));
                     } else if let Some(bound) =
-                        vlie_ty_hierarchy::supertypes::anonymous_declaration_supertype(db, view, *base)
+                        vlie_ty_hierarchy::supertypes::anonymous_declaration_supertype(
+                            db, view, *base,
+                        )
                     {
                         active_anon.push(*base);
                         stack.push(Step::FinishAnonymous {

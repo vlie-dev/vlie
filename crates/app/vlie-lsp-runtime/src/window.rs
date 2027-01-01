@@ -24,10 +24,9 @@ use gen_lsp_types::{
     LogMessageNotification, LogMessageParams, LogTraceNotification, LogTraceParams,
     MessageActionItem, MessageType, ProgressNotification, ProgressParams, ProgressToken,
     SetTraceNotification, ShowDocumentParams, ShowDocumentRequest, ShowMessageRequest,
-    ShowMessageRequestParams, TelemetryEventNotification,
-    TraceValue, Uri, WorkDoneProgressBegin, WorkDoneProgressCancelNotification,
-    WorkDoneProgressCreateParams, WorkDoneProgressCreateRequest, WorkDoneProgressEnd,
-    WorkDoneProgressReport,
+    ShowMessageRequestParams, TelemetryEventNotification, TraceValue, Uri, WorkDoneProgressBegin,
+    WorkDoneProgressCancelNotification, WorkDoneProgressCreateParams,
+    WorkDoneProgressCreateRequest, WorkDoneProgressEnd, WorkDoneProgressReport,
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
@@ -434,4 +433,3 @@ pub fn register(router: &mut Router<ServerState>) {
             ControlFlow::Continue(())
         });
 }
-

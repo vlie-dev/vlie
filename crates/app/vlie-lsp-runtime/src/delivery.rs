@@ -360,7 +360,10 @@ struct Warmed;
 
 /// The source files of a file's views, the file first, or `None` when the
 /// database doesn't hold the file.
-pub fn sources(db: &vlie_salsa::VlieDatabase, views: &[FileId]) -> Option<Vec<vlie_salsa::SourceFile>> {
+pub fn sources(
+    db: &vlie_salsa::VlieDatabase,
+    views: &[FileId],
+) -> Option<Vec<vlie_salsa::SourceFile>> {
     let sources: Vec<_> = views.iter().filter_map(|&id| db.lookup_file(id)).collect();
     (!sources.is_empty()).then_some(sources)
 }

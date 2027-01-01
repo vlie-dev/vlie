@@ -11,10 +11,10 @@
 //! untouched.
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_formatter::{FormatOptions, IndentStyle};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::document::SyntaxDocument;
 

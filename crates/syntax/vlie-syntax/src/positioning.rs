@@ -444,4 +444,3 @@ fn last_significant(root: &SyntaxNode, range: TextRange) -> Option<SyntaxToken> 
     }
     Some(token)
 }
-

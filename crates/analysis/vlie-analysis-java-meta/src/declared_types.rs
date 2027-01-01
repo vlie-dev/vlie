@@ -14,9 +14,9 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::{declared_class, ident_text};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

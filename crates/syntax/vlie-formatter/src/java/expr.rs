@@ -4,8 +4,8 @@
 //! Java expression and tight-construct CST-to-IR lowering helpers.
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::cst::{
     CallChain, Frontend, Gap, SyntaxElement, argument_list, call_chain, delimited_list,

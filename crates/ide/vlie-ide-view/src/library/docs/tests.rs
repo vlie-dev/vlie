@@ -205,9 +205,7 @@ fn kotlin_library_entry(sources: Option<std::path::PathBuf>) -> JarEntry {
     // Compiled from DocumentedLibrary.kt with kotlinc 2.4.20.
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/crates/vlie-service-tests/tests/fixtures/documented-library.jar");
-    let hash = *vlie_runtime::hash_archive(&jar)
-        .unwrap()
-        .as_bytes();
+    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
     JarEntry::new(jar, hash).with_sources(sources)
 }
 
@@ -221,9 +219,7 @@ fn kotlin_db(
     db.seal_workspace();
     let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
-    let hash = *vlie_runtime::hash_archive(&stdlib)
-        .unwrap()
-        .as_bytes();
+    let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
     let cp = ClasspathInput::new(
         db.db(),
         vec![kotlin_library_entry(sources), JarEntry::new(stdlib, hash)].into(),

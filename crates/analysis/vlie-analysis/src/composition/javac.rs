@@ -11,10 +11,10 @@ use rowan::{NodeOrToken, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage, Severity};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::same_compilation;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage, Severity};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::file_availability;
 use crate::semantic::semantic_diagnostics;

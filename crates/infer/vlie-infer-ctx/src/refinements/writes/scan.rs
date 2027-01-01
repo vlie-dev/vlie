@@ -540,8 +540,6 @@ fn lambda_boundary_scope<'db>(
     scopes.lambda_scopes(scope).next()
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ItemLoc;

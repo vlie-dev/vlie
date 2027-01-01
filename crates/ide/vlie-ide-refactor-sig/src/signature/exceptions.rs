@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use salsa::Database as _;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::{ClassViewKey, TypeRef};
 use vlie_hir::{DefKind, Expr, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 use vlie_types::{Type, TypeKind};
 
 use super::clash::{ParamSource, ResolvedSignature};

@@ -8,7 +8,6 @@ use vlie_def::ClassViewKey;
 use vlie_salsa::Db;
 use vlie_types::{Nullability, Type, TypeKind};
 
-
 /// The mapped Kotlin declarations that can already represent a Java method.
 /// A read-only collection also accounts for its mutable counterpart's
 /// declared functions, including those declared by its mapped supertypes.
@@ -165,4 +164,3 @@ pub fn mapped_java_super_member<'db>(
     }
     true
 }
-

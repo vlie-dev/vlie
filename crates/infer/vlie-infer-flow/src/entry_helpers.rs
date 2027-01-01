@@ -7,7 +7,6 @@ use vlie_types::InferTy;
 
 use vlie_infer_ctx::context::{Expected, InferenceContext};
 
-
 // ── Well-known TypeIds ────────────────────────────────────────────────────
 
 /// The `TypeId` for a well-known `java.lang` type. Resolves through the classpath
@@ -35,4 +34,3 @@ pub fn infer_param_default<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         crate::property::check_value(ctx, declared, default, value_ty);
     }
 }
-

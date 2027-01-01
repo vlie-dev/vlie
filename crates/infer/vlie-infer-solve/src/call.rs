@@ -13,7 +13,6 @@ use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_impl};
 use vlie_infer_solver::BoundKind;
 use vlie_ty_subtype::SubtypeChecker;
 
-
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_infer_ctx::utils::called_member;
@@ -45,7 +44,6 @@ pub enum ExtensionReceiver<'db> {
     NotAFunction,
 }
 
-
 /// One search for what a call means. A Kotlin call with an argument under an
 /// unstable smart cast has two, and any other call the final one alone.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -58,7 +56,6 @@ pub enum Pass {
     Final,
 }
 
-
 impl Pass {
     /// Whether this pass recovers through a declaration that doesn't take the
     /// arguments.
@@ -69,7 +66,6 @@ impl Pass {
         }
     }
 }
-
 
 /// How the type argument of a type bounds a variable inside the argument of
 /// the same type parameter of another, where `target` is the argument of the
@@ -91,7 +87,6 @@ pub fn argument_relation(
         _ => BoundKind::Equal,
     }
 }
-
 
 /// K06017: check the resolved callee `best` for an ambiguous `context(...)`
 /// argument. Reads the callee's declared context parameters (if any) from the
@@ -144,7 +139,6 @@ pub fn check_ambiguous_context_argument<'db>(
     }
 }
 
-
 /// The object or companion that can answer a call of a classifier's name.
 pub fn classifier_invoke_receiver<'db>(
     ctx: &InferenceContext<'db>,
@@ -162,7 +156,6 @@ pub fn classifier_invoke_receiver<'db>(
     };
     Some(crate::resolve::identity_class_type(ctx, callable))
 }
-
 
 /// [`reference_conditional_arms`] for a caller that can't resolve a type
 /// still being inferred: an operand whose type isn't resolved yet makes it
@@ -208,7 +201,6 @@ pub fn conditional_operand_types<'db>(
     is_reference_conditional(ctx, &leaves).then_some(leaves)
 }
 
-
 /// Each argument's type as a diamond's selection reads it.
 pub fn diamond_arg_types<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> Vec<Type<'db>> {
     args.iter()
@@ -216,12 +208,14 @@ pub fn diamond_arg_types<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>])
         .collect()
 }
 
-
 /// The superclass of `own` as `own`'s declaration parameterizes it, the
 /// target of `super(...)`, or the raw superclass `own` names raw (JLS 4.8);
 /// `None` when the superclass isn't a declared type, so the call is left
 /// unchecked.
-pub fn explicit_superclass_type<'db>(ctx: &InferenceContext<'db>, own: Type<'db>) -> Option<Type<'db>> {
+pub fn explicit_superclass_type<'db>(
+    ctx: &InferenceContext<'db>,
+    own: Type<'db>,
+) -> Option<Type<'db>> {
     let TypeKind::Applied { base, args, .. } = own.kind(ctx.db) else {
         return None;
     };
@@ -248,15 +242,18 @@ pub fn explicit_superclass_type<'db>(ctx: &InferenceContext<'db>, own: Type<'db>
         .find(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == superclass))
 }
 
-
 /// Implicit dispatch receiver for.
 pub fn implicit_dispatch_receiver_for<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     owner: TypeId<'db>,
 ) -> Option<Type<'db>> {
-    let owner_ty =
-        vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull);
+    let owner_ty = vlie_ty_hierarchy::supertypes::erased_class_type(
+        ctx.db,
+        ctx.view,
+        owner,
+        Nullability::NotNull,
+    );
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     vlie_infer_resolve::receivers::implicit_receivers(ctx, expr_id)
         .into_iter()
@@ -266,12 +263,8 @@ pub fn implicit_dispatch_receiver_for<'db>(
         })
 }
 
-
 /// Whether `name` is an extension function.
-pub fn is_extension_function<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> bool {
+pub fn is_extension_function<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
     use vlie_def::{Item, MemberItem};
     let top_level = |file: vlie_core::FileId, item_index: u32| {
         matches!(
@@ -322,7 +315,6 @@ pub fn is_extension_function<'db>(
     }
 }
 
-
 /// A lexical value rather than a declared local function.
 pub fn is_lexical_function_value<'db>(
     ctx: &InferenceContext<'db>,
@@ -331,7 +323,6 @@ pub fn is_lexical_function_value<'db>(
     matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
         && !is_local_function_declaration(ctx, name)
 }
-
 
 /// Whether an argument is one [`retype_and_record_poly_argument`] re-types
 /// against a candidate's parameter: a method invocation, which may be generic,
@@ -362,7 +353,6 @@ pub fn is_poly_argument<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> b
     }
 }
 
-
 /// Whether overload selection found the Java invocation `expr_id` of `best`
 /// applicable only by an unchecked conversion of an argument (JLS
 /// 15.12.2.6).
@@ -384,7 +374,6 @@ pub fn is_unchecked_invocation<'db>(
         .is_some_and(|i| i.member == (*owner, *member_index))
         && invocation_is_unchecked(ctx, expr_id)
 }
-
 
 /// The parameters of the local function `binding` names, `count` of them,
 /// each with its name, whether it has a default value and whether it is a
@@ -420,7 +409,6 @@ pub fn local_function_parameters<'db>(
         .collect()
 }
 
-
 /// Whether every member of `receiver` is known: a source or a library
 /// declares its class and each of its supertypes, as a class type. A
 /// Kotlin intersection is known when each component is known. An
@@ -440,7 +428,6 @@ pub fn members_are_known<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) 
         _ => false,
     }
 }
-
 
 /// Whether `ty` names a raw class type, at its top or in an array's element
 /// type or a type argument (JLS 4.8).
@@ -462,7 +449,6 @@ pub fn mentions_raw_class_type<'db>(
     }
 }
 
-
 /// Whether `ty` names a type variable or a capture, whose bound may be raw,
 /// at its top or in an array's element type or a type argument.
 pub fn mentions_type_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
@@ -476,7 +462,6 @@ pub fn mentions_type_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -
         _ => false,
     }
 }
-
 
 /// The class nested in `outer_ty` that the Kotlin call `outer.name(..)`
 /// constructs where `outer` is the name of that type. An inner class needs an
@@ -496,7 +481,6 @@ pub fn nested_class_of_name<'db>(
     crate::resolve::qualified_nested_class(ctx, *base, name)
         .filter(|nested| !is_kotlin_inner_class(ctx, *nested))
 }
-
 
 /// K14035: whether the call syntax on the `object` or `interface` `tid`, of
 /// the type `class`, has no legitimate interpretation: its own body declares
@@ -546,7 +530,6 @@ pub fn object_or_interface_call_is_illegal<'db>(
     });
     !answers_calls && !is_java_functional
 }
-
 
 /// The classes a receiver of the type `receiver` has to be, `params` the names
 /// and bounds of the type parameters it is written among, and
@@ -600,7 +583,6 @@ pub fn receiver_classes<'db>(
     }
 }
 
-
 /// Record `function` as what the call `expr_id` resolves to. A top-level
 /// function is a member of its file's facade class, the one symbol Kotlin and
 /// Java uses both name (SPC-0600). A selected abstract method also determines
@@ -618,7 +600,6 @@ pub fn record_call_resolution<'db>(
         }
     }
 }
-
 
 /// The leaf arms of `arg`, each with its type, when it is a reference
 /// conditional expression (JLS 15.25): one whose arms aren't both numeric or
@@ -666,7 +647,6 @@ pub fn reference_conditional_arms<'db>(
     is_reference_conditional(ctx, &leaves).then_some(leaves)
 }
 
-
 /// Whether `class` or one of its superclasses in `supers` replaces the member
 /// `declaration`, an owner and an index, of its own superclass by one it
 /// gains by delegating an interface.
@@ -685,10 +665,14 @@ pub fn replaced_by_delegation<'db>(
             })
             .chain([class])
             .any(|c| {
-                vlie_ty_overrides::override_table::replaced_by_delegation(ctx.db, ctx.view, c, declaration)
+                vlie_ty_overrides::override_table::replaced_by_delegation(
+                    ctx.db,
+                    ctx.view,
+                    c,
+                    declaration,
+                )
             })
 }
-
 
 /// K06007: the call `expr_id` invokes the value `name`, whose type `callee_ty`
 /// has no way to be invoked.
@@ -720,7 +704,6 @@ pub fn report_function_expected<'db>(
         ));
 }
 
-
 /// Report K06004 when every declared constructor of a Kotlin class was hidden
 /// by `@SinceKotlin` / `API_VERSION` availability.
 pub fn report_unavailable_api_constructors<'db>(
@@ -745,7 +728,6 @@ pub fn report_unavailable_api_constructors<'db>(
     }
     false
 }
-
 
 /// Whether `ty` structurally contains a `BuilderReceiver` postponed variable
 /// belonging to an *enclosing* builder call,
@@ -803,7 +785,6 @@ pub fn type_contains_outer_postponed<'db>(
     }
 }
 
-
 /// Whether `ty` is, or structurally contains, a `BuilderReceiver`
 /// [`TypeKind::InferVar`] matching `id`.
 pub fn type_contains_postponed<'db>(
@@ -845,7 +826,6 @@ pub fn type_contains_postponed<'db>(
         _ => false,
     }
 }
-
 
 /// Whether a builder lambda of `builder_lambda_args` can use its receiver
 /// where no call on it is recorded: in the body of an object expression or
@@ -894,7 +874,6 @@ pub fn uses_receiver_out_of_sight<'db>(
     })
 }
 
-
 /// The nearest declaration of a callable value, retaining its binding.
 pub fn value_name_in_scope<'db>(
     ctx: &InferenceContext<'db>,
@@ -916,4 +895,3 @@ pub fn value_name_in_scope<'db>(
     .filter(|callee| !is_local_function_declaration(ctx, callee))
     .cloned()
 }
-

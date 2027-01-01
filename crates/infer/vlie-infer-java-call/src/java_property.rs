@@ -10,7 +10,6 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
 use vlie_infer_resolve::java_property::declares_function;
@@ -26,13 +25,14 @@ pub trait JavaPropertyAccessorOps<'db>: Sized {
 }
 
 impl<'db> JavaPropertyAccessorOps<'db> for vlie_infer_ctx::state::JavaPropertyAccessor<'db> {
-
     /// The type it returns, not recorded as read by the body.
-    fn result(&self, ctx: &InferenceContext<'db>) -> Type<'db> {        let ty = self.candidate.result.probe();
+    fn result(&self, ctx: &InferenceContext<'db>) -> Type<'db> {
+        let ty = self.candidate.result.probe();
         self.project_result(ctx, ty)
     }
 
-    fn project_result(&self, ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {        let ty = vlie_infer_ctx::context::substitute_enclosing(ctx.db, self.outer, ty);
+    fn project_result(&self, ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+        let ty = vlie_infer_ctx::context::substitute_enclosing(ctx.db, self.outer, ty);
         if ctx.type_decl(self.member.0).kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
             && vlie_infer_ctx::utils::owner_is_java(ctx, self.member.0)
         {
@@ -42,17 +42,21 @@ impl<'db> JavaPropertyAccessorOps<'db> for vlie_infer_ctx::state::JavaPropertyAc
     }
 }
 
-
 /// The names of the getters `receiver` has from a Java class that Kotlin
 /// reads as the property `name`. The property's name doesn't give back its
 /// getter's (`url` is read from `getURL` and `getUrl` alike), so the getters
 /// are found among the Java methods by the property each one is read as.
-pub fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name: &str) -> Vec<SmolStr> {
+pub fn getter_names<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    name: &str,
+) -> Vec<SmolStr> {
     let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
         return Vec::new();
     };
     let mut getters: Vec<SmolStr> = Vec::new();
-    let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
+    let supertypes =
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
     let closure: Vec<TypeId<'db>> = std::iter::once(*base)
         .chain(supertypes.iter().filter_map(|ty| match ty.kind(ctx.db) {
             TypeKind::Applied { base, .. } => Some(*base),
@@ -77,7 +81,10 @@ pub fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name:
             owner,
             vlie_types::Nullability::NotNull,
         );
-        for sup in vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
+        for sup in
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty)
+                .iter()
+        {
             if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
                 && seen_exposed.insert(*sup_base)
             {
@@ -134,4 +141,3 @@ pub fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name:
     });
     getters
 }
-

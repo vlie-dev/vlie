@@ -5,9 +5,9 @@
 //! steps for [`KtLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{
     KtAnnotatedState, KtAnnotationEntryArgs, KtLowerDriver, KtLowerTask, KtStringTemplateState,

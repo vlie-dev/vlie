@@ -1152,9 +1152,7 @@ mod tests {
             zip.write_all(b"").unwrap();
         }
         zip.finish().unwrap();
-        let hash = *vlie_runtime::hash_archive(&jar)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
         let entry = vlie_salsa::JarEntry::new(jar, hash);
         let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
         db.db_mut().set_classpath(classpath);

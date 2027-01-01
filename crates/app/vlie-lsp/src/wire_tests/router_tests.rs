@@ -33,10 +33,8 @@ async fn review_envelopes_preserve_fields_and_validate_named_params() {
         "object": {"name": "漢字"}
     });
     for id in [json!(-2147483648i64), json!(2147483647), json!("漢字😀")] {
-        wire.send(
-            json!({"jsonrpc": "2.0", "id": id, "method": "test/echo", "params": payload}),
-        )
-        .await;
+        wire.send(json!({"jsonrpc": "2.0", "id": id, "method": "test/echo", "params": payload}))
+            .await;
         let response = wire.until(|message| message.get("id") == Some(&id)).await;
         assert_eq!(
             response,
@@ -53,7 +51,8 @@ async fn review_envelopes_preserve_fields_and_validate_named_params() {
         .await;
     assert_eq!(wire.response(11).await["result"], json!(["custom", 42]));
 
-    let named = json!({"textDocument": {"uri": "file:///A.java"}, "position": {"line": 0, "character": 0}});
+    let named =
+        json!({"textDocument": {"uri": "file:///A.java"}, "position": {"line": 0, "character": 0}});
     for (id, method, params, code) in [
         (12, "test/Echo", Value::Null, -32601),
         (13, "$/custom", named.clone(), -32601),

@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_hir::{BindingId, DefId, ExprId, FunctionLoc, InferenceResult, MemberId, ParameterlessLambda, ScopeIdx, SolvedTypeArgs, SparseMap};
+use vlie_hir::{
+    BindingId, DefId, ExprId, FunctionLoc, InferenceResult, MemberId, ParameterlessLambda,
+    ScopeIdx, SolvedTypeArgs, SparseMap,
+};
 use vlie_infer_solver::Bound;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
@@ -35,7 +38,6 @@ pub enum InferenceStage {
     Validate,
 }
 
-
 /// The types a method has in place of its declared ones.
 #[derive(Clone, Debug, Default)]
 pub struct ChangedMethod<'db> {
@@ -48,7 +50,6 @@ pub struct ChangedMethod<'db> {
     /// The new result type, `Unit` for `void`; `None` keeps the declared one.
     pub result: Option<Type<'db>>,
 }
-
 
 /// An overload that the change adds: a method under its new name, or with
 /// parameters that its callers don't have yet.
@@ -72,7 +73,6 @@ pub struct NewOverload<'db> {
     pub access_changes: bool,
 }
 
-
 /// The signatures that inference reads in place of the declared ones.
 #[derive(Clone, Debug, Default)]
 pub struct ChangedSignatures<'db> {
@@ -86,7 +86,6 @@ pub struct ChangedSignatures<'db> {
     /// counts as lost to an overload.
     pub followed: FxHashSet<MemberId<'db>>,
 }
-
 
 impl<'db> ChangedSignatures<'db> {
     /// `ty`, a type the refactoring gives a declaration, as a body of `ctx`
@@ -150,7 +149,6 @@ impl<'db> ChangedSignatures<'db> {
     }
 }
 
-
 /// The implicit parameter that `it` names somewhere.
 #[derive(Copy, Clone)]
 pub struct ImplicitIt<'db> {
@@ -160,7 +158,6 @@ pub struct ImplicitIt<'db> {
     /// target, which may then give the lambda no parameter at all.
     pub ty: Option<Type<'db>>,
 }
-
 
 /// The three phases of §15.12.2, told apart by how a candidate is invoked.
 /// Ordered: the first phase with an applicable candidate ends the search.
@@ -173,7 +170,6 @@ pub enum Phase {
     /// §15.12.2.4: variable-arity invocation, the tail expanded.
     Variable,
 }
-
 
 /// Whether the diagnosis of a Java call found that no method applies to
 /// it (JLS 15.12.2), which the call's typing reads.
@@ -190,7 +186,6 @@ pub enum Applicability {
     /// failure of it.
     NoneApplies,
 }
-
 
 /// One potentially applicable method of an invocation.
 #[derive(Clone, Debug)]
@@ -253,7 +248,6 @@ pub struct Candidate<'db> {
     /// its parameter types are; `None` for a function that extends nothing.
     pub extended: Option<Type<'db>>,
 }
-
 
 impl<'db> Candidate<'db> {
     /// Whether the method declares type parameters of its own and isn't
@@ -330,7 +324,6 @@ impl<'db> Candidate<'db> {
     }
 }
 
-
 /// What the diagnosis of a Java call concluded of its selection, which the
 /// call's typing reads.
 pub struct CallDiagnosis<'db> {
@@ -344,7 +337,6 @@ pub struct CallDiagnosis<'db> {
     /// invocation is typed ([`CallDiagnosis::check_typed`]).
     pub fixed_arity_varargs: Option<(Candidate<'db>, Vec<Type<'db>>)>,
 }
-
 
 /// One overload selection at a call site (JLS 15.12.2): the candidates, the
 /// ones selection chose among, which arguments are pertinent, the first
@@ -382,7 +374,6 @@ pub struct CallSelection<'db> {
     pub undecided: bool,
 }
 
-
 /// The selection a Java call through a receiver made among `candidates`,
 /// the methods of its name the receiver's class type `site` has, its own and
 /// inherited ones together (JLS 15.12.2.1): the call's typing makes it once
@@ -395,7 +386,6 @@ pub struct ReceiverSelection<'db> {
     /// and retained for the checks that need the invocation's final type.
     pub diagnosis: CallDiagnosis<'db>,
 }
-
 
 /// The one overload selection of a diamond creation of the generic class
 /// `tid` (JLS 15.9.3) among its constructors read as generic methods over
@@ -410,7 +400,6 @@ pub struct DiamondSelection<'db> {
     pub selection: CallSelection<'db>,
 }
 
-
 /// What a change makes of the methods that a method reference can mean.
 pub struct ReferencedAfter<'a, 'db> {
     /// The overloads that it can mean too, in place of the methods that the
@@ -419,7 +408,6 @@ pub struct ReferencedAfter<'a, 'db> {
     /// The new name of the method that it means.
     pub renamed: Option<&'a str>,
 }
-
 
 /// The lookup of one method reference (JLS 15.13.1), computed once where the
 /// reference is attributed and read by every rule about it (ADR-0705):
@@ -493,7 +481,6 @@ pub struct ReferenceSite<'db> {
     pub exact: Option<ExactMethod<'db>>,
 }
 
-
 /// The compile-time declaration a method reference has for one function type
 /// (JLS 15.13.1).
 #[derive(Copy, Clone, Debug)]
@@ -508,7 +495,6 @@ pub enum Declaration<'db> {
     Ambiguous,
 }
 
-
 impl<'db> Declaration<'db> {
     /// The method found, `None` when there is none or the searches disagree.
     pub fn found(self) -> Option<(TypeId<'db>, u32)> {
@@ -518,7 +504,6 @@ impl<'db> Declaration<'db> {
         }
     }
 }
-
 
 /// The method a method reference denotes (JLS 15.13.1), as the function
 /// type's parameters invoke it: its parameters, aligned with those past an
@@ -544,7 +529,6 @@ pub struct ReferencedMethod<'db> {
     pub receiver: Option<Type<'db>>,
 }
 
-
 /// The mapped, arity-compatible candidates that a Kotlin call can invoke,
 /// shared between [`resolve_call_signature`] and
 /// [`positions_candidates_disagree_on`].
@@ -560,7 +544,6 @@ pub enum CallCandidates<'db> {
     /// they say what its arguments are only where nothing else takes it.
     Inaccessible(Vec<Candidate<'db>>),
 }
-
 
 /// A Java or Kotlin generic invocation (or Java diamond creation) in argument
 /// or lambda-result position whose target is not yet a proper type, kept so
@@ -601,7 +584,6 @@ pub struct NestedCall<'db> {
     pub pending: Vec<(usize, vlie_hir::ExprId<'db>)>,
 }
 
-
 /// One argument of an invocation that joins its inference: the index of its
 /// pair in the invocation's pairs, and what it joins.
 #[derive(Clone, Debug)]
@@ -609,7 +591,6 @@ pub struct Joined<'db> {
     pub pair: usize,
     pub kind: JoinedKind<'db>,
 }
-
 
 /// What a joined argument brings to the enclosing invocation's bound set.
 #[derive(Clone, Debug)]
@@ -630,7 +611,6 @@ pub enum JoinedKind<'db> {
     MethodRef(JoinedReference<'db>),
 }
 
-
 /// One leaf branch value of a joined Kotlin branching argument.
 #[derive(Clone, Debug)]
 pub struct BranchResult<'db> {
@@ -640,7 +620,6 @@ pub struct BranchResult<'db> {
     /// (`?:`) operator, so it constrains the nullable form of the parameter.
     pub nullable_target: bool,
 }
-
 
 /// A reference supplies either the method's own inference problem or an
 /// already attributed signature (JLS 18.2.1).
@@ -655,7 +634,6 @@ pub enum JoinedReference<'db> {
         ret: Type<'db>,
     },
 }
-
 
 /// What an attributed lambda brings to an invocation's bound set:
 /// `‹lambda → T›` reduces to `‹Fi = Gi›` for each declared parameter type
@@ -677,7 +655,6 @@ pub struct JoinedLambda<'db> {
     pub results: Vec<LambdaResult<'db>>,
 }
 
-
 /// One result expression of a joined lambda.
 #[derive(Clone, Debug)]
 pub enum LambdaResult<'db> {
@@ -689,7 +666,6 @@ pub enum LambdaResult<'db> {
     /// Any other result, by its type.
     Type(Type<'db>),
 }
-
 
 const _: () = assert!(std::mem::size_of::<LambdaResult<'_>>() <= 32);
 const _: () = assert!(std::mem::size_of::<JoinedKind<'_>>() <= 96);
@@ -710,7 +686,6 @@ pub struct Receiver<'db> {
     pub written: Option<Type<'db>>,
 }
 
-
 impl<'db> Receiver<'db> {
     /// A receiver whose type is the one the call writes.
     pub fn written(ty: Type<'db>) -> Self {
@@ -721,7 +696,6 @@ impl<'db> Receiver<'db> {
         }
     }
 }
-
 
 /// How a call reaches its method, which decides what the declaring class's
 /// type variables stand for in the candidate.
@@ -735,7 +709,6 @@ pub enum Site<'db> {
     /// A call through a receiver.
     Receiver(Receiver<'db>),
 }
-
 
 /// A method's own type parameters, as a candidate holds them.
 #[derive(Clone, Debug)]
@@ -757,7 +730,6 @@ pub struct OwnTypeParams<'db> {
     pub rigid_params: Option<Box<[Type<'db>]>>,
 }
 
-
 /// A candidate's result carries its origin through substitutions. Probing
 /// it to type arguments or compare overloads must not add an edge to the
 /// implicit-return graph. Only consuming the chosen result does that.
@@ -767,7 +739,6 @@ pub struct CandidateResult<'db> {
     /// The function whose implicit return type `ty` is, if it is one.
     pub implicit_return: Option<FunctionLoc<'db>>,
 }
-
 
 impl<'db> CandidateResult<'db> {
     /// A result its declaration states, or one a synthetic member has.
@@ -815,7 +786,6 @@ impl<'db> CandidateResult<'db> {
     }
 }
 
-
 /// How a call's explicit type arguments fit the candidate's type parameters.
 /// Java checks their count and bounds in `Infer.rawInstantiate`; Kotlin
 /// requires the declared count in `MapTypeArguments`.
@@ -831,7 +801,6 @@ pub enum TypeArgFit {
     WrongCount,
 }
 
-
 /// The declaration facts used to rank a projected Kotlin candidate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KotlinArgumentMapping<'db> {
@@ -846,7 +815,6 @@ pub struct KotlinArgumentMapping<'db> {
     /// opt-in lowering consumer needs the actual selected signature.
     pub declaration_params: Option<Box<[Type<'db>]>>,
 }
-
 
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
@@ -874,7 +842,6 @@ pub struct JavaPropertyAccessor<'db> {
     /// result can name.
     pub outer: Option<Type<'db>>,
 }
-
 
 /// Combined output of a single opted-in inference pass that retains both the
 /// standard [`InferenceResult`] and the opt-in [`BodyLoweringFacts`].
@@ -1171,8 +1138,6 @@ pub struct LoweringFactsInput<'a, 'db> {
     pub contextual_integer_types: &'a FxHashMap<ExprId<'db>, Type<'db>>,
     pub discarded_lambda_values: &'a [ExprId<'db>],
 }
-
-
 
 /// Whether `ty` is or contains a genuine unresolved error type rather than a
 /// modeled Kotlin builtin class in a compilation without the standard library.

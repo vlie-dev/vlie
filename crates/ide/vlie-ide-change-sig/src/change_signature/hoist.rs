@@ -5,10 +5,10 @@
 //! call.
 
 use rowan::TextRange;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::call::{Argument, Call, is_lambda};
 use super::edits::Edits;
@@ -123,10 +123,7 @@ pub fn statement_of(
 
 /// Whether an expression that gives the Kotlin `value` its result takes a type
 /// that only the parameter decides, as in `take(emptyList())`.
-pub fn infers_from_parameter(
-    evaluation: &Evaluation<'_>,
-    value: &SyntaxNode,
-) -> bool {
+pub fn infers_from_parameter(evaluation: &Evaluation<'_>, value: &SyntaxNode) -> bool {
     results(value).iter().any(|result| match result.kind() {
         // The parameter can give the lambda its own parameters.
         KT_LAMBDA_EXPR => true,

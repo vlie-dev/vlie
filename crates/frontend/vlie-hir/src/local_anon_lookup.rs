@@ -198,7 +198,8 @@ pub fn inner_method_member<'db>(
                 .count();
             // A Kotlin class lists its primary constructor, which has no body of
             // its own, before the ones its body declares.
-            let primary = target.cst_ptr.kind == vlie_syntax_kind::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+            let primary = target.cst_ptr.kind
+                == vlie_syntax_kind::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
                 && matches!(members.first(), Some(vlie_def::MemberItem::Constructor(_)))
                 && has_primary_constructor(db, class);
             let member_index = members

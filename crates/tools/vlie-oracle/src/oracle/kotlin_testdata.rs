@@ -629,7 +629,9 @@ fn build_separate_modules(
         .collect()
 }
 
-fn build_compiler_config(directives: &vlie_fixtures::KotlinTestDirectives) -> Option<CompilerConfig> {
+fn build_compiler_config(
+    directives: &vlie_fixtures::KotlinTestDirectives,
+) -> Option<CompilerConfig> {
     let kotlin_args = directives.kotlinc_args();
     if directives.language_version.is_none()
         && directives.api_version.is_none()

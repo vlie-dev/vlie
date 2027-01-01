@@ -4,10 +4,10 @@
 //! Kotlin annotation extraction.
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::kotlin::{KtAnnotation, KtValueArgList};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::collector::{Annotation, AnnotationArgument, Name, types};
 

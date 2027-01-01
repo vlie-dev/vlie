@@ -9,12 +9,12 @@
 //! CST (`cx.cst_root()`) since the diet item tree does not carry them.
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassItem, MemberItem, Modifiers, Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::{SubtypeChecker, parameterized_supertypes};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::semantic::common::{class_item_of, ident_text, significant_text};

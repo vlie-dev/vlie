@@ -3,16 +3,16 @@
 
 //! Slice of `extension` in `vlie-infer-flow`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::{ExprId, FunctionLoc, MemberId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin};
 use vlie_types::{InferTy, Type};
 
+use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
 use vlie_infer_kt_lookup::receivers::Reached;
-use vlie_infer_ctx::context::InferenceContext;
 
 /// The function a source file declares as `name`, with that file.
 use vlie_infer_kt_call::extension::candidate;
@@ -84,7 +84,9 @@ pub fn callable_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 let Some(ext) = Candidate::extension_property(ctx, &name, None) else {
                     return false;
                 };
-                let Some(probed) = vlie_infer_kt_call::delegate::extension_probe(ctx, &ext, recv_ty) else {
+                let Some(probed) =
+                    vlie_infer_kt_call::delegate::extension_probe(ctx, &ext, recv_ty)
+                else {
                     return false;
                 };
                 probed.probe()
@@ -98,7 +100,6 @@ pub fn callable_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         }
     }
 }
-
 
 /// Which top-level `candidates` can resolve the call expression `call` in
 /// `func`, one answer for each in their order.
@@ -156,8 +157,11 @@ pub fn callables_applicable_to_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         body.clone(),
         vlie_resolve::file_import_map(db, file),
     );
-    let explicit_type_args =
-        vlie_infer_java_call::overload::explicit_type_arg_types(&ctx, type_args, ctx.expr_position(call));
+    let explicit_type_args = vlie_infer_java_call::overload::explicit_type_arg_types(
+        &ctx,
+        type_args,
+        ctx.expr_position(call),
+    );
     candidates
         .iter()
         .map(|&(member, kind)| {
@@ -174,4 +178,3 @@ pub fn callables_applicable_to_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         })
         .collect()
 }
-

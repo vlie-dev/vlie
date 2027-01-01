@@ -98,11 +98,7 @@ pub enum SyncReporting {
 
 impl SyncReporting {
     /// Choose automatic-sync stderr reporting from CLI flags and terminal state.
-    pub fn for_cli(
-        quiet: bool,
-        format: vlie::cli::OutputFormat,
-        stderr_terminal: bool,
-    ) -> Self {
+    pub fn for_cli(quiet: bool, format: vlie::cli::OutputFormat, stderr_terminal: bool) -> Self {
         if format == vlie::cli::OutputFormat::Agent {
             Self::Agent { quiet }
         } else if quiet {

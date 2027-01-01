@@ -3,9 +3,9 @@
 
 //! Slice of `call` in `vlie-infer-kt-conventions`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rustc_hash::FxHashSet;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeKind};
@@ -89,7 +89,8 @@ pub fn additional_function_values<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     expr: ExprId<'db>,
     name: &str,
 ) -> (usize, Option<Type<'db>>) {
-    let properties = vlie_infer_kt_dispatch::invoke::refused_receiver_function_properties(ctx, expr, name);
+    let properties =
+        vlie_infer_kt_dispatch::invoke::refused_receiver_function_properties(ctx, expr, name);
     let mut lexical_values = Vec::new();
     let mut outer_values = Vec::new();
     let mut visited: FxHashSet<_> = properties
@@ -147,7 +148,9 @@ pub fn additional_function_values<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     !matches!(candidate, crate::implicit_it::CallCandidate::Declared(_))
                 })
                 .filter_map(|candidate| match candidate.value::<Walk>(ctx, expr) {
-                    Some(InferTy::Resolved(ty)) if vlie_infer_solve::invoke::is_receiver_function(ctx, ty) => {
+                    Some(InferTy::Resolved(ty))
+                        if vlie_infer_solve::invoke::is_receiver_function(ctx, ty) =>
+                    {
                         Some(ty)
                     }
                     _ => None,
@@ -179,7 +182,6 @@ pub fn additional_function_values<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
     (invocations.len(), recovery)
 }
-
 
 /// The value that the call `expr_id` of `name` on `receiver`, of the type
 /// `site`, calls with `args`: the receiver itself for `f.invoke { .. }` on a
@@ -251,13 +253,21 @@ pub fn called_through_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             return false;
         }
         let property = property_of_receiver(ctx, receiver, &site_ty, name).filter(|property| {
-            !vlie_infer_java_call::property::depends_on_itself(ctx, property.owner, property.member_index)
+            !vlie_infer_java_call::property::depends_on_itself(
+                ctx,
+                property.owner,
+                property.member_index,
+            )
         });
         let Some(property) = property else {
             return false;
         };
-        let called =
-            vlie_infer_kt_dispatch::resolve::member_callee_type::<Walk>(ctx, expr_id, CalledOn::Written, property.ty);
+        let called = vlie_infer_kt_dispatch::resolve::member_callee_type::<Walk>(
+            ctx,
+            expr_id,
+            CalledOn::Written,
+            property.ty,
+        );
         value = Some(called);
         !matches!(called.kind(ctx.db), TypeKind::Error)
             && crate::invoke::applicable_so_far::<Walk>(ctx, expr_id, called)
@@ -270,9 +280,16 @@ pub fn called_through_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         takes_receiver: true,
     };
     let matches_shape = |signature: vlie_infer_ctx::state::Candidate<'db>| {
-        vlie_infer_kt_dispatch::func::candidate_by_shape(ctx, expr_id, args, signature).is_some_and(|signature| {
-            vlie_infer_kt_plugins::func::candidate_fits_known_args(ctx, &signature, args, known_arg_tys)
-        })
+        vlie_infer_kt_dispatch::func::candidate_by_shape(ctx, expr_id, args, signature).is_some_and(
+            |signature| {
+                vlie_infer_kt_plugins::func::candidate_fits_known_args(
+                    ctx,
+                    &signature,
+                    args,
+                    known_arg_tys,
+                )
+            },
+        )
     };
     let fits = |value: Type<'db>| {
         value.nullability(ctx.db) != Nullability::Nullable
@@ -302,7 +319,12 @@ pub fn called_through_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     &Reached::declared(name.clone()),
                 )
                 .is_some_and(|signature| {
-                    vlie_infer_kt_plugins::func::candidate_fits_known_args(ctx, &signature, args, known_arg_tys)
+                    vlie_infer_kt_plugins::func::candidate_fits_known_args(
+                        ctx,
+                        &signature,
+                        args,
+                        known_arg_tys,
+                    )
                 })
             {
                 return None;
@@ -328,7 +350,6 @@ pub fn called_through_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     .map(extended)
 }
 
-
 /// Whether the classifier can answer through a SAM constructor or the
 /// invoke operator of its object or companion.
 pub fn classifier_fallback_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -340,7 +361,6 @@ pub fn classifier_fallback_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         || classifier_invoke_receiver(ctx, class)
             .is_some_and(|value| crate::invoke::invoke_applicable::<Walk>(ctx, call, value))
 }
-
 
 /// Finalize any partially completed nested Kotlin arguments passed to a
 /// non-generic enclosing Kotlin call against its concrete parameter types,
@@ -378,7 +398,9 @@ pub fn finalize_nested_kotlin_args_against_params<'db, Walk: vlie_infer_ctx::Exp
         };
         let targets: Vec<(ExprId<'db>, Type<'db>)> = if ctx.nested_calls.contains_key(&arg_expr) {
             vec![(arg_expr, param)]
-        } else if let Some(leaves) = crate::kotlin_call_postponed::branch_results::<Walk>(ctx, arg_expr) {
+        } else if let Some(leaves) =
+            crate::kotlin_call_postponed::branch_results::<Walk>(ctx, arg_expr)
+        {
             leaves
                 .into_iter()
                 .filter(|(leaf, _)| ctx.nested_calls.contains_key(leaf))
@@ -440,7 +462,6 @@ pub fn finalize_nested_kotlin_args_against_params<'db, Walk: vlie_infer_ctx::Exp
     }
 }
 
-
 /// Infer call result.
 pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -470,8 +491,14 @@ pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         receiver: owner,
         member_index,
     } = &best
-        && vlie_infer_java_call::overload::is_erased_by_raw_type(ctx, &best, receiver.is_none(), receiver_type)
-        && let Some(ret) = vlie_infer_kt_call::overload::erased_member_return(ctx, *owner, *member_index)
+        && vlie_infer_java_call::overload::is_erased_by_raw_type(
+            ctx,
+            &best,
+            receiver.is_none(),
+            receiver_type,
+        )
+        && let Some(ret) =
+            vlie_infer_kt_call::overload::erased_member_return(ctx, *owner, *member_index)
     {
         if let Some(recv_ty) = receiver_ty.clone() {
             maybe_emit_selected_receiver_coercion(ctx, expr_id, &recv_ty, &best, None);
@@ -499,9 +526,9 @@ pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             candidate
         });
     let arg_tys = match &candidate {
-        Some(candidate) => {
-            crate::unstable_smartcast::settle_arguments::<Walk>(ctx, expr_id, candidate, args, &arg_tys)
-        }
+        Some(candidate) => crate::unstable_smartcast::settle_arguments::<Walk>(
+            ctx, expr_id, candidate, args, &arg_tys,
+        ),
         None => arg_tys,
     };
     match candidate.as_ref().and_then(|candidate| candidate.dispatch) {
@@ -579,7 +606,12 @@ pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             member_index,
         } if receiver_ty.is_none() && receiver.is_none() => {
             let extended = vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, *owner);
-            vlie_infer_kt_call::resolve::member_type_on_extension_receiver(ctx, *owner, *member_index, extended)
+            vlie_infer_kt_call::resolve::member_type_on_extension_receiver(
+                ctx,
+                *owner,
+                *member_index,
+                extended,
+            )
         }
         _ => resolve_call_return_type(ctx, &best, effective_receiver_ty),
     };
@@ -590,7 +622,6 @@ pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 
     return_ty
 }
-
 
 /// The local `binding` of a function type taking `params` and giving `ret`,
 /// as the candidate of `call`. `None` when it doesn't accept the call's
@@ -639,7 +670,6 @@ pub fn local_candidate<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     .cloned()
 }
 
-
 /// The local extension function or value of an extension-function type
 /// `binding` as the candidate of `call`. `None` when it is neither or doesn't
 /// accept the call's arguments.
@@ -668,7 +698,6 @@ pub fn local_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// The local function `binding` as the candidate of `call`, without the
 /// receiver of an extension. `None` when it is no function or doesn't accept
 /// the call's arguments.
@@ -681,11 +710,12 @@ pub fn local_function_candidate<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return None;
     };
     match ty.kind(ctx.db) {
-        TypeKind::Function { params, ret, .. } => local_candidate::<Walk>(ctx, binding, params, *ret, call),
+        TypeKind::Function { params, ret, .. } => {
+            local_candidate::<Walk>(ctx, binding, params, *ret, call)
+        }
         _ => None,
     }
 }
-
 
 /// How kotlinc reports the Kotlin access `expr` through `receiver` to `name`,
 /// which declares no member of the name and which no extension in scope
@@ -754,10 +784,12 @@ pub fn receiver_miss<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         !platform || !source_modifiers(ctx, candidate).contains(vlie_def::Modifiers::EXPECT)
     };
     let mut nearest =
-        vlie_infer_kt_plugins::receivers::member_extensions(ctx, expr, name, &|candidate| counts(candidate))
-            .into_iter()
-            .map(|candidate| candidate.name)
-            .collect::<Vec<_>>();
+        vlie_infer_kt_plugins::receivers::member_extensions(ctx, expr, name, &|candidate| {
+            counts(candidate)
+        })
+        .into_iter()
+        .map(|candidate| candidate.name)
+        .collect::<Vec<_>>();
     nearest.extend(extensions(&counts));
     // A receiver that is a type parameter is a class every value has until
     // its bounds are read, so kotlinc keeps such a default import.
@@ -796,7 +828,6 @@ pub fn receiver_miss<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Record a binding for every `Postponed` id found in `expected_ret` against
 /// `actual_ret` — the *return-position* postponed-solving counterpart to
 /// `type_selected_member`'s own receiver-position recording. Called
@@ -823,7 +854,9 @@ pub fn record_lambda_return_postponed_bindings<'db, Walk: vlie_infer_ctx::ExprWa
     // keeps it stuck on the variable until something else resolves the
     // variable (`DeferredAttr`, JLS 18.5.2.2), as
     // `func::refine_sam_return_type_arg` keeps it out of the slot.
-    if vlie_infer_ctx::utils::is_java(ctx) && matches!(actual_ret.kind(ctx.db), TypeKind::Function { .. }) {
+    if vlie_infer_ctx::utils::is_java(ctx)
+        && matches!(actual_ret.kind(ctx.db), TypeKind::Function { .. })
+    {
         return;
     }
     if crate::kotlin_call_postponed::has_incomplete_result::<Walk>(ctx, lambda) {
@@ -833,7 +866,6 @@ pub fn record_lambda_return_postponed_bindings<'db, Walk: vlie_infer_ctx::ExprWa
     extract_postponed_bindings(ctx, expected_ret, actual_ret, &mut bindings);
     record_postponed_bindings(ctx, lambda, bindings);
 }
-
 
 /// Reports the call `call` of a value of the type `callee_ty` that no `invoke`
 /// the body can access takes: K04002 where the class has one that takes the
@@ -850,14 +882,14 @@ pub fn report_refused_value<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return;
     }
     if let InferTy::Resolved(value) = callee_ty
-        && let Some((owner, member_index)) = crate::invoke::inaccessible_invoke::<Walk>(ctx, call, *value)
+        && let Some((owner, member_index)) =
+            crate::invoke::inaccessible_invoke::<Walk>(ctx, call, *value)
     {
         vlie_infer_java_call::resolve::check_member_visible(ctx, owner, member_index, call.expr_id);
     } else if value_not_invokable(ctx, call.expr_id, callee_ty) {
         report_function_expected(ctx, call.expr_id, call.method_name, callee_ty);
     }
 }
-
 
 /// The invocation type of a call to the generic method `candidate` (JLS
 /// 18.5.2): its own type parameters inferred from the arguments, the
@@ -939,7 +971,9 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 mode: if vlie_infer_ctx::utils::is_java(ctx) {
                     vlie_infer_solver::CompletionMode::Full
                 } else {
-                    vlie_infer_solver::CompletionMode::Kotlin(vlie_infer_solver::KotlinCompletionMode::Full)
+                    vlie_infer_solver::CompletionMode::Kotlin(
+                        vlie_infer_solver::KotlinCompletionMode::Full,
+                    )
                 },
                 exceptions: Default::default(),
             },
@@ -1024,21 +1058,27 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // a candidate whose attempted suspension could not retain its problem.
     ctx.kotlin_nested_no_information.remove(&expr_id);
     for (i, &arg) in args.iter().enumerate() {
-        if let Some(formal) = vlie_infer_kt_plugins::callable_ref_mod::formal_for_arg(ctx, &param_types, is_vararg, i)
+        if let Some(formal) =
+            vlie_infer_kt_plugins::callable_ref_mod::formal_for_arg(ctx, &param_types, is_vararg, i)
             && let Some(actual) = arg_concrete.get_mut(i)
         {
-            let fit = vlie_infer_kt_plugins::callable_ref_mod::check_against_target::<Walk>(ctx, arg, formal);
+            let fit = vlie_infer_kt_plugins::callable_ref_mod::check_against_target::<Walk>(
+                ctx, arg, formal,
+            );
             *actual = fit.constraint_type(ctx, arg, formal, *actual);
-            if let Some(adapted) =
-                vlie_infer_kt_plugins::integer_literal::contextual_lambda_type(ctx, arg, formal, *actual)
-                && vlie_infer_kt_call::kotlin_call_priority::has_lambda_return_resolution(ctx, &candidate.name)
-            {
+            if let Some(adapted) = vlie_infer_kt_plugins::integer_literal::contextual_lambda_type(
+                ctx, arg, formal, *actual,
+            ) && vlie_infer_kt_call::kotlin_call_priority::has_lambda_return_resolution(
+                ctx,
+                &candidate.name,
+            ) {
                 *actual = adapted;
             }
         }
     }
     type_literals_by_references(ctx, &param_types, args, arg_tys, &mut arg_concrete);
-    let mut pairs = vlie_infer_kt_lookup::solve::argument_pairs(ctx, &param_types, &arg_concrete, is_vararg);
+    let mut pairs =
+        vlie_infer_kt_lookup::solve::argument_pairs(ctx, &param_types, &arg_concrete, is_vararg);
     let joined: Vec<_> = args
         .iter()
         .zip(&pairs)
@@ -1222,13 +1262,18 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let exact = if call_type_args.len() == own.names.len() {
         let at = ctx.expr_position(expr_id);
         let raw = vlie_infer_java_call::overload::explicit_type_arg_types(ctx, call_type_args, at);
-        let callee_is_java = vlie_infer_kt_call::kotlin_call_mapping::candidate_is_java(ctx, &candidate.name);
-        vlie_ty_overrides::java_nullability::adapt_explicit_java_type_args(ctx.nullability_scope(), callee_is_java, &raw)
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| !vlie_infer_resolve::overload::inferred_type_witness(&call_type_args[*i]))
-            .filter_map(|(i, ty)| u16::try_from(i).ok().map(|idx| (idx, ty)))
-            .collect()
+        let callee_is_java =
+            vlie_infer_kt_call::kotlin_call_mapping::candidate_is_java(ctx, &candidate.name);
+        vlie_ty_overrides::java_nullability::adapt_explicit_java_type_args(
+            ctx.nullability_scope(),
+            callee_is_java,
+            &raw,
+        )
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !vlie_infer_resolve::overload::inferred_type_witness(&call_type_args[*i]))
+        .filter_map(|(i, ty)| u16::try_from(i).ok().map(|idx| (idx, ty)))
+        .collect()
     } else {
         Vec::new()
     };
@@ -1240,11 +1285,19 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return_target,
         recorded: recorded_bounds,
         exact,
-        mode: vlie_infer_solver::CompletionMode::Kotlin(vlie_infer_solver::KotlinCompletionMode::Full),
+        mode: vlie_infer_solver::CompletionMode::Kotlin(
+            vlie_infer_solver::KotlinCompletionMode::Full,
+        ),
         exceptions,
     };
     let jointly_inferred = !joined.is_empty();
-    let mut sol = vlie_infer_kt_lookup::solve::solve_kotlin_call(ctx, &problem, &joined, ret_ty, kotlin_call_mode);
+    let mut sol = vlie_infer_kt_lookup::solve::solve_kotlin_call(
+        ctx,
+        &problem,
+        &joined,
+        ret_ty,
+        kotlin_call_mode,
+    );
 
     // K2 PCLA: when a postponed variable carries both forward lower/equal
     // bounds from builder calls (e.g., `add(1)` -> `Int <: E`) and reverse
@@ -1267,8 +1320,13 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         problem.recorded.retain(|(_, bound)| {
             bound.kind != BoundKind::Upper || bound.source.is_from_declared_bound()
         });
-        let retry =
-            vlie_infer_kt_lookup::solve::solve_kotlin_call(ctx, &problem, &joined, ret_ty, kotlin_call_mode);
+        let retry = vlie_infer_kt_lookup::solve::solve_kotlin_call(
+            ctx,
+            &problem,
+            &joined,
+            ret_ty,
+            kotlin_call_mode,
+        );
         if retry.inconsistent {
             problem.recorded = recorded;
         } else {
@@ -1338,7 +1396,13 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ctx.nested_calls.remove(&expr_id);
     }
     let mut solved = sol.types_or_error(ctx.db);
-    vlie_infer_resolve::nullable_inference::widen_to_type_variables(ctx, own, ret_ty, &given, &mut solved);
+    vlie_infer_resolve::nullable_inference::widen_to_type_variables(
+        ctx,
+        own,
+        ret_ty,
+        &given,
+        &mut solved,
+    );
 
     // The metadata signature supplies declaration constraints. A JVM-only
     // signature or an incomplete library signature whose types failed to load
@@ -1587,7 +1651,6 @@ pub fn resolve_generic_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     )))
 }
 
-
 /// The type of the call `expr_id` that invokes `candidate`, a method of
 /// the class `tid` it was looked up in through its receiver: the call's
 /// resolution recorded, its access checked, and its result erased through
@@ -1618,8 +1681,9 @@ pub fn type_selected_member<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             vlie_infer_ctx::state::Applicability::Applies
         }
     };
-    let arg_tys =
-        &crate::unstable_smartcast::settle_arguments::<Walk>(ctx, expr_id, candidate, args, arg_tys);
+    let arg_tys = &crate::unstable_smartcast::settle_arguments::<Walk>(
+        ctx, expr_id, candidate, args, arg_tys,
+    );
     if let Some(ret) = erased_by_raw_site(ctx, tid, member_index, site) {
         return Some(InferTy::Resolved(ret));
     }
@@ -1639,7 +1703,12 @@ pub fn type_selected_member<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     if !vlie_infer_ctx::utils::is_java(ctx) {
         record_kotlin_invocation_facts(ctx, expr_id, candidate, args, None, None);
-        finalize_nested_kotlin_args_against_params::<Walk>(ctx, &candidate.params, candidate.varargs, args);
+        finalize_nested_kotlin_args_against_params::<Walk>(
+            ctx,
+            &candidate.params,
+            candidate.varargs,
+            args,
+        );
         vlie_infer_kt_plugins::callable_ref_mod::finalize_callable_ref_args::<Walk>(
             ctx,
             &candidate.params,
@@ -1657,7 +1726,6 @@ pub fn type_selected_member<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     );
     Some(InferTy::Resolved(candidate.result.read(ctx)))
 }
-
 
 /// The type of `call` as a call of `function`, a local function or a value
 /// of a function type, which takes its arguments: the function's result.
@@ -1736,7 +1804,6 @@ pub fn type_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     InferTy::Resolved(result)
 }
 
-
 /// The type of the value that the bare call `expr_id` of `name` calls, when
 /// the name is that of a value in scope and not of a declared function.
 pub fn value_in_scope<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1771,4 +1838,3 @@ pub fn value_in_scope<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .and_then(|callee| called_value_type::<Walk>(ctx, expr_id, callee))
     })
 }
-

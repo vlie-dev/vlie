@@ -4,9 +4,9 @@
 use std::borrow::Cow;
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::lexer::kotlin_literal::kotlin_integer_value;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::source_map::CstPtr;
 

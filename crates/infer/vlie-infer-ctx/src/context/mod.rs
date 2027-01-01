@@ -422,11 +422,14 @@ impl<'db> SmartcastDemand<'db> {
     ) -> Self {
         match &mut self {
             Self::Member(cast) => {
-                cast.declared = vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, cast.declared);
+                cast.declared =
+                    vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, cast.declared);
             }
             Self::Local(local) => {
-                local.declared = vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, local.declared);
-                local.narrowed = vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, local.narrowed);
+                local.declared =
+                    vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, local.declared);
+                local.narrowed =
+                    vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, local.narrowed);
             }
         }
         self
@@ -556,10 +559,7 @@ impl<'db> InProgressResult<'db> {
     }
 
     /// Make the stability checks `demands`. That of a local waits for `fixup`.
-    pub fn require_smartcasts(
-        &mut self,
-        demands: impl IntoIterator<Item = SmartcastDemand<'db>>,
-    ) {
+    pub fn require_smartcasts(&mut self, demands: impl IntoIterator<Item = SmartcastDemand<'db>>) {
         for demand in demands {
             match demand {
                 SmartcastDemand::Member(cast) => self.diagnostics.push(cast.report),
@@ -694,8 +694,7 @@ pub struct InferenceContext<'db> {
     pub captured_results: FxHashMap<ExprId<'db>, Type<'db>>,
     /// The places that the conditions of the entries typed so far wrote, by
     /// the `when` whose subject they test.
-    pub condition_writes:
-        FxHashMap<ExprId<'db>, FxHashSet<crate::refinements::NarrowTarget<'db>>>,
+    pub condition_writes: FxHashMap<ExprId<'db>, FxHashSet<crate::refinements::NarrowTarget<'db>>>,
     /// See [`vlie_hir::InferenceExtras::ruled_out`].
     pub ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir::Narrowing<'db>]>>,
     /// The `when`s of `ruled_out` whose subject is a local that a closure
@@ -940,8 +939,7 @@ pub struct InferenceContext<'db> {
     pub nested_calls: FxHashMap<ExprId<'db>, NestedCall<'db>>,
     /// The uninformed variables of Kotlin nested calls and branch results,
     /// diagnosed after completion.
-    pub kotlin_nested_no_information:
-        FxHashMap<ExprId<'db>, Vec<(usize, smol_str::SmolStr)>>,
+    pub kotlin_nested_no_information: FxHashMap<ExprId<'db>, Vec<(usize, smol_str::SmolStr)>>,
     /// Resolved kind and adaptation state of Kotlin callable references.
     pub kotlin_callable_refs: FxHashMap<ExprId<'db>, CallableRefMeta>,
     /// Pending Kotlin nested calls and the facts at their argument site.
@@ -1079,4 +1077,3 @@ pub enum ReturnExpectation<'db> {
     /// return-value diagnostics are produced.
     Unknown,
 }
-

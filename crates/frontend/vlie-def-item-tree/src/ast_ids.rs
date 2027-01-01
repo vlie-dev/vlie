@@ -12,8 +12,8 @@
 use std::ops::ControlFlow;
 
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::FileAstId;
 

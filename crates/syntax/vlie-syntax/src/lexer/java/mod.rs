@@ -464,7 +464,7 @@ fn lex_block_comment(cursor: &mut JavaCursor<'_>) -> bool {
 mod tests {
     use rowan::TextRange;
     use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax_kind::SyntaxKind;
+    use vlie_syntax_kind::SyntaxKind;
 
     use super::{Token, lex_java_token, lex_with};
 

@@ -21,12 +21,12 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax_kind::SyntaxKind;
 pub use vlie_formatter::imports::ImportKind as ImportGroup;
 use vlie_formatter::imports::{ImportKey, ImportLayout};
 use vlie_parser::token_cache::TokenSnapshot;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::formatting::{FormatOptions, line_ending, with_line_ending};
 use crate::transaction::{RefactoringTransaction, TransactionError};

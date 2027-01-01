@@ -12,8 +12,8 @@ use vlie_core::{FileId, KotlincChange, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_ast_kotlin::KtWhenExpr;
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 
 /// Whether `entry` is taken whenever no earlier one is. A guarded

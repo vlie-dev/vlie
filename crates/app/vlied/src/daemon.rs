@@ -144,7 +144,10 @@ fn serve_until_idle(
             .idle_timeout_secs
             .unwrap_or(DEFAULT_IDLE_TIMEOUT_SECS),
     );
-    let budget = reclaim::budget(config.max_memory_mb, vlie_runtime::memory::physical_memory());
+    let budget = reclaim::budget(
+        config.max_memory_mb,
+        vlie_runtime::memory::physical_memory(),
+    );
     let mut host = DaemonHost::of_this_process(log_notice)?;
     host.log = log_path;
     host.listens_at = listen.and_then(Listen::address).map(ToString::to_string);

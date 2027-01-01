@@ -27,13 +27,7 @@ impl<T> InFlight<T> {
     }
 
     /// Send `method` and keep it in flight under `tag`.
-    pub fn send(
-        &mut self,
-        client: &mut Client,
-        method: &str,
-        params: Value,
-        tag: T,
-    ) -> Result<()> {
+    pub fn send(&mut self, client: &mut Client, method: &str, params: Value, tag: T) -> Result<()> {
         let id = client.send_request(method, params)?;
         self.waiting.push((id, Instant::now() + self.timeout, tag));
         Ok(())

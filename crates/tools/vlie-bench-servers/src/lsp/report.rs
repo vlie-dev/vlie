@@ -3,10 +3,10 @@
 
 //! The printed report of `bench lsp` and its verdicts.
 
-use std::io::Write as _;
 use super::sample::{FAILED_LOOKUPS, METHODS};
 use super::tokens;
 use super::{COLD_START_BUDGET, Class, KEYSTROKE_BUDGET};
+use std::io::Write as _;
 use vlie_bench_harness::budgets::Budget;
 use vlie_bench_harness::record::{Bound, Figure, ProjectRecord, Record, Stats};
 
@@ -65,7 +65,8 @@ pub(super) fn print(record: &Record) {
             } else {
                 "OVER"
             };
-            let _ = writeln!(std::io::stdout(), 
+            let _ = writeln!(
+                std::io::stdout(),
                 "  cold start, syntax answer: {:.0} ms (spread {:.0}%), \
                  {verdict} the {:.0} ms budget",
                 stats.min * 1000.0,
@@ -76,7 +77,8 @@ pub(super) fn print(record: &Record) {
         if let Some(index) = project.figure("index: time to indexed") {
             let first = index.samples.first().copied().unwrap_or(f64::NAN);
             let warm = Stats::of(index.samples.get(1..).unwrap_or(&[]));
-            let _ = writeln!(std::io::stdout(), 
+            let _ = writeln!(
+                std::io::stdout(),
                 "  index: {:.0} ms on the first run{}",
                 first * 1000.0,
                 warm.map_or(String::new(), |w| format!(
@@ -90,7 +92,8 @@ pub(super) fn print(record: &Record) {
             .figure("keystroke: p95 reparse and syntax answer")
             .and_then(Figure::stats)
         {
-            let _ = writeln!(std::io::stdout(), 
+            let _ = writeln!(
+                std::io::stdout(),
                 "  keystroke, p95 of reparse and syntax answer: {:.1} ms (spread {:.0}%), \
                  budget {:.0} ms",
                 stats.min * 1000.0,
@@ -102,15 +105,22 @@ pub(super) fn print(record: &Record) {
             .figure("warm-up: background collection")
             .and_then(Figure::stats)
         {
-            let _ = writeln!(std::io::stdout(), 
+            let _ = writeln!(
+                std::io::stdout(),
                 "  warm-up after diagnostics: {:.0} ms (spread {:.0}%), before the figures below",
                 stats.min * 1000.0,
                 stats.spread() * 100.0
             );
         }
-        let _ = writeln!(std::io::stdout(), 
+        let _ = writeln!(
+            std::io::stdout(),
             "  {:<34} {:<26} {:>8} {:>8} {:>8} {:>7}",
-            "method", "class", "budget", "p50", "p95", "spread"
+            "method",
+            "class",
+            "budget",
+            "p50",
+            "p95",
+            "spread"
         );
         for row in method_rows(project).into_iter().chain(token_rows(project)) {
             let _ = writeln!(std::io::stdout(), "{row}");

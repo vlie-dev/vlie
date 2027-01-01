@@ -16,9 +16,9 @@ mod stmt_control;
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;
 use crate::{

@@ -6,8 +6,8 @@
 //! never grows the call stack (`REQ-9889`).
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ir::{FormatElement, group, indent, list, soft_line};
 

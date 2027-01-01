@@ -1051,8 +1051,7 @@ mod tests {
     fn the_dependency_scope_finds_library_types_and_members() {
         let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/java-fixtures.jar");
-        let hash =
-            *vlie_core::ContentHash::of_bytes(&std::fs::read(&archive).unwrap()).as_bytes();
+        let hash = *vlie_core::ContentHash::of_bytes(&std::fs::read(&archive).unwrap()).as_bytes();
         let mut db = TestDb::new();
         db.add_java("package p; class Builder {}");
         db.seal_workspace();
@@ -1109,13 +1108,11 @@ mod tests {
     /// archive's symbols from the next answer and brings in the new one's.
     #[test]
     fn a_changed_classpath_changes_the_library_symbols() {
-        let fixtures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
         let entry = |name: &str| {
             let path = fixtures.join(name);
-            let hash = *vlie_runtime::hash_archive(&path)
-                .unwrap()
-                .as_bytes();
+            let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
             vlie_salsa::JarEntry::new(path, hash)
         };
         let mut db = TestDb::new();

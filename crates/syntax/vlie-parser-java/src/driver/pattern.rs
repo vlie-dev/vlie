@@ -3,15 +3,15 @@
 
 //! Pattern and switch case-label parsing steps for [`JavaDriver`].
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_runtime::depth::DepthGuard;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::annotation::AnnTask;
 use super::types::JavaTypeTask;
 use super::{JavaDriver, JavaTask};
 use crate::{declarations, expressions, lookahead, types};
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 /// What a pattern past its modifiers turned out to be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

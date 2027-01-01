@@ -10,7 +10,6 @@ use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_infer_ctx::utils::owner_is_java;
@@ -46,7 +45,6 @@ pub struct SelectionLookup<'a, 'db> {
     /// instance member (`class_qualifier`).
     pub through_class_name: bool,
 }
-
 
 impl<'a, 'db> SelectionLookup<'a, 'db> {
     /// The lookup of `call` through the class `tid` with the arguments
@@ -129,7 +127,6 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
     }
 }
 
-
 /// Whether every declared constructor of `class` was hidden by Kotlin API
 /// availability (so a constructor reference `::Class` has no available target).
 pub fn class_has_only_api_unavailable_constructors<'db>(
@@ -140,7 +137,6 @@ pub fn class_has_only_api_unavailable_constructors<'db>(
         c.candidates.is_empty() && c.hidden.is_empty() && !c.default_only && c.had_unavailable_api
     })
 }
-
 
 /// Collect the accessible constructors and retain the first declaration's
 /// visibility for access diagnostics. Only an accessible
@@ -246,10 +242,12 @@ pub fn creation_constructors<'db>(
     })
 }
 
-
 /// A Kotlin constructor delegation uses the current instance's class
 /// arguments for `this`, or the declared supertype arguments for `super`.
-pub fn delegated_class_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<Type<'db>> {
+pub fn delegated_class_type<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<Type<'db>> {
     let written = ctx.bwsm.body.delegated_class(expr)?;
     let class =
         crate::resolve::resolve_type_ref_in_body_scope(ctx, written, ctx.expr_position(expr));
@@ -264,7 +262,6 @@ pub fn delegated_class_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>)
     }
 }
 
-
 /// J08015 for the `close()` a `try`-with-resources desugars to, on a
 /// `resource` whose type is no `AutoCloseable` (JLS 14.20.3), even though it
 /// has a `close()` of its own: a class, a type variable none of whose bounds
@@ -274,7 +271,8 @@ pub fn report_resource_not_auto_closeable<'db>(
     close: ExprId<'db>,
     resource: Type<'db>,
 ) -> bool {
-    if !vlie_infer_ctx::utils::is_java(ctx) || ctx.bwsm.source_map.resource_close(&close).is_none() {
+    if !vlie_infer_ctx::utils::is_java(ctx) || ctx.bwsm.source_map.resource_close(&close).is_none()
+    {
         return false;
     }
     let Some(checked) = displayable_type_or_erased(ctx, resource) else {
@@ -302,7 +300,6 @@ pub fn report_resource_not_auto_closeable<'db>(
         ));
     true
 }
-
 
 /// Re-type a *poly* argument expression against the chosen invocation's
 /// parameter type during the check phase, recording the settled argument type
@@ -334,7 +331,6 @@ pub fn retype_and_record_poly_argument<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>
     Some(t)
 }
 
-
 /// The attributed argument must implement the function type of the SAM
 /// constructor, using the same target as callback attribution.
 pub fn sam_constructor_applicable<'db>(
@@ -350,11 +346,14 @@ pub fn sam_constructor_applicable<'db>(
         call.type_args,
         ctx.expr_position(call.expr_id),
     );
-    let Some(target) = vlie_infer_solve::func::sam_constructor_parameter(ctx, class, &written) else {
+    let Some(target) = vlie_infer_solve::func::sam_constructor_parameter(ctx, class, &written)
+    else {
         return false;
     };
     vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view)
         .with_sam_rule(ctx.sam_rule())
-        .is_assignable(vlie_infer_resolve::overload::arg_type(ctx, argument), target)
+        .is_assignable(
+            vlie_infer_resolve::overload::arg_type(ctx, argument),
+            target,
+        )
 }
-

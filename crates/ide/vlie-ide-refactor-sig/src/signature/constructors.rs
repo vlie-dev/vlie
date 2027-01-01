@@ -9,12 +9,12 @@ use rustc_hash::FxHashSet;
 use salsa::Database as _;
 use smol_str::format_smolstr;
 use vlie_core::FileId;
-use vlie_syntax_kind::{SyntaxKind::{self, *}};
 use vlie_def::DeclKind;
 use vlie_hir::{DefKind, ExprId, FunctionLoc, MemberId};
 use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::{self, *};
 
 use super::FileEditsMap;
 use super::call_checks::check_caller_access;

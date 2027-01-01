@@ -5,8 +5,8 @@
 //! statement lowering steps for [`JavaLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{ForEachLowerState, ForLowerState, JavaLowerDriver, JavaLowerTask};
 use crate::lower::annotations;

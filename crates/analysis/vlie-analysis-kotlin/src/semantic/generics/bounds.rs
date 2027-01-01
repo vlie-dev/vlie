@@ -5,10 +5,10 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 

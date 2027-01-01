@@ -139,4 +139,3 @@ impl ModuleWorkingSets {
             .any(|selection| selection.includes_module(module))
     }
 }
-

@@ -21,8 +21,8 @@ use vlie_hir::{
 use vlie_infer::inference;
 use vlie_salsa::{Db, SourceFile};
 
-use vlie_cfg_core::definite_assignment::SolvedDefiniteAssignment;
 use crate::effective_finality::{CapturedUse, Reassigned, inner_class_uses};
+use vlie_cfg_core::definite_assignment::SolvedDefiniteAssignment;
 
 /// The Java diagnostics flow analysis reports. Each one's check inspects the
 /// whole body, so the flow query counts it once per body (REQ-3916).
@@ -110,7 +110,8 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // J21001: a local read where the variable is not definitely assigned
             // on every incoming path, a lambda body's reads included. Solve
             // once and reuse the results for inner-class creation checks below.
-            let da = vlie_cfg_core::definite_assignment::solve_definite_assignment_with_lambdas(&cfg);
+            let da =
+                vlie_cfg_core::definite_assignment::solve_definite_assignment_with_lambdas(&cfg);
             let mut seen_uninit: FxHashSet<(BindingId<'db>, ExprId<'db>)> = FxHashSet::default();
             for &(err, _) in &da.errors_with_graph {
                 if seen_uninit.insert((err.binding, err.use_expr))

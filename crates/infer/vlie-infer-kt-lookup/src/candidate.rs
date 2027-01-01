@@ -13,7 +13,10 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use vlie_infer_ctx::ChangedSignatures;
-use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner, resolve_type_ref_with_type_params};
+use vlie_infer_ctx::context::{
+    InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner,
+    resolve_type_ref_with_type_params,
+};
 use vlie_ty_members::member_parameters::{DeclaredSignature, declared_signature, source_signature};
 
 use vlie_infer_ctx::state::ClsSubst;
@@ -38,29 +41,29 @@ pub trait CandidateOps<'db>: Sized {
     /// The candidate `name` is, reached through `site`. `None` when `name`
     /// isn't a method, a constructor or a top-level function, or its
     /// declaration can't be read.
-    fn of(        ctx: &InferenceContext<'db>,
-        name: &ResolvedName<'db>,
-        site: Site<'db>,
-    ) -> Option<Self>;
+    fn of(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>, site: Site<'db>) -> Option<Self>;
     /// The extension function `name`, with its receiver as the first
     /// parameter, reached through `site`: a member extension of a generic
     /// class takes that class's arguments from the dispatch receiver
     /// (`crate::receivers::Reached::site`). `None` for anything else.
-    fn extension_function(        ctx: &InferenceContext<'db>,
+    fn extension_function(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         site: Site<'db>,
     ) -> Option<Self>;
     /// The extension function `name` that is a member of a class of type
     /// `dispatch` or of one of its supertypes, with its receiver as the
     /// first parameter.
-    fn member_extension_function(        ctx: &InferenceContext<'db>,
+    fn member_extension_function(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         dispatch: Type<'db>,
     ) -> Option<Self>;
     /// The extension property `name` as a function of its receiver, the
     /// candidate's one parameter, that gives the property's type. `None` for
     /// anything else.
-    fn extension_property(        ctx: &InferenceContext<'db>,
+    fn extension_property(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         dispatch: Option<Type<'db>>,
     ) -> Option<Self>;
@@ -69,11 +72,13 @@ pub trait CandidateOps<'db>: Sized {
     /// generic types.
     fn operator_function(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self>;
     /// The method that `overload` adds, as a call at `site` reads it.
-    fn new_overload(        ctx: &InferenceContext<'db>,
+    fn new_overload(
+        ctx: &InferenceContext<'db>,
         overload: &vlie_infer_ctx::NewOverload<'db>,
         site: Site<'db>,
     ) -> Option<Self>;
-    fn from_declared(        ctx: &InferenceContext<'db>,
+    fn from_declared(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         site: Site<'db>,
         declared: Declared<'db>,
@@ -81,14 +86,10 @@ pub trait CandidateOps<'db>: Sized {
 }
 
 impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
-
     /// The candidate `name` is, reached through `site`. `None` when `name`
     /// isn't a method, a constructor or a top-level function, or its
     /// declaration can't be read.
-    fn of(        ctx: &InferenceContext<'db>,
-        name: &ResolvedName<'db>,
-        site: Site<'db>,
-    ) -> Option<Self> {
+    fn of(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>, site: Site<'db>) -> Option<Self> {
         Some(Self::from_declared(
             ctx,
             name,
@@ -101,7 +102,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
     /// parameter, reached through `site`: a member extension of a generic
     /// class takes that class's arguments from the dispatch receiver
     /// (`crate::receivers::Reached::site`). `None` for anything else.
-    fn extension_function(        ctx: &InferenceContext<'db>,
+    fn extension_function(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         site: Site<'db>,
     ) -> Option<Self> {
@@ -127,7 +129,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
                 receiver: owner,
                 member_index,
             } => {
-                let (receiver, _) = vlie_infer_resolve::call::declared_extension_receiver(ctx, name)?;
+                let (receiver, _) =
+                    vlie_infer_resolve::call::declared_extension_receiver(ctx, name)?;
                 let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
                 return Some(Self::from_declared(ctx, name, site, declared));
             }
@@ -145,7 +148,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
     /// The extension function `name` that is a member of a class of type
     /// `dispatch` or of one of its supertypes, with its receiver as the
     /// first parameter.
-    fn member_extension_function(        ctx: &InferenceContext<'db>,
+    fn member_extension_function(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         dispatch: Type<'db>,
     ) -> Option<Self> {
@@ -165,7 +169,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
     /// The extension property `name` as a function of its receiver, the
     /// candidate's one parameter, that gives the property's type. `None` for
     /// anything else.
-    fn extension_property(        ctx: &InferenceContext<'db>,
+    fn extension_property(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         dispatch: Option<Type<'db>>,
     ) -> Option<Self> {
@@ -188,7 +193,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
     /// A Kotlin operator extension function found in scope, resolving its
     /// receiver as the first parameter so every operand constrains the same
     /// generic types.
-    fn operator_function(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {        use vlie_def::{Item, MemberItem, Modifiers, Visibility};
+    fn operator_function(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {
+        use vlie_def::{Item, MemberItem, Modifiers, Visibility};
 
         let (file, index, class) = match *name {
             ResolvedName::TopLevelFn { file, item_index } => (file, item_index, None),
@@ -247,7 +253,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
     }
 
     /// The method that `overload` adds, as a call at `site` reads it.
-    fn new_overload(        ctx: &InferenceContext<'db>,
+    fn new_overload(
+        ctx: &InferenceContext<'db>,
         overload: &vlie_infer_ctx::NewOverload<'db>,
         site: Site<'db>,
     ) -> Option<Self> {
@@ -272,7 +279,8 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
         Some(candidate)
     }
 
-    fn from_declared(        ctx: &InferenceContext<'db>,
+    fn from_declared(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         site: Site<'db>,
         declared: Declared<'db>,
@@ -312,7 +320,9 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
                     .map(|p| vlie_infer_solve::overload::erasure(ctx, p))
                     .collect(),
                 kotlin_mapping: None,
-                result: declared.result.map(|t| vlie_infer_solve::overload::erasure(ctx, t)),
+                result: declared
+                    .result
+                    .map(|t| vlie_infer_solve::overload::erasure(ctx, t)),
                 varargs: declared.varargs,
                 polymorphic_signature: java && declared.polymorphic_signature,
                 throws: Vec::new(),
@@ -327,7 +337,9 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
                 type_arg_fit: TypeArgFit::Fits,
                 called_on: None,
                 dispatch,
-                extended: declared.extended.map(|t| vlie_infer_solve::overload::erasure(ctx, t)),
+                extended: declared
+                    .extended
+                    .map(|t| vlie_infer_solve::overload::erasure(ctx, t)),
             };
         }
         // The declaring class's type variables in the formal types: through
@@ -337,10 +349,14 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
         // 15.12.2.2), so `add(1)` on a `List<? extends Number>` meets a
         // captured `E` and `add("x")` on a `List<Integer>` meets `Integer`.
         let cls_subst: Option<ClsSubst<'db>> = owner.and_then(|owner| match site {
-            Site::ImplicitSelf => vlie_infer_java_call::resolve::implicit_self_type_args_for_owner(ctx, owner)
-                .map(|solved| (owner, solved)),
-            Site::Receiver(r) if java => vlie_infer_java_call::resolve::java_captured_type_args(ctx, owner, r.ty)
-                .map(|solved| (owner, solved)),
+            Site::ImplicitSelf => {
+                vlie_infer_java_call::resolve::implicit_self_type_args_for_owner(ctx, owner)
+                    .map(|solved| (owner, solved))
+            }
+            Site::Receiver(r) if java => {
+                vlie_infer_java_call::resolve::java_captured_type_args(ctx, owner, r.ty)
+                    .map(|solved| (owner, solved))
+            }
             Site::Receiver(r) => owner_arguments(ctx, owner, r.ty).map(|args| {
                 (
                     owner,
@@ -350,7 +366,9 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
             Site::Declared => None,
         });
         let substitute = |t: Type<'db>| match &cls_subst {
-            Some((owner, solved)) => vlie_infer_ctx::utils::substitute_type_params(ctx, *owner, t, solved),
+            Some((owner, solved)) => {
+                vlie_infer_ctx::utils::substitute_type_params(ctx, *owner, t, solved)
+            }
             None => t,
         };
         // A parameter, a type parameter's bound or a thrown type that names an
@@ -459,16 +477,7 @@ impl<'db> CandidateOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
             extended,
         }
     }
-
-
-
-
-
-
-
-
 }
-
 
 /// A method's declaration, its types resolved in the scope that declares
 /// them, before any site substitutes the declaring class's type variables.
@@ -484,7 +493,6 @@ pub struct Declared<'db> {
     /// The receiver type a Kotlin extension function declares.
     pub extended: Option<Type<'db>>,
 }
-
 
 impl<'db> Declared<'db> {
     fn read(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {
@@ -539,8 +547,9 @@ impl<'db> Declared<'db> {
                         owner,
                         member_index,
                     };
-                    declared.extended = vlie_infer_resolve::call::declared_extension_receiver(ctx, &name)
-                        .map(|(receiver, _)| resolve(&receiver));
+                    declared.extended =
+                        vlie_infer_resolve::call::declared_extension_receiver(ctx, &name)
+                            .map(|(receiver, _)| resolve(&receiver));
                 }
                 if extension_receiver.is_none() {
                     let mut enhanced_ret =
@@ -646,18 +655,20 @@ impl<'db> Declared<'db> {
             match (&scope, method_owner) {
                 // A source member's signature names each class as the
                 // consuming file sees it, a versioned overlay's included.
-                (Scope::Source(fim), Some(m_owner)) => vlie_infer_resolve::resolve::consumer_visible_type(
-                    ctx,
-                    fim.file,
-                    resolve_type_ref_with_type_params(
-                        ctx.db,
-                        fim,
-                        r,
-                        &method_names,
-                        m_owner,
-                        Some((class_refs.as_slice(), owner)),
-                    ),
-                ),
+                (Scope::Source(fim), Some(m_owner)) => {
+                    vlie_infer_resolve::resolve::consumer_visible_type(
+                        ctx,
+                        fim.file,
+                        resolve_type_ref_with_type_params(
+                            ctx.db,
+                            fim,
+                            r,
+                            &method_names,
+                            m_owner,
+                            Some((class_refs.as_slice(), owner)),
+                        ),
+                    )
+                }
                 (Scope::Source(fim), None) => vlie_infer_resolve::resolve::consumer_visible_type(
                     ctx,
                     fim.file,
@@ -715,7 +726,9 @@ impl<'db> Declared<'db> {
                 Scope::ClassFile => false,
             };
             if kotlin_source {
-                vlie_ty_base::platform_reading::canonicalize_identities_in_view(ctx.db, ctx.view, declared)
+                vlie_ty_base::platform_reading::canonicalize_identities_in_view(
+                    ctx.db, ctx.view, declared,
+                )
             } else {
                 vlie_infer_ctx::context::canonicalize_type_in_view(ctx.db, ctx.view, declared)
             }
@@ -896,8 +909,9 @@ impl<'db> Declared<'db> {
             .collect();
         let resolve = |r: &TypeRef| {
             let ty = if local.is_some() {
-                let scope =
-                    |name: &str| vlie_infer_solve::resolve::body_class_signature_type_name(ctx, owner, name);
+                let scope = |name: &str| {
+                    vlie_infer_solve::resolve::body_class_signature_type_name(ctx, owner, name)
+                };
                 vlie_infer_ctx::context::resolve_type_ref_with_type_params_scoped(
                     ctx.db,
                     ctx.fim(),
@@ -921,31 +935,36 @@ impl<'db> Declared<'db> {
                 }
             };
             if source.is_some() || local.is_some() {
-                vlie_ty_base::platform_reading::canonicalize_identities_in_view(ctx.db, ctx.view, ty)
+                vlie_ty_base::platform_reading::canonicalize_identities_in_view(
+                    ctx.db, ctx.view, ty,
+                )
             } else {
                 vlie_infer_ctx::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
             }
         };
         // An omitted type is a result only the chosen property's reader
         // depends on, as a function's is.
-        let result =
-            match (&signature.ret, &source) {
-                (Some(ty), _) => Some(CandidateResult::declared(resolve(ty))),
-                (None, Some((file, loc, index, property))) => {
-                    vlie_infer_solve::property::declared_typing_body(ctx, *file, loc, *index, property)
-                        .map(|body| CandidateResult::inferred(ctx, *file, body))
-                }
-                (None, None) => local.and_then(|p| {
-                    match vlie_infer_java_call::property::body_class_property_source(ctx, owner, p)? {
+        let result = match (&signature.ret, &source) {
+            (Some(ty), _) => Some(CandidateResult::declared(resolve(ty))),
+            (None, Some((file, loc, index, property))) => {
+                vlie_infer_solve::property::declared_typing_body(ctx, *file, loc, *index, property)
+                    .map(|body| CandidateResult::inferred(ctx, *file, body))
+            }
+            (None, None) => {
+                local.and_then(
+                    |p| match vlie_infer_java_call::property::body_class_property_source(
+                        ctx, owner, p,
+                    )? {
                         BodyClassType::Written(ty) => Some(CandidateResult::declared(ty)),
                         BodyClassType::Inferred(body) => {
                             let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
                             Some(CandidateResult::inferred(ctx, file, body))
                         }
-                    }
-                }),
+                    },
+                )
             }
-            .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db)));
+        }
+        .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db)));
         Some(Self::finish(ctx, &signature, own_owner, &resolve, result))
     }
 
@@ -1020,35 +1039,29 @@ impl<'db> Declared<'db> {
     }
 }
 
-
 /// Operations on [`vlie_infer_ctx::state::Site`].
 pub trait SiteOps<'db>: Sized {
     /// The site of a member extension of `owner` whose dispatch receiver has
     /// the type `whole`; as declared when that type has no such member.
-    fn dispatched(        ctx: &InferenceContext<'db>,
-        whole: Type<'db>,
-        owner: TypeId<'db>,
-    ) -> Self;
+    fn dispatched(ctx: &InferenceContext<'db>, whole: Type<'db>, owner: TypeId<'db>) -> Self;
 }
 
 impl<'db> SiteOps<'db> for vlie_infer_ctx::state::Site<'db> {
-
     /// The site of a member extension of `owner` whose dispatch receiver has
     /// the type `whole`; as declared when that type has no such member.
-    fn dispatched(        ctx: &InferenceContext<'db>,
-        whole: Type<'db>,
-        owner: TypeId<'db>,
-    ) -> Self {
-        vlie_infer_java_func::receivers::class_with_members_of(ctx, whole, owner).map_or(Self::Declared, |ty| {
-            Self::Receiver(Receiver {
-                ty,
-                whole,
-                written: Some(whole),
-            })
-        })
+    fn dispatched(ctx: &InferenceContext<'db>, whole: Type<'db>, owner: TypeId<'db>) -> Self {
+        vlie_infer_java_func::receivers::class_with_members_of(ctx, whole, owner).map_or(
+            Self::Declared,
+            |ty| {
+                Self::Receiver(Receiver {
+                    ty,
+                    whole,
+                    written: Some(whole),
+                })
+            },
+        )
     }
 }
-
 
 /// The declared return type of the method at `member_index` of `owner`,
 /// resolved with the method's own type parameters under their own owner ahead
@@ -1062,4 +1075,3 @@ pub fn declared_method_return<'db>(
 ) -> Option<Type<'db>> {
     Declared::member_result(ctx, owner, member_index).map(|result| result.read(ctx))
 }
-

@@ -5,10 +5,10 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassItem, ImportItem, Item, ItemTree, MemberItem, TypeAliasItem, TypeRef};
 use vlie_hir::{DefKind, Expr};
 use vlie_salsa::{Db, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{NameRole, Spellings, name_token, resolutions};
 

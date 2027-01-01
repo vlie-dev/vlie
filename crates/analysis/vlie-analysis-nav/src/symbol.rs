@@ -175,8 +175,9 @@ mod tests {
 
     #[test]
     fn property_of_resolves_relocated_property_accessors_and_field() {
-        let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/relocated-annotations.jar");
+        let jar_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../tests/crates/vlie-stubs-tests/tests/fixtures/relocated-annotations.jar",
+        );
         let file = std::fs::File::open(&jar_path).expect("fixture jar");
         let mut reader = vlie_stubs::JarReader::from_reader(file).expect("jar reader");
         let bytes = reader

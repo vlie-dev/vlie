@@ -105,7 +105,6 @@ pub fn finish_selected_field<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ))
 }
 
-
 /// Infer path.
 pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -140,7 +139,12 @@ pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .first()
             .is_some_and(|candidate| is_local_read(ctx, candidate))
     {
-        match vlie_infer_kt_call::extension_property::before::<Walk>(ctx, expr_id, name, &candidates) {
+        match vlie_infer_kt_call::extension_property::before::<Walk>(
+            ctx,
+            expr_id,
+            name,
+            &candidates,
+        ) {
             Some(ImplicitProperty::Declared(resolved, ty)) => {
                 ctx.in_progress
                     .path_resolutions
@@ -158,7 +162,14 @@ pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     } => {
                         check_member_visible(ctx, owner, member_index, expr_id);
                         let receiver = implicit_receiver_for_owner(ctx, owner);
-                        member_smartcast::<Walk>(ctx, expr_id, name, (owner, receiver), member_index, base)
+                        member_smartcast::<Walk>(
+                            ctx,
+                            expr_id,
+                            name,
+                            (owner, receiver),
+                            member_index,
+                            base,
+                        )
                     }
                     _ => base,
                 };
@@ -445,7 +456,8 @@ pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             else {
                 return ctx.error_ty();
             };
-            let ty = match vlie_infer_java_call::property::read_type_ref(ctx, None, file, property) {
+            let ty = match vlie_infer_java_call::property::read_type_ref(ctx, None, file, property)
+            {
                 Some(ty) => Some(resolve_type_ref_impl(ctx.db, ctx.fim(), ty)),
                 None => vlie_infer_java_func::property::inferred_property_type(
                     ctx,
@@ -458,7 +470,8 @@ pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             ty.map(InferTy::Resolved).unwrap_or_else(|| ctx.error_ty())
         }
         ResolvedName::Captured { owner, binding } => {
-            let Some(declared) = vlie_infer_solve::class_facts::captured_declared_type(ctx, owner, binding)
+            let Some(declared) =
+                vlie_infer_solve::class_facts::captured_declared_type(ctx, owner, binding)
             else {
                 return ctx.error_ty();
             };
@@ -539,13 +552,16 @@ pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 .into_iter()
                 .map(|around| around.ty)
                 .collect();
-            let extended: Vec<Type<'db>> = vlie_infer_java_call::receivers::extension_type(ctx, None)
-                .into_iter()
-                .chain(around)
-                .collect();
+            let extended: Vec<Type<'db>> =
+                vlie_infer_java_call::receivers::extension_type(ctx, None)
+                    .into_iter()
+                    .chain(around)
+                    .collect();
             let Some(ty) = extended
                 .iter()
-                .find_map(|ty| vlie_infer_java_func::receivers::class_with_members_of(ctx, *ty, receiver))
+                .find_map(|ty| {
+                    vlie_infer_java_func::receivers::class_with_members_of(ctx, *ty, receiver)
+                })
                 .or_else(|| extended.first().copied())
             else {
                 return ctx.error_ty();
@@ -606,7 +622,6 @@ pub fn infer_path<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// K17005: apply an active smart-cast narrowing to a local read, or defer
 /// stability reporting until `fixup` once `in_place_closures` covers the full
 /// body. Shared by every ordinary local-read site (`Path` and `LocalRef`
@@ -626,7 +641,6 @@ pub fn local_smartcast<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     apply_local_smartcast::<Walk>(ctx, expr_id, ctx.func, binding, base, narrowed)
 }
 
-
 /// Whether the simple name `head`, read at `expr_id`, means a value or a
 /// type, which hides a package of that name. Kotlin properties can also be
 /// supplied by the implicit receiver tower.
@@ -645,7 +659,8 @@ pub fn names_a_value_or_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     !vlie_infer_ctx::utils::is_java(ctx)
         && ctx.reads_if(|| {
-            vlie_infer_kt_call::extension_property::before::<Walk>(ctx, expr_id, head, &candidates).is_some()
+            vlie_infer_kt_call::extension_property::before::<Walk>(ctx, expr_id, head, &candidates)
+                .is_some()
                 || vlie_infer_resolve::receivers::implicit_receivers(ctx, expr_id)
                     .into_iter()
                     .any(|receiver| {
@@ -658,10 +673,12 @@ pub fn names_a_value_or_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                             )
                             .is_some()
                     })
-                || vlie_infer_kt_call::extension_property::on_implicit_receiver::<Walk>(ctx, expr_id, head).is_some()
+                || vlie_infer_kt_call::extension_property::on_implicit_receiver::<Walk>(
+                    ctx, expr_id, head,
+                )
+                .is_some()
         })
 }
-
 
 /// Resolves a package-qualified Kotlin property. A local value or
 /// classifier with the first segment's name hides the package, as in a call.
@@ -677,7 +694,6 @@ pub fn package_qualified_property<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let head = package.split('.').next()?;
     (!names_a_value_or_type::<Walk>(ctx, expr, head)).then_some(property)
 }
-
 
 /// Record the selected field and apply the getter contract on a Kotlin read.
 /// `receiver` is the value it is read from: where the receiver names a
@@ -709,7 +725,6 @@ pub fn record_selected_field<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         );
     }
 }
-
 
 /// K06004 for a Kotlin `a.b.name` read where the package `a.b` declares
 /// nothing called `name`. A name another `.` segment follows is the
@@ -749,7 +764,6 @@ pub fn report_missing_package_member<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ));
 }
 
-
 /// Resolve `field_name` against the narrowed type of an unstable non-null
 /// member property receiver when the declared receiver type lacked it.
 pub fn resolve_field_on_narrowed<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -770,12 +784,19 @@ pub fn resolve_field_on_narrowed<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         if let Some(property) =
             vlie_infer_kt_call::java_property::find(ctx, expr_id, site, field_name, Getters::Any)
         {
-            return Some(vlie_infer_kt_call::java_property::read(ctx, expr_id, property));
+            return Some(vlie_infer_kt_call::java_property::read(
+                ctx, expr_id, property,
+            ));
         }
     }
-    crate::extension_property::infer_access::<Walk>(ctx, expr_id, receiver_expr, narrowed, field_name)
+    crate::extension_property::infer_access::<Walk>(
+        ctx,
+        expr_id,
+        receiver_expr,
+        narrowed,
+        field_name,
+    )
 }
-
 
 /// Resolve a bare Kotlin `when` arm against its subject's sealed hierarchy,
 /// checking K06016 when an ordinary value competes with the shorthand.
@@ -905,4 +926,3 @@ pub fn resolve_when_shorthand<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     Some(ordinary.unwrap_or_else(|| ctx.error_ty()))
 }
-

@@ -7,9 +7,9 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::positioning::{clause_range, declaration_header, declaration_keyword};
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::{class_item_of, declared_class, implied_permits_of, source_text};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at};

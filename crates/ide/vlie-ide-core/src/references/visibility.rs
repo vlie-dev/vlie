@@ -5,10 +5,10 @@
 //! (REQ-1335).
 
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::Visibility;
 use vlie_hir::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation::{
     declared_here, def_target, file_package, header_name, is_type_declaration,

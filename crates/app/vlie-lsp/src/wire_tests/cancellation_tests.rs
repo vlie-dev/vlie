@@ -164,18 +164,15 @@ async fn panicking_request_handler_answers_internal_error_and_server_keeps_servi
     impl Request for SnapshotPanic {
         type Params = Value;
         type Result = Value;
-        const METHOD: LspRequestMethod<'static> =
-            LspRequestMethod::Custom("test/snapshotPanic");
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/snapshotPanic");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
 
     let mut wire = crate::wire_tests::Wire::serve(|router| {
         router
-            .request::<SyncPanic, _>(
-                |_, _| -> std::future::Ready<Result<Value, ResponseError>> {
-                    panic!("sync handler exploded");
-                },
-            )
+            .request::<SyncPanic, _>(|_, _| -> std::future::Ready<Result<Value, ResponseError>> {
+                panic!("sync handler exploded");
+            })
             .request::<SnapshotPanic, _>(|state, _| {
                 crate::executor::request_snapshot::<SnapshotPanic, Value, _>(state, |_| {
                     panic!("snapshot worker exploded");
@@ -295,10 +292,8 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
         }
     }
     let records = Records::default();
-    tracing::subscriber::set_global_default(
-        tracing_subscriber::registry().with(records.clone()),
-    )
-    .unwrap();
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(records.clone()))
+        .unwrap();
     crate::logging::log_panics();
     crate::logging::record_panics();
     crate::logging::set_process_origin("lsp", "/start".into());
@@ -311,11 +306,9 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     let mut wire = crate::wire_tests::Wire::serve(|router| {
-        router.request::<Panics, _>(
-            |_, _| -> std::future::Ready<Result<Value, ResponseError>> {
-                panic!("SecretSource");
-            },
-        );
+        router.request::<Panics, _>(|_, _| -> std::future::Ready<Result<Value, ResponseError>> {
+            panic!("SecretSource");
+        });
     });
     let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
     let folder = |at: usize| {

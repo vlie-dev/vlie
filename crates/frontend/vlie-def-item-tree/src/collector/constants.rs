@@ -6,8 +6,8 @@
 use smol_str::SmolStr;
 #[cfg(test)]
 use text_size::TextRange;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 #[cfg(test)]
 use super::{Annotation, java, kotlin};

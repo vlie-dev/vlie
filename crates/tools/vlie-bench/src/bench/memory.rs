@@ -15,9 +15,9 @@ use clap::Args;
 use serde_json::{Value, json};
 use vlie_lsp::debug::{Memory, Metrics};
 
-use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 use super::probe;
 use vlie_bench_harness::lsp_client::Client;
+use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 use vlie_bench_servers::lsp;
 
 const PACKAGES: usize = 500;

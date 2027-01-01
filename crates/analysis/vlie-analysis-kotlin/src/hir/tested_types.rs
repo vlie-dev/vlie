@@ -14,14 +14,14 @@ use std::cell::OnceCell;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{Expr, Pat, TypeRefSource};
+use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_java_hir::HirFileCheck;
-use vlie_analysis_jpms::semantic::SemanticContext;
 use crate::semantic::resolution::{
     context_sensitive_names_enabled, in_scope_type_param_names, tested_bare_name, unresolved_head,
 };
+use vlie_analysis_java_hir::HirFileCheck;
+use vlie_analysis_jpms::semantic::SemanticContext;
 
 /// The check that reports K06001 on each tested bare name that neither
 /// ordinary nor context-sensitive resolution finds.

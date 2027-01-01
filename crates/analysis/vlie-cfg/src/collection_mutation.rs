@@ -21,8 +21,8 @@ use vlie_infer::parameterized_supertypes;
 use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
-use vlie_cfg_core::cfg::{BasicBlockId, Cfg, CfgOp};
 use crate::flow::unannotated;
+use vlie_cfg_core::cfg::{BasicBlockId, Cfg, CfgOp};
 use vlie_cfg_core::reachability::reachable_blocks;
 
 /// Standard collection family tracked by [`collection_mutation_analysis`].

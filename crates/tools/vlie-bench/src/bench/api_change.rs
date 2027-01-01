@@ -24,8 +24,8 @@ use serde_json::Value;
 use walkdir::WalkDir;
 
 use super::probe::{benchmark_binary, workspace_root};
-use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 use text::{Added, TextChange};
+use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 #[derive(Args)]
 pub(super) struct ApiChangeArgs {

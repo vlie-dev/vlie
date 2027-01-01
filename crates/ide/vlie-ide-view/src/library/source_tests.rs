@@ -184,7 +184,8 @@ fn a_search_reads_the_sources_of_the_first_of_two_copies() {
 #[test]
 fn a_search_finds_the_document_of_a_kotlin_file() {
     let dir = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let names = ["Callables.kt", "Parts.kt", "MoreParts.kt"];
     let texts = names.map(|name| {
         let text = std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();

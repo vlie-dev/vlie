@@ -1693,12 +1693,13 @@ mod tests {
         let native = state.workspace.watch.native.is_some();
         assert!(native);
 
-        let vlie_workspace_ext::ExtensionReport { refused, skipped } = vlie_workspace_ext::apply_extensions(
-            &mut state.workspace.db,
-            &vlie_project::Config::default(),
-            &root,
-            vlie_workspace_ext::ExtensionTrust::Trusted,
-        );
+        let vlie_workspace_ext::ExtensionReport { refused, skipped } =
+            vlie_workspace_ext::apply_extensions(
+                &mut state.workspace.db,
+                &vlie_project::Config::default(),
+                &root,
+                vlie_workspace_ext::ExtensionTrust::Trusted,
+            );
         assert!(skipped.is_empty());
         assert!(refused.is_empty(), "{refused:?}");
         indexed(&mut state);

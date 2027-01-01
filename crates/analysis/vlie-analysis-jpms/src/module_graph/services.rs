@@ -4,11 +4,11 @@
 //! Service type resolution and provider checks in module descriptors.
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::DeclKind;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::syntax::{
     directive_operand_segments, directive_operands, first_operand_range, split_operands,

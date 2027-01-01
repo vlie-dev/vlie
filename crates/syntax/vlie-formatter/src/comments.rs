@@ -17,8 +17,8 @@ use rowan::NodeOrToken;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::cst::{
     SyntaxElement, first_token_of, is_significant_token, last_token_of, next_token_of,

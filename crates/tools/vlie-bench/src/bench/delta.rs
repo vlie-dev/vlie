@@ -17,8 +17,8 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 use vlie_workspace_git::{DeltaMethod, worktree_delta};
 
-use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 use super::worktree_pair::commit_with_worktree;
+use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 /// The budget for one delta, in seconds.
 const BUDGET: f64 = 0.020;

@@ -27,7 +27,10 @@ pub mod raw_types;
 pub mod redundant;
 pub mod unused_imports;
 
-use vlie_analysis_java_decl::{checked, class_kind, construction, context, exceptions, generics, in_unread_permits_clause, inheritance, name_clash, permits_clause_parsed, redeclaration, resolution, serial};
+use vlie_analysis_java_decl::{
+    checked, class_kind, construction, context, exceptions, generics, in_unread_permits_clause,
+    inheritance, name_clash, permits_clause_parsed, redeclaration, resolution, serial,
+};
 use vlie_analysis_jpms::{documentation, semantic};
 use vlie_analysis_nav::suppression;
 

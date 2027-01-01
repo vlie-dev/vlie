@@ -9,10 +9,10 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::availability::module_exists;
 use super::descriptor_diagnostics::emit_module_info_diagnostics;

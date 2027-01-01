@@ -13,7 +13,10 @@ pub use completion::{
     inline_suggestion, override_insertion,
 };
 
-use vlie_ide_core::{access, callables, cursor_scope, expression_types, identifier as rename, implementation, structure, symbol};
+use vlie_ide_core::{
+    access, callables, cursor_scope, expression_types, identifier as rename, implementation,
+    structure, symbol,
+};
 use vlie_ide_edit::{formatting, importable, member_stub};
 use vlie_ide_view::{render, signature, workspace_symbols};
 

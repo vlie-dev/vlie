@@ -4,8 +4,8 @@
 //! Postfix, infix, call-argument, index, and string-template steps for
 //! [`KtDriver`].
 
-use vlie_runtime::depth::DepthGuard;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_runtime::depth::DepthGuard;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{KtDriver, KtTask, ValueArgListState};

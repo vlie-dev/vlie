@@ -11,11 +11,11 @@ mod record;
 mod scenarios;
 mod session;
 
+use std::io::Write as _;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
@@ -144,7 +144,8 @@ pub fn run(args: &ServersArgs) -> Result<()> {
     let all = servers::load_all(&servers::servers_dir(&root))?;
     if args.prune {
         let freed = install::prune(&all)?;
-        let _ = writeln!(std::io::stdout(), 
+        let _ = writeln!(
+            std::io::stdout(),
             "removed {:.0} MB of unpinned installations",
             freed as f64 / 1e6
         );
@@ -202,7 +203,10 @@ pub fn run(args: &ServersArgs) -> Result<()> {
         // and before any server, so no session downloads a dependency or
         // generates a source inside a measurement.
         if let Err(e) = prepare_build(&dir, &work.join("prepared").join(name)) {
-            let _ = writeln!(std::io::stderr(), "  {name}: the build tool's preparation failed: {e:#}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "  {name}: the build tool's preparation failed: {e:#}"
+            );
         }
         let facts = match facts::derive(&dir, &jdk, args.max_unresolved) {
             Ok(facts) => facts,
@@ -212,9 +216,12 @@ pub fn run(args: &ServersArgs) -> Result<()> {
             }
         };
         let summary = facts.summary();
-        let _ = writeln!(std::io::stderr(), 
+        let _ = writeln!(
+            std::io::stderr(),
             "facts for {name}: {} files, {} javac errors, {} unresolved symbols",
-            summary.files, summary.errors, summary.unresolved
+            summary.files,
+            summary.errors,
+            summary.unresolved
         );
         let mut servers = Vec::new();
         for (desc, dir_installed) in &installed {
@@ -349,7 +356,11 @@ fn measure(
                     Ok(o) => o.status.to_string(),
                     Err(e) => e.to_string(),
                 };
-                let _ = writeln!(std::io::stderr(), "  {}: preparing the model failed: {why}", desc.id);
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "  {}: preparing the model failed: {why}",
+                    desc.id
+                );
                 results.push(entry.failed(Outcome::Error));
             }
         }
@@ -526,7 +537,11 @@ fn session_run(
     let planted = match milestones::plant(&first.file) {
         Ok(planted) => planted,
         Err(e) => {
-            let _ = writeln!(std::io::stderr(), "  planting an error beside {}: {e}", first.file.display());
+            let _ = writeln!(
+                std::io::stderr(),
+                "  planting an error beside {}: {e}",
+                first.file.display()
+            );
             return not_started(Outcome::Error);
         }
     };
@@ -811,7 +826,11 @@ fn prepare_build(project: &Path, marker: &Path) -> Result<()> {
     } else {
         return Ok(());
     };
-    let _ = writeln!(std::io::stderr(), "preparing {} with its build tool...", project.display());
+    let _ = writeln!(
+        std::io::stderr(),
+        "preparing {} with its build tool...",
+        project.display()
+    );
     let status = command
         .current_dir(project)
         .stdout(std::process::Stdio::null())

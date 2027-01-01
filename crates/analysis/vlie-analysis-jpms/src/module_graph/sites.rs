@@ -8,9 +8,9 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{directive_operand_segments, nameref_ident};
 

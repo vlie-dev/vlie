@@ -12,16 +12,16 @@ use anyhow::Result;
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
-use vlie_bench_harness::record::Unit;
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge::{self, failed};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::Session;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::documents::VarHint;
 use vlie_bench_harness::facts::positions::{Category, Site};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge::{self, failed};
+use vlie_bench_harness::outcome::Outcome;
+use vlie_bench_harness::record::Unit;
 
 use super::text::lsp_range;
 use super::{

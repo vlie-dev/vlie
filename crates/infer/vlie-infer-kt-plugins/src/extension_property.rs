@@ -9,7 +9,6 @@ use vlie_types::{InferTy, Type};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// A selected extension property and its type through both receivers.
 use vlie_infer_kt_call::extension_property::on_receiver_for_use;
 
@@ -78,4 +77,3 @@ pub fn infer_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     Some(InferTy::Resolved(ty))
 }
-

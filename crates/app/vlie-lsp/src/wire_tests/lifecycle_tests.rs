@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::lifecycle::*;
 use crate::capabilities::CapabilityFilter;
+use crate::lifecycle::*;
 use crate::router::Router;
 use gen_lsp_types::{InitializeRequest, ShutdownRequest};
 use serde_json::{Value, json};
@@ -23,8 +23,7 @@ async fn review_initialized_is_accepted_only_once_after_the_response() {
     impl Request for Count {
         type Params = Value;
         type Result = usize;
-        const METHOD: LspRequestMethod<'static> =
-            LspRequestMethod::Custom("test/initializedCount");
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/initializedCount");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     let count = Arc::new(AtomicUsize::new(0));
@@ -95,8 +94,7 @@ async fn malformed_lifecycle_requests_leave_the_phase_unchanged() {
     assert_eq!(error.code, ErrorCode::SERVER_NOT_INITIALIZED);
     initialize.await.unwrap();
     let malformed_exit =
-        serde_json::from_value(json!({"method": "exit", "params": {"unexpected": true}}))
-            .unwrap();
+        serde_json::from_value(json!({"method": "exit", "params": {"unexpected": true}})).unwrap();
     assert!(lifecycle.notify(malformed_exit).is_continue());
     let error = lifecycle
         .call(request("shutdown", &json!({"unexpected": true})))

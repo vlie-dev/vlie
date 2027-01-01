@@ -69,7 +69,6 @@ pub fn check_componentn_convention_ambiguity<'db, Walk: vlie_infer_ctx::ExprWalk
     report_lookup(ctx, &found, component_name, range);
 }
 
-
 /// `K06015`'s `for`-loop facet: `for (x in xs)` desugars to `xs.iterator()`
 /// then repeated `.next()` calls guarded by `.hasNext()` (see
 /// `crates/vlie-hir/src/lower/lower_kotlin/stmt.rs`'s `lower_kt_for_stmt`).
@@ -99,7 +98,6 @@ pub fn check_for_loop_convention_ambiguity<'db, Walk: vlie_infer_ctx::ExprWalk<'
     }
 }
 
-
 /// The functions that a `for` loop over `iterable`, a value of the type `ty`
 /// that a class bounds, calls: `iterator()`, and `hasNext()` and `next()` on
 /// its result.
@@ -126,7 +124,6 @@ pub fn for_loop<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     });
     ForLoop { iterator, steps }
 }
-
 
 /// Whether a Kotlin `for` in the body of `func` can loop over `iterable`, an
 /// expression of that body with the type `ty`, where `inference` is that of
@@ -175,7 +172,6 @@ pub fn for_loop_takes<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         })
 }
 
-
 /// Reports what [`lookup_operator`] found for one convention member
 /// (`iterator`/`hasNext`/`next`/`componentN`) by `name`, gathering members of
 /// all receiver bounds as one candidate set: `K06015` at `range` when the
@@ -197,4 +193,3 @@ pub fn report_lookup<'db>(
         | OperatorLookup::NoneApplicable => {}
     }
 }
-

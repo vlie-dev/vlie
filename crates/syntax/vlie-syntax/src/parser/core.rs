@@ -197,11 +197,7 @@ impl<'t> Parser<'t> {
     ///
     /// The boundary acts as EOF for grammar rules. Its caller reports the
     /// recovery diagnostic after restoring the enclosing view.
-    pub fn enter_token_limit(
-        &mut self,
-        end: usize,
-        annotations: Option<(u32, u32)>,
-    ) -> TokenLimit {
+    pub fn enter_token_limit(&mut self, end: usize, annotations: Option<(u32, u32)>) -> TokenLimit {
         TokenLimit {
             end: self.source.set_end(end),
             annotations: std::mem::replace(&mut self.annotations_past_limit, annotations),

@@ -5,8 +5,8 @@
 //! removed or are added, with the comments and line breaks of the old one.
 
 use rowan::TextRange;
-use vlie_syntax_kind::SyntaxKind::{L_PAREN, R_PAREN};
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind::{L_PAREN, R_PAREN};
 
 use crate::refactor::change_signature::{Refusal, edits::Edits, list::List};
 
@@ -145,8 +145,8 @@ fn joined(items: &[Item]) -> String {
 #[cfg(test)]
 mod tests {
     use vlie_core::Language;
-    use vlie_syntax_kind::SyntaxKind::PARAM_LIST;
     use vlie_parser::ParseMode;
+    use vlie_syntax_kind::SyntaxKind::PARAM_LIST;
 
     use super::*;
 

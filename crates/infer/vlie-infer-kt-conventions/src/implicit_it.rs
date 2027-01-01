@@ -3,12 +3,13 @@
 
 //! Slice of `implicit_it` in `vlie-infer-kt-conventions`.
 
-use vlie_hir::{CapturedIt, Expr, ExprId, IMPLICIT_PARAMETER, ImplicitParam, ParameterlessLambda, ScopeIdx};
+use vlie_hir::{
+    CapturedIt, Expr, ExprId, IMPLICIT_PARAMETER, ImplicitParam, ParameterlessLambda, ScopeIdx,
+};
 use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
-
 
 /// The implicit parameter that `it` names somewhere.
 use vlie_infer_ctx::state::ImplicitIt;
@@ -24,7 +25,6 @@ pub enum CallCandidate<'db> {
     Implicit(ImplicitIt<'db>),
     Captured(ImplicitParam<'db>),
 }
-
 
 impl<'db> CallCandidate<'db> {
     pub fn value<Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -46,8 +46,9 @@ impl<'db> CallCandidate<'db> {
         expr: ExprId<'db>,
         receiver: Type<'db>,
     ) -> bool {
-        self.value::<Walk>(ctx, expr)
-            .is_some_and(|value| vlie_infer_java_call::invoke::takes_receiver(ctx, &value, receiver))
+        self.value::<Walk>(ctx, expr).is_some_and(|value| {
+            vlie_infer_java_call::invoke::takes_receiver(ctx, &value, receiver)
+        })
     }
 
     pub fn applies<Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -107,9 +108,17 @@ impl<'db> CallCandidate<'db> {
             }
             Self::Captured(_) => {
                 let value = self.value::<Walk>(ctx, call.expr_id);
-                crate::invoke::extension_value_call::<Walk>(ctx, call, value.as_ref(), receiver, fallback)
+                crate::invoke::extension_value_call::<Walk>(
+                    ctx,
+                    call,
+                    value.as_ref(),
+                    receiver,
+                    fallback,
+                )
             }
-            Self::Declared(name) if vlie_infer_solve::call::is_lexical_function_value(ctx, name) => {
+            Self::Declared(name)
+                if vlie_infer_solve::call::is_lexical_function_value(ctx, name) =>
+            {
                 let value = self.value::<Walk>(ctx, call.expr_id);
                 let result = crate::invoke::extension_value_call::<Walk>(
                     ctx,
@@ -126,7 +135,6 @@ impl<'db> CallCandidate<'db> {
     }
 }
 
-
 /// A dotted call considers declared bindings and implicit parameters in one
 /// lexical sequence. Name-read hiding does not remove a call candidate.
 pub fn call_candidates<'db>(
@@ -138,7 +146,6 @@ pub fn call_candidates<'db>(
     };
     candidates_at(ctx, ctx.bwsm.scopes.scope_of(expr), lambda)
 }
-
 
 /// Candidates at.
 pub fn candidates_at<'db>(
@@ -214,4 +221,3 @@ pub fn candidates_at<'db>(
     }
     candidates
 }
-

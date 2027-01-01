@@ -106,7 +106,7 @@ mod tests {
     use salsa::Setter as _;
     use smol_str::SmolStr;
     use vlie_core::Language;
-use vlie_diagnostics::{DiagnosticKind, RuleParamValue};
+    use vlie_diagnostics::{DiagnosticKind, RuleParamValue};
 
     use super::{rule_params, rule_params_for_code};
     use crate::{Db, DiagnosticsConfig, SourceFile, TestDb, check_enabled};

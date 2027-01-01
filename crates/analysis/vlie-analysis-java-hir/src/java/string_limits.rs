@@ -28,7 +28,6 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, JvmString};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{
     BinaryOp, Body, Expr, ExprId, FunctionLoc, HirNode, LiteralKind, MatchArm, Pat, PatId,
     each_child,
@@ -36,6 +35,7 @@ use vlie_hir::{
 use vlie_parser::SyntaxNode;
 use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 use vlie_types::constant::{Constant, ConstantString};
 

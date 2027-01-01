@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::ctx::LoweringCtx;
 use super::entry::{lower_accessor, lower_kotlin_member};

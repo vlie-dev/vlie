@@ -15,8 +15,7 @@ use crate::bridge::*;
 async fn review_client_bridge_round_trips_responses_and_notifications() {
     let (client, mut wire) = Wire::capture();
     let caller = client.clone();
-    let reply =
-        tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
+    let reply = tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
     let request = wire
         .until(|message| message["method"] == "workspace/workspaceFolders")
         .await;
@@ -35,8 +34,7 @@ async fn review_client_bridge_round_trips_responses_and_notifications() {
     assert_eq!(serde_json::to_value(result).unwrap(), folders);
 
     let caller = client.clone();
-    let reply =
-        tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
+    let reply = tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
     let empty = wire
         .until(|message| message["method"] == "workspace/workspaceFolders")
         .await;
@@ -46,8 +44,7 @@ async fn review_client_bridge_round_trips_responses_and_notifications() {
     assert_eq!(reply.await.unwrap().unwrap(), None);
 
     let caller = client.clone();
-    let reply =
-        tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
+    let reply = tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
     let second = wire
         .until(|message| message["method"] == "workspace/workspaceFolders")
         .await;

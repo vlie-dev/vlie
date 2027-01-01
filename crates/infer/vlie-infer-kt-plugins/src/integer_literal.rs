@@ -237,7 +237,10 @@ pub fn record_contextual_type<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId
     let TypeKind::IntegerLiteral(constant) = given.kind(ctx.db) else {
         return;
     };
-    if target != vlie_ty_subtype::subtype_checker::integer_literal::default_type(ctx.db, ctx.view, *constant)
+    if target
+        != vlie_ty_subtype::subtype_checker::integer_literal::default_type(
+            ctx.db, ctx.view, *constant,
+        )
         && vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(given, target)
     {
         ctx.in_progress
@@ -248,10 +251,7 @@ pub fn record_contextual_type<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId
 
 /// The type the operand `ty` of a Kotlin branching expression has beside
 /// another: an integer literal type for an untyped constant.
-pub fn operand_type<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: &InferTy<'db>,
-) -> Option<Type<'db>> {
+pub fn operand_type<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Type<'db>> {
     let ty = match ty {
         InferTy::IntLiteral => &literal(
             ctx,
@@ -375,4 +375,3 @@ pub fn constant<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<i
     }
     found?.value
 }
-

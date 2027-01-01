@@ -549,9 +549,7 @@ mod tests {
                 writer.write_all(bytes).unwrap();
             }
             writer.finish().unwrap();
-            let hash = *vlie_runtime::hash_archive(&path)
-                .unwrap()
-                .as_bytes();
+            let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
             JarEntry::new(path, hash)
         };
         let jar0 = make_jar(

@@ -4,4 +4,3 @@
 //! Shared spelling used by editor features.
 
 pub use vlie_analysis::spelling::*;
-

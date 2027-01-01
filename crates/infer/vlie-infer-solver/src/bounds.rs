@@ -250,8 +250,6 @@ pub fn capture_implied<'db>(
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,17 +4,17 @@
 //! Slice of `func` in `vlie-infer-kt-lookup`.
 
 use crate::candidate::CandidateOps as _;
-use vlie_infer_java_func::new_overload_ops::ReferencedAfterOps as _;
 use rustc_hash::FxHashSet;
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_java_func::new_overload_ops::ReferencedAfterOps as _;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_ctx::utils::substitute_type_params;
 use vlie_infer_ctx::state::ReferencedAfter;
+use vlie_infer_ctx::utils::substitute_type_params;
 
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_infer_ctx::state::Declaration;
@@ -48,8 +48,11 @@ fn member_arity_of<'db>(
     else {
         return None;
     };
-    let declared =
-        vlie_infer_ctx::state::Candidate::of(ctx, candidate, vlie_infer_ctx::state::Site::Declared)?;
+    let declared = vlie_infer_ctx::state::Candidate::of(
+        ctx,
+        candidate,
+        vlie_infer_ctx::state::Site::Declared,
+    )?;
     Some(MemberArity {
         member: (*owner, *member_index),
         arity: declared.params.len(),
@@ -59,11 +62,11 @@ fn member_arity_of<'db>(
     })
 }
 
-
 /// Operations on [`vlie_infer_ctx::state::ReferenceSite`].
 pub trait ReferenceSiteOps<'db>: Sized {
     /// Build the same target-independent site for attribution and overload checks.
-    fn compute(        ctx: &InferenceContext<'db>,
+    fn compute(
+        ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
         resolved_receiver: Option<Type<'db>>,
     ) -> Option<Self>;
@@ -75,7 +78,8 @@ pub trait ReferenceSiteOps<'db>: Sized {
     /// The first member the reference may denote that declares `arity`
     /// parameters, static or not as `require_static` asks when it asks,
     /// among those it [considers](Self::considers).
-    fn member_of_arity(        &self,
+    fn member_of_arity(
+        &self,
         arity: usize,
         require_static: Option<bool>,
     ) -> Option<(TypeId<'db>, u32)>;
@@ -95,7 +99,8 @@ pub trait ReferenceSiteOps<'db>: Sized {
     /// supertype of it. A `List::size` targeting a `Function<List<String>,
     /// Integer>` searches `List<String>` instead, and one targeting a
     /// `Function<List, Integer>` searches `List`.
-    fn searches_raw_type(        &self,
+    fn searches_raw_type(
+        &self,
         ctx: &InferenceContext<'db>,
         member: Option<(TypeId<'db>, u32)>,
         sam_params: &[Type<'db>],
@@ -119,10 +124,7 @@ pub trait ReferenceSiteOps<'db>: Sized {
     /// and the second finds no instance method, the second's when it is an
     /// instance method and the first finds no static one; two methods found
     /// otherwise are ambiguous.
-    fn declaration(        &self,
-        ctx: &InferenceContext<'db>,
-        params: &[Type<'db>],
-    ) -> Declaration<'db>;
+    fn declaration(&self, ctx: &InferenceContext<'db>, params: &[Type<'db>]) -> Declaration<'db>;
     /// Whether the second search of an unbound reference runs for a function
     /// type whose first parameter is `first` (JLS 15.13.1): `first` may be a
     /// subtype of the qualifier's class ([`proper_may_be_subclass_of`]).
@@ -137,9 +139,9 @@ pub trait ReferenceSiteOps<'db>: Sized {
 }
 
 impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
-
     /// Build the same target-independent site for attribution and overload checks.
-    fn compute(        ctx: &InferenceContext<'db>,
+    fn compute(
+        ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
         resolved_receiver: Option<Type<'db>>,
     ) -> Option<Self> {
@@ -189,13 +191,15 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// is accessible, an inaccessible one is excluded (JLS 15.13.1,
     /// 15.12.2.1); when none is, every one stays, so the access check can
     /// still report J04001.
-    fn considers(&self, m: &MemberArity<'db>) -> bool {        !self.any_accessible || m.accessible
+    fn considers(&self, m: &MemberArity<'db>) -> bool {
+        !self.any_accessible || m.accessible
     }
 
     /// The first member the reference may denote that declares `arity`
     /// parameters, static or not as `require_static` asks when it asks,
     /// among those it [considers](Self::considers).
-    fn member_of_arity(        &self,
+    fn member_of_arity(
+        &self,
         arity: usize,
         require_static: Option<bool>,
     ) -> Option<(TypeId<'db>, u32)> {
@@ -215,7 +219,8 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// including variable arity, static or not as `require_static` asks; a
     /// class that declares no constructor has the implicit one, which takes
     /// none (JLS 8.8.9).
-    fn has_arity(&self, arity: usize, require_static: Option<bool>) -> bool {        self.arities.iter().any(|m| {
+    fn has_arity(&self, arity: usize, require_static: Option<bool>) -> bool {
+        self.arities.iter().any(|m| {
             self.considers(m)
                 && arity_admits(m.arity, m.varargs, arity)
                 && require_static
@@ -227,7 +232,8 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// Whether a member the reference [considers](Self::considers) is
     /// variable arity, and so takes any number of arguments from its fixed
     /// arity up.
-    fn any_variable_arity(&self) -> bool {        self.arities.iter().any(|m| m.varargs && self.considers(m))
+    fn any_variable_arity(&self) -> bool {
+        self.arities.iter().any(|m| m.varargs && self.considers(m))
     }
 
     /// Whether the unbound Java reference searches a raw type (JLS 15.13.1):
@@ -237,7 +243,8 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// supertype of it. A `List::size` targeting a `Function<List<String>,
     /// Integer>` searches `List<String>` instead, and one targeting a
     /// `Function<List, Integer>` searches `List`.
-    fn searches_raw_type(        &self,
+    fn searches_raw_type(
+        &self,
         ctx: &InferenceContext<'db>,
         member: Option<(TypeId<'db>, u32)>,
         sam_params: &[Type<'db>],
@@ -257,13 +264,15 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
 
     /// The type searched: the receiver expression's type, or the type the
     /// qualifier names, its type arguments included.
-    fn qualifier(&self) -> Type<'db> {        self.qualifier
+    fn qualifier(&self) -> Type<'db> {
+        self.qualifier
     }
 
     /// Whether the reference is exact (JLS 15.13.1): one accessible
     /// non-varargs method or constructor (with explicit type arguments if
     /// generic, and no raw qualifier).
-    fn is_exact(&self) -> bool {        self.exact.is_some()
+    fn is_exact(&self) -> bool {
+        self.exact.is_some()
     }
 
     /// The compile-time declaration for a function type whose parameter
@@ -278,10 +287,7 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// and the second finds no instance method, the second's when it is an
     /// instance method and the first finds no static one; two methods found
     /// otherwise are ambiguous.
-    fn declaration(        &self,
-        ctx: &InferenceContext<'db>,
-        params: &[Type<'db>],
-    ) -> Declaration<'db> {
+    fn declaration(&self, ctx: &InferenceContext<'db>, params: &[Type<'db>]) -> Declaration<'db> {
         let is_static =
             |(owner, index): (TypeId<'db>, u32)| member_is_static_ref(ctx, owner, index);
         let is_accessible = |owner: TypeId<'db>, index: u32| {
@@ -413,7 +419,8 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// Whether the second search of an unbound reference runs for a function
     /// type whose first parameter is `first` (JLS 15.13.1): `first` may be a
     /// subtype of the qualifier's class ([`proper_may_be_subclass_of`]).
-    fn second_search_runs(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> bool {        proper_may_be_subclass_of(ctx, first, self.tid)
+    fn second_search_runs(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> bool {
+        proper_may_be_subclass_of(ctx, first, self.tid)
     }
 
     /// The type an unbound reference's second search looks in for a function
@@ -422,7 +429,8 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     /// parameterization of that class then gives the members their types,
     /// as javac's `asSuper` of the first parameter does; the qualifier
     /// otherwise.
-    fn second_search_type(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> Type<'db> {        let db = ctx.db;
+    fn second_search_type(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> Type<'db> {
+        let db = ctx.db;
         if !vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, self.qualifier) {
             return self.qualifier;
         }
@@ -467,7 +475,6 @@ impl<'db> ReferenceSiteOps<'db> for vlie_infer_ctx::state::ReferenceSite<'db> {
     }
 }
 
-
 /// Operations on [`vlie_infer_ctx::state::ReferencedMethod`].
 pub trait ReferencedMethodOps<'db>: Sized {
     /// The function type's parameters this method's own parameters meet.
@@ -476,7 +483,8 @@ pub trait ReferencedMethodOps<'db>: Sized {
     /// `sam_params`: the method's own type parameters are `explicit`, the
     /// type arguments written after the `::` (JLS 15.13.1), or else solved
     /// from `sam_params` alone, as an invocation with those argument types.
-    fn instantiate(        &self,
+    fn instantiate(
+        &self,
         ctx: &InferenceContext<'db>,
         sam_params: &[Type<'db>],
         explicit: &[Type<'db>],
@@ -488,9 +496,9 @@ pub trait ReferencedMethodOps<'db>: Sized {
 }
 
 impl<'db> ReferencedMethodOps<'db> for vlie_infer_ctx::state::ReferencedMethod<'db> {
-
     /// The function type's parameters this method's own parameters meet.
-    fn actuals<'a>(&self, sam_params: &'a [Type<'db>]) -> &'a [Type<'db>] {        if self.receiver.is_some() {
+    fn actuals<'a>(&self, sam_params: &'a [Type<'db>]) -> &'a [Type<'db>] {
+        if self.receiver.is_some() {
             sam_params.get(1..).unwrap_or_default()
         } else {
             sam_params
@@ -501,7 +509,8 @@ impl<'db> ReferencedMethodOps<'db> for vlie_infer_ctx::state::ReferencedMethod<'
     /// `sam_params`: the method's own type parameters are `explicit`, the
     /// type arguments written after the `::` (JLS 15.13.1), or else solved
     /// from `sam_params` alone, as an invocation with those argument types.
-    fn instantiate(        &self,
+    fn instantiate(
+        &self,
         ctx: &InferenceContext<'db>,
         sam_params: &[Type<'db>],
         explicit: &[Type<'db>],
@@ -557,13 +566,13 @@ impl<'db> ReferencedMethodOps<'db> for vlie_infer_ctx::state::ReferencedMethod<'
     /// Whether the method is generic and its return type names one of its
     /// own type parameters, so an inexact reference to it joins the
     /// enclosing inference (JLS 18.2.1).
-    fn joins(&self, ctx: &InferenceContext<'db>) -> bool {        (0..self.declared_bounds.len()).any(|i| {
+    fn joins(&self, ctx: &InferenceContext<'db>) -> bool {
+        (0..self.declared_bounds.len()).any(|i| {
             self.ret
                 .mentions_type_param(ctx.db, self.owner, u16::try_from(i).unwrap_or(u16::MAX))
         })
     }
 }
-
 
 /// What `arities`, those of the methods `name` of `qualifier`, become with
 /// the overloads that a change gives the reference to them. The declaration
@@ -622,7 +631,6 @@ pub fn arities_after<'db>(
     arities
 }
 
-
 /// The one constructor of the reference `expr_id` (`ClassType::[TypeArgs]new`)
 /// when it is exact (JLS 15.13.1): `qualifier`, of concrete class `tid`, is
 /// neither raw nor a non-static member type of a raw type, and `tid` has
@@ -649,7 +657,9 @@ pub fn exact_constructor<'db>(
     {
         return None;
     }
-    if vlie_infer_ctx::utils::is_java(ctx) && vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, qualifier) {
+    if vlie_infer_ctx::utils::is_java(ctx)
+        && vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, qualifier)
+    {
         return None;
     }
     let result = concrete(ctx, qualifier).then_some(qualifier);
@@ -683,7 +693,13 @@ pub fn exact_constructor<'db>(
         return None;
     }
     let member = ctx.type_decl(owner).member(db, member_index)?;
-    let read = vlie_ty_members::member_parameters::member_parameters(db, ctx.fim(), tid, owner, member_index);
+    let read = vlie_ty_members::member_parameters::member_parameters(
+        db,
+        ctx.fim(),
+        tid,
+        owner,
+        member_index,
+    );
     if vlie_infer_ctx::utils::is_java(ctx) {
         let variable_arity = read.as_ref().map_or_else(
             || member.modifiers.contains(vlie_def::Modifiers::VARARG),
@@ -713,7 +729,6 @@ pub fn exact_constructor<'db>(
         });
     Some(ExactMethod { params, result })
 }
-
 
 /// The one method of the reference `expr_id` when it is exact (JLS
 /// 15.13.1): `qualifier`, of class `tid`, has exactly one method of the name
@@ -745,7 +760,13 @@ pub fn exact_method<'db>(
         return None;
     }
     let is_static = member_is_static_ref(ctx, owner, member_index);
-    let read = vlie_ty_members::member_parameters::member_parameters(db, ctx.fim(), tid, owner, member_index);
+    let read = vlie_ty_members::member_parameters::member_parameters(
+        db,
+        ctx.fim(),
+        tid,
+        owner,
+        member_index,
+    );
     if vlie_infer_ctx::utils::is_java(ctx) {
         let variable_arity = read.as_ref().map_or_else(
             || {
@@ -756,7 +777,8 @@ pub fn exact_method<'db>(
             |r| r.varargs,
         );
         let generic = read.as_ref().is_some_and(|r| r.is_generic());
-        let raw = !bound && vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, qualifier);
+        let raw =
+            !bound && vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, qualifier);
         if variable_arity || (generic && method_ref_type_args(ctx, expr_id).is_empty()) || raw {
             return None;
         }
@@ -810,13 +832,13 @@ pub fn exact_method<'db>(
             let ty = as_member(owner, &receiver_args(owner), ty);
             let ty = method_ref_declared_result(ctx, tid, owner, name, ty);
             // `void` is a result no function type changes either.
-            (concrete(ctx, ty) || vlie_ty_base::kotlin_view::is_unit(db, ctx.view, ty)).then_some(ty)
+            (concrete(ctx, ty) || vlie_ty_base::kotlin_view::is_unit(db, ctx.view, ty))
+                .then_some(ty)
         }
         _ => None,
     };
     Some(ExactMethod { params, result })
 }
-
 
 /// The function type the exact method reference `expr_id` has whatever its
 /// target (JLS 15.13.1, 18.2.1): its method's parameters, an unbound
@@ -863,7 +885,6 @@ pub fn exact_method_ref_function_type<'db>(
     ))
 }
 
-
 /// [`ExactMethodRef`] of `expr_id`, `None` for an inexact reference, a generic
 /// method or constructor, a parameter whose type names a type variable the
 /// receiver or qualifier doesn't give, or an unbound reference whose qualifier
@@ -882,7 +903,6 @@ pub fn exact_method_ref_params<'db>(
     reference_site(ctx, expr_id)?.exact.as_ref()?.params.clone()
 }
 
-
 /// The declared result of the exact method reference `expr_id`, when it is
 /// `void`, a primitive or a class or array type with no type variable in it:
 /// what the reference returns whatever function type it meets (JLS 15.13.2),
@@ -896,7 +916,6 @@ pub fn exact_method_ref_result<'db>(
     }
     reference_site(ctx, expr_id)?.exact.as_ref()?.result
 }
-
 
 /// Whether the Java method reference `expr_id` has a method of a number of
 /// parameters a function type of `arity` parameters can use (JLS 15.12.2.1):
@@ -940,13 +959,11 @@ pub fn method_ref_admits_arity<'db>(
     )
 }
 
-
 /// Whether the method reference `expr_id` is exact (JLS 15.13.1).
 pub fn method_ref_is_exact<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     array_constructor_ref_type(ctx, expr_id).is_some()
         || reference_site(ctx, expr_id).is_some_and(|site| site.is_exact())
 }
-
 
 /// The qualifier of the method reference `expr_id`, or `None` when its type
 /// isn't known yet.
@@ -982,7 +999,6 @@ pub fn method_ref_owner<'db>(
     })
 }
 
-
 /// The site of the method reference `expr_id`: the one its attribution
 /// stored, or for a reference not attributed yet, the one its qualifier as
 /// typed so far gives, which is stored nowhere. `None` for an array
@@ -996,4 +1012,3 @@ pub fn reference_site<'a, 'db>(
     }
     ReferenceSite::compute(ctx, expr_id, None).map(std::borrow::Cow::Owned)
 }
-

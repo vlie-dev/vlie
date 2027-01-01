@@ -31,11 +31,11 @@ use self::task::{
     TernaryState, TryState,
 };
 use self::types::JavaTypeTask;
-use vlie_syntax::parser::core::Parser;
 use crate::declarations::BodyOwner;
 use crate::{expressions, recovery};
-use vlie_syntax::parser::marker::CompletedMarker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::core::Parser;
+use vlie_syntax::parser::marker::CompletedMarker;
 
 /// Recovery policy for a required expression.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -591,9 +591,7 @@ pub(crate) fn run_type_declaration(p: &mut Parser) {
     let _ = run(
         p,
         |d| {
-            d.push_decl(JavaDeclTask::TypeDecl(
-                crate::lookahead::Scope::Unit,
-            ));
+            d.push_decl(JavaDeclTask::TypeDecl(crate::lookahead::Scope::Unit));
         },
         |_| (),
     );

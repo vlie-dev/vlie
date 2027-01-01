@@ -22,7 +22,6 @@ pub struct ImplicitReceivers<'db> {
     pub around: Vec<Type<'db>>,
 }
 
-
 impl<'db> ImplicitReceivers<'db> {
     /// The receivers of the body `func`.
     pub fn of_body(db: &'db dyn Db, func: FunctionLoc<'db>) -> Self {
@@ -35,7 +34,11 @@ impl<'db> ImplicitReceivers<'db> {
                 vlie_resolve::file_import_map(db, file),
             );
             around.extend(crate::receivers::extension_type(&ctx, None));
-            around.extend(vlie_infer_java_func::receivers::kotlin_enclosing_class_and_companion_receivers(&ctx));
+            around.extend(
+                vlie_infer_java_func::receivers::kotlin_enclosing_class_and_companion_receivers(
+                    &ctx,
+                ),
+            );
             around.extend(
                 crate::receivers::receivers_around_class(&ctx)
                     .into_iter()
@@ -65,7 +68,6 @@ impl<'db> ImplicitReceivers<'db> {
     }
 }
 
-
 /// The implicit receivers in scope at `scope` of `func`, innermost first, as
 /// [`ImplicitReceivers::at`] gives them. `inferred` is the inference result
 /// of `func` that the caller holds: a read of another inference query here
@@ -79,4 +81,3 @@ pub fn implicit_receivers_at<'db>(
     let body = vlie_hir::function_body(db, func);
     ImplicitReceivers::of_body(db, func).at(db, &body.scopes, scope, inferred)
 }
-

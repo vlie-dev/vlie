@@ -179,7 +179,7 @@ fn rejects_empty_or_zero_indexed_targets() {
 fn multi_view_selection_picks_most_severe_view_matching_merge_views() {
     use std::sync::Arc;
     use vlie_core::{ContentHash, Language};
-use vlie_diagnostics::DiagnosticKind;
+    use vlie_diagnostics::DiagnosticKind;
     use vlie_salsa::Db as _;
     use vlie_vfs::FileLanguage;
 

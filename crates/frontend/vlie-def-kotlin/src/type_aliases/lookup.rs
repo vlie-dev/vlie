@@ -914,9 +914,7 @@ fn retain_available<'db>(
             ClassifierLookup::Class { type_id, .. } => {
                 !crate::decl_provider::class_gives_way(db, from, type_id)
             }
-            ClassifierLookup::Alias(alias) => {
-                !super::type_alias_gives_way(db, from, alias)
-            }
+            ClassifierLookup::Alias(alias) => !super::type_alias_gives_way(db, from, alias),
             _ => true,
         })
         .collect();

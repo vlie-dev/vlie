@@ -8,10 +8,10 @@ use rowan::{TextRange, TextSize};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::positioning::token_at_offset;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::cursor_scope::NamePlace;
 use crate::transaction::TextEdit;

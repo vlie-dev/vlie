@@ -5,9 +5,9 @@
 
 use rustc_hash::FxHashSet;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::availability::{assumed_platform_module, classpath_module_deprecation, module_exists};
 use super::build::module_root_dir;

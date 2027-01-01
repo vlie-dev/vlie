@@ -144,7 +144,9 @@ fn hash_unconfined_class_directory(path: &Path) -> io::Result<ContentHash> {
 /// # Errors
 ///
 /// Returns an error when the tree or an indexed file cannot be read.
-pub fn class_directory_snapshot(path: &Path) -> io::Result<(ContentHash, Vec<(String, ContentHash)>)> {
+pub fn class_directory_snapshot(
+    path: &Path,
+) -> io::Result<(ContentHash, Vec<(String, ContentHash)>)> {
     walk_class_directory(path, ordinary_class_entries, |p| std::fs::File::open(p))
 }
 

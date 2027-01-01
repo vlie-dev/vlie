@@ -9,8 +9,8 @@ use std::cell::Cell;
 use smallvec::SmallVec;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{Name, Visibility};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
 
 use crate::types::ImportTarget;

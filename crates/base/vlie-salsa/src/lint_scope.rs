@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{DiagnosticKind, PathSettings, Severity, SeverityDecision, SeverityOverrides, SourceOrigin};
+use vlie_diagnostics::{
+    DiagnosticKind, PathSettings, Severity, SeverityDecision, SeverityOverrides, SourceOrigin,
+};
 
 use crate::{
     CompilationId, Db, DiagnosticsConfig, FileId, OptionsOwner, diagnostics_config_for_file,
@@ -331,7 +333,7 @@ mod tests {
     use parking_lot::Mutex;
     use salsa::Setter as _;
     use vlie_core::Language;
-use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
+    use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
 
     use super::*;
     use crate::{

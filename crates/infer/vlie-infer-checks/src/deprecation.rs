@@ -15,8 +15,8 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::Deprecation;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
@@ -537,8 +537,11 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
                 .method_ref(&id)
                 .is_some_and(|site| site.class_type_qualifier);
             if !has_cst_class_type {
-                let resolved =
-                    vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, ctx.expr_position(id));
+                let resolved = vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+                    ctx,
+                    tr,
+                    ctx.expr_position(id),
+                );
                 if let TypeKind::Applied { base, .. } = resolved.kind(ctx.db)
                     && reliable_index(ctx, *base)
                 {

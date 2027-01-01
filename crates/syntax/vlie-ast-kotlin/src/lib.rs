@@ -79,8 +79,8 @@ mod tests {
 
     #[test]
     fn accessors_navigate_real_tree() {
-        use vlie_syntax::parser::ParseMode;
         use crate::parse_kotlin;
+        use vlie_syntax::parser::ParseMode;
 
         let parse = parse_kotlin("class Foo { val x = 1 }", ParseMode::Full);
         let file: KtSourceFile = parse.tree();
@@ -101,8 +101,8 @@ mod tests {
 
     #[test]
     fn property_keyword_token_accessor_resolves() {
-        use vlie_syntax::parser::ParseMode;
         use crate::parse_kotlin;
+        use vlie_syntax::parser::ParseMode;
 
         // `val`/`var` keyword token accessors on KtPropertyDecl.
         let parse = parse_kotlin("val x = 1", ParseMode::Full);
@@ -128,10 +128,8 @@ mod tests {
 
     #[test]
     fn kotlin_parse_entry_points_return_kt_source_file() {
+        use crate::{parse_kotlin, parse_kotlin_expr, parse_kotlin_script, parse_kotlin_type};
         use vlie_syntax::parser::ParseMode;
-        use crate::{
-            parse_kotlin, parse_kotlin_expr, parse_kotlin_script, parse_kotlin_type,
-        };
 
         let unit: KtSourceFile = parse_kotlin("package p\nclass C", ParseMode::Full).tree();
         assert_eq!(unit.syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
@@ -153,8 +151,8 @@ mod tests {
 
     #[test]
     fn property_decl_type_params_constraints_destructuring_and_initializer() {
-        use vlie_syntax::parser::ParseMode;
         use crate::parse_kotlin;
+        use vlie_syntax::parser::ParseMode;
 
         // Generic extension property with type parameters and a `where` constraint list.
         let ext_parse = parse_kotlin(

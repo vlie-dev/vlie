@@ -291,7 +291,10 @@ mod tests {
         let mut total = 0;
         let mut missed = Vec::new();
         let mut least_expected_score = f64::INFINITY;
-        for line in include_str!("../../../../tests/crates/vlie-script-tests/tests/skill-prompts.tsv").lines() {
+        for line in
+            include_str!("../../../../tests/crates/vlie-script-tests/tests/skill-prompts.tsv")
+                .lines()
+        {
             let mut fields = line.splitn(3, '\t');
             let skill = fields.next().unwrap();
             let section = fields.next().unwrap();
@@ -320,7 +323,11 @@ mod tests {
         }
         let mut strongest_unrelated_score: f64 = 0.0;
         let mut unrelated_count = 0;
-        for prompt in include_str!("../../../../tests/crates/vlie-script-tests/tests/unrelated-skill-prompts.txt").lines() {
+        for prompt in include_str!(
+            "../../../../tests/crates/vlie-script-tests/tests/unrelated-skill-prompts.txt"
+        )
+        .lines()
+        {
             let unrelated = read(None, Some(prompt)).unwrap();
             unrelated_count += 1;
             for hit in unrelated.as_array().unwrap() {

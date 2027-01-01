@@ -8,7 +8,6 @@ use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
 use vlie_infer_resolve::java_property::MAX_TYPE_DEPTH;
@@ -23,7 +22,9 @@ pub fn is_direct_read_accessor<'db>(
     member: &vlie_def::MemberDecl,
 ) -> bool {
     use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
-    if !has_accessor_shape(ctx, owner, member, 0) || !vlie_infer_ctx::utils::owner_is_java(ctx, owner) {
+    if !has_accessor_shape(ctx, owner, member, 0)
+        || !vlie_infer_ctx::utils::owner_is_java(ctx, owner)
+    {
         return false;
     }
     let decl = ctx.type_decl(owner);
@@ -48,7 +49,8 @@ pub fn is_direct_read_accessor<'db>(
     // JVM method of the mapped ancestor as well as its Kotlin property:
     // properties backed by differently named getters do not qualify here.
     let receiver = crate::resolve::identity_class_type(ctx, owner);
-    let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
+    let supertypes =
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
     std::iter::once(owner)
         .chain(supertypes.iter().filter_map(|ty| match ty.kind(ctx.db) {
             TypeKind::Applied { base, .. } => Some(*base),
@@ -69,7 +71,6 @@ pub fn is_direct_read_accessor<'db>(
                     .any(|property| matches!(property.kind, MemberDeclKind::Property { .. }))
         })
 }
-
 
 /// Same type bounded.
 pub fn same_type_bounded<'db>(
@@ -127,4 +128,3 @@ pub fn same_type_bounded<'db>(
         (a, b) => a == b,
     }
 }
-

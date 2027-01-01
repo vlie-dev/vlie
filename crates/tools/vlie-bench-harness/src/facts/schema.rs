@@ -32,12 +32,7 @@ impl Pos {
 
 /// An end-exclusive `[startLine, startCharacter, endLine, endCharacter]` range.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Span(
-    pub u32,
-    pub u32,
-    pub u32,
-    pub u32,
-);
+pub struct Span(pub u32, pub u32, pub u32, pub u32);
 
 impl Span {
     /// Where the range starts.

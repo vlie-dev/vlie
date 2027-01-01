@@ -23,7 +23,9 @@ pub fn schema_properties<'db>(
     view: ClassViewKey<'db>,
     receiver: Type<'db>,
 ) -> Vec<(MemberId<'db>, SmolStr, Type<'db>)> {
-    if receiver.nullability(db) == Nullability::Nullable || !vlie_ty_base::kotlin_view::is_kotlin(view) {
+    if receiver.nullability(db) == Nullability::Nullable
+        || !vlie_ty_base::kotlin_view::is_kotlin(view)
+    {
         return Vec::new();
     }
     let mut pending = vec![receiver];
@@ -103,8 +105,9 @@ pub fn schema_properties<'db>(
                         let Some(reference) = decl.member_type_ref(db, member.index) else {
                             continue;
                         };
-                        let Some(ty) = crate::member_parameters::kotlin_member_type(db, view, *schema, &reference)
-                        else {
+                        let Some(ty) = crate::member_parameters::kotlin_member_type(
+                            db, view, *schema, &reference,
+                        ) else {
                             continue;
                         };
                         properties.push((member, definition.clone(), ty));
@@ -117,17 +120,17 @@ pub fn schema_properties<'db>(
                 pending.push(ty.captured_upper(db).unwrap_or(*upper));
             }
             TypeKind::TypeParam { owner, index } => pending.extend(
-                vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(db, view, *owner, *index)
-                    .into_iter()
-                    .rev(),
+                vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(
+                    db, view, *owner, *index,
+                )
+                .into_iter()
+                .rev(),
             ),
             _ => {}
         }
     }
     properties
 }
-
-
 
 #[cfg(test)]
 mod tests {

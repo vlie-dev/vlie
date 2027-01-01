@@ -251,8 +251,7 @@ fn the_first_module_path_module_of_a_name_decides_its_requires() {
         add_modules: vec![SmolStr::new("dup")],
         ..Default::default()
     };
-    let resolved =
-        unnamed_module_resolved(&graph, &options, &path, vlie_core::JavaVersion::LATEST);
+    let resolved = unnamed_module_resolved(&graph, &options, &path, vlie_core::JavaVersion::LATEST);
     assert!(resolved.contains("bdep"), "resolved: {resolved:?}");
     assert!(!resolved.contains("adep"), "resolved: {resolved:?}");
 }

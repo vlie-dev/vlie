@@ -23,7 +23,8 @@ pub fn fresh_vars<'db>(
         .map(|index| vlie_infer_ctx::pcla::candidate_var(ctx, sess, call, index))
         .collect();
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
-    let to_vars = |t: Type<'db>| vlie_infer_ctx::utils::substitute_type_params(ctx, owner, t, &var_tys);
+    let to_vars =
+        |t: Type<'db>| vlie_infer_ctx::utils::substitute_type_params(ctx, owner, t, &var_tys);
     let is_java = vlie_infer_ctx::utils::is_java(ctx);
     if is_java {
         for index in throws {
@@ -47,12 +48,13 @@ pub fn fresh_vars<'db>(
         }
     }
     for (id, declared) in ids.iter().zip(declared_bounds) {
-        let declared: &[Type<'db>] =
-            if vlie_ty_hierarchy::declared_bounds::bound_is_erroneous(db, ctx.view, owner, declared) {
-                &[]
-            } else {
-                declared
-            };
+        let declared: &[Type<'db>] = if vlie_ty_hierarchy::declared_bounds::bound_is_erroneous(
+            db, ctx.view, owner, declared,
+        ) {
+            &[]
+        } else {
+            declared
+        };
         let declared: Vec<Type<'db>> = declared
             .iter()
             .map(|b| to_vars(*b))
@@ -74,7 +76,6 @@ pub fn fresh_vars<'db>(
     }
     var_tys
 }
-
 
 /// Join call.
 pub fn join_call<'db>(
@@ -124,7 +125,8 @@ pub fn join_call<'db>(
             sess.push_bound(*id, Bound::equal(ty, BoundSource::Explicit));
         }
     }
-    let to_vars = |t: Type<'db>| vlie_infer_ctx::utils::substitute_type_params(ctx, call.owner, t, &var_tys);
+    let to_vars =
+        |t: Type<'db>| vlie_infer_ctx::utils::substitute_type_params(ctx, call.owner, t, &var_tys);
     vlie_infer_ctx::pcla::import_bounds(ctx, sess, &ids, &call.recorded, Some(source));
     let mut own_deferred: Vec<InferVarId> = Vec::new();
     for &(k, _) in &call.pending {
@@ -152,8 +154,8 @@ pub fn join_call<'db>(
         let is_java = vlie_infer_ctx::utils::is_java(ctx);
         let arg_postponed = vlie_infer_ctx::utils::type_contains_any_postponed(ctx, *arg);
         let mut param = to_vars(as_function_type(ctx, *param, *arg));
-        let pcla_pair =
-            !is_java && (arg_postponed || vlie_infer_ctx::utils::type_contains_any_postponed(ctx, param));
+        let pcla_pair = !is_java
+            && (arg_postponed || vlie_infer_ctx::utils::type_contains_any_postponed(ctx, param));
         if pcla_pair {
             param = vlie_infer_ctx::pcla::translate_type(ctx, sess, param);
         }
@@ -235,7 +237,6 @@ pub fn join_call<'db>(
     }
 }
 
-
 /// Capture a propagated nested call's return type before it meets the enclosing
 /// call's parameter: ground wildcards (such as `Collectors.toList()`'s `?`) and
 /// `? super` wildcards are captured via [`capture_java_type`], while a
@@ -286,7 +287,6 @@ pub fn capture_propagated_return<'db>(
     )
 }
 
-
 /// Whether the Java invocation `call`, an argument whose parameter is
 /// `target`, resolves its return variable before it meets `target` (JLS
 /// 18.5.2.1), so it joins no enclosing inference: javac's `shouldPropagate`
@@ -319,7 +319,6 @@ pub fn resolves_eagerly<'db>(
     sess.var_of(db, ret)
         .is_some_and(|var| vlie_infer_solver::java::needs_eager_resolution(db, &sess, var, target))
 }
-
 
 /// JLS 18.5.2.1's third case for the invocation whose session is `sess`, its
 /// return type the variable `ret` and its target `target`: when the bound
@@ -366,7 +365,6 @@ pub fn eager_return<'db>(
         vlie_types::CaptureSite::Resolution(var),
     ))
 }
-
 
 /// Whether `t`, an instantiation in `sess`, is a type a program could write
 /// (javac's `Check.checkDenotable`): no capture (JLS 5.1.10) and no
@@ -422,7 +420,6 @@ pub fn is_denotable<'db>(
     }
     true
 }
-
 
 /// JLS 18.5.2.1: a return type `G<A1, ..., An>` with a wildcard argument
 /// meets its target as `G<β1, ..., βn>`, each wildcard's `β` a fresh variable
@@ -501,7 +498,6 @@ pub fn capture_bound<'db>(
     )
 }
 
-
 /// What `t` is fixed to, through any chain of variables fixed to variables;
 /// a variable met again on the chain, which two variables fixed to each
 /// other form, ends it at `t`.
@@ -525,7 +521,6 @@ pub fn fixed_through<'db>(
     t
 }
 
-
 /// The capture `t` is, or is fixed to.
 pub fn resolved_capture<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -535,7 +530,6 @@ pub fn resolved_capture<'db>(
     let t = fixed_through(db, sess, t);
     matches!(t.kind(db), TypeKind::Captured { .. }).then_some(t)
 }
-
 
 /// Every capture `t` mentions, at any depth. Iterative and DAG-memoized so
 /// shared or deeply nested types never blow the stack or repeat subtrees.
@@ -587,14 +581,12 @@ pub fn collect_captures<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>, out: &mu
     }
 }
 
-
 /// Whether a capture minted at `site` outlives the invocation being solved:
 /// an expression's own capture is part of that expression's type, which the
 /// body's result keeps (ADR-0610).
 pub fn outlives_invocation(site: vlie_types::CaptureSite) -> bool {
     matches!(site, vlie_types::CaptureSite::Expression(_))
 }
-
 
 /// What [`close`] is inside of while it reads `t`: each is met again where a
 /// bound leads back to it.
@@ -610,7 +602,6 @@ pub struct Closing<'db> {
     pub memos: Vec<rustc_hash::FxHashMap<Type<'db>, Type<'db>>>,
 }
 
-
 impl<'db> Default for Closing<'db> {
     fn default() -> Self {
         Self {
@@ -620,7 +611,6 @@ impl<'db> Default for Closing<'db> {
         }
     }
 }
-
 
 impl<'db> Closing<'db> {
     /// Whether `t` mentions a capture whose bound is being read.
@@ -640,7 +630,6 @@ impl<'db> Closing<'db> {
         }
     }
 }
-
 
 /// The captures [`close`] keeps as themselves, and what it makes of the
 /// others.
@@ -663,12 +652,10 @@ pub struct Kept<'a, 'db> {
     pub all: bool,
 }
 
-
 /// Whether `t` is a capture an expression's type carries.
 pub fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
     matches!(t.kind(db), TypeKind::Captured { site, .. } if outlives_invocation(*site))
 }
-
 
 /// `t` with every fixed variable of `sess` replaced by its instantiation, and
 /// no variable of `sess` left in it. A capture an invocation made becomes
@@ -700,7 +687,6 @@ pub enum AppliedArgPlan<'db> {
         rebuild: fn(Type<'db>) -> TypeArg<'db>,
     },
 }
-
 
 /// Closeframe.
 pub enum CloseFrame<'db> {
@@ -738,7 +724,6 @@ pub enum CloseFrame<'db> {
         orig: Type<'db>,
     },
 }
-
 
 /// Close.
 pub fn close<'db>(
@@ -1087,7 +1072,6 @@ pub fn close<'db>(
     results.pop().unwrap_or(root)
 }
 
-
 /// `param` as a function type when `arg` is an already-typed lambda — Vlie's
 /// native `TypeKind::Function` — and `param` a functional interface.
 ///
@@ -1113,8 +1097,9 @@ pub fn as_function_type<'db>(
             receiver, params, ..
         } => (receiver.is_some(), params.len()),
         _ => {
-            match vlie_ty_subtype::subtype_checker::function_value_signature_in_view(db, ctx.view, arg, false)
-            {
+            match vlie_ty_subtype::subtype_checker::function_value_signature_in_view(
+                db, ctx.view, arg, false,
+            ) {
                 Some((params, _, _)) => (false, params.len()),
                 None => return param,
             }
@@ -1138,7 +1123,6 @@ pub fn as_function_type<'db>(
     }
 }
 
-
 /// Lift a Kotlin `FunctionN`/`KFunctionN` applied argument to its native
 /// `TypeKind::Function` form when meeting a `TypeKind::Function` parameter so
 /// SAM conversion of function/reflection values relates their parameter and
@@ -1155,7 +1139,9 @@ pub fn lift_function_arg<'db>(
         return arg;
     }
     let Some((params, ret, suspend)) =
-        vlie_ty_subtype::subtype_checker::function_value_signature_in_view(db, ctx.view, arg, false)
+        vlie_ty_subtype::subtype_checker::function_value_signature_in_view(
+            db, ctx.view, arg, false,
+        )
     else {
         return arg;
     };
@@ -1170,7 +1156,6 @@ pub fn lift_function_arg<'db>(
         arg.nullability(db),
     )
 }
-
 
 /// `arg` as the argument of a parameter of type `param`: Kotlin converts a
 /// plain function value (or a class / bounded type parameter implementing a
@@ -1247,15 +1232,17 @@ pub fn suspend_converted<'db>(
                 if !visited.insert(idx) {
                     continue;
                 }
-                if let Some(bounds) =
-                    vlie_ty_hierarchy::declared_bounds::declared_bound_types(db, ctx.view, *owner, idx)
-                {
+                if let Some(bounds) = vlie_ty_hierarchy::declared_bounds::declared_bound_types(
+                    db, ctx.view, *owner, idx,
+                ) {
                     seeds.extend(bounds);
                 }
                 work.extend(
-                    vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(db, ctx.view, *owner, idx)
-                        .iter()
-                        .copied(),
+                    vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(
+                        db, ctx.view, *owner, idx,
+                    )
+                    .iter()
+                    .copied(),
                 );
             }
         }
@@ -1265,7 +1252,9 @@ pub fn suspend_converted<'db>(
         if let Some(converted) = is_plain_fn(seed) {
             return converted;
         }
-        for sup in vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, seed).iter() {
+        for sup in
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, seed).iter()
+        {
             if let Some(converted) = is_plain_fn(*sup) {
                 return converted;
             }
@@ -1273,4 +1262,3 @@ pub fn suspend_converted<'db>(
     }
     arg
 }
-

@@ -6,10 +6,10 @@
 //! (`REQ-9420`).
 
 use rowan::GreenNodeBuilder;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TestDb;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::lower::lower_java::driver::run_stmt_or_expr;
 use crate::lower::test_support::{raw, with_ctx};

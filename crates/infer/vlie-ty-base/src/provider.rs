@@ -66,8 +66,7 @@ pub enum SamTarget {
 /// Cold-path body-inference hooks submitted by `vlie-infer` at link time.
 pub struct BodyInferenceProvider {
     /// Recorded supertype of anonymous class `anon_index` in `func`.
-    pub anonymous_supertype:
-        for<'db> fn(&'db dyn Db, FunctionLoc<'db>, u32) -> Option<Type<'db>>,
+    pub anonymous_supertype: for<'db> fn(&'db dyn Db, FunctionLoc<'db>, u32) -> Option<Type<'db>>,
     /// Omitted Kotlin property type and its typing body for `member_index` of `owner`.
     pub omitted_member_type: for<'db> fn(
         &'db dyn Db,
@@ -77,37 +76,19 @@ pub struct BodyInferenceProvider {
         &TypeRef,
     ) -> Option<(FunctionLoc<'db>, Type<'db>)>,
     /// Inferred return type of an expression-bodied member as `view` reads it.
-    pub inferred_member_return_type: for<'db> fn(
-        &'db dyn Db,
-        ClassViewKey<'db>,
-        SourceFile,
-        &ItemLoc,
-        u32,
-    ) -> Option<Type<'db>>,
+    pub inferred_member_return_type:
+        for<'db> fn(&'db dyn Db, ClassViewKey<'db>, SourceFile, &ItemLoc, u32) -> Option<Type<'db>>,
     /// Inferred return type of an expression-bodied Kotlin function.
-    pub fn_inferred_return_type:
-        for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Option<Type<'db>>,
+    pub fn_inferred_return_type: for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Option<Type<'db>>,
     /// Inferred type of a Kotlin property from its typing body.
-    pub property_type_from_body:
-        for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Option<Type<'db>>,
+    pub property_type_from_body: for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Option<Type<'db>>,
     /// The function body declared for `member_index` of `loc` in `file`.
-    pub declared_member_function: for<'db> fn(
-        &'db dyn Db,
-        ClassViewKey<'db>,
-        SourceFile,
-        &ItemLoc,
-        u32,
-    ) -> FunctionLoc<'db>,
+    pub declared_member_function:
+        for<'db> fn(&'db dyn Db, ClassViewKey<'db>, SourceFile, &ItemLoc, u32) -> FunctionLoc<'db>,
     /// View-adapted type of a declaration in `file` as read through `view`.
-    pub as_viewed: for<'db> fn(
-        &'db dyn Db,
-        ClassViewKey<'db>,
-        SourceFile,
-        Type<'db>,
-    ) -> Type<'db>,
+    pub as_viewed: for<'db> fn(&'db dyn Db, ClassViewKey<'db>, SourceFile, Type<'db>) -> Type<'db>,
     /// Cycle-safe first-stage inference of a body.
-    pub inference_cyclic:
-        for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Arc<InferenceResult<'db>>,
+    pub inference_cyclic: for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Arc<InferenceResult<'db>>,
     /// First-stage inference of a body (acyclic LRU or cyclic).
     pub first_stage_inference:
         for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Arc<InferenceResult<'db>>,
@@ -115,8 +96,7 @@ pub struct BodyInferenceProvider {
     pub completed_lexical_ancestor:
         for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Arc<InferenceResult<'db>>,
     /// Whether `implicit_return(db, body).acyclic` holds.
-    pub implicit_return_is_acyclic:
-        for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> bool,
+    pub implicit_return_is_acyclic: for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> bool,
 }
 
 inventory::collect!(BodyInferenceProvider);
@@ -159,18 +139,12 @@ pub fn inferred_member_return_type<'db>(
 }
 
 /// Inferred return type of an expression-bodied Kotlin function.
-pub fn fn_inferred_return_type<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-) -> Option<Type<'db>> {
+pub fn fn_inferred_return_type<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<Type<'db>> {
     (provider()?.fn_inferred_return_type)(db, func)
 }
 
 /// Inferred type of a Kotlin property from its typing body.
-pub fn property_type_from_body<'db>(
-    db: &'db dyn Db,
-    body: FunctionLoc<'db>,
-) -> Option<Type<'db>> {
+pub fn property_type_from_body<'db>(db: &'db dyn Db, body: FunctionLoc<'db>) -> Option<Type<'db>> {
     (provider()?.property_type_from_body)(db, body)
 }
 
@@ -202,10 +176,7 @@ pub fn as_viewed<'db>(
 }
 
 /// Cycle-safe first-stage inference of a body.
-pub fn inference_cyclic<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-) -> Arc<InferenceResult<'db>> {
+pub fn inference_cyclic<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
     provider().map_or_else(
         || Arc::new(InferenceResult::empty()),
         |p| (p.inference_cyclic)(db, func),

@@ -13,11 +13,11 @@
 //! a value whose meaning can't be settled is never reported.
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, MemberDeclKind, MemberItem, Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::constant::Constant;
 
 use super::annotations::{annotation_type_ref, nameref_ident};

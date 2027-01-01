@@ -25,10 +25,10 @@
 //! A second file of each language, the one nearest 1,000 lines, gets the
 //! semantic-tokens requests, cold and warm (`tokens`).
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -65,11 +65,11 @@ mod sample;
 mod sources;
 mod tokens;
 
-use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 pub use gate::{SoakTarget, completion_site};
+use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 pub use sources::measured_file;
-pub use vlie_bench_harness::lsp_client::file_uri;
 use sources::{Gaps, LARGEST_DOCUMENT_LINES, largest_up_to, source_files};
+pub use vlie_bench_harness::lsp_client::file_uri;
 
 /// The budget of a count of failures: none.
 const NO_ERRORS: Bound = Bound::at_most(0.0);
@@ -243,7 +243,11 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
         let before = projects.len();
         if !dir.is_dir() {
             gaps.failures.push(format!("missing project {name}"));
-            let _ = writeln!(std::io::stderr(), "skipping {name} — {} isn't there", dir.display());
+            let _ = writeln!(
+                std::io::stderr(),
+                "skipping {name} — {} isn't there",
+                dir.display()
+            );
             continue;
         }
         if args.gate && !dir.join(".vlie/project.json").is_file() {
@@ -262,18 +266,23 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
             let Some(file) = largest_up_to(&sources, LARGEST_DOCUMENT_LINES) else {
                 continue;
             };
-            let _ = writeln!(std::io::stderr(), 
+            let _ = writeln!(
+                std::io::stderr(),
                 "measuring {name} ({} runs, {})...",
                 args.runs,
                 file.strip_prefix(&dir).unwrap_or(file).display()
             );
             let sites = if language == "java" {
                 java_sites(&mut jdk, &dir, file, &args).unwrap_or_else(|error| {
-                    let _ = writeln!(std::io::stderr(), "  no private-references figure for {name}: {error:#}");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "  no private-references figure for {name}: {error:#}"
+                    );
                     JavaSites::default()
                 })
             } else {
-                let _ = writeln!(std::io::stderr(), 
+                let _ = writeln!(
+                    std::io::stderr(),
                     "  no private-references figure for Kotlin: javac derives no facts for it"
                 );
                 JavaSites::default()
@@ -284,11 +293,19 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
                 tokens: gaps.tokens_file(&project, &sources),
             };
             match documents.tokens {
-                Some(file) => { let _ = writeln!(std::io::stderr(), 
-                    "  semantic tokens on {}",
-                    file.strip_prefix(&dir).unwrap_or(file).display()
-                ); },
-                None => { let _ = writeln!(std::io::stderr(), "  no semantic-tokens figure for {project}"); },
+                Some(file) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "  semantic tokens on {}",
+                        file.strip_prefix(&dir).unwrap_or(file).display()
+                    );
+                }
+                None => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "  no semantic-tokens figure for {project}"
+                    );
+                }
             }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
@@ -375,7 +392,10 @@ fn java_sites(
     let facts = facts::derive(dir, jdk, args.max_unresolved)?;
     let positions = facts.private_symbol_positions(file, args.positions);
     if positions.is_empty() {
-        let _ = writeln!(std::io::stderr(), "  the measured file uses no private member or local");
+        let _ = writeln!(
+            std::io::stderr(),
+            "  the measured file uses no private member or local"
+        );
     }
     Ok(JavaSites {
         private: positions,

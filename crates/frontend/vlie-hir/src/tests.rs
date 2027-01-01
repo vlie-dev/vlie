@@ -1571,9 +1571,9 @@ fn java_qualified_names_cover_pure_name_chains_only() {
 
 #[test]
 fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() {
-    use vlie_syntax_kind::SyntaxKind;
     use vlie_def::PrimitiveType;
     use vlie_salsa::TestDb;
+    use vlie_syntax_kind::SyntaxKind;
 
     let valid = "@interface A {}\n\
         class C {\n\

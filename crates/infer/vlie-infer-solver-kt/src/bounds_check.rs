@@ -7,9 +7,9 @@
 use vlie_salsa::Db;
 use vlie_types::{InferVarId, Type};
 
+use crate::{has_unreadable_bounds, reduce_ground_kotlin};
 use vlie_infer_solver::bounds::{BoundKind, BoundSource};
 use vlie_infer_solver::{Constraint, InferenceSession, Rel};
-use crate::{has_unreadable_bounds, reduce_ground_kotlin};
 
 /// Verifies each variable's solved approximated instantiation (or concrete
 /// call-site bounds when incorporation stopped early on a declared-bound
@@ -147,18 +147,15 @@ pub(super) fn check_solved_bounds<'db>(db: &'db dyn Db, sess: &mut InferenceSess
 
 pub use vlie_infer_solver::contains_unresolved_type;
 
-
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ClassViewKey;
     use vlie_salsa::TestDb;
     use vlie_types::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
+    use crate::KotlinPolicy;
     use vlie_infer_solver::bounds::{Bound, BoundSource};
     use vlie_infer_solver::{CompletionMode, InferenceSession, KotlinCompletionMode};
-    use crate::KotlinPolicy;
 
     fn applied<'db>(
         db: &'db dyn vlie_salsa::Db,

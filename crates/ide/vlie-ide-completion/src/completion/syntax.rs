@@ -12,9 +12,9 @@
 //! classes around the cursor, top-level declarations and the file's types.
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation::{header_name, is_type_declaration};
 

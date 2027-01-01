@@ -29,4 +29,3 @@ pub fn bind_context_params<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         infer_pat::<Walk>(ctx, *pat, InferTy::Resolved(ty));
     }
 }
-

@@ -74,10 +74,7 @@ pub fn inferred_member_type<'db>(
 }
 
 /// The value or getter body that supplies an omitted property type.
-pub fn inferred_property_type<'db>(
-    db: &'db dyn Db,
-    member: MemberId<'db>,
-) -> Option<Type<'db>> {
+pub fn inferred_property_type<'db>(db: &'db dyn Db, member: MemberId<'db>) -> Option<Type<'db>> {
     use vlie_hir::{InnerClass, InnerMember, InnerStep};
     let body = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {

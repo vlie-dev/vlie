@@ -34,7 +34,6 @@ pub struct DelegateContractKinds {
     pub return_type_mismatch: DiagnosticKind,
 }
 
-
 impl DelegateContractKinds {
     /// The codes of a local or top-level delegated property.
     pub const LOCAL: Self = Self {
@@ -50,7 +49,6 @@ impl DelegateContractKinds {
     };
 }
 
-
 /// An extension that takes the arity of a convention call.
 pub struct Extension<'db> {
     /// The receiver type it declares.
@@ -64,7 +62,6 @@ pub struct Extension<'db> {
     /// Value parameters of a local extension, whose candidate is absent.
     pub local_params: Vec<Type<'db>>,
 }
-
 
 /// Outcome of resolving one delegate-operator convention by name over a
 /// receiver type. Also reused by `super::convention` for the `for`-loop
@@ -92,7 +89,6 @@ pub enum OperatorLookup<'db> {
     Ambiguous,
 }
 
-
 /// The type that declares `candidate`, a method.
 pub fn declaring_type<'db>(candidate: &Candidate<'db>) -> Option<TypeId<'db>> {
     match candidate.name {
@@ -100,7 +96,6 @@ pub fn declaring_type<'db>(candidate: &Candidate<'db>) -> Option<TypeId<'db>> {
         _ => None,
     }
 }
-
 
 /// How many extension functions of source files `name` means at the expression
 /// `at`, whatever their receivers.
@@ -124,7 +119,6 @@ pub fn extensions_named<'db>(ctx: &InferenceContext<'db>, at: ExprId<'db>, name:
     .count()
 }
 
-
 /// `kotlin.reflect.KProperty<*>` when resolvable in the current view.
 pub fn kproperty_star_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     let tid = vlie_def::resolve_type_id_in_view(ctx.db, ctx.view, "kotlin.reflect", "KProperty")?;
@@ -138,7 +132,6 @@ pub fn kproperty_star_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>
         Nullability::NotNull,
     ))
 }
-
 
 /// Push an `K06015 ConventionCallAmbiguity` diagnostic for `operator_name`
 /// resolving to two or more applicable candidates on a receiver-type closure.
@@ -156,7 +149,6 @@ pub fn push_ambiguity_error<'db>(
     ));
 }
 
-
 /// Push a delegate-operator-contract diagnostic of `kind` with `args`.
 pub fn push_contract_error<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -170,7 +162,6 @@ pub fn push_contract_error<'db>(
         args.iter().map(SmolStr::new),
     ));
 }
-
 
 /// Whether an extension of `one` is as specific as one of `other`: every
 /// receiver of the first is one of the second. A receiver type that names a
@@ -187,7 +178,6 @@ pub fn receiver_is_as_specific<'db>(
         || checker.is_subtype(one, other)
 }
 
-
 /// Record `functions` as ones the delegated property of `delegate` calls.
 pub fn record_delegate_operators<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -199,7 +189,6 @@ pub fn record_delegate_operators<'db>(
         .or_default()
         .extend(functions);
 }
-
 
 /// The selected factory's return type supplies the class arguments of the
 /// getter constraint. The generic solver reduces this actual relation in
@@ -227,11 +216,13 @@ pub fn return_constraint<'db>(
     Some((getter, target.property_type))
 }
 
-
 /// K2's delegate-resolution session shares the outer constraint system
 /// for a resolvable call or access. A receiver value such as `this` has
 /// no candidate of its own to complete in delegate mode.
-pub fn shares_delegate_constraints<'db>(ctx: &InferenceContext<'db>, delegate: ExprId<'db>) -> bool {
+pub fn shares_delegate_constraints<'db>(
+    ctx: &InferenceContext<'db>,
+    delegate: ExprId<'db>,
+) -> bool {
     let Some(access) = ctx.bwsm.body.unannotated(delegate) else {
         return false;
     };
@@ -245,4 +236,3 @@ pub fn shares_delegate_constraints<'db>(ctx: &InferenceContext<'db>, delegate: E
     ) && matches!(ctx.expr_ty(delegate), InferTy::Resolved(ty)
         if vlie_infer_ctx::utils::type_contains_any_postponed(ctx, ty))
 }
-

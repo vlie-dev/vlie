@@ -174,7 +174,6 @@ pub fn binary_op_combine<'db>(
     }
 }
 
-
 /// A constant case label must be assignment compatible with its switch's
 /// selector type (JLS 14.11.1), which javac checks as it checks an
 /// initializer: `case 300:` on a `byte` and `case 1L:` on an `int` are
@@ -281,10 +280,9 @@ pub fn check_case_constant<'db>(
             // `case 1L` on `float`/`double`, `case 1.0f` on `double`) is
             // reported by `switch_labels::check_case_label` as J22013
             // (`constant.label.not.compatible`), not a type/lossy error.
-            if value
-                .primitive()
-                .is_some_and(|q| vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(q, p))
-            {
+            if value.primitive().is_some_and(|q| {
+                vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(q, p)
+            }) {
                 return;
             }
             let lossy = p != PrimitiveType::Boolean
@@ -312,7 +310,6 @@ pub fn check_case_constant<'db>(
             [label_name, want],
         ));
 }
-
 
 /// A Java condition, of an `if`, a loop or a conditional expression, must be
 /// a `boolean` or a `Boolean` (JLS 14.9, 14.12, 15.25); any other type is
@@ -359,7 +356,6 @@ pub fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: Exp
             ],
         ));
 }
-
 
 /// [`check_java_assignment`] in the context `conversion`.
 pub fn check_java_conversion<'db>(
@@ -742,7 +738,6 @@ pub fn check_java_conversion<'db>(
     }
 }
 
-
 /// A Java array index is promoted to `int` (JLS 15.10.3): a `long`, `float`
 /// or `double` index is `J08002`, javac's lossy conversion to `int`, and any
 /// other type that doesn't promote to `int` is `J08001`.
@@ -796,7 +791,6 @@ pub fn check_java_index<'db>(ctx: &mut InferenceContext<'db>, index: ExprId<'db>
             ],
         ));
 }
-
 
 /// The type of a Java binary operation by the operator table (JLS 15.17 to
 /// 15.24), reporting J08008 where no rule applies, or `None` to leave the
@@ -868,7 +862,9 @@ pub fn java_binary_type<'db>(
                         }
                     } else if pl != PrimitiveType::Boolean && pr != PrimitiveType::Boolean {
                         let promoted = ctx.value_type(
-                            vlie_ty_subtype::subtype_checker::primitives::binary_numeric_promotion(pl, pr),
+                            vlie_ty_subtype::subtype_checker::primitives::binary_numeric_promotion(
+                                pl, pr,
+                            ),
                         );
                         ctx.operator_targets.insert(lhs_expr, promoted);
                         ctx.operator_targets.insert(rhs_expr, promoted);
@@ -921,7 +917,6 @@ pub fn java_binary_type<'db>(
     }
 }
 
-
 /// The type of the Kotlin binary operator `expr_id` as the convention call
 /// it stands for, `None` when the operator keeps its own typing. `in` and
 /// `!in` are `Boolean` whatever `contains` returns, because the operator
@@ -946,7 +941,6 @@ pub fn kotlin_operator_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     })
 }
 
-
 /// The type of the arithmetic or integral bitwise operator `op` on `a` and
 /// `b`: Java's binary numeric promotion (JLS 5.6.2), or what the operator
 /// functions of Kotlin's number classes return.
@@ -960,7 +954,8 @@ pub fn numeric_lub<'db>(
         return literal;
     }
     if let (InferTy::Resolved(ta), InferTy::Resolved(tb)) = (&a, b)
-        && let Some(ty) = vlie_ty_base::kotlin_view::unsigned_arithmetic_result(ctx.db, ctx.view, *ta, *tb)
+        && let Some(ty) =
+            vlie_ty_base::kotlin_view::unsigned_arithmetic_result(ctx.db, ctx.view, *ta, *tb)
     {
         return InferTy::Resolved(ty);
     }
@@ -984,7 +979,6 @@ pub fn numeric_lub<'db>(
     };
     result.map_or(a, |p| InferTy::Resolved(ctx.value_type(p)))
 }
-
 
 /// The step of an `assert` once its condition is typed, by [`schedule_if`]
 /// as an `if`'s is: its message is evaluated where the condition is false.
@@ -1016,7 +1010,6 @@ pub fn post_assert_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     vlie_infer_ctx::drive::sched_child_with_expected(stack, message, Expected::Nothing);
 }
 
-
 /// The guard of a Kotlin `when` entry is typed: the entry's body runs only
 /// where it held.
 pub fn post_when_guard<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1028,4 +1021,3 @@ pub fn post_when_guard<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ctx.refinements.narrow_target(&target, fact);
     }
 }
-

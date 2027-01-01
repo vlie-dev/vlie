@@ -5,13 +5,13 @@ use vlie_def::ClassViewKey;
 use vlie_salsa::TestDb;
 use vlie_types::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
+use super::{ApproxDirection, approximate_type};
+use crate::KotlinPolicy;
 use vlie_infer_solver::bounds::{Bound, BoundSource};
 use vlie_infer_solver::{
     CompletionMode, Constraint, ForkPoint, InferencePolicy, InferenceSession, KotlinCompletionMode,
     Rel,
 };
-use crate::KotlinPolicy;
-use super::{ApproxDirection, approximate_type};
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,

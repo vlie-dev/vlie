@@ -11,10 +11,10 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
 
+use crate::SubtypeChecker;
 use vlie_ty_hierarchy::type_resolve::{
     rename_owner_type_params, resolve_type_ref_with_type_params, substitute_owner_type_params,
 };
-use crate::SubtypeChecker;
 
 /// Java enhancements.
 pub mod java_enhancements;
@@ -99,7 +99,12 @@ pub fn kotlin_member_type<'db>(
         _ => return None,
     };
     let fim = vlie_resolve::file_import_map(db, db.lookup_file(file)?);
-    let mut ty = vlie_ty_hierarchy::type_resolve::resolve_type_ref_with_owner(db, &fim, reference, Some(*base));
+    let mut ty = vlie_ty_hierarchy::type_resolve::resolve_type_ref_with_owner(
+        db,
+        &fim,
+        reference,
+        Some(*base),
+    );
     if !args.is_empty() && ty.has_type_param(db) {
         let arguments = vlie_ty_hierarchy::type_resolve::type_args_as_types(db, *base, args);
         ty = substitute_owner_type_params(db, *base, ty, &arguments, None);
@@ -424,10 +429,12 @@ fn read_as_member_in_view<'db, R>(
         .collect();
     let class_names = reading.class_names();
     let resolve_partial = |r: &TypeRef| {
-        let declared = vlie_ty_base::provider::omitted_member_type(db, view, owner, member_index, r).map_or_else(
-            || reading.resolve_declared(r, &class_names, &method_names, method_owner),
-            |(_, ty)| ty,
-        );
+        let declared =
+            vlie_ty_base::provider::omitted_member_type(db, view, owner, member_index, r)
+                .map_or_else(
+                    || reading.resolve_declared(r, &class_names, &method_names, method_owner),
+                    |(_, ty)| ty,
+                );
         reading.instantiate(declared)
     };
     let resolve = |r: &TypeRef| resolve_partial(r).filter(|ty| !mentions_error(db, *ty));
@@ -559,7 +566,9 @@ impl<'db> OwnerReading<'db> {
                 resolve_type_ref_with_type_params(db, fim, r, names, owner, enclosing)
             }
         } else {
-            vlie_ty_hierarchy::type_resolve::resolve_classfile_type_ref(db, self.view, r, names, owner, enclosing)
+            vlie_ty_hierarchy::type_resolve::resolve_classfile_type_ref(
+                db, self.view, r, names, owner, enclosing,
+            )
         }
     }
 
@@ -637,11 +646,12 @@ pub fn member_field_type<'db>(
         }
     };
     let reading = OwnerReading::new(db, view, *class, owner)?;
-    let declared = vlie_ty_base::provider::omitted_member_type(db, view, owner, member_index, &declared)
-        .map_or_else(
-            || reading.resolve_declared(&declared, &reading.class_names(), &[], None),
-            |(_, ty)| ty,
-        );
+    let declared =
+        vlie_ty_base::provider::omitted_member_type(db, view, owner, member_index, &declared)
+            .map_or_else(
+                || reading.resolve_declared(&declared, &reading.class_names(), &[], None),
+                |(_, ty)| ty,
+            );
     let ty = reading
         .instantiate(declared)
         .filter(|ty| !mentions_error(db, *ty))?;
@@ -964,12 +974,12 @@ pub fn erased_parameter_names_given<'db>(
     signature
         .params
         .iter()
-        .map(
-            |r| match vlie_ty_base::provider::omitted_member_type(db, view, owner, member_index, r) {
+        .map(|r| {
+            match vlie_ty_base::provider::omitted_member_type(db, view, owner, member_index, r) {
                 Some((_, ty)) => eraser.erase_type(ty),
                 None => eraser.erase_ref(r, 0, None),
-            },
-        )
+            }
+        })
         .collect()
 }
 
@@ -1493,12 +1503,7 @@ fn descriptor_arity<'db>(
     let crate::functional::FunctionalShape::Functional {
         method: (owner, member_index),
         ..
-    } = crate::functional::functional_shape(
-        db,
-        view,
-        *base,
-        crate::functional::SamRule::Java,
-    )?
+    } = crate::functional::functional_shape(db, view, *base, crate::functional::SamRule::Java)?
     else {
         return None;
     };
@@ -1602,8 +1607,9 @@ fn erase_peeling_arrays<'db>(
     // nullness-free types do.
     let leaf = loop {
         let nullability = cur.nullability(db);
-        let applied =
-            |base: TypeId<'db>| vlie_ty_hierarchy::supertypes::erased_class_type(db, view, base, nullability);
+        let applied = |base: TypeId<'db>| {
+            vlie_ty_hierarchy::supertypes::erased_class_type(db, view, base, nullability)
+        };
         match cur.kind(db) {
             TypeKind::Applied { base, .. } => break applied(*base),
             TypeKind::Array(element) => {
@@ -1673,8 +1679,6 @@ fn erase_peeling_arrays<'db>(
     };
     Some((leaf, array_nullabilities))
 }
-
-
 
 #[cfg(test)]
 mod tests {

@@ -8,7 +8,6 @@ use vlie_types::{InferTy, PrimitiveType, Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_subtype::SubtypeChecker;
 
-
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
@@ -52,11 +51,9 @@ pub fn lub_infer<'db>(
         {
             InferTy::Resolved(ctx.value_type(promoted))
         } else {
-            InferTy::Resolved(
-                ctx.value_type(
-                    vlie_ty_subtype::subtype_checker::primitives::binary_numeric_promotion(pa, pb),
-                ),
-            )
+            InferTy::Resolved(ctx.value_type(
+                vlie_ty_subtype::subtype_checker::primitives::binary_numeric_promotion(pa, pb),
+            ))
         };
     }
     // When null and a diverging arm meet, null is the only possible value.
@@ -114,8 +111,9 @@ pub fn lub_infer<'db>(
     } else {
         // An untyped Kotlin constant takes the integer type beside it, and
         // is an `Int` beside any other: `if (b) 1 else 2L` is a `Long`.
-        vlie_infer_kt_plugins::integer_literal::operand_type(ctx, &a)
-            .zip(vlie_infer_kt_plugins::integer_literal::operand_type(ctx, &b))
+        vlie_infer_kt_plugins::integer_literal::operand_type(ctx, &a).zip(
+            vlie_infer_kt_plugins::integer_literal::operand_type(ctx, &b),
+        )
     };
     if let Some((ta, tb)) = resolved_pair {
         if !is_java(ctx) {
@@ -133,4 +131,3 @@ pub fn lub_infer<'db>(
     }
     a
 }
-

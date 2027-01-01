@@ -44,9 +44,7 @@
 use vlie_test_support as _;
 
 pub use vlie_def_ext::extensions;
-pub use vlie_def_item_tree::{
-    counters, decl_syntax, expect_actual, jvm_names, persist, queries,
-};
+pub use vlie_def_item_tree::{counters, decl_syntax, expect_actual, jvm_names, persist, queries};
 pub use vlie_def_kotlin::jvm_projection;
 
 pub use vlie_def_ext::{alias_declaration, class_declaration, declared_member_declaration};
@@ -78,12 +76,12 @@ pub use vlie_def_kotlin::{
     enclosing_type_alias_named_in_header, expand_enclosing_type_alias,
     expand_enclosing_type_alias_in_scope, expand_kotlin_type, expand_type_alias,
     expand_type_alias_loc, expand_type_alias_loc_resolved, expanded_alias_decl,
-    item_loc_class_path, lookup_kotlin_classifier,
-    lookup_kotlin_classifier_including_inaccessible, lookup_kotlin_inherited_classifier,
-    package_type_alias, resolve_kotlin_classifier, resolve_kotlin_classifier_with_imports,
-    source_alias_at, source_alias_item, source_type_alias, star_imported_classifier,
-    type_alias_api_availability, type_alias_decl, type_alias_in_declaration_scope,
-    type_alias_in_scope, type_alias_name, type_alias_named, value_of_ambiguous_classifier,
+    item_loc_class_path, lookup_kotlin_classifier, lookup_kotlin_classifier_including_inaccessible,
+    lookup_kotlin_inherited_classifier, package_type_alias, resolve_kotlin_classifier,
+    resolve_kotlin_classifier_with_imports, source_alias_at, source_alias_item, source_type_alias,
+    star_imported_classifier, type_alias_api_availability, type_alias_decl,
+    type_alias_in_declaration_scope, type_alias_in_scope, type_alias_name, type_alias_named,
+    value_of_ambiguous_classifier,
 };
 pub use vlie_def_model::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, ClassWalk, ClassWalkEvent, CompanionFact,
@@ -121,9 +119,8 @@ pub use vlie_def_model::{
     source_api_availability, source_callables_in, source_callables_named,
     source_callables_without_receiver, source_extensions_on, source_facade, source_facade_name,
     source_facade_parts, source_method_type_param_owner, source_package_members,
-    source_property_api_availability, stub_type_ref_to_def_type_ref,
-    top_level_fn_api_availability, type_decl, type_decl_from, type_decl_in, visible_types,
-    walk_class, workspace_type_index,
+    source_property_api_availability, stub_type_ref_to_def_type_ref, top_level_fn_api_availability,
+    type_decl, type_decl_from, type_decl_in, visible_types, walk_class, workspace_type_index,
 };
 
 /// How a declaration is deprecated, as its annotation or class file says.

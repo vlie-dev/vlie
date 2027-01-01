@@ -11,9 +11,9 @@ pub use expressions::*;
 use std::num::NonZeroUsize;
 
 use rowan::{GreenNodeBuilder, NodeOrToken, WalkEvent};
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_core::JavaVersion;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_syntax_kind::SyntaxKind::*;
 
 use vlie_syntax::lexer::java_keyword;
 use vlie_syntax::parser::{AstNode, SyntaxNode, VlieLang};

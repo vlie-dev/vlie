@@ -57,7 +57,8 @@ pub trait CallDiagnosisOps<'db>: Sized {
     /// so `static <T> T m(T t, Object... xs)` reports only the inference
     /// failure of `Integer i = m("s", null)`. `typed` is `None` for an
     /// invocation that has no inference of its own to fail.
-    fn check_typed(        &self,
+    fn check_typed(
+        &self,
         ctx: &mut InferenceContext<'db>,
         args: &[ExprId<'db>],
         typed: Option<&InferTy<'db>>,
@@ -65,10 +66,10 @@ pub trait CallDiagnosisOps<'db>: Sized {
 }
 
 impl<'db> CallDiagnosisOps<'db> for vlie_infer_ctx::state::CallDiagnosis<'db> {
-
     /// A call the diagnosis reports nothing of, or reports only what
     /// leaves a method that applies.
-    fn applies(selected: Option<Candidate<'db>>) -> Self {        Self {
+    fn applies(selected: Option<Candidate<'db>>) -> Self {
+        Self {
             selected,
             applicability: Applicability::Applies,
             fixed_arity_varargs: None,
@@ -76,7 +77,8 @@ impl<'db> CallDiagnosisOps<'db> for vlie_infer_ctx::state::CallDiagnosis<'db> {
     }
 
     /// A call the diagnosis found no method applies to.
-    fn none_applies() -> Self {        Self {
+    fn none_applies() -> Self {
+        Self {
             selected: None,
             applicability: Applicability::NoneApplies,
             fixed_arity_varargs: None,
@@ -91,7 +93,8 @@ impl<'db> CallDiagnosisOps<'db> for vlie_infer_ctx::state::CallDiagnosis<'db> {
     /// so `static <T> T m(T t, Object... xs)` reports only the inference
     /// failure of `Integer i = m("s", null)`. `typed` is `None` for an
     /// invocation that has no inference of its own to fail.
-    fn check_typed(        &self,
+    fn check_typed(
+        &self,
         ctx: &mut InferenceContext<'db>,
         args: &[ExprId<'db>],
         typed: Option<&InferTy<'db>>,
@@ -107,16 +110,11 @@ impl<'db> CallDiagnosisOps<'db> for vlie_infer_ctx::state::CallDiagnosis<'db> {
     }
 }
 
-
 /// Whether the invocation `expr_id` carries explicit (witness) type
 /// arguments, `this.<String>m(...)` or `new <String>C(...)`.
-pub fn call_has_explicit_type_args<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) -> bool {
+pub fn call_has_explicit_type_args<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     !written_type_args(ctx, expr_id).is_empty()
 }
-
 
 /// The erasure of `ty` (JLS 4.6): a class type loses its arguments and its
 /// enclosing type, an array erases its element, and a type variable becomes
@@ -133,9 +131,11 @@ pub fn erasure<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
     erasure_within(ctx, ty, 0)
 }
 
-
 /// A bare callback needs a target even inside a conditional or switch argument.
-pub fn functional_result<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> Option<ExprId<'db>> {
+pub fn functional_result<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: ExprId<'db>,
+) -> Option<ExprId<'db>> {
     result_leaves(ctx, arg).into_iter().find(|&leaf| {
         matches!(
             ctx.bwsm.body.exprs[leaf],
@@ -143,7 +143,6 @@ pub fn functional_result<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> 
         )
     })
 }
-
 
 /// Whether the type of one of the arguments `args`, typed `arg_tys`, is or
 /// contains an unknown one, so the argument has an error of its own. A lambda
@@ -170,7 +169,6 @@ pub fn has_erroneous_argument<'db>(
         }
     })
 }
-
 
 /// A partial explicit instantiation substitutes only the arguments actually
 /// written. The remaining arguments retain the candidate's own variables.
@@ -202,7 +200,6 @@ pub fn kotlin_witness_substitution<'db>(
         })
         .collect()
 }
-
 
 /// §15.12.2.1: a lambda is potentially compatible with a functional interface
 /// only when its arity matches the interface's function type. A typed lambda
@@ -238,7 +235,6 @@ pub fn lambda_arity_fits<'db>(
     }
 }
 
-
 /// A lambda body's own void/value-compatibility (JLS §15.27.2/§15.27.3),
 /// determined purely structurally from its shape — independent of, and
 /// computed before, any type resolution. Returns `(value_compatible,
@@ -258,7 +254,10 @@ pub fn lambda_arity_fits<'db>(
 ///   a JLS §14.8 statement expression (method invocation, assignment,
 ///   pre/post-increment or decrement, or class instance creation) or a missing
 ///   error-recovery expression.
-pub fn lambda_body_compatibility<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) -> (bool, bool) {
+pub fn lambda_body_compatibility<'db>(
+    ctx: &InferenceContext<'db>,
+    body: ExprId<'db>,
+) -> (bool, bool) {
     match &ctx.bwsm.body.exprs[body] {
         vlie_hir::Expr::Block { .. } => {
             let mut has_value = false;
@@ -289,7 +288,6 @@ pub fn lambda_body_compatibility<'db>(ctx: &InferenceContext<'db>, body: ExprId<
         _ => (true, false),
     }
 }
-
 
 /// The result type of an explicitly typed lambda (including one with no
 /// parameters), when that result names a class independent of the target
@@ -329,9 +327,9 @@ pub fn lambda_result_independent_of_target<'db>(
         match ctx.expr_ty(value) {
             InferTy::Resolved(ty) => match ty.kind(ctx.db) {
                 TypeKind::Applied { .. } => Some(ty),
-                TypeKind::Primitive(p) => Some(vlie_ty_subtype::subtype_checker::primitives::boxed_type(
-                    *p, ctx.db, ctx.view,
-                )),
+                TypeKind::Primitive(p) => Some(
+                    vlie_ty_subtype::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view),
+                ),
                 _ => None,
             },
             InferTy::IntLiteral => Some(vlie_ty_subtype::subtype_checker::primitives::boxed_type(
@@ -343,7 +341,6 @@ pub fn lambda_result_independent_of_target<'db>(
         }
     })
 }
-
 
 /// Emit `K46001` `KPlatformTypeCoercion` when a Kotlin call dispatches on a
 /// receiver of a Java platform type (`T!`, `Nullability::Unknown`), because
@@ -381,7 +378,13 @@ pub fn maybe_emit_platform_coercion<'db>(
         ]
         .into_iter()
         .any(|step| {
-            vlie_infer_resolve::call::is_synthetic_iterator_step_call(ctx, expr, method_name, args, step)
+            vlie_infer_resolve::call::is_synthetic_iterator_step_call(
+                ctx,
+                expr,
+                method_name,
+                args,
+                step,
+            )
         })
     {
         return;
@@ -412,7 +415,6 @@ pub fn maybe_emit_platform_coercion<'db>(
     }
 }
 
-
 /// Whether the Java argument `arg` meets a formal parameter by its form
 /// rather than by a type of its own alone: a lambda, a method reference, a
 /// generic invocation or diamond whose inference stays open for the
@@ -427,7 +429,6 @@ pub fn met_by_form<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
             ) || ctx.nested_calls.contains_key(&leaf)
         })
 }
-
 
 /// Whether `t` names a type parameter, a capture or an inference variable at
 /// any depth.
@@ -446,7 +447,6 @@ pub fn names_type_variable<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bo
         _ => false,
     }
 }
-
 
 /// Whether the method `member_index` of `owner` can be overridden in the
 /// class or interface `from` (JLS 8.4.8.1): never a private one or an
@@ -485,7 +485,6 @@ pub fn overridable_in<'db>(
     }
 }
 
-
 /// Whether the argument `arg` tells what it fits: each expression that can
 /// be its value does so by its form or has a known type.
 pub fn selected_by_form_or_type<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
@@ -493,7 +492,6 @@ pub fn selected_by_form_or_type<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'d
         .into_iter()
         .all(|leaf| read_by_form(ctx, leaf) || !arg_type(ctx, &ctx.expr_ty(leaf)).has_error(ctx.db))
 }
-
 
 /// Whether the conversion triggers an unchecked warning and invocation
 /// erasure. JLS 5.1.9 exempts all-wildcard parameterizations from warnings.
@@ -505,7 +503,6 @@ pub fn unchecked_conversion<'db>(
     !to.is_reifiable(ctx.db) && permits_unchecked_conversion(ctx, from, to)
 }
 
-
 /// `ty` with a fresh type variable for each part that didn't resolve, `made`
 /// counting them: `X[]` for `Missing[]` and `List<X>` for `List<Missing>`.
 pub fn with_unknown_parts<'db>(
@@ -515,4 +512,3 @@ pub fn with_unknown_parts<'db>(
 ) -> Type<'db> {
     with_unknown_parts_within(ctx, ty, made, 0)
 }
-

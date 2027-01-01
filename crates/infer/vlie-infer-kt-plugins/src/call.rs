@@ -3,8 +3,8 @@
 
 //! Slice of `call` in `vlie-infer-kt-plugins`.
 
-use vlie_infer_solve::overload::CallDiagnosisOps as _;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_solve::overload::CallDiagnosisOps as _;
 use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, InferVarId, Nullability, Type, TypeKind};
@@ -41,10 +41,7 @@ use vlie_infer_solve::call::is_lexical_function_value;
 use vlie_infer_solve::call::nested_class_of_name;
 
 /// What each argument in `args` brings to its call's overload selection.
-pub fn argument_types<'db>(
-    ctx: &InferenceContext<'db>,
-    args: &[ExprId<'db>],
-) -> Vec<InferTy<'db>> {
+pub fn argument_types<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> Vec<InferTy<'db>> {
     args.iter()
         .map(|&arg| {
             let ty = crate::integer_literal::given_type(ctx, arg);
@@ -65,7 +62,6 @@ pub fn argument_types<'db>(
         .collect()
 }
 
-
 /// The declared return type of a callback parameter type `pt`, whether it's
 /// a native `Function { ret, .. }` (Kotlin's function-type syntax) or a
 /// user/JDK-declared SAM (single-abstract-method) interface (Java's
@@ -75,18 +71,16 @@ pub fn argument_types<'db>(
 /// synthetic type-param placeholder anywhere in `pt`'s type argument list
 /// survives into the result unchanged). `None` when `pt` is neither shape
 /// (not a callback parameter type at all).
-pub fn callback_return_type<'db>(
-    ctx: &InferenceContext<'db>,
-    pt: Type<'db>,
-) -> Option<Type<'db>> {
+pub fn callback_return_type<'db>(ctx: &InferenceContext<'db>, pt: Type<'db>) -> Option<Type<'db>> {
     match pt.kind(ctx.db) {
         TypeKind::Function { ret, .. } => Some(*ret),
         TypeKind::Applied { .. } => crate::callable_ref_mod::callable_target_return(ctx, pt)
-            .or_else(|| vlie_infer_resolve::func::extract_sam_signature(pt, ctx).map(|(_, ret)| ret)),
+            .or_else(|| {
+                vlie_infer_resolve::func::extract_sam_signature(pt, ctx).map(|(_, ret)| ret)
+            }),
         _ => None,
     }
 }
-
 
 /// JLS 15.12.2 for a Java call through an explicit receiver: the methods of
 /// the name that the receiver's type declares or inherits, checked for
@@ -122,7 +116,6 @@ pub fn diagnose_receiver_call<'db>(
     made.diagnosis.check_typed(ctx, call.args, Some(typed));
 }
 
-
 /// The extensions named `name` a Kotlin call through a receiver of type
 /// `receiver` can invoke at `expr`, those of the nearest scope that has one.
 /// Lambda inference and final selection both choose among these.
@@ -134,7 +127,6 @@ pub fn extensions_in_scope<'db>(
 ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
     extensions_in_scope_matching(ctx, expr, name, receiver, &|_| true)
 }
-
 
 /// The extensions [`extensions_in_scope`] finds among those `accepts` takes:
 /// one it doesn't hides none further out.
@@ -195,7 +187,6 @@ pub fn extensions_in_scope_matching<'db>(
     if given.is_empty() { found } else { given }
 }
 
-
 /// The function value a property gives, through an implicit receiver or as
 /// an extension, the call
 /// `expr_id` of `name` on a receiver of the type `site`, chosen before the
@@ -251,9 +242,9 @@ pub fn implicit_value_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             && vlie_infer_java_call::invoke::receiver_function_params(ctx, value, site)
                 .is_some_and(|(params, ret)| takes(value, params.to_vec(), ret))
     };
-    if let Some((_, value)) =
-        vlie_infer_kt_dispatch::invoke::member_value_before(ctx, expr_id, name, &competing, dispatch, &applies)
-    {
+    if let Some((_, value)) = vlie_infer_kt_dispatch::invoke::member_value_before(
+        ctx, expr_id, name, &competing, dispatch, &applies,
+    ) {
         return Some(CalledValue {
             ty: InferTy::Resolved(value),
             takes_receiver: true,
@@ -264,7 +255,6 @@ pub fn implicit_value_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         takes_receiver: false,
     })
 }
-
 
 /// Whether the class of `site` has a function `name` in `scope`, its own or
 /// inherited, that takes the shape of `args`.
@@ -290,7 +280,6 @@ pub fn member_function_takes<'db>(
         })
 }
 
-
 /// The class `name` of the package `receiver` spells, for a Kotlin call
 /// `a.b.C()`. `None` when the first name of `receiver` means a value or a type
 /// here, which hides a package.
@@ -314,7 +303,6 @@ pub fn package_qualified_class<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let tid = vlie_resolve::package_callable_class(ctx.db, ctx.file, &package, name)?;
     Some(vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
 }
-
 
 /// The source and classpath top-level functions named `method_name` in the
 /// package `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first
@@ -368,7 +356,6 @@ pub fn package_qualified_functions<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     functions
 }
 
-
 /// The class that the Kotlin call `expr_id`, `outer.name(..)`, constructs
 /// through the name of a package or of a type around it, where `outer_ty` is
 /// the type of `outer`.
@@ -390,7 +377,6 @@ pub fn qualified_constructed_class<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         _ => None,
     })
 }
-
 
 /// Record what the call `expr_id` of `candidate` says about the variables of
 /// the builder lambdas around it, for [`resolve_generic_method`]'s solve step
@@ -557,7 +543,6 @@ pub fn record_builder_bounds<'db>(
     record_postponed_bindings(ctx, expr_id, bindings);
 }
 
-
 /// Record Kotlin invocation or constructor shape, varargs element type, and
 /// solved per-argument parameter target types when opt-in lowering facts are
 /// requested.
@@ -578,7 +563,10 @@ pub fn record_kotlin_invocation_facts<'db>(
     if args
         .iter()
         .any(|arg| ctx.lambda_value_exits.contains_key(arg))
-        && vlie_infer_kt_call::kotlin_call_priority::has_lambda_return_resolution(ctx, &candidate.name)
+        && vlie_infer_kt_call::kotlin_call_priority::has_lambda_return_resolution(
+            ctx,
+            &candidate.name,
+        )
     {
         for (&arg, &param) in args.iter().zip(params) {
             crate::integer_literal::finish_contextual_lambda(ctx, arg, param);
@@ -631,7 +619,6 @@ pub fn record_kotlin_invocation_facts<'db>(
     record_kotlin_argument_facts(ctx, expr_id, candidate, args, params, vararg_elem);
 }
 
-
 /// The call's own arguments that are lambda literals whose declared
 /// parameter type is a callback type (native `Function` or a SAM interface)
 /// mentioning `type_param_index` in its *return* position, regardless of
@@ -661,7 +648,6 @@ pub fn return_position_lambda_args_for<'db>(
         .collect()
 }
 
-
 /// Gives each literal argument whose parameter is a type parameter that a
 /// callable reference beside it takes too the type the reference takes, when
 /// the literal can have it, and its default class otherwise: in `ap(1, ::f)`
@@ -678,9 +664,12 @@ pub fn type_literals_by_references<'db>(
     use vlie_types::PrimitiveType as P;
     let db = ctx.db;
     let taken = |ty| {
-        crate::callable_ref_mod::expected_callable_inputs(ctx, &Expected::Type(InferTy::Resolved(ty)))
-            .map(|(receiver, params)| receiver.into_iter().chain(params).collect::<Vec<_>>())
-            .unwrap_or_default()
+        crate::callable_ref_mod::expected_callable_inputs(
+            ctx,
+            &Expected::Type(InferTy::Resolved(ty)),
+        )
+        .map(|(receiver, params)| receiver.into_iter().chain(params).collect::<Vec<_>>())
+        .unwrap_or_default()
     };
     for (i, literal) in arg_tys.iter().enumerate().take(param_types.len()) {
         let admits: &[P] = match literal {
@@ -710,4 +699,3 @@ pub fn type_literals_by_references<'db>(
         arg_concrete[i] = if admitted { accepted } else { default };
     }
 }
-

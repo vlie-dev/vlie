@@ -6,7 +6,6 @@
 use vlie_resolve::ResolvedName;
 use vlie_types::Type;
 
-
 use vlie_infer_ctx::state::Candidate;
 
 /// What an operator's call selects.
@@ -24,14 +23,15 @@ pub enum Miss<'db> {
     Receiver,
 }
 
-
 /// The members across all class bounds of an operator call's name.
 pub struct SiteMembers<'db> {
     /// Every member of the name paired with the receiver bound that reaches it.
-    pub members: Vec<(Type<'db>, vlie_infer_resolve::kotlin_call::ReceiverMember<'db>)>,
+    pub members: Vec<(
+        Type<'db>,
+        vlie_infer_resolve::kotlin_call::ReceiverMember<'db>,
+    )>,
     /// The visible operator functions that argument mapping accepts.
     pub operators: Vec<Candidate<'db>>,
     /// The visible functions without the modifier that it accepts.
     pub plain: Vec<Candidate<'db>>,
 }
-

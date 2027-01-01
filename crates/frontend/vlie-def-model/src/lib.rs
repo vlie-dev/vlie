@@ -59,8 +59,8 @@ pub use decl_provider::{
     kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref,
     mapped_java_super_signature, navigate_class_item, same_mapped_type,
     script_property_api_availability, shown_java_members, source_api_availability,
-    source_property_api_availability, stub_type_ref_to_def_type_ref,
-    top_level_fn_api_availability, walk_class,
+    source_property_api_availability, stub_type_ref_to_def_type_ref, top_level_fn_api_availability,
+    walk_class,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, CompilationView, DeclaredMember, NestedLookup,

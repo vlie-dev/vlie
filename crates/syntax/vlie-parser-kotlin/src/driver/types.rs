@@ -7,8 +7,8 @@
 //! declarations so alternating type/annotation/default-expression nesting uses
 //! O(1) native stack.
 
-use vlie_runtime::depth::DepthGuard;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_runtime::depth::DepthGuard;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::decl::KtDeclTask;

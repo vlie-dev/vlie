@@ -8,11 +8,11 @@
 //! map reports the single-type import itself. J04006 at a type reference to a
 //! class whose own access keeps it from the file.
 
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{TypeRef, Visibility};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::DeclOrigin;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::last_ident;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

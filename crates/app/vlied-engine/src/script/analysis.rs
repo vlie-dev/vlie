@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use vlie_core::FileId;
-use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_project::path_map::SessionPaths;
+use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,

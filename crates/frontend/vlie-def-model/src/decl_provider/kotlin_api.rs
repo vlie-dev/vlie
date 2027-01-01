@@ -317,11 +317,7 @@ pub fn script_property_api_availability(
 /// Whether the class `id` gives way to another declaration of its name in the
 /// file `from`: the API version of `from` doesn't have it yet, or it is
 /// deprecated at the hidden level.
-pub fn class_gives_way<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    id: vlie_salsa::TypeId<'db>,
-) -> bool {
+pub fn class_gives_way<'db>(db: &'db dyn Db, from: FileId, id: vlie_salsa::TypeId<'db>) -> bool {
     let decl = type_decl_in(db, ClassViewKey::of_file(db, from), id);
     let hidden_since = match id.origin(db) {
         vlie_salsa::DeclOrigin::Source(file)

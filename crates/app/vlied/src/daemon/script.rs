@@ -12,9 +12,9 @@ use clap::Parser;
 use tokio::sync::oneshot;
 use vlie::cli::{Cli, Commands, TransactionMode};
 use vlie::daemon::{Call, Outcome};
-use vlie_runtime::scheduler::Lane;
 use vlie_ipc::StreamKind;
 use vlie_lsp::logging::Scope;
+use vlie_runtime::scheduler::Lane;
 
 use super::call::{Body, Running, outcome_status};
 use super::host::{CanonicalRoot, DaemonHost};

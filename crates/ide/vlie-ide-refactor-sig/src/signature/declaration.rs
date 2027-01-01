@@ -8,11 +8,11 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::JavaVersion;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_parser::ast::java::{self, make};
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind::*;
 use vlie_types::Type;
 
 use super::clash::{ParamSource, ResolvedParam, ResolvedReturn, ResolvedSignature};

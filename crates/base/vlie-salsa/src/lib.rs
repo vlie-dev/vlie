@@ -388,8 +388,10 @@ where
         return kotlinc().is_some_and(|options| options.experimental_checkers);
     }
     if kind.javac_lint().is_none() {
-        if matches!(kind.counterpart(), vlie_diagnostics::Counterpart::Kotlinc(_))
-            && base == vlie_diagnostics::Severity::Warning
+        if matches!(
+            kind.counterpart(),
+            vlie_diagnostics::Counterpart::Kotlinc(_)
+        ) && base == vlie_diagnostics::Severity::Warning
             && kotlinc().is_some_and(|options| options.nowarn)
         {
             return false;
@@ -756,7 +758,7 @@ mod tests {
 
     use salsa::Setter as _;
     use vlie_core::{JavaVersion, KotlinVersion, TargetVersions};
-use vlie_diagnostics::DiagnosticKind;
+    use vlie_diagnostics::DiagnosticKind;
 
     use super::*;
 

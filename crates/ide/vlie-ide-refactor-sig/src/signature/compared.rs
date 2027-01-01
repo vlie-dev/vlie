@@ -5,8 +5,8 @@
 //! which methods it calls and what its operators do.
 
 use rowan::TextRange;
-use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_def::ClassViewKey;
+use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_hir::{BinaryOp, DefId, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
 use vlie_infer::BodyWithChanges;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};

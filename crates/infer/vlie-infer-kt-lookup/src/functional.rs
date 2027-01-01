@@ -148,10 +148,7 @@ pub fn is_non_object_class<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> b
 
 /// The function type of `ty` when it is a functional interface (JLS 9.8,
 /// 9.9), `None` otherwise.
-pub fn function_type<'db>(
-    ty: Type<'db>,
-    ctx: &InferenceContext<'db>,
-) -> Option<FunctionType<'db>> {
+pub fn function_type<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Option<FunctionType<'db>> {
     match target_descriptor(ty, ctx) {
         Descriptor::Function(f) => Some(f),
         Descriptor::NotFunctional(_) | Descriptor::Unknown => None,
@@ -172,10 +169,7 @@ fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> InternalDescri
 /// Selects the descriptor rule of the body being inferred. Kotlin SAM
 /// conversion uses the target declaration's language to choose between a
 /// Kotlin fun interface and a Java SAM interface.
-pub fn target_descriptor<'db>(
-    ty: Type<'db>,
-    ctx: &InferenceContext<'db>,
-) -> Descriptor<'db> {
+pub fn target_descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Descriptor<'db> {
     match descriptor_for_rule(ty, ctx, ctx.sam_rule()) {
         InternalDescriptor::Function(f) => Descriptor::Function(f),
         InternalDescriptor::NotFunctional(_) => Descriptor::NotFunctional(()),
@@ -573,7 +567,10 @@ fn decidable<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
                 return false;
             }
             TypeKind::Applied { args, outer, .. } => {
-                for arg in args.iter().filter_map(vlie_infer_resolve::call::type_arg_inner) {
+                for arg in args
+                    .iter()
+                    .filter_map(vlie_infer_resolve::call::type_arg_inner)
+                {
                     stack.push((arg, depth + 1));
                 }
                 if let Some(o) = *outer {
@@ -798,7 +795,11 @@ fn check_lambda<'db>(
             .iter()
             .flatten()
             .map(|tr| {
-                vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, ctx.expr_position(lambda))
+                vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+                    ctx,
+                    tr,
+                    ctx.expr_position(lambda),
+                )
             })
             .collect();
         let shown_target = ctx.type_printer().display_type(target);
@@ -859,11 +860,12 @@ fn check_lambda<'db>(
                     .as_ref()
                     .filter(|tr| !is_var(tr))
                     .is_some_and(|tr| {
-                        let declared = vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
-                            ctx,
-                            tr,
-                            ctx.expr_position(lambda),
-                        );
+                        let declared =
+                            vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+                                ctx,
+                                tr,
+                                ctx.expr_position(lambda),
+                            );
                         decidable(ctx, declared)
                             && decidable(ctx, expected)
                             && !same_type(ctx, declared, expected)
@@ -1124,7 +1126,10 @@ fn names_type_param_of<'db>(
         match current.kind(ctx.db) {
             TypeKind::TypeParam { owner: o, .. } if *o == owner => return true,
             TypeKind::Applied { args, outer, .. } => {
-                for arg in args.iter().filter_map(vlie_infer_resolve::call::type_arg_inner) {
+                for arg in args
+                    .iter()
+                    .filter_map(vlie_infer_resolve::call::type_arg_inner)
+                {
                     stack.push((arg, depth + 1));
                 }
                 if let Some(o) = *outer {
@@ -1181,9 +1186,11 @@ fn promotes_to_int<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     use vlie_types::PrimitiveType as P;
     let primitive = match ty.kind(ctx.db) {
         TypeKind::Primitive(p) => Some(*p),
-        _ => vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(ty)).and_then(|o| match o {
-            vlie_types::constant::Operand::Boxed(p) => Some(p),
-            _ => None,
+        _ => vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(ty)).and_then(|o| {
+            match o {
+                vlie_types::constant::Operand::Boxed(p) => Some(p),
+                _ => None,
+            }
         }),
     };
     matches!(primitive, Some(P::Byte | P::Short | P::Char | P::Int))
@@ -1245,9 +1252,13 @@ fn method_ref_access_denied<'db>(
         )
     };
     let reaches = qualifier == from
-        || vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, raw(qualifier))
-            .iter()
-            .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == from));
+        || vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+            ctx.db,
+            ctx.view,
+            raw(qualifier),
+        )
+        .iter()
+        .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == from));
     !reaches
 }
 
@@ -1291,8 +1302,8 @@ fn check_method_ref_declaration<'db>(
     function: &FunctionType<'db>,
     diagnosed_invalid_mrefs: &mut rustc_hash::FxHashSet<rowan::TextRange>,
 ) -> bool {
-    use vlie_infer_resolve::func::MethodRefOwner;
     use vlie_diagnostics::DiagnosticKind as K;
+    use vlie_infer_resolve::func::MethodRefOwner;
     let range = ctx.expr_diagnostic_range(mref);
     if diagnosed_invalid_mrefs.contains(&range) {
         return true;
@@ -1559,7 +1570,9 @@ fn check_method_ref_result<'db>(
     };
     let declared = match crate::func::method_ref_owner(ctx, mref) {
         Some(vlie_infer_resolve::func::MethodRefOwner::Type { tid, name, .. }) => {
-            vlie_infer_java_func::func::method_ref_declared_result(ctx, tid, owner, &name, signature)
+            vlie_infer_java_func::func::method_ref_declared_result(
+                ctx, tid, owner, &name, signature,
+            )
         }
         _ => signature,
     };
@@ -1589,4 +1602,3 @@ fn check_method_ref_result<'db>(
         ));
     true
 }
-

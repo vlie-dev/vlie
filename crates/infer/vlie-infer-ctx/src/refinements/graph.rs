@@ -382,12 +382,7 @@ impl<'db> RefinementGraph<'db> {
         node
     }
 
-    pub fn record_value_outcome(
-        &mut self,
-        expr: ExprId<'db>,
-        ran: FlowNodeId,
-        join: FlowNodeId,
-    ) {
+    pub fn record_value_outcome(&mut self, expr: ExprId<'db>, ran: FlowNodeId, join: FlowNodeId) {
         self.value_outcomes.insert(expr, (ran, join));
     }
 

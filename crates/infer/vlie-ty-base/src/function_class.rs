@@ -6,7 +6,6 @@
 use vlie_salsa::{Db, TypeId};
 use vlie_types::{Type, TypeArg, TypeKind};
 
-
 /// The parts of the Kotlin function type `ty` as its class's type arguments,
 /// the receiver first and the result last, and whether it is a `suspend` one.
 pub fn class_arguments<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<(Box<[TypeArg<'db>]>, bool)> {
@@ -27,7 +26,6 @@ pub fn class_arguments<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<(Box<[Type
         .collect();
     Some((args, *suspend))
 }
-
 
 /// The class type the Kotlin function type `ty` is, with `ty`'s nullability.
 pub fn function_class<'db>(
@@ -136,7 +134,6 @@ pub fn is_kotlin_reflection_callable_class(db: &dyn Db, class: TypeId<'_>) -> bo
     }
 }
 
-
 /// Whether `base` is one of Kotlin's function-type classes, `kotlin.FunctionN`,
 /// `kotlin.jvm.functions.FunctionN`, or `kotlin.coroutines.SuspendFunctionN`,
 /// which Kotlin reads as the function type `(P1, .., PN) -> R` a lambda has,
@@ -174,4 +171,3 @@ pub fn is_kotlin_function_type<'db>(
         _ => false,
     }
 }
-

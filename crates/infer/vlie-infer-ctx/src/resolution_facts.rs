@@ -85,6 +85,11 @@ impl<'db> vlie_resolve::ResolutionFacts<'db> for WalkFacts<'_, 'db> {
                 resolved.capture_upper_bound(db),
             );
         }
-        switch_is_enhanced_in(db, func, switch, vlie_ty_base::provider::inference_cyclic(db, func).as_ref())
+        switch_is_enhanced_in(
+            db,
+            func,
+            switch,
+            vlie_ty_base::provider::inference_cyclic(db, func).as_ref(),
+        )
     }
 }

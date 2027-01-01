@@ -29,8 +29,8 @@ use self::task::{
     WhenState,
 };
 use self::types::KtTypeTask;
-use vlie_syntax::parser::core::Parser;
 use crate::declarations::{AnnotationKind, ConsumedModifiers};
+use vlie_syntax::parser::core::Parser;
 use vlie_syntax::parser::marker::CompletedMarker;
 
 struct KtDriver<'a, 't> {

@@ -5,8 +5,8 @@
 //! the header a comment belongs to.
 
 use rowan::{NodeOrToken, TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 /// The tokens of a file down to the first code after its last import, which
 /// tell the comments on the line of an import from the code there.

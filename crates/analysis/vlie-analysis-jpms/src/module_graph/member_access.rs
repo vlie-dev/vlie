@@ -8,11 +8,11 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::same_compilation;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::membership::{Membership, NamedOwner};
 use super::ownership::{ClassModule, ModuleKind, ModuleRef, class_module};

@@ -17,8 +17,8 @@ use serde_json::Value;
 
 use super::catalog;
 use vlie_bench_harness::outcome::Tally;
-use vlie_bench_harness::stats::{Distribution, Tail};
 use vlie_bench_harness::record::{Conditions, Stats, Unit};
+use vlie_bench_harness::stats::{Distribution, Tail};
 
 /// The conditions every server ran under, beside the run's own
 /// (REQ-3936, REQ-3940, REQ-3941, REQ-3942).
@@ -255,8 +255,8 @@ fn format_value(value: f64, unit: Unit) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vlie_bench_harness::outcome::Outcome;
     use super::*;
+    use vlie_bench_harness::outcome::Outcome;
 
     fn scenario(kind: Kind, runs: Vec<Vec<f64>>) -> ScenarioResult {
         let mut outcomes = Tally::default();

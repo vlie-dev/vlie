@@ -11,7 +11,6 @@ use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_def::FieldScope;
@@ -68,13 +67,13 @@ pub fn java_field_in_supertypes<'db>(
                 best = Some(hit);
             }
         } else {
-            let direct = vlie_ty_hierarchy::supertypes::direct_supertypes(ctx.db, ctx.view, super_tid);
+            let direct =
+                vlie_ty_hierarchy::supertypes::direct_supertypes(ctx.db, ctx.view, super_tid);
             stack.extend(direct.into_iter().rev());
         }
     }
     best
 }
-
 
 /// The supertype of `class` whose field `field_name` a Java access through a
 /// `class` receiver selects, when `class` declares none itself.
@@ -98,7 +97,6 @@ pub fn java_inherited_field_owner<'db>(
     visited.insert(class);
     java_field_in_supertypes(ctx, class, field_name, &access_pkg, &mut visited).map(|hit| hit.owner)
 }
-
 
 /// Property stability of a binding presented as a local by lowering.
 /// The class initialization body binds constructor properties alongside
@@ -127,14 +125,14 @@ pub fn local_property_instability<'db>(
         let ptr = ctx.bwsm.source_map.stmt_source(stmt)?.as_ref()?;
         matches!(
             ptr.kind(),
-            vlie_syntax_kind::SyntaxKind::KT_INIT_BLOCK | vlie_syntax_kind::SyntaxKind::KT_PROPERTY_DECL
+            vlie_syntax_kind::SyntaxKind::KT_INIT_BLOCK
+                | vlie_syntax_kind::SyntaxKind::KT_PROPERTY_DECL
         )
         .then(|| ptr.range_in_body().start())
     })?;
     (ctx.expr_diagnostic_range(expr).start() >= member_start)
         .then_some(vlie_diagnostics::DiagnosticKind::KMutablePropertySmartcastImpossible)
 }
-
 
 /// Look up a field/property by name directly in a `TypeId`'s class tree
 /// (one level only — does not walk supertypes).
@@ -164,8 +162,10 @@ pub fn lookup_field_in_type<'db>(
             let (index, member) = body_value_member(&members, field_name, scope)?;
             let ty = match member {
                 MemberItem::Field(f) => resolve_body_class_signature_type(ctx, tid, &f.type_ref),
-                MemberItem::Property(p) => vlie_infer_java_call::property::body_class_property_type(ctx, tid, p)
-                    .unwrap_or_else(|| Type::new_error(ctx.db)),
+                MemberItem::Property(p) => {
+                    vlie_infer_java_call::property::body_class_property_type(ctx, tid, p)
+                        .unwrap_or_else(|| Type::new_error(ctx.db))
+                }
                 _ => return None,
             };
             return Some((ty, index));
@@ -201,8 +201,9 @@ pub fn lookup_field_in_type<'db>(
                             &type_ref,
                             Some(tid),
                         );
-                        let canonical =
-                            vlie_infer_ctx::context::canonicalize_type_in_view(ctx.db, ctx.view, resolved);
+                        let canonical = vlie_infer_ctx::context::canonicalize_type_in_view(
+                            ctx.db, ctx.view, resolved,
+                        );
                         vlie_ty_overrides::java_nullability::enhance_java_field_type(
                             ctx.nullability_scope(),
                             tid,
@@ -266,11 +267,15 @@ pub fn lookup_field_in_type<'db>(
         if name.as_str() == field_name {
             let resolved_ty = match ty {
                 Some(tr) => {
-                    let resolved = vlie_infer_resolve::property::omitted_member_type(ctx, tid, idx as u32, tr)
-                        .unwrap_or_else(|| resolve_member_type_ref(ctx, tid, &owner_fim, tr));
+                    let resolved =
+                        vlie_infer_resolve::property::omitted_member_type(ctx, tid, idx as u32, tr)
+                            .unwrap_or_else(|| resolve_member_type_ref(ctx, tid, &owner_fim, tr));
                     if matches!(member, MemberItem::Field(_)) {
                         vlie_ty_overrides::java_nullability::enhance_java_field_type(
-                            ctx.nullability_scope(), tid, idx as u32, resolved,
+                            ctx.nullability_scope(),
+                            tid,
+                            idx as u32,
+                            resolved,
                         )
                     } else {
                         resolved
@@ -284,7 +289,9 @@ pub fn lookup_field_in_type<'db>(
                         _ => None,
                     })
                     .and_then(|(loc, p)| {
-                        vlie_infer_java_func::property::inferred_property_type(ctx, sf, &loc, idx as u32, p)
+                        vlie_infer_java_func::property::inferred_property_type(
+                            ctx, sf, &loc, idx as u32, p,
+                        )
                     })
                     .unwrap_or_else(|| Type::new_error(ctx.db)),
             };
@@ -306,7 +313,6 @@ pub fn lookup_field_in_type<'db>(
     // Found the class but not the field at this level.
     None
 }
-
 
 /// [`member_type_from_index`], substituting `owner`'s own class type
 /// parameters using `receiver_ty`'s actual applied arguments when `owner` is
@@ -382,7 +388,6 @@ pub fn member_type_from_index_via_receiver<'db>(
     InferTy::Resolved(substitute_class_type_params(ctx, owner, raw_ty, &solved))
 }
 
-
 /// [`member_type_from_index_via_receiver`] for a member that an extension's
 /// body reads without a receiver: `receiver_ty`'s own arguments replace the
 /// type parameters of its class too, since no written receiver is left to
@@ -404,7 +409,6 @@ pub fn member_type_on_extension_receiver<'db>(
     }
 }
 
-
 /// Resolve value path.
 pub fn resolve_value_path<'db>(
     ctx: &InferenceContext<'db>,
@@ -413,7 +417,6 @@ pub fn resolve_value_path<'db>(
 ) -> ResolvedName<'db> {
     value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
 }
-
 
 /// The field or property `name` that the class of `receiver_t` or a supertype
 /// declares.
@@ -439,7 +442,6 @@ pub fn select_field<'db>(
         vlie_def::KotlinApiUseSite::Read,
     )
 }
-
 
 /// Like [`select_field`], resolving overrides over all declared properties
 /// first and then checking Kotlin API availability for `use_site` so a hidden
@@ -497,7 +499,8 @@ pub fn select_field_for_use<'db>(
     } else {
         None
     };
-    let supers = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t);
+    let supers =
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t);
     let ordered = if is_java {
         supers.to_vec()
     } else {
@@ -542,7 +545,6 @@ pub fn select_field_for_use<'db>(
     hidden_fallback
 }
 
-
 /// Select a field or property across all member classes of `receiver_t` (a
 /// single class, a multi-bound type parameter, a Kotlin intersection, or a
 /// flexible Kotlin receiver's lower bound):
@@ -562,7 +564,6 @@ pub fn select_field_on_receiver<'db>(
         vlie_def::KotlinApiUseSite::Read,
     )
 }
-
 
 /// Like [`select_field_on_receiver`], observing Kotlin API-version bounds for
 /// `use_site`.
@@ -609,7 +610,6 @@ pub fn select_field_on_receiver_for_use<'db>(
     selected.or(hidden_fallback)
 }
 
-
 /// What a Kotlin name read that no variable or classifier answers reports.
 /// A name a function answers is wrong here but not unresolved, unless every
 /// such function is an extension no implicit receiver fits.
@@ -635,4 +635,3 @@ pub fn unresolved_read<'db>(
     }
     Some(kind)
 }
-

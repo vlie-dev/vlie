@@ -19,9 +19,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::queries::item_tree;
 use vlie_def::{ImportItem, Name, PackageName};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
 use crate::types::{ImportTarget, StarImport, StarImportSource};

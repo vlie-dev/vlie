@@ -20,14 +20,14 @@ pub mod source;
 mod source_scopes;
 
 use smol_str::SmolStr;
-use vlie_core::{JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness, JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePosition, KotlincChange};
+use vlie_core::{
+    JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness, JavaQualifier,
+    JavaScopeDefault, JavaScopeDefaults, JavaTypePosition, KotlincChange,
+};
 use vlie_def::{Annotation, ClassViewKey, JavaTypeAnnotation, MemberItem, TypeRef};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind, WarningEnhancementOrigin};
-
-
-
 
 /// Read-only scope for Java nullability enhancement queries.
 #[derive(Copy, Clone)]
@@ -58,7 +58,6 @@ impl<'a, 'db> NullabilityScope<'a, 'db> {
         self.fim
     }
 }
-
 
 pub use source_scopes::java_null_marked;
 
@@ -121,8 +120,7 @@ pub fn enhance_java_member_signature<'db>(
     ret: &mut Option<Type<'db>>,
 ) {
     if ctx.fim.language == vlie_core::Language::Java
-        || vlie_def::declaring_language(ctx.db, ctx.view, owner)
-            != Some(vlie_core::Language::Java)
+        || vlie_def::declaring_language(ctx.db, ctx.view, owner) != Some(vlie_core::Language::Java)
     {
         return;
     }
@@ -252,8 +250,7 @@ pub fn enhance_java_field_type<'db>(
     ty: Type<'db>,
 ) -> Type<'db> {
     if ctx.fim.language == vlie_core::Language::Java
-        || vlie_def::declaring_language(ctx.db, ctx.view, owner)
-            != Some(vlie_core::Language::Java)
+        || vlie_def::declaring_language(ctx.db, ctx.view, owner) != Some(vlie_core::Language::Java)
     {
         return ty;
     }
@@ -467,13 +464,12 @@ fn flexibility_inside(defaults: &JavaScopeDefaults, inside: Vec<Flexibility>) ->
 /// A written bound in a null-marked scope excludes null unless annotated
 /// nullable. An absent or unresolved bound gives no such evidence.
 fn has_non_null_bound<'db>(ctx: NullabilityScope<'_, 'db>, owner: TypeId<'db>, index: u16) -> bool {
-    vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index).is_some_and(
-        |bounds| {
+    vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index)
+        .is_some_and(|bounds| {
             bounds.iter().any(|bound| {
                 !bound.has_error(ctx.db) && bound.nullability(ctx.db) != Nullability::Nullable
             })
-        },
-    )
+        })
 }
 
 // ── Bytecode enhancement ────────────────────────────────────────────────────

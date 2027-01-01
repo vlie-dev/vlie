@@ -45,7 +45,6 @@ pub enum AccessVerdict<'db> {
     Folded(Vec<Type<'db>>),
 }
 
-
 /// A class instance creation that can access no constructor of its class.
 pub struct InaccessibleCreation<'db> {
     pub class: TypeId<'db>,
@@ -54,7 +53,6 @@ pub struct InaccessibleCreation<'db> {
     pub visibility: vlie_def::Visibility,
     pub diamond: bool,
 }
-
 
 /// How one argument, or one result of a conditional or `switch` argument,
 /// meets a candidate's formal parameter while applicability is decided.
@@ -72,10 +70,8 @@ pub enum Meets<'db> {
     ByType(Type<'db>),
 }
 
-
 /// Phases.
 pub const PHASES: [Phase; 3] = [Phase::Strict, Phase::Loose, Phase::Variable];
-
 
 /// Whether a candidate's functional arguments can meet its parameters, by
 /// how it is invoked (§15.12.2.1).
@@ -88,7 +84,6 @@ pub struct Potential {
     pub variable: bool,
 }
 
-
 impl Potential {
     /// Whether the candidate is potentially applicable in `phase`.
     pub fn in_phase(self, phase: Phase) -> bool {
@@ -99,7 +94,6 @@ impl Potential {
         }
     }
 }
-
 
 /// How [`merge_abstracts`] compares two return types, javac's
 /// `Types.MostSpecificReturnCheck`.
@@ -114,7 +108,6 @@ pub enum ReturnCheck {
     Substitutable,
 }
 
-
 /// Which of two maximally specific Java candidates JLS 15.12.2.5 picks.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Tie {
@@ -125,7 +118,6 @@ pub enum Tie {
     /// Neither: the call is ambiguous between them.
     Neither,
 }
-
 
 /// The candidates of `lists` a Java call may use, when some of them are
 /// members it may not use and some are: `None` otherwise, as for Kotlin,
@@ -142,7 +134,6 @@ pub fn accessible_sigs<'db>(
     (!accessible.is_empty() && accessible.len() < lists.len()).then_some(accessible)
 }
 
-
 /// Resolve an `InferTy` to a concrete `Type` for applicability checks and
 /// display — literals take their default type, unsolved variables become
 /// `Error`.
@@ -156,7 +147,6 @@ pub fn arg_type<'db>(ctx: &InferenceContext<'db>, t: &InferTy<'db>) -> Type<'db>
         InferTy::Var(_) => Type::new_error(ctx.db),
     }
 }
-
 
 /// Whether the arguments of `candidate` are met uncaptured: a constructor
 /// of a generic class, whose parameters a diamond's selection reads with
@@ -185,16 +175,11 @@ pub fn arguments_stay_uncaptured<'db>(
             .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Constructor { .. }))
 }
 
-
 /// JLS 15.27.2 uses the same normal completion rules as statement
 /// reachability, including switch fall-through and reachable breaks.
-pub fn block_cannot_complete_normally<'db>(
-    ctx: &InferenceContext<'db>,
-    body: ExprId<'db>,
-) -> bool {
+pub fn block_cannot_complete_normally<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) -> bool {
     !vlie_resolve::completion::can_complete_normally(ctx.db, ctx.fim(), ctx.func, &ctx.bwsm, body)
 }
-
 
 /// A candidate's own type parameters as they stand in its parameter types —
 /// their owner and declared bounds, the declaring class's type variables in
@@ -212,7 +197,6 @@ pub fn candidate_generics<'db>(
         .any(|p| p.mentions_type_param_of(ctx.db, own.owner))
         .then(|| (own.owner, own.bounds.clone()))
 }
-
 
 /// A Java argument's type as an invocation's applicability check reads it:
 /// capture-converted with the site of its position (JLS 6.5.6.1, 15.12.2.2),
@@ -236,7 +220,6 @@ pub fn captured_argument<'db>(
     let site = vlie_types::CaptureSite::Argument(u16::try_from(index).unwrap_or(u16::MAX));
     vlie_infer_ctx::utils::capture_java_type(ctx, arg.capture_upper_bound(ctx.db), site)
 }
-
 
 /// The `InexactVarargsArgument` warning: a variable-arity method applied by
 /// fixed arity (JLS 15.12.2.2, 15.12.2.3), whose last argument is `null` or
@@ -324,11 +307,14 @@ pub fn check_inexact_varargs<'db>(
         ));
 }
 
-
 /// Whether `result`'s class is a subclass of `target`'s, as raw types. Only a
 /// class target decides: a type variable or wildcard target can take any
 /// class, so it never rules a candidate out.
-pub fn classes_related<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, target: Type<'db>) -> bool {
+pub fn classes_related<'db>(
+    ctx: &InferenceContext<'db>,
+    result: Type<'db>,
+    target: Type<'db>,
+) -> bool {
     let db = ctx.db;
     match (result.kind(db), target.kind(db)) {
         // JLS 4.10.3: no class/interface or primitive is compatible with an
@@ -362,7 +348,6 @@ pub fn classes_related<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, targ
     }
 }
 
-
 /// Every `return` reachable from `root` without crossing into a nested
 /// lambda's own body (its `return`s belong to *that* lambda, not the one
 /// being classified here) — records whether any has a value, and whether
@@ -394,7 +379,6 @@ pub fn collect_reachable_returns<'db>(
     }
 }
 
-
 /// The values of the `return`s reachable from `root` without entering a
 /// nested lambda.
 pub fn collect_returned_values<'db>(
@@ -419,13 +403,11 @@ pub fn collect_returned_values<'db>(
     }
 }
 
-
 /// Whether the compilation of the body gives method diagnostics in javac's
 /// compact form (`vlie_salsa::JavacOptions::compact_method_diags`).
 pub fn compact_method_diags(ctx: &InferenceContext<'_>) -> bool {
     vlie_salsa::javac_options_of(ctx.db, ctx.func.file(ctx.db)).compact_method_diags()
 }
-
 
 /// Both candidates' parameter types as §15.12.2.5 / javac's
 /// `Resolve.mostSpecific` compares them in `phase`: as declared in the
@@ -471,7 +453,6 @@ pub fn compared_params<'db>(
     };
     Some((expand(a)?, expand(b)?))
 }
-
 
 /// Enforces JLS §18.5.4 parameter-type equality `‹pa = pb›` (nullability-stripped)
 /// between a functional interface parameter `pa` of candidate `a` and `pb` of
@@ -540,7 +521,6 @@ pub fn constrain_same_type<'db>(
     }
 }
 
-
 /// [`erasure`], with `depth` type-variable bounds already followed: a
 /// cyclic bound (`<A extends B, B extends A>`, an error javac reports
 /// itself) erases to `Object` once the chain outgrows every declared type
@@ -548,23 +528,27 @@ pub fn constrain_same_type<'db>(
 pub fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) -> Type<'db> {
     const MAX_BOUND_CHAIN: u8 = 32;
     match ty.kind(ctx.db) {
-        TypeKind::Applied { base, .. } => {
-            vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, *base, ty.nullability(ctx.db))
-        }
+        TypeKind::Applied { base, .. } => vlie_ty_hierarchy::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            *base,
+            ty.nullability(ctx.db),
+        ),
         TypeKind::Array(elem) => Type::new(
             ctx.db,
             TypeKind::Array(erasure_within(ctx, *elem, depth)),
             ty.nullability(ctx.db),
         ),
         TypeKind::TypeParam { owner, index } => {
-            let bound =
-                vlie_ty_hierarchy::declared_bounds::leftmost_declared_bound(ctx.db, ctx.view, *owner, *index)
-                    .or_else(|| {
-                        vlie_infer_ctx::utils::resolve_type_param_bound_types(ctx, *owner, *index)
-                            .first()
-                            .copied()
-                    })
-                    .filter(|_| depth < MAX_BOUND_CHAIN);
+            let bound = vlie_ty_hierarchy::declared_bounds::leftmost_declared_bound(
+                ctx.db, ctx.view, *owner, *index,
+            )
+            .or_else(|| {
+                vlie_infer_ctx::utils::resolve_type_param_bound_types(ctx, *owner, *index)
+                    .first()
+                    .copied()
+            })
+            .filter(|_| depth < MAX_BOUND_CHAIN);
             let erased = match bound {
                 Some(bound) => erasure_within(ctx, bound, depth + 1),
                 None => vlie_infer_ctx::utils::object_type(ctx.db, ctx.view),
@@ -608,7 +592,8 @@ pub fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8
             ret,
             suspend,
         } => {
-            if let Some(class) = vlie_ty_base::function_class::function_class(ctx.db, ctx.view, ty) {
+            if let Some(class) = vlie_ty_base::function_class::function_class(ctx.db, ctx.view, ty)
+            {
                 erasure_within(ctx, class, depth)
             } else {
                 Type::new(
@@ -630,7 +615,6 @@ pub fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8
     }
 }
 
-
 /// A variable-arity candidate's parameters with the trailing array spread
 /// into its element type until there are `arity` of them.
 pub fn expanded_params<'db>(
@@ -647,7 +631,6 @@ pub fn expanded_params<'db>(
     Some(expanded)
 }
 
-
 /// Whether a lambda with `params` declared as `param_types` is explicitly
 /// typed (JLS 15.27.1): it has no parameters, or each declares a type other
 /// than `var`.
@@ -662,7 +645,6 @@ pub fn explicitly_typed(
                 .all(|t| t.as_ref().is_some_and(|t| !t.is_var())))
 }
 
-
 /// Whether an argument is missing from the source. The parser reports it, and
 /// neither the list's count nor its types say which method was meant.
 pub fn has_missing_argument<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> bool {
@@ -670,14 +652,12 @@ pub fn has_missing_argument<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db
         .any(|&arg| matches!(ctx.bwsm.body.exprs[arg], vlie_hir::Expr::Missing))
 }
 
-
 /// A Kotlin `_` at an invocation's type argument position leaves that
 /// parameter for inference. Its resolved `Error` is not a written witness.
 pub fn inferred_type_witness(ty: &vlie_def::TypeRef) -> bool {
     matches!(ty.unannotated(), vlie_def::TypeRef::Named { qualifier, name, type_args, .. }
         if qualifier.is_empty() && name.as_str() == "_" && type_args.is_empty())
 }
-
 
 /// The `(parameter, argument)` pairs of invoking a candidate with `args` in
 /// `phase`, or `None` when its arity rules it out.
@@ -720,13 +700,9 @@ pub fn invocation_pairs<'db>(
     }
 }
 
-
 /// Whether the candidate is an abstract method: declared `abstract`, or an
 /// interface method with no `default`, `static` or `private` body.
-pub fn is_abstract_member<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> bool {
+pub fn is_abstract_member<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
     let ResolvedName::Member {
         owner,
         member_index,
@@ -755,7 +731,6 @@ pub fn is_abstract_member<'db>(
             && member.visibility != vlie_def::Visibility::Private)
 }
 
-
 /// Whether `owner` is an interface or an annotation interface.
 pub fn is_interface<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> bool {
     matches!(
@@ -765,7 +740,6 @@ pub fn is_interface<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> boo
             | vlie_def::DeclKind::AnnotationDecl
     )
 }
-
 
 /// Whether the candidate is a static member, whose type a raw type leaves as
 /// declared (JLS 4.8): `HashMap.ofEntries(entries)` names no raw type.
@@ -782,7 +756,6 @@ pub fn is_static_member<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedNa
         .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
 }
 
-
 /// Whether a member of the class `owner`, reached from a value of type
 /// `site`, has the erasure of its declared type (JLS 4.8): `owner` is
 /// generic, its own type parameters or an enclosing instance class's
@@ -797,7 +770,6 @@ pub fn member_of_raw_type<'db>(
     vlie_ty_hierarchy::supertypes::is_generic_class(ctx.db, ctx.view, owner)
         && vlie_infer_solver::java::reaches_through_raw_type(ctx.db, ctx.view, site, owner)
 }
-
 
 /// The owner of a member candidate's own type parameters and how many it
 /// declares, from its source or class-file declaration alike.
@@ -827,7 +799,6 @@ pub fn method_type_params<'db>(
     Some((method_owner, count))
 }
 
-
 /// Whether exactly one of `param` and `arg` is primitive — a boxing or
 /// unboxing conversion, which strict invocation does not allow
 /// (§15.12.2.2). An unknown type decides nothing.
@@ -836,7 +807,6 @@ pub fn needs_boxing<'db>(db: &'db dyn vlie_salsa::Db, param: Type<'db>, arg: Typ
     let unknown = |t: Type<'db>| matches!(t.kind(db), TypeKind::Error);
     !unknown(param) && !unknown(arg) && primitive(param) != primitive(arg)
 }
-
 
 /// The declaring package of `tid`, falling back to the declaring source file's
 /// package for local and anonymous classes (including enum constant bodies),
@@ -862,7 +832,6 @@ pub fn package_of_type(ctx: &InferenceContext<'_>, tid: TypeId<'_>) -> smol_str:
     }
 }
 
-
 /// JLS 5.1.9 permits a raw type to convert to any parameterization of
 /// that declaration, including a reifiable one such as Comparable<?>.
 pub fn permits_unchecked_conversion<'db>(
@@ -873,7 +842,6 @@ pub fn permits_unchecked_conversion<'db>(
     vlie_infer_solver::java::raw_unchecked_conversion(ctx.db, ctx.view, from, to)
 }
 
-
 /// Whether the expression `leaf` is a lambda, a method reference or an open
 /// nested generic invocation, whose form decides what it fits (JLS
 /// 15.12.2.2).
@@ -883,7 +851,6 @@ pub fn read_by_form<'db>(ctx: &InferenceContext<'db>, leaf: ExprId<'db>) -> bool
         vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
     ) || ctx.nested_calls.contains_key(&leaf)
 }
-
 
 /// The candidate a call no candidate applies to is typed through, among
 /// `candidates` as the call's explicit type arguments make them
@@ -905,7 +872,6 @@ pub fn recovery_candidate<'a, 'db>(
         .min_by_key(|c| (!c.accessible, !c.type_args_fit()))
 }
 
-
 /// Whether one of `a` and `b` names the other's class among its supertypes,
 /// type arguments aside.
 pub fn related_interfaces<'db>(
@@ -926,7 +892,6 @@ pub fn related_interfaces<'db>(
     };
     base_a == base_b || reaches(a, *base_b) || reaches(b, *base_a)
 }
-
 
 /// `t`, a type of the candidate `from`, with `from`'s own type parameters
 /// renamed to those of `to` by position; `t` itself unless both are generic
@@ -952,7 +917,6 @@ pub fn rename_type_params<'db>(
     }
 }
 
-
 /// Report varargs mismatch.
 pub fn report_varargs_mismatch<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -977,15 +941,11 @@ pub fn report_varargs_mismatch<'db>(
         ));
 }
 
-
 /// The result expressions `arg` stands for in an invocation context: each
 /// leaf operand of a conditional expression (JLS 15.25.3), each result of a
 /// `switch` expression (JLS 15.28.1), or `arg` itself, as javac's
 /// `ArgumentAttr` checks a conditional's and a switch's results one by one.
-pub fn result_leaves<'db>(
-    ctx: &InferenceContext<'db>,
-    arg: ExprId<'db>,
-) -> Vec<ExprId<'db>> {
+pub fn result_leaves<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> Vec<ExprId<'db>> {
     let mut leaves = Vec::new();
     let mut work = vec![arg];
     while let Some(e) = work.pop() {
@@ -1029,13 +989,10 @@ pub fn result_leaves<'db>(
     leaves
 }
 
-
 /// The candidate that isn't a function, a local, a type or a package: the
 /// name's one meaning, which needs no overload choice. A top-level function
 /// is chosen among its overloads as a member is.
-pub fn sole_meaning<'a, 'db>(
-    candidates: &'a [ResolvedName<'db>],
-) -> Option<&'a ResolvedName<'db>> {
+pub fn sole_meaning<'a, 'db>(candidates: &'a [ResolvedName<'db>]) -> Option<&'a ResolvedName<'db>> {
     candidates.iter().find(|candidate| {
         matches!(
             candidate,
@@ -1046,7 +1003,6 @@ pub fn sole_meaning<'a, 'db>(
         )
     })
 }
-
 
 /// Whether the lambda result `value` is a standalone expression of a
 /// primitive type (`Some(true)`) or a standalone expression of a reference
@@ -1078,7 +1034,6 @@ pub fn standalone_primitive_result<'db>(
     }
 }
 
-
 /// The candidate `sig` as the call's explicit type arguments `witnesses`
 /// make it (JLS 15.12.2.1), when its own type parameters `own` are as many:
 /// the arguments take the type parameters' place before applicability is
@@ -1102,7 +1057,6 @@ pub fn with_type_args_applied<'db>(
         .map(|t| vlie_infer_ctx::utils::substitute_type_params(ctx, own.owner, t, witnesses));
     applied
 }
-
 
 /// With unknown parts within.
 pub fn with_unknown_parts_within<'db>(
@@ -1163,7 +1117,6 @@ pub fn with_unknown_parts_within<'db>(
     Type::new(db, kind, ty.nullability(db))
 }
 
-
 /// The explicit type arguments written at the invocation `expr_id`: a
 /// method call's, `this(..)` and `super(..)` included, `C.<String>m(..)`,
 /// and a class instance creation's constructor type arguments,
@@ -1180,4 +1133,3 @@ pub fn written_type_args<'a, 'db>(
         _ => &[],
     }
 }
-

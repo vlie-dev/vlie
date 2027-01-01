@@ -6,19 +6,43 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_infer_solve::overload::CallDiagnosisOps as _;
-use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
 use std::sync::Arc;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
+use vlie_infer_solve::overload::CallDiagnosisOps as _;
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::{Expected, InferenceContext};
 
-use vlie_infer_kt_call::narrow_places::CalledOn;
-use vlie_infer_solve::overload::maybe_emit_platform_coercion;
-use vlie_infer_kt_lookup::receivers::Reached;
 use vlie_infer_ctx::utils::begin_call;
+use vlie_infer_flow::call::{
+    check_selected_arguments, check_supertype_constructor, class_name_miss,
+    diagnose_constructor_call, erased_unchecked_diamond, finish_receiver_call,
+    infer_anonymous_diamond, infer_constructor_call, kotlin_call_on_classes,
+    lookup_receiver_method, static_miss, type_class_call,
+};
+use vlie_infer_java_call::call::{
+    SelectionLookup, delegated_class_type, report_resource_not_auto_closeable,
+};
+use vlie_infer_java_func::call::{
+    ReceiverCall, check_self_recursion, java_get_class_result, kotlin_constructor_outer,
+    record_dispatch_receiver, record_retyped_poly_arg,
+};
+use vlie_infer_kt_call::call::{
+    check_completed_call_method_refs, erased_invocation_type, hidden_extensions_in_scope,
+    kotlin_constructors, property_of_receiver, unfit_extension, value_callee_type,
+};
+use vlie_infer_kt_call::narrow_places::CalledOn;
+use vlie_infer_kt_conventions::call::{
+    classifier_fallback_applicable, infer_call_result, local_extension, receiver_miss,
+    report_refused_value, type_value_call,
+};
+use vlie_infer_kt_dispatch::call::{has_static_property, record_value_callee};
+use vlie_infer_kt_lookup::receivers::Reached;
+use vlie_infer_kt_plugins::call::{
+    argument_types, package_qualified_class, package_qualified_functions,
+};
 use vlie_infer_resolve::call::{
     AnonymousDiamond, CallSite, ReceiverAccess, captured_bound_classes, invocation_is_unchecked,
     is_anonymous_class, is_enum, is_infix_call_expr, is_kotlin_inner_class,
@@ -30,35 +54,10 @@ use vlie_infer_solve::call::{
     is_lexical_function_value, is_poly_argument, is_unchecked_invocation, nested_class_of_name,
     record_call_resolution, reference_conditional_arms, value_name_in_scope,
 };
-use vlie_infer_java_func::call::{
-    ReceiverCall, check_self_recursion, java_get_class_result, kotlin_constructor_outer,
-    record_dispatch_receiver, record_retyped_poly_arg,
-};
-use vlie_infer_java_call::call::{
-    SelectionLookup, delegated_class_type, report_resource_not_auto_closeable,
-};
-use vlie_infer_kt_call::call::{
-    check_completed_call_method_refs, erased_invocation_type, hidden_extensions_in_scope,
-    kotlin_constructors, property_of_receiver, unfit_extension, value_callee_type,
-};
-use vlie_infer_kt_dispatch::call::{has_static_property, record_value_callee};
-use vlie_infer_kt_plugins::call::{
-    argument_types, package_qualified_class, package_qualified_functions,
-};
-use vlie_infer_kt_conventions::call::{
-    classifier_fallback_applicable, infer_call_result, local_extension, receiver_miss,
-    report_refused_value, type_value_call,
-};
-use vlie_infer_flow::call::{
-    check_selected_arguments, check_supertype_constructor, class_name_miss,
-    diagnose_constructor_call, erased_unchecked_diamond, finish_receiver_call,
-    infer_anonymous_diamond, infer_constructor_call, kotlin_call_on_classes,
-    lookup_receiver_method, static_miss, type_class_call,
-};
+use vlie_infer_solve::overload::maybe_emit_platform_coercion;
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
-
 
 /// A call's step once its receiver and arguments are typed: select the
 /// callee and record the call's type.
@@ -80,15 +79,22 @@ pub fn post_call_args<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>
     ) {
         (Some(convention), Some(receiver)) => {
             let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
-            vlie_infer_flow::flow::check_unsafe_call::<crate::drive::WorklistWalk>(ctx, expr_id, receiver, &receiver_ty, method_name);
-            vlie_infer_flow::operator_call::infer_operator_call::<crate::drive::WorklistWalk>(ctx, expr_id, receiver, convention, args)
-                .unwrap_or_else(|| ctx.error_ty())
+            vlie_infer_flow::flow::check_unsafe_call::<crate::drive::WorklistWalk>(
+                ctx,
+                expr_id,
+                receiver,
+                &receiver_ty,
+                method_name,
+            );
+            vlie_infer_flow::operator_call::infer_operator_call::<crate::drive::WorklistWalk>(
+                ctx, expr_id, receiver, convention, args,
+            )
+            .unwrap_or_else(|| ctx.error_ty())
         }
         _ => infer_call_combine(ctx, expr_id, *receiver, method_name, args, type_args),
     };
     ctx.in_progress.record_expr(expr_id, ty);
 }
-
 
 /// Resolve and type a call given that its receiver and arguments have already
 /// been evaluated (their types read from [`InferenceContext::expr_ty`]).
@@ -153,7 +159,8 @@ pub fn infer_call_combine<'db>(
         // contract. Its body restores entry facts when typed, but its writes
         // can invalidate them once the call has run.
         for &arg in args {
-            if let Some(lambda) = vlie_infer_kt_call::contracts::unwrap_annotated_lambda(&ctx.bwsm.body, arg)
+            if let Some(lambda) =
+                vlie_infer_kt_call::contracts::unwrap_annotated_lambda(&ctx.bwsm.body, arg)
                 && !ctx.in_place_closures.contains(&lambda)
                 && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda]
             {
@@ -161,7 +168,9 @@ pub fn infer_call_combine<'db>(
             }
         }
     }
-    vlie_infer_kt_dispatch::contract_returns::apply_return_contracts::<crate::drive::WorklistWalk>(ctx, expr_id, receiver, args, type_args);
+    vlie_infer_kt_dispatch::contract_returns::apply_return_contracts::<crate::drive::WorklistWalk>(
+        ctx, expr_id, receiver, args, type_args,
+    );
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !vlie_infer_ctx::utils::is_java(ctx)
         && let Some(mut candidates) = ctx.in_progress.call_candidates.remove(&expr_id)
@@ -190,7 +199,9 @@ pub fn infer_call_combine<'db>(
         .get(&expr_id)
         .is_some_and(|i| i.polymorphic_signature)
     {
-        vlie_infer_java_call::java_call::check_polymorphic_arguments::<crate::drive::WorklistWalk>(ctx, args);
+        vlie_infer_java_call::java_call::check_polymorphic_arguments::<crate::drive::WorklistWalk>(
+            ctx, args,
+        );
         return vlie_infer_java_func::java_call::polymorphic_result(ctx, expr_id, ty);
     }
     if vlie_infer_ctx::utils::is_java(ctx)
@@ -208,7 +219,8 @@ pub fn infer_call_combine<'db>(
             && ctx
                 .method_modifiers(owner, index)
                 .is_some_and(|m| !m.contains(vlie_def::Modifiers::STATIC))
-            && (receiver.is_some() || vlie_infer_java_func::resolve::member_scope_is_static_context(ctx, owner))
+            && (receiver.is_some()
+                || vlie_infer_java_func::resolve::member_scope_is_static_context(ctx, owner))
         {
             let diagnostic = vlie_diagnostics::Diagnostic::with_args(
                 vlie_diagnostics::DiagnosticKind::NonStaticReferenceFromStaticContext,
@@ -227,9 +239,18 @@ pub fn infer_call_combine<'db>(
             // 6.5.6.1, 15.12.3), so the arguments meet the captures the
             // body's result keeps and not a fresh one of this check's own.
             match receiver.map(|r| ctx.receiver_ty(r)) {
-                None => check_selected_arguments::<crate::drive::WorklistWalk>(ctx, expr_id, selected, true, None, args),
+                None => check_selected_arguments::<crate::drive::WorklistWalk>(
+                    ctx, expr_id, selected, true, None, args,
+                ),
                 Some(InferTy::Resolved(site)) => {
-                    check_selected_arguments::<crate::drive::WorklistWalk>(ctx, expr_id, selected, false, Some(site), args);
+                    check_selected_arguments::<crate::drive::WorklistWalk>(
+                        ctx,
+                        expr_id,
+                        selected,
+                        false,
+                        Some(site),
+                        args,
+                    );
                 }
                 Some(_) => {}
             }
@@ -258,7 +279,6 @@ pub fn infer_call_combine<'db>(
     }
     ty
 }
-
 
 fn infer_call<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -305,7 +325,9 @@ fn infer_call<'db>(
                 .iter()
                 .map(|a| vlie_infer_kt_plugins::integer_literal::given_type(ctx, *a))
                 .collect();
-            diagnose_constructor_call::<crate::drive::WorklistWalk>(ctx, expr_id, target, args, &arg_tys, false, false);
+            diagnose_constructor_call::<crate::drive::WorklistWalk>(
+                ctx, expr_id, target, args, &arg_tys, false, false,
+            );
         }
         return InferTy::Resolved(ctx.unit_type());
     }
@@ -320,7 +342,9 @@ fn infer_call<'db>(
     // the candidates.
     let package_functions = receiver
         .filter(|_| !vlie_infer_ctx::utils::is_java(ctx))
-        .map(|r| package_qualified_functions::<crate::drive::WorklistWalk>(ctx, expr_id, r, method_name))
+        .map(|r| {
+            package_qualified_functions::<crate::drive::WorklistWalk>(ctx, expr_id, r, method_name)
+        })
         .unwrap_or_default();
     // The package such a call names, which its class is looked up in too.
     let package = receiver
@@ -336,7 +360,9 @@ fn infer_call<'db>(
             // facet. Resolve all three together at the iterable so each
             // ambiguity has one source location.
             if ctx.fim().language.is_kotlin() {
-                vlie_infer_flow::convention::check_for_loop_convention_ambiguity::<crate::drive::WorklistWalk>(ctx, r, rt);
+                vlie_infer_flow::convention::check_for_loop_convention_ambiguity::<
+                    crate::drive::WorklistWalk,
+                >(ctx, r, rt);
             }
         }
         // K06015: the destructuring-declaration `componentN` facet, checked
@@ -345,7 +371,9 @@ fn infer_call<'db>(
         // above matched (or didn't — an ordinary, non-nullable receiver still
         // needs its `componentN` ambiguity checked).
         if is_synthetic_componentn_call(ctx, expr_id, method_name, args) {
-            vlie_infer_flow::convention::check_componentn_convention_ambiguity::<crate::drive::WorklistWalk>(ctx, r, rt, method_name);
+            vlie_infer_flow::convention::check_componentn_convention_ambiguity::<
+                crate::drive::WorklistWalk,
+            >(ctx, r, rt, method_name);
         }
     }
     let arg_tys = argument_types(ctx, args);
@@ -356,7 +384,9 @@ fn infer_call<'db>(
         Some(ref receiver)
             if !vlie_infer_ctx::utils::is_java(ctx) && !matches!(receiver, InferTy::Var(_)) =>
         {
-            Some(InferTy::Resolved(vlie_infer_resolve::overload::arg_type(ctx, receiver)))
+            Some(InferTy::Resolved(vlie_infer_resolve::overload::arg_type(
+                ctx, receiver,
+            )))
         }
         other => other,
     };
@@ -433,15 +463,16 @@ fn infer_call<'db>(
         && !ctx.in_progress.is_type_name(recv)
         && matches!(&receiver_ty, Some(InferTy::Resolved(t))
             if !matches!(t.kind(ctx.db), TypeKind::Error))
-        && let Some(result) = vlie_infer_flow::processor_facts::extension_call::<crate::drive::WorklistWalk>(
-            ctx,
-            expr_id,
-            recv,
-            method_name,
-            args,
-            type_args,
-            vlie_infer_flow::processor_facts::ExtensionPass::BeforeBase,
-        )
+        && let Some(result) =
+            vlie_infer_flow::processor_facts::extension_call::<crate::drive::WorklistWalk>(
+                ctx,
+                expr_id,
+                recv,
+                method_name,
+                args,
+                type_args,
+                vlie_infer_flow::processor_facts::ExtensionPass::BeforeBase,
+            )
     {
         return result;
     }
@@ -474,7 +505,6 @@ fn infer_call<'db>(
     };
     found.unwrap_or_else(|| ctx.error_ty())
 }
-
 
 /// The type of `call` as the call of what its name means at `site`: the
 /// receiver's members first, then what the scopes around the call declare.
@@ -511,8 +541,9 @@ fn infer_call_at<'db>(
     // `a.b.C(x)` through a package name constructs the class `a.b.C`.
     if package_functions.is_empty()
         && kotlin_caller
-        && let Some(tid) =
-            receiver.and_then(|r| package_qualified_class::<crate::drive::WorklistWalk>(ctx, expr_id, r, method_name))
+        && let Some(tid) = receiver.and_then(|r| {
+            package_qualified_class::<crate::drive::WorklistWalk>(ctx, expr_id, r, method_name)
+        })
     {
         return type_class_call::<crate::drive::WorklistWalk>(ctx, call, tid);
     }
@@ -529,7 +560,9 @@ fn infer_call_at<'db>(
         )
         && let Some(pkg) = vlie_infer_solve::resolve::qualifier_prefix_package(ctx, r)
         && let Some(head) = pkg.split('.').next()
-        && !vlie_infer_kt_plugins::resolve::names_a_value_or_type::<crate::drive::WorklistWalk>(ctx, expr_id, head)
+        && !vlie_infer_kt_plugins::resolve::names_a_value_or_type::<crate::drive::WorklistWalk>(
+            ctx, expr_id, head,
+        )
         && vlie_def::package_exists(ctx.db, ctx.fim().language, &pkg)
         && vlie_def::source_package_members(ctx.db, ctx.file, &pkg, method_name).is_empty()
         && vlie_def::classpath_package_members(ctx.db, ctx.view, &pkg, method_name)
@@ -565,24 +598,25 @@ fn infer_call_at<'db>(
                 if t.nullability(ctx.db) == Nullability::Nullable
                     && !matches!(t.kind(ctx.db), TypeKind::Never | TypeKind::Error)
         );
-    let mut builtin_invoke_fallback: Option<(vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection<'db>, Type<'db>)> =
-        None;
+    let mut builtin_invoke_fallback: Option<(
+        vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection<'db>,
+        Type<'db>,
+    )> = None;
     if kotlin_caller
         && method_name == ConventionName::Invoke.as_str()
         && let Some(InferTy::Resolved(recv_type)) = &receiver_ty
         && let TypeKind::Function { ret, .. } = recv_type.kind(ctx.db)
     {
-        let invoke_candidates = vlie_infer_java_call::invoke::function_invocations(ctx, expr_id, *recv_type);
-        let invoke_selection = vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection::of_candidates::<crate::drive::WorklistWalk>(
-            ctx,
-            invoke_candidates,
-            expr_id,
-            arg_tys,
-            args,
-            &[],
-        );
+        let invoke_candidates =
+            vlie_infer_java_call::invoke::function_invocations(ctx, expr_id, *recv_type);
+        let invoke_selection =
+            vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection::of_candidates::<
+                crate::drive::WorklistWalk,
+            >(ctx, invoke_candidates, expr_id, arg_tys, args, &[]);
         if !unsafe_nullable_receiver && let Some(invoke) = invoke_selection.applicable_candidate() {
-            return Some(type_value_call::<crate::drive::WorklistWalk>(ctx, call, invoke));
+            return Some(type_value_call::<crate::drive::WorklistWalk>(
+                ctx, call, invoke,
+            ));
         }
         builtin_invoke_fallback = Some((invoke_selection, *ret));
     }
@@ -610,22 +644,28 @@ fn infer_call_at<'db>(
     let mut static_scope = None;
     if let Some(InferTy::Resolved(class_ty)) = receiver_ty
         && kotlin_caller
-        && let Some(class) = vlie_infer_solve::receivers::call_class_qualifier(ctx, expr_id, class_ty)
+        && let Some(class) =
+            vlie_infer_solve::receivers::call_class_qualifier(ctx, expr_id, class_ty)
     {
         if let Some(result) =
             SelectionLookup::at_class_name(ctx, call, class_ty).and_then(|lookup| {
-                vlie_infer_kt_conventions::kotlin_call::type_receiver_call::<crate::drive::WorklistWalk>(
+                vlie_infer_kt_conventions::kotlin_call::type_receiver_call::<
+                    crate::drive::WorklistWalk,
+                >(
                     ctx,
                     &lookup,
                     vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
                 )
             })
         {
-            return Some(finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, class_ty, result));
+            return Some(finish_receiver_call::<crate::drive::WorklistWalk>(
+                ctx, call, class_ty, result,
+            ));
         }
         if has_static_property(ctx, class_ty, method_name)
-            && let Some(result) =
-                vlie_infer_flow::invoke::member_property_call::<crate::drive::WorklistWalk>(ctx, call, class_ty, CalledOn::Written)
+            && let Some(result) = vlie_infer_flow::invoke::member_property_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, class_ty, CalledOn::Written)
         {
             return Some(result);
         }
@@ -639,7 +679,8 @@ fn infer_call_at<'db>(
                 if pass == Pass::Final
                     && let Some(written) = receiver
                     && let TypeKind::Applied { base: comp_tid, .. } = *companion.kind(ctx.db)
-                    && vlie_infer_java_call::resolve::inaccessible_type_visibility(ctx, comp_tid).is_some()
+                    && vlie_infer_java_call::resolve::inaccessible_type_visibility(ctx, comp_tid)
+                        .is_some()
                 {
                     let range = ctx.selected_name_range(written);
                     vlie_infer_java_call::resolve::report_inaccessible_type(ctx, comp_tid, range);
@@ -651,9 +692,13 @@ fn infer_call_at<'db>(
             // either; an object nested in the class still takes the arguments.
             None => {
                 return match nested {
-                    Some(nested) => type_class_call::<crate::drive::WorklistWalk>(ctx, call, nested),
+                    Some(nested) => {
+                        type_class_call::<crate::drive::WorklistWalk>(ctx, call, nested)
+                    }
                     None if pass == Pass::Declared => None,
-                    None => Some(class_name_miss::<crate::drive::WorklistWalk>(ctx, call, class_ty)),
+                    None => Some(class_name_miss::<crate::drive::WorklistWalk>(
+                        ctx, call, class_ty,
+                    )),
                 };
             }
         }
@@ -671,11 +716,14 @@ fn infer_call_at<'db>(
                 vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
             )
         } else {
-            lookup_receiver_method::<crate::drive::WorklistWalk>(ctx, call, *recv_type).map(|result| (*recv_type, result))
+            lookup_receiver_method::<crate::drive::WorklistWalk>(ctx, call, *recv_type)
+                .map(|result| (*recv_type, result))
         }
     {
         maybe_emit_platform_coercion(ctx, expr_id, recv);
-        return Some(finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, site, result));
+        return Some(finish_receiver_call::<crate::drive::WorklistWalk>(
+            ctx, call, site, result,
+        ));
     }
 
     // A property of the receiver whose value takes the arguments comes after
@@ -683,8 +731,9 @@ fn infer_call_at<'db>(
     if kotlin_caller
         && !unsafe_nullable_receiver
         && let Some(InferTy::Resolved(recv_type)) = receiver_ty
-        && let Some(result) =
-            vlie_infer_flow::invoke::member_property_call::<crate::drive::WorklistWalk>(ctx, call, recv_type, CalledOn::Written)
+        && let Some(result) = vlie_infer_flow::invoke::member_property_call::<
+            crate::drive::WorklistWalk,
+        >(ctx, call, recv_type, CalledOn::Written)
     {
         return Some(result);
     }
@@ -732,10 +781,13 @@ fn infer_call_at<'db>(
                     .collect(),
                 None => classes,
             };
-            if let Some((site, result)) =
-                vlie_infer_flow::java_call::type_selection_among::<crate::drive::WorklistWalk>(ctx, call, &classes)
+            if let Some((site, result)) = vlie_infer_flow::java_call::type_selection_among::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, &classes)
             {
-                return Some(finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, site, result));
+                return Some(finish_receiver_call::<crate::drive::WorklistWalk>(
+                    ctx, call, site, result,
+                ));
             }
         }
     }
@@ -756,10 +808,17 @@ fn infer_call_at<'db>(
         && let Some(object) =
             vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Object")
     {
-        let site =
-            vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, object, Nullability::NotNull);
-        if let Some(result) = lookup_receiver_method::<crate::drive::WorklistWalk>(ctx, call, site) {
-            return Some(finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, site, result));
+        let site = vlie_ty_hierarchy::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            object,
+            Nullability::NotNull,
+        );
+        if let Some(result) = lookup_receiver_method::<crate::drive::WorklistWalk>(ctx, call, site)
+        {
+            return Some(finish_receiver_call::<crate::drive::WorklistWalk>(
+                ctx, call, site, result,
+            ));
         }
     }
 
@@ -792,19 +851,20 @@ fn infer_call_at<'db>(
         }
     } else if receiver.is_none()
         && let Some(it) = implicit_it
-        && let Some(result) = vlie_infer_kt_conventions::invoke::implicit_it_call::<crate::drive::WorklistWalk>(
-            ctx,
-            call,
-            it,
-            None,
-            vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
-        )
+        && let Some(result) =
+            vlie_infer_kt_conventions::invoke::implicit_it_call::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                it,
+                None,
+                vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
+            )
     {
         return Some(result);
     }
-    let lexical_it_recovery = lexical_it
-        .iter()
-        .find(|candidate| candidate.is_recovery_candidate::<crate::drive::WorklistWalk>(ctx, expr_id));
+    let lexical_it_recovery = lexical_it.iter().find(|candidate| {
+        candidate.is_recovery_candidate::<crate::drive::WorklistWalk>(ctx, expr_id)
+    });
 
     // A bare call inside a builder lambda's body (`buildList { add(x) }`)
     // resolves against the lambda's own extension-function-type receiver
@@ -813,11 +873,12 @@ fn infer_call_at<'db>(
     if receiver.is_none()
         && kotlin_caller
         && package_functions.is_empty()
-        && let Some(result) = vlie_infer_flow::bare_call::on_literal_receiver::<crate::drive::WorklistWalk>(
-            ctx,
-            call,
-            vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
-        )
+        && let Some(result) =
+            vlie_infer_flow::bare_call::on_literal_receiver::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
+            )
     {
         return Some(result);
     }
@@ -879,8 +940,9 @@ fn infer_call_at<'db>(
     // (ADR-0688, REQ-1494).
     if receiver.is_none()
         && vlie_infer_ctx::utils::is_java(ctx)
-        && let Some(result) =
-            vlie_infer_flow::processor_facts::helper_call::<crate::drive::WorklistWalk>(ctx, expr_id, method_name, args, type_args)
+        && let Some(result) = vlie_infer_flow::processor_facts::helper_call::<
+            crate::drive::WorklistWalk,
+        >(ctx, expr_id, method_name, args, type_args)
     {
         return Some(result);
     }
@@ -898,17 +960,25 @@ fn infer_call_at<'db>(
         Default::default()
     } else if kotlin_caller && let Some(InferTy::Resolved(actual)) = &receiver_ty {
         let (names, applicable) =
-            vlie_infer_kt_conventions::extension::call_names_with_applicability::<crate::drive::WorklistWalk>(ctx, call, *actual, pass.fallback());
+            vlie_infer_kt_conventions::extension::call_names_with_applicability::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, *actual, pass.fallback());
         takes_call = applicable;
         reached = names;
         vlie_infer_kt_call::bare_call::declarations(&reached)
     } else if kotlin_caller && receiver.is_none() {
-        let callees = vlie_infer_kt_conventions::bare_call::callees::<crate::drive::WorklistWalk>(ctx, call);
-        if let Some(result) = vlie_infer_flow::invoke::bare_java_property_call::<crate::drive::WorklistWalk>(ctx, call, &callees) {
+        let callees =
+            vlie_infer_kt_conventions::bare_call::callees::<crate::drive::WorklistWalk>(ctx, call);
+        if let Some(result) = vlie_infer_flow::invoke::bare_java_property_call::<
+            crate::drive::WorklistWalk,
+        >(ctx, call, &callees)
+        {
             return Some(result);
         }
         if (!callees.applicable || callees.names.is_empty())
-            && let Some(result) = vlie_infer_flow::invoke::deferred_member_property_call::<crate::drive::WorklistWalk>(ctx, call)
+            && let Some(result) = vlie_infer_flow::invoke::deferred_member_property_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, call)
         {
             return Some(result);
         }
@@ -938,16 +1008,17 @@ fn infer_call_at<'db>(
     };
     if kotlin_caller
         && package_functions.is_empty()
-        && let Some(result) = vlie_infer_flow::invoke::extension_property_call::<crate::drive::WorklistWalk>(
-            ctx,
-            call,
-            match receiver_ty {
-                Some(InferTy::Resolved(ty)) => Some(ty),
-                _ => None,
-            },
-            if takes_call { &candidates } else { &[] },
-            true,
-        )
+        && let Some(result) =
+            vlie_infer_flow::invoke::extension_property_call::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                match receiver_ty {
+                    Some(InferTy::Resolved(ty)) => Some(ty),
+                    _ => None,
+                },
+                if takes_call { &candidates } else { &[] },
+                true,
+            )
     {
         return Some(result);
     }
@@ -994,13 +1065,9 @@ fn infer_call_at<'db>(
         if let [name] = candidates.as_slice()
             && is_lexical_function_value(ctx, name)
             && let Some(value) = value_callee_type(ctx, expr_id, name)
-            && let Some(result) = vlie_infer_kt_conventions::invoke::extension_value_call::<crate::drive::WorklistWalk>(
-                ctx,
-                call,
-                Some(&value),
-                actual,
-                pass.fallback(),
-            )
+            && let Some(result) = vlie_infer_kt_conventions::invoke::extension_value_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, Some(&value), actual, pass.fallback())
         {
             record_value_callee(ctx, expr_id, name);
             return Some(result);
@@ -1021,7 +1088,12 @@ fn infer_call_at<'db>(
     // receivers' members where no nearer declaration has the name.
     if receiver.is_none() && kotlin_caller && candidates.is_empty() {
         let around = vlie_infer_java_call::receivers::receivers_around_class(ctx);
-        if let Some(result) = vlie_infer_flow::bare_call::on_receivers::<crate::drive::WorklistWalk>(ctx, call, around, pass.fallback()) {
+        if let Some(result) = vlie_infer_flow::bare_call::on_receivers::<crate::drive::WorklistWalk>(
+            ctx,
+            call,
+            around,
+            pass.fallback(),
+        ) {
             return Some(result);
         }
     }
@@ -1030,7 +1102,9 @@ fn infer_call_at<'db>(
     if pass == Pass::Declared && candidates.is_empty() {
         return match receiver_ty {
             Some(InferTy::Resolved(actual)) => {
-                vlie_infer_flow::invoke::implicit_member_value_call::<crate::drive::WorklistWalk>(ctx, call, actual)
+                vlie_infer_flow::invoke::implicit_member_value_call::<crate::drive::WorklistWalk>(
+                    ctx, call, actual,
+                )
             }
             _ => None,
         };
@@ -1041,11 +1115,12 @@ fn infer_call_at<'db>(
     if receiver.is_none()
         && kotlin_caller
         && candidates.is_empty()
-        && let Some(result) = vlie_infer_flow::bare_call::on_literal_receiver::<crate::drive::WorklistWalk>(
-            ctx,
-            call,
-            vlie_infer_resolve::kotlin_call::ArityFallback::Allowed,
-        )
+        && let Some(result) =
+            vlie_infer_flow::bare_call::on_literal_receiver::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                vlie_infer_resolve::kotlin_call::ArityFallback::Allowed,
+            )
     {
         return Some(result);
     }
@@ -1053,62 +1128,75 @@ fn infer_call_at<'db>(
     // visibility hides, such as another file's private top-level function,
     // is still the call's declaration. K04002 reports the access, and the
     // call resolves to it, as kotlinc's does.
-    let candidates = if candidates.is_empty() && receiver.is_none() && !vlie_infer_ctx::utils::is_java(ctx) {
-        let hidden = vlie_resolve::resolve_name_in_body_any(
-            ctx.db,
-            ctx.fim(),
-            ctx.func,
-            &ctx.bwsm,
-            scope,
-            method_name,
-            vlie_resolve::Namespace::Value,
-            &ctx.resolution_facts(),
-        );
-        // A member extension that no implicit receiver fits is a miss of its
-        // receiver, not of its name.
-        let hidden = if hidden.is_empty() {
-            vlie_infer_kt_call::bare_call::declarations(&vlie_infer_kt_plugins::receivers::member_extensions(
-                ctx,
-                expr_id,
+    let candidates =
+        if candidates.is_empty() && receiver.is_none() && !vlie_infer_ctx::utils::is_java(ctx) {
+            let hidden = vlie_resolve::resolve_name_in_body_any(
+                ctx.db,
+                ctx.fim(),
+                ctx.func,
+                &ctx.bwsm,
+                scope,
                 method_name,
-                &|_| true,
-            ))
-        } else {
-            hidden
-        };
-        match hidden.first() {
-            Some(name) if let Some(kind) = unfit_extension(ctx, expr_id, name) => {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_diagnostics::Diagnostic::with_args(
-                        kind,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [smol_str::SmolStr::new(method_name)],
-                    ));
-                return Some(ctx.error_ty());
-            }
-            Some(ResolvedName::TopLevelFn { file, item_index }) => {
-                vlie_infer_java_func::resolve::check_top_level_visible(ctx, *file, *item_index, expr_id);
+                vlie_resolve::Namespace::Value,
+                &ctx.resolution_facts(),
+            );
+            // A member extension that no implicit receiver fits is a miss of its
+            // receiver, not of its name.
+            let hidden = if hidden.is_empty() {
+                vlie_infer_kt_call::bare_call::declarations(
+                    &vlie_infer_kt_plugins::receivers::member_extensions(
+                        ctx,
+                        expr_id,
+                        method_name,
+                        &|_| true,
+                    ),
+                )
+            } else {
                 hidden
-            }
-            Some(
-                ResolvedName::Member {
-                    owner,
-                    member_index,
+            };
+            match hidden.first() {
+                Some(name) if let Some(kind) = unfit_extension(ctx, expr_id, name) => {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_diagnostics::Diagnostic::with_args(
+                            kind,
+                            ctx.expr_diagnostic_range(expr_id),
+                            [smol_str::SmolStr::new(method_name)],
+                        ));
+                    return Some(ctx.error_ty());
                 }
-                | ResolvedName::Extension {
-                    receiver: owner,
-                    member_index,
-                },
-            ) => {
-                vlie_infer_java_call::resolve::check_member_visible(ctx, *owner, *member_index, expr_id);
-                hidden
+                Some(ResolvedName::TopLevelFn { file, item_index }) => {
+                    vlie_infer_java_func::resolve::check_top_level_visible(
+                        ctx,
+                        *file,
+                        *item_index,
+                        expr_id,
+                    );
+                    hidden
+                }
+                Some(
+                    ResolvedName::Member {
+                        owner,
+                        member_index,
+                    }
+                    | ResolvedName::Extension {
+                        receiver: owner,
+                        member_index,
+                    },
+                ) => {
+                    vlie_infer_java_call::resolve::check_member_visible(
+                        ctx,
+                        *owner,
+                        *member_index,
+                        expr_id,
+                    );
+                    hidden
+                }
+                _ => candidates,
             }
-            _ => candidates,
-        }
-    } else {
-        candidates
-    };
+        } else {
+            candidates
+        };
 
     // A receiver whose own type is unknown cannot establish that the method is
     // missing either, so that case resolves to `Error` *silently* — reporting
@@ -1122,7 +1210,9 @@ fn infer_call_at<'db>(
         && match recv_t.capture_upper_bound(ctx.db).kind(ctx.db) {
             TypeKind::Error => true,
             TypeKind::TypeParam { owner, index } => {
-                vlie_ty_hierarchy::declared_bounds::bound_is_cyclic(ctx.db, ctx.view, *owner, *index)
+                vlie_ty_hierarchy::declared_bounds::bound_is_cyclic(
+                    ctx.db, ctx.view, *owner, *index,
+                )
             }
             _ => false,
         }
@@ -1139,13 +1229,19 @@ fn infer_call_at<'db>(
     // accepts the arguments.
     let extension_in_scope = (!unsafe_nullable_receiver || takes_call)
         && candidates.iter().any(|c| match c {
-            ResolvedName::Local(binding) => local_extension::<crate::drive::WorklistWalk>(ctx, *binding, call, None).is_some(),
-            ResolvedName::Captured { .. } => {
-                vlie_infer_kt_call::bare_call::candidate(ctx, expr_id, &Reached::declared(c.clone()))
-                    .is_some_and(|candidate| {
-                        vlie_infer_kt_conventions::bare_call::takes_arguments::<crate::drive::WorklistWalk>(ctx, call, candidate)
-                    })
+            ResolvedName::Local(binding) => {
+                local_extension::<crate::drive::WorklistWalk>(ctx, *binding, call, None).is_some()
             }
+            ResolvedName::Captured { .. } => vlie_infer_kt_call::bare_call::candidate(
+                ctx,
+                expr_id,
+                &Reached::declared(c.clone()),
+            )
+            .is_some_and(|candidate| {
+                vlie_infer_kt_conventions::bare_call::takes_arguments::<crate::drive::WorklistWalk>(
+                    ctx, call, candidate,
+                )
+            }),
             ResolvedName::Extension { .. } | ResolvedName::TopLevelFn { .. } => true,
             ResolvedName::Member { owner, .. } => {
                 ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db) || is_extension_function(ctx, c)
@@ -1155,7 +1251,9 @@ fn infer_call_at<'db>(
     if kotlin_caller
         && candidates.is_empty()
         && let Some(InferTy::Resolved(actual)) = receiver_ty
-        && let Some(result) = vlie_infer_flow::invoke::implicit_member_value_call::<crate::drive::WorklistWalk>(ctx, call, actual)
+        && let Some(result) = vlie_infer_flow::invoke::implicit_member_value_call::<
+            crate::drive::WorklistWalk,
+        >(ctx, call, actual)
     {
         return Some(result);
     }
@@ -1169,7 +1267,8 @@ fn infer_call_at<'db>(
         && kotlin_caller
         && let Some(recv) = receiver
         && let Some(InferTy::Resolved(actual)) = &receiver_ty
-        && let Some(test) = vlie_infer_kt_conventions::unstable_smartcast::take_receiver_test(ctx, recv, *actual)
+        && let Some(test) =
+            vlie_infer_kt_conventions::unstable_smartcast::take_receiver_test(ctx, recv, *actual)
     {
         let classes = vlie_infer_java_func::receivers::member_classes(ctx, test.narrowed);
         let member = kotlin_call_on_classes::<crate::drive::WorklistWalk, _>(
@@ -1178,9 +1277,16 @@ fn infer_call_at<'db>(
             classes,
             vlie_infer_resolve::kotlin_call::ArityFallback::Refused,
         )
-        .map(|(site, result)| finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, site, result));
+        .map(|(site, result)| {
+            finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, site, result)
+        });
         if let Some(result) = member.or_else(|| {
-            vlie_infer_flow::invoke::member_property_call::<crate::drive::WorklistWalk>(ctx, call, test.narrowed, CalledOn::Written)
+            vlie_infer_flow::invoke::member_property_call::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                test.narrowed,
+                CalledOn::Written,
+            )
         }) {
             ctx.in_progress.require_type_test(test);
             return Some(result);
@@ -1216,14 +1322,9 @@ fn infer_call_at<'db>(
     if let Some((invoke_selection, ret)) = &builtin_invoke_fallback
         && (candidates.is_empty() || (!takes_call && invoke_selection.has_mapped_candidate()))
     {
-        vlie_infer_kt_conventions::kotlin_call_diagnostics::diagnose_kt_call_application::<crate::drive::WorklistWalk>(
-            ctx,
-            expr_id,
-            method_name,
-            invoke_selection,
-            args,
-            arg_tys,
-        );
+        vlie_infer_kt_conventions::kotlin_call_diagnostics::diagnose_kt_call_application::<
+            crate::drive::WorklistWalk,
+        >(ctx, expr_id, method_name, invoke_selection, args, arg_tys);
         return Some(InferTy::Resolved(*ret));
     }
 
@@ -1245,18 +1346,21 @@ fn infer_call_at<'db>(
             report_nullable_receiver(ctx, recv);
         }
         maybe_emit_platform_coercion(ctx, expr_id, recv);
-        return Some(finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, site, result));
+        return Some(finish_receiver_call::<crate::drive::WorklistWalk>(
+            ctx, call, site, result,
+        ));
     }
 
     if nullable_recovery
         && !extension_in_scope
         && let Some(InferTy::Resolved(recv_type)) = receiver_ty
-        && let Some(result) = vlie_infer_flow::invoke::member_property_call::<crate::drive::WorklistWalk>(
-            ctx,
-            call,
-            vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, recv_type),
-            CalledOn::Written,
-        )
+        && let Some(result) =
+            vlie_infer_flow::invoke::member_property_call::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, recv_type),
+                CalledOn::Written,
+            )
     {
         if !reported_nullable {
             report_nullable_receiver(ctx, &InferTy::Resolved(recv_type));
@@ -1269,13 +1373,23 @@ fn infer_call_at<'db>(
         let receivers = match &receiver_ty {
             Some(InferTy::Resolved(ty)) => vec![*ty],
             Some(_) => Vec::new(),
-            None if candidates.is_empty() => vlie_infer_resolve::receivers::implicit_receivers(ctx, expr_id),
+            None if candidates.is_empty() => {
+                vlie_infer_resolve::receivers::implicit_receivers(ctx, expr_id)
+            }
             None => Vec::new(),
         };
         for own in receivers {
-            if let Some(java) = vlie_infer_kt_call::mapped_members::java_receiver(ctx, own, method_name)
-                && !vlie_infer_kt_call::mapped_members::takes_shape(ctx, own, &candidates, expr_id, args)
-                && let Some(result) = lookup_receiver_method::<crate::drive::WorklistWalk>(ctx, call, java)
+            if let Some(java) =
+                vlie_infer_kt_call::mapped_members::java_receiver(ctx, own, method_name)
+                && !vlie_infer_kt_call::mapped_members::takes_shape(
+                    ctx,
+                    own,
+                    &candidates,
+                    expr_id,
+                    args,
+                )
+                && let Some(result) =
+                    lookup_receiver_method::<crate::drive::WorklistWalk>(ctx, call, java)
             {
                 if nullable_recovery
                     && !reported_nullable
@@ -1283,7 +1397,9 @@ fn infer_call_at<'db>(
                 {
                     report_nullable_receiver(ctx, rt);
                 }
-                return Some(finish_receiver_call::<crate::drive::WorklistWalk>(ctx, call, java, result));
+                return Some(finish_receiver_call::<crate::drive::WorklistWalk>(
+                    ctx, call, java, result,
+                ));
             }
         }
     }
@@ -1297,7 +1413,12 @@ fn infer_call_at<'db>(
             let hidden = hidden_extensions_in_scope(ctx, expr_id, method_name, *actual);
             match hidden.first() {
                 Some(ResolvedName::TopLevelFn { file, item_index }) => {
-                    vlie_infer_java_func::resolve::check_top_level_visible(ctx, *file, *item_index, expr_id);
+                    vlie_infer_java_func::resolve::check_top_level_visible(
+                        ctx,
+                        *file,
+                        *item_index,
+                        expr_id,
+                    );
                     hidden
                 }
                 Some(
@@ -1310,7 +1431,12 @@ fn infer_call_at<'db>(
                         member_index,
                     },
                 ) => {
-                    vlie_infer_java_call::resolve::check_member_visible(ctx, *owner, *member_index, expr_id);
+                    vlie_infer_java_call::resolve::check_member_visible(
+                        ctx,
+                        *owner,
+                        *member_index,
+                        expr_id,
+                    );
                     hidden
                 }
                 _ => candidates,
@@ -1339,7 +1465,12 @@ fn infer_call_at<'db>(
                 return type_class_call::<crate::drive::WorklistWalk>(ctx, call, nested);
             }
             let owner_ty = if recv_t.has_error(ctx.db) || recv_t.has_infer_var(ctx.db) {
-                vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, *base, Nullability::NotNull)
+                vlie_ty_hierarchy::supertypes::erased_class_type(
+                    ctx.db,
+                    ctx.view,
+                    *base,
+                    Nullability::NotNull,
+                )
             } else {
                 *recv_t
             };
@@ -1372,13 +1503,14 @@ fn infer_call_at<'db>(
         }
         if receiver.is_none()
             && let Some(it) = implicit_it
-            && let Some(result) = vlie_infer_kt_conventions::invoke::implicit_it_call::<crate::drive::WorklistWalk>(
-                ctx,
-                call,
-                it,
-                None,
-                vlie_infer_resolve::kotlin_call::ArityFallback::Allowed,
-            )
+            && let Some(result) =
+                vlie_infer_kt_conventions::invoke::implicit_it_call::<crate::drive::WorklistWalk>(
+                    ctx,
+                    call,
+                    it,
+                    None,
+                    vlie_infer_resolve::kotlin_call::ArityFallback::Allowed,
+                )
         {
             return Some(result);
         }
@@ -1387,7 +1519,9 @@ fn infer_call_at<'db>(
             && let Some(name) = value_name_in_scope(ctx, expr_id, method_name)
             && is_lexical_function_value(ctx, &name)
             && let Some(value) = value_callee_type(ctx, expr_id, &name)
-            && let Some(result) = vlie_infer_kt_conventions::invoke::extension_value_call::<crate::drive::WorklistWalk>(
+            && let Some(result) = vlie_infer_kt_conventions::invoke::extension_value_call::<
+                crate::drive::WorklistWalk,
+            >(
                 ctx,
                 call,
                 Some(&value),
@@ -1471,43 +1605,34 @@ fn infer_call_at<'db>(
             && !kotlin
             && let Some(class) =
                 vlie_infer_flow::processor_facts::delegating_enclosing_class(ctx, method_name)
-            && let Some(result) = vlie_infer_flow::processor_facts::delegated_call::<crate::drive::WorklistWalk>(
-                ctx,
-                expr_id,
-                class,
-                method_name,
-                args,
-                type_args,
-            )
+            && let Some(result) = vlie_infer_flow::processor_facts::delegated_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, expr_id, class, method_name, args, type_args)
         {
             return Some(result);
         }
         if java_explicit_receiver
             && let Some(InferTy::Resolved(recv_t)) = &receiver_ty
             && let TypeKind::Applied { base, .. } = recv_t.kind(ctx.db)
-            && let Some(result) = vlie_infer_flow::processor_facts::delegated_call::<crate::drive::WorklistWalk>(
-                ctx,
-                expr_id,
-                *base,
-                method_name,
-                args,
-                type_args,
-            )
+            && let Some(result) = vlie_infer_flow::processor_facts::delegated_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, expr_id, *base, method_name, args, type_args)
         {
             return Some(result);
         }
         if java_explicit_receiver
             && let Some(recv) = receiver
             && !ctx.in_progress.is_type_name(recv)
-            && let Some(result) = vlie_infer_flow::processor_facts::extension_call::<crate::drive::WorklistWalk>(
-                ctx,
-                expr_id,
-                recv,
-                method_name,
-                args,
-                type_args,
-                vlie_infer_flow::processor_facts::ExtensionPass::AfterBase,
-            )
+            && let Some(result) =
+                vlie_infer_flow::processor_facts::extension_call::<crate::drive::WorklistWalk>(
+                    ctx,
+                    expr_id,
+                    recv,
+                    method_name,
+                    args,
+                    type_args,
+                    vlie_infer_flow::processor_facts::ExtensionPass::AfterBase,
+                )
         {
             return Some(result);
         }
@@ -1538,14 +1663,18 @@ fn infer_call_at<'db>(
                 property.member_index,
                 expr_id,
             );
-            let cast = vlie_infer_kt_dispatch::resolve::member_callee_cast::<crate::drive::WorklistWalk>(
-                ctx,
-                expr_id,
-                CalledOn::Written,
-                (property.owner, property.member_index),
-                property.ty,
-            );
-            if let Some(result) = vlie_infer_flow::invoke::invoke_member_callee::<crate::drive::WorklistWalk>(ctx, call, cast) {
+            let cast =
+                vlie_infer_kt_dispatch::resolve::member_callee_cast::<crate::drive::WorklistWalk>(
+                    ctx,
+                    expr_id,
+                    CalledOn::Written,
+                    (property.owner, property.member_index),
+                    property.ty,
+                );
+            if let Some(result) = vlie_infer_flow::invoke::invoke_member_callee::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, cast)
+            {
                 return Some(result);
             }
             let callee_ty = InferTy::Resolved(property.ty);
@@ -1633,13 +1762,17 @@ fn infer_call_at<'db>(
                         kotlin_constructor_outer(ctx, expr_id, class),
                     ),
                     _ if receiver_type.is_some() && !is_implicit_self => {
-                        vlie_infer_kt_call::extension::candidate(ctx, expr_id, &Reached::among(&reached, name))
-                            .map(|mut c| {
-                                c.called_on = receiver_type;
-                                c
-                            })
-                            .into_iter()
-                            .collect()
+                        vlie_infer_kt_call::extension::candidate(
+                            ctx,
+                            expr_id,
+                            &Reached::among(&reached, name),
+                        )
+                        .map(|mut c| {
+                            c.called_on = receiver_type;
+                            c
+                        })
+                        .into_iter()
+                        .collect()
                     }
                     _ => vlie_infer_kt_dispatch::bare_call::candidates_for_bare(
                         ctx,
@@ -1657,20 +1790,24 @@ fn infer_call_at<'db>(
             )
         }
     };
-    let witnesses =
-        vlie_infer_java_call::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
+    let witnesses = vlie_infer_java_call::overload::explicit_type_arg_types(
+        ctx,
+        type_args,
+        ctx.expr_position(expr_id),
+    );
     let selection = (!kotlin_caller).then(|| {
-        vlie_infer_ctx::state::CallSelection::of_candidates(ctx, lists(ctx), arg_tys, args, &witnesses)
-    });
-    let kotlin_selection = (kotlin_caller && sole.is_none()).then(|| {
-        vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection::of_candidates::<crate::drive::WorklistWalk>(
+        vlie_infer_ctx::state::CallSelection::of_candidates(
             ctx,
             lists(ctx),
-            expr_id,
             arg_tys,
             args,
             &witnesses,
         )
+    });
+    let kotlin_selection = (kotlin_caller && sole.is_none()).then(|| {
+        vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection::of_candidates::<
+            crate::drive::WorklistWalk,
+        >(ctx, lists(ctx), expr_id, arg_tys, args, &witnesses)
     });
     // When no function or ordinary constructor applies, a SAM constructor
     // or the classifier's object or companion invoke can still answer.
@@ -1680,13 +1817,17 @@ fn infer_call_at<'db>(
     {
         if let Some(class) = candidates.iter().find_map(|name| match *name {
             ResolvedName::Type(class)
-                if classifier_fallback_applicable::<crate::drive::WorklistWalk>(ctx, call, class) =>
+                if classifier_fallback_applicable::<crate::drive::WorklistWalk>(
+                    ctx, call, class,
+                ) =>
             {
                 Some(class)
             }
             _ => None,
         }) {
-            return Some(infer_constructor_call::<crate::drive::WorklistWalk>(ctx, call, class, None));
+            return Some(infer_constructor_call::<crate::drive::WorklistWalk>(
+                ctx, call, class, None,
+            ));
         }
         if pass == Pass::Declared {
             return None;
@@ -1742,7 +1883,12 @@ fn infer_call_at<'db>(
                 receiver_type,
             );
             let constructor = selection.applicable_candidate();
-            return Some(infer_constructor_call::<crate::drive::WorklistWalk>(ctx, call, class, constructor));
+            return Some(infer_constructor_call::<crate::drive::WorklistWalk>(
+                ctx,
+                call,
+                class,
+                constructor,
+            ));
         }
     }
 
@@ -1873,10 +2019,14 @@ fn infer_call_at<'db>(
     if receiver.is_none() {
         match best {
             ResolvedName::Local(b) => {
-                vlie_infer_kt_dispatch::flow::check_unsafe_implicit_invoke(ctx, expr_id, ctx.func, b);
+                vlie_infer_kt_dispatch::flow::check_unsafe_implicit_invoke(
+                    ctx, expr_id, ctx.func, b,
+                );
             }
             ResolvedName::Captured { owner, binding } => {
-                vlie_infer_kt_dispatch::flow::check_unsafe_implicit_invoke(ctx, expr_id, owner, binding);
+                vlie_infer_kt_dispatch::flow::check_unsafe_implicit_invoke(
+                    ctx, expr_id, owner, binding,
+                );
             }
             _ => {}
         }
@@ -1904,14 +2054,13 @@ fn infer_call_at<'db>(
             && let Some(on) = CalledOn::found_in_scope(ctx, &best)
             && let Some(InferTy::Resolved(declared)) = callee_ty
         {
-            let cast = vlie_infer_kt_dispatch::resolve::member_callee_cast::<crate::drive::WorklistWalk>(
-                ctx,
-                expr_id,
-                on,
-                (owner, member_index),
-                declared,
-            );
-            if let Some(result) = vlie_infer_flow::invoke::invoke_member_callee::<crate::drive::WorklistWalk>(ctx, call, cast) {
+            let cast = vlie_infer_kt_dispatch::resolve::member_callee_cast::<
+                crate::drive::WorklistWalk,
+            >(ctx, expr_id, on, (owner, member_index), declared);
+            if let Some(result) = vlie_infer_flow::invoke::invoke_member_callee::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, cast)
+            {
                 return Some(result);
             }
             let declared_ty = InferTy::Resolved(declared);
@@ -1931,28 +2080,32 @@ fn infer_call_at<'db>(
                 .filter(|function| function.name == best)
                 .or_else(|| {
                     lists(ctx).into_iter().find(|function| {
-                        vlie_infer_kt_conventions::bare_call::takes_arguments::<crate::drive::WorklistWalk>(
-                            ctx,
-                            call,
-                            function.clone(),
-                        )
+                        vlie_infer_kt_conventions::bare_call::takes_arguments::<
+                            crate::drive::WorklistWalk,
+                        >(ctx, call, function.clone())
                     })
                 });
             return Some(match function {
-                Some(function) => type_value_call::<crate::drive::WorklistWalk>(ctx, call, &function),
+                Some(function) => {
+                    type_value_call::<crate::drive::WorklistWalk>(ctx, call, &function)
+                }
                 None => {
                     if !is_local_function_declaration(ctx, &best) {
-                        vlie_infer_kt_conventions::invoke::diagnose_function_value_arity::<crate::drive::WorklistWalk>(ctx, call, *callee);
+                        vlie_infer_kt_conventions::invoke::diagnose_function_value_arity::<
+                            crate::drive::WorklistWalk,
+                        >(ctx, call, *callee);
                     }
-                    vlie_infer_kt_conventions::invoke::settle_function_value_args::<crate::drive::WorklistWalk>(
-                        ctx, expr_id, args, *receiver, params,
-                    );
+                    vlie_infer_kt_conventions::invoke::settle_function_value_args::<
+                        crate::drive::WorklistWalk,
+                    >(ctx, expr_id, args, *receiver, params);
                     InferTy::Resolved(*ret)
                 }
             });
         }
         if let Some(InferTy::Resolved(callee)) = callee_ty
-            && let Some(result) = vlie_infer_kt_conventions::invoke::value_call::<crate::drive::WorklistWalk>(ctx, call, callee)
+            && let Some(result) = vlie_infer_kt_conventions::invoke::value_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, call, callee)
         {
             return Some(result);
         }
@@ -1967,7 +2120,8 @@ fn infer_call_at<'db>(
 
     // An unchecked invocation infers its type arguments from its arguments
     // alone, the target taking only the erased result (JLS 18.5.2.1).
-    let unchecked = vlie_infer_ctx::utils::is_java(ctx) && is_unchecked_invocation(ctx, expr_id, &best);
+    let unchecked =
+        vlie_infer_ctx::utils::is_java(ctx) && is_unchecked_invocation(ctx, expr_id, &best);
     if unchecked {
         ctx.push_expected(Expected::Nothing);
     }
@@ -2008,7 +2162,6 @@ fn infer_call_at<'db>(
     })
 }
 
-
 /// Re-type `arg_id` against `target` in place, recording re-typed leaf arm
 /// types for reference conditionals (`Expr::If`).
 pub fn retype_poly_argument_in_place<'db>(
@@ -2046,10 +2199,17 @@ pub fn retype_poly_argument_in_place<'db>(
         && vlie_ty_hierarchy::supertypes::is_diamond_anonymous(ctx.db, *anonymous_type_id)
     {
         let (anonymous_type_id, args) = (*anonymous_type_id, args.clone());
-        let created = vlie_ty_hierarchy::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
-            .or_else(|| vlie_ty_hierarchy::supertypes::anonymous_class_interface(ctx.db, anonymous_type_id))?;
+        let created =
+            vlie_ty_hierarchy::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
+                .or_else(|| {
+                    vlie_ty_hierarchy::supertypes::anonymous_class_interface(
+                        ctx.db,
+                        anonymous_type_id,
+                    )
+                })?;
         ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
-        let inferred = infer_anonymous_diamond::<crate::drive::WorklistWalk>(ctx, arg_id, created, &args);
+        let inferred =
+            infer_anonymous_diamond::<crate::drive::WorklistWalk>(ctx, arg_id, created, &args);
         ctx.pop_expected();
         if let Some(AnonymousDiamond::Supertype(supertype)) = inferred {
             if let vlie_salsa::DeclOrigin::Anonymous { anon_index, .. } =
@@ -2077,11 +2237,13 @@ pub fn retype_poly_argument_in_place<'db>(
             _ => None,
         });
         ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
-        let ty =
-            vlie_infer_flow::resolve::resolve_new_expr_type::<crate::drive::WorklistWalk>(ctx, arg_id, &type_ref, &args, outer_ty, true);
+        let ty = vlie_infer_flow::resolve::resolve_new_expr_type::<crate::drive::WorklistWalk>(
+            ctx, arg_id, &type_ref, &args, outer_ty, true,
+        );
         ctx.pop_expected();
         if let TypeKind::Applied { base, .. } = ty.kind(ctx.db)
-            && let Some(erased) = erased_unchecked_diamond::<crate::drive::WorklistWalk>(ctx, arg_id, *base, &args)
+            && let Some(erased) =
+                erased_unchecked_diamond::<crate::drive::WorklistWalk>(ctx, arg_id, *base, &args)
         {
             return Some(erased);
         }
@@ -2113,8 +2275,10 @@ pub fn retype_poly_argument_in_place<'db>(
     let operator = vlie_infer_resolve::operator_call::lowered_convention(ctx, arg_id);
     let ty = match (operator, receiver) {
         (Some(convention), Some(receiver)) => {
-            vlie_infer_flow::operator_call::infer_operator_call::<crate::drive::WorklistWalk>(ctx, arg_id, receiver, convention, &args)
-                .unwrap_or_else(|| ctx.error_ty())
+            vlie_infer_flow::operator_call::infer_operator_call::<crate::drive::WorklistWalk>(
+                ctx, arg_id, receiver, convention, &args,
+            )
+            .unwrap_or_else(|| ctx.error_ty())
         }
         _ => infer_call_combine(ctx, arg_id, receiver, &method_name, &args, &type_args),
     };
@@ -2130,4 +2294,3 @@ pub fn retype_poly_argument_in_place<'db>(
         _ => None,
     }
 }
-

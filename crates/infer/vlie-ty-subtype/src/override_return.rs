@@ -129,8 +129,6 @@ fn type_params_of<'db>(
         .collect()
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ClassViewKey;
@@ -310,9 +308,11 @@ pub fn raw_unchecked_conversion<'db>(
                     }
                     match bound.kind(db) {
                         TypeKind::TypeParam { owner, index } => {
-                            if let Some(bounds) = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
-                                db, view, *owner, *index,
-                            ) {
+                            if let Some(bounds) =
+                                vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                                    db, view, *owner, *index,
+                                )
+                            {
                                 bound_work.extend(bounds);
                             }
                         }
@@ -431,4 +431,3 @@ pub fn reaches_through_raw_type<'db>(
         && vlie_ty_hierarchy::supertypes::supertype_view(db, view, *base, args, target)
             == Some(vlie_ty_hierarchy::supertypes::SupertypeView::Raw)
 }
-

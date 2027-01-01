@@ -6,10 +6,14 @@ use std::panic::{AssertUnwindSafe, resume_unwind};
 
 use super::*;
 
-const REPEAT: &str = include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/repeat.wat");
-const LOOP: &str = include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/loop.wat");
-const GROW: &str = include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/grow.wat");
-const CANCEL: &str = include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/cancel.wat");
+const REPEAT: &str =
+    include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/repeat.wat");
+const LOOP: &str =
+    include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/loop.wat");
+const GROW: &str =
+    include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/grow.wat");
+const CANCEL: &str =
+    include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/cancel.wat");
 const TRAP: &str = "(component (core module $m (func $start unreachable) (start $start))
                     (core instance (instantiate $m)))";
 
@@ -339,7 +343,9 @@ fn host_import_lifting_is_bounded() {
     load(
         &mut host,
         "large-import",
-        include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/large-import.wat"),
+        include_str!(
+            "../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/large-import.wat"
+        ),
     )
     .unwrap();
     let run = || host.run("large-import", "members", &|| false, |_, _| Ok(()));
@@ -450,7 +456,9 @@ fn table_count_is_bounded() {
 #[test]
 fn total_host_import_input_is_bounded() {
     let mut host = WasmHost::default();
-    let fixture = include_str!("../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/large-import.wat");
+    let fixture = include_str!(
+        "../../../../tests/crates/vlie-ext-wasm-tests/tests/fixtures/large-import.wat"
+    );
     // Each crossing is below its individual lift limit. The bounded sequence
     // exceeds the aggregate allowance without a long-running guest loop.
     let calls = "i32.const 0 i32.const 524288 i32.const 1100000 call $resolve ".repeat(17);

@@ -10,7 +10,6 @@ use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The property whose value or accessor the body under inference is.
 
 /// Where the type of a property of a class declared in a body comes from.
@@ -20,7 +19,6 @@ pub enum BodyClassType<'db> {
     /// The body that types a property declaring none.
     Inferred(FunctionLoc<'db>),
 }
-
 
 /// Whether the body under inference is a property's accessor, and which one.
 pub fn accessor_setter(ctx: &InferenceContext<'_>) -> Option<bool> {
@@ -34,7 +32,6 @@ pub fn accessor_setter(ctx: &InferenceContext<'_>) -> Option<bool> {
     }
 }
 
-
 /// [`vlie_ty_base::provider::omitted_member_type`] read by this body, which records the
 /// property body whose type it uses.
 pub fn omitted_member_type<'db>(
@@ -43,11 +40,16 @@ pub fn omitted_member_type<'db>(
     member_index: u32,
     written: &TypeRef,
 ) -> Option<Type<'db>> {
-    let (body, ty) = vlie_ty_base::provider::omitted_member_type(ctx.db, ctx.view, owner, member_index, written)?;
+    let (body, ty) = vlie_ty_base::provider::omitted_member_type(
+        ctx.db,
+        ctx.view,
+        owner,
+        member_index,
+        written,
+    )?;
     ctx.record_implicit_return(body);
     Some(ty)
 }
-
 
 /// The property whose value or accessor the body under inference is.
 pub fn property_under_inference(ctx: &InferenceContext<'_>) -> Option<PropertyItem> {
@@ -62,7 +64,6 @@ pub fn property_under_inference(ctx: &InferenceContext<'_>) -> Option<PropertyIt
         .property_item(ctx.db, ctx.declarations(file))
         .cloned()
 }
-
 
 /// The body that types the property `property`, member `index` of the class
 /// or position `loc` of `file`, which declares no type: its initializer or
@@ -87,4 +88,3 @@ pub fn typing_body<'db>(
         .any(|accessor| !accessor.setter && accessor.has_body)
         .then(|| FunctionLoc::accessor(db, file, loc.clone(), index, false))
 }
-

@@ -142,7 +142,8 @@ pub fn body_class_members(
                 && n.children_with_tokens().any(|el| {
                     matches!(
                         el.kind(),
-                        vlie_syntax_kind::SyntaxKind::KT_VAL_KW | vlie_syntax_kind::SyntaxKind::KT_VAR_KW
+                        vlie_syntax_kind::SyntaxKind::KT_VAL_KW
+                            | vlie_syntax_kind::SyntaxKind::KT_VAR_KW
                     )
                 })
         });

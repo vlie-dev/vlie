@@ -8,7 +8,6 @@ use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The receiver of a call through an expression or a type, as the class
 /// whose member is looked up sees it.
 use vlie_infer_ctx::state::Receiver;
@@ -47,4 +46,3 @@ pub fn receiver_result<'db>(
     let projected = crate::resolve::project_wildcard_args(ctx, owner, declared, &args);
     vlie_infer_ctx::utils::substitute_type_params(ctx, owner, projected, &solved)
 }
-

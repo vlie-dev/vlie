@@ -140,7 +140,7 @@ fn jar_entry_new() {
 #[test]
 fn a_configured_state_follows_the_lint_category_of_its_javac() {
     use vlie_core::JavaVersion;
-use vlie_diagnostics::{DecidingTier, DiagnosticKind};
+    use vlie_diagnostics::{DecidingTier, DiagnosticKind};
     let db = crate::VlieDatabase::new();
     let config = DiagnosticsConfig::builder(
         BTreeSet::new(),

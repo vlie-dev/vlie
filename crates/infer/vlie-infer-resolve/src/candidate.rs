@@ -15,7 +15,6 @@ use vlie_infer_ctx::ChangedSignatures;
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_members::member_parameters::DeclaredSignature;
 
-
 /// The receiver of a call through an expression or a type, as the class
 /// whose member is looked up sees it.
 use vlie_infer_ctx::state::CandidateResult;
@@ -29,7 +28,6 @@ pub enum Scope<'db> {
     /// A local or anonymous class's member, in the class's body scope.
     Body,
 }
-
 
 /// The inferred result of a source method, with its declaring function.
 pub fn expression_body_result<'db>(
@@ -45,7 +43,6 @@ pub fn expression_body_result<'db>(
     let sf = ctx.db.lookup_file(callee.file(ctx.db))?;
     Some(CandidateResult::inferred(ctx, sf, callee))
 }
-
 
 /// The type arguments `receiver` gives the class `owner`, through its
 /// supertype chain when `owner` is an ancestor; `None` when it gives none.
@@ -69,7 +66,6 @@ pub fn owner_arguments<'db>(
     (!args.is_empty()).then_some(args)
 }
 
-
 /// `ty`, a parameter type that a signature change gives `member`, as a call
 /// reads it, `variadic` for the array of a variable-arity one.
 pub fn parameter_seen_by_caller<'db>(
@@ -85,7 +81,6 @@ pub fn parameter_seen_by_caller<'db>(
         ty
     }
 }
-
 
 /// The bare names in the `throws` clause of `signature`, among them each type
 /// variable it throws.
@@ -104,4 +99,3 @@ pub fn thrown_names(signature: &DeclaredSignature) -> impl Iterator<Item = &str>
             _ => None,
         })
 }
-

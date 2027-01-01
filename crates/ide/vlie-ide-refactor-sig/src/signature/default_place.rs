@@ -8,13 +8,13 @@
 use rowan::{TextRange, TextSize};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::{JavaFeature, Language};
-use vlie_diagnostics::Severity;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassViewKey, MemberDecl};
+use vlie_diagnostics::Severity;
 use vlie_hir::MemberId;
 use vlie_parser::SyntaxNode;
 use vlie_parser::analysis::{ParentMap, builtin_syntax_checks, run_checks};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Type, TypeKind};
 
 use super::default_expr::refused;

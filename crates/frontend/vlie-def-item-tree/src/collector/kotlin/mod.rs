@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::kotlin::{KtName, KtNameRef};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ImportSpan;
 use crate::collector::{

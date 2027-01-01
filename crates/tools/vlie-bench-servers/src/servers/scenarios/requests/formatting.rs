@@ -10,13 +10,13 @@ use serde_json::{Value, json};
 
 use crate::servers::Plan;
 use crate::servers::catalog::Spec;
-use vlie_bench_harness::judge::{self, failed};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::{Session, provider_options};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Site};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::lsp_client::Message;
+use vlie_bench_harness::outcome::Outcome;
 
 use super::text::{apply_edits, lsp_position, lsp_range, offset};
 use super::{Doc, file_text, not_offered, offered, to_last_byte};

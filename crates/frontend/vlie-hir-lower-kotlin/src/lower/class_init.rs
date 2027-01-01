@@ -4,8 +4,8 @@
 //! What creating an instance of a Kotlin class or object runs of the class's
 //! own, as the syntax it comes from.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::lower_kotlin::members::initialized_by_class;
 use super::lower_kotlin::param_default_node;

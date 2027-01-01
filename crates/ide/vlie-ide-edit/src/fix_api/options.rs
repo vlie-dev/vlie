@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{Name, PrimitiveType, TypeRef};
 use vlie_parser::ParseMode;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::rename::is_identifier;
 use crate::transaction::TransactionError;

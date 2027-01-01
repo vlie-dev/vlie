@@ -10,8 +10,8 @@ use vlie_types::{InferTy, Type};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_func::call::ReceiverCall;
 use crate::operator_selection::Selection;
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_resolve::operator_selection::Inapplicable;
 use vlie_infer_solve::operator_selection::Miss;
 
@@ -99,7 +99,12 @@ pub fn report<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             }
         }
     };
-    vlie_infer_kt_conventions::kotlin_call_diagnostics::report_kotlin_overload(ctx, kind, range, call.method_name);
+    vlie_infer_kt_conventions::kotlin_call_diagnostics::report_kotlin_overload(
+        ctx,
+        kind,
+        range,
+        call.method_name,
+    );
 }
 
 /// Whether `selection`, of `call` on a value of type `receiver`, finds no

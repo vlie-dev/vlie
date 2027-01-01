@@ -9,13 +9,13 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_call::call::SelectionLookup;
-use vlie_infer_java_func::call::ReceiverCall;
-use vlie_infer_solve::call::Pass;
-use vlie_infer_ctx::state::ImplicitIt;
 use crate::kotlin_call::type_receiver_call;
 use crate::kotlin_call_selection::KotlinSelection;
+use vlie_infer_ctx::state::ImplicitIt;
+use vlie_infer_java_call::call::SelectionLookup;
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_resolve::kotlin_call::ArityFallback;
+use vlie_infer_solve::call::Pass;
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
@@ -42,7 +42,6 @@ pub fn applicable_so_far<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         invoke_applicable::<Walk>(ctx, call, value)
     })
 }
-
 
 /// Diagnose a function value's rejected arity once applicable callable and
 /// extension candidates have been exhausted. Its receiver may be supplied by
@@ -81,7 +80,6 @@ pub fn diagnose_function_value_arity<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     )
 }
 
-
 /// Whether a lexical function value is applicable at this extension level.
 pub fn extension_value_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
@@ -98,7 +96,6 @@ pub fn extension_value_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && extension_value_selection::<Walk>(ctx, call, callee, receiver)
             .is_some_and(|selection| selection.applicable_candidate().is_some())
 }
-
 
 /// Select or recover through a lexical receiver-function value, whether
 /// introduced by a named binding or an implicit lambda parameter. An infix
@@ -164,7 +161,12 @@ pub fn extension_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     if infix {
                         vlie_infer_java_call::flow::report_unsafe_infix_call(ctx, receiver, &ty);
                     } else {
-                        vlie_infer_java_call::flow::report_unsafe_call(ctx, call.expr_id, receiver, &ty);
+                        vlie_infer_java_call::flow::report_unsafe_call(
+                            ctx,
+                            call.expr_id,
+                            receiver,
+                            &ty,
+                        );
                     }
                 } else if !vlie_infer_ctx::utils::is_java(ctx)
                     && !ctx.safe_call_inner.contains_key(&call.expr_id)
@@ -257,7 +259,6 @@ pub fn extension_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     })
 }
 
-
 /// The argument selection for a receiver-function value. Its written
 /// receiver fits the receiver slot before arguments are mapped.
 pub fn extension_value_selection<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -268,7 +269,8 @@ pub fn extension_value_selection<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) -> Option<KotlinSelection<'db>> {
     let callee = unwrap_callable_type(ctx.db, callee);
     let (params, ret) = receiver_function_params(ctx, callee, receiver)?;
-    let mut candidate = vlie_infer_resolve::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
+    let mut candidate =
+        vlie_infer_resolve::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
     if let TypeKind::Function {
         receiver: formal, ..
     } = callee.kind(ctx.db)
@@ -290,7 +292,6 @@ pub fn extension_value_selection<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         &witnesses,
     ))
 }
-
 
 /// Invoke the implicit lambda parameter at its lexical level. For a dotted
 /// call, the Kotlin specification's "Call with an explicit receiver" rule
@@ -329,7 +330,6 @@ pub fn implicit_it_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Some(result)
 }
 
-
 /// The `invoke` of the class of `value` that takes the arguments of `call` and
 /// that the body can't access.
 pub fn inaccessible_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -364,11 +364,12 @@ pub fn inaccessible_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         };
         (!accessible
             && takes_callback_shapes(ctx, call, invoke.clone())
-            && crate::bare_call::takes_arguments_with_witnesses::<Walk>(ctx, call, invoke, &witnesses))
+            && crate::bare_call::takes_arguments_with_witnesses::<Walk>(
+                ctx, call, invoke, &witnesses,
+            ))
         .then_some((owner, member_index))
     })
 }
-
 
 /// Whether an `invoke` of a value of type `value`, its own or an extension,
 /// takes the arguments of `call`.
@@ -390,7 +391,6 @@ pub fn invoke_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             })
 }
 
-
 /// Whether an extension `invoke` in scope takes a value of type `value` and
 /// the arguments of `call`.
 pub fn invoked_by_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -405,7 +405,6 @@ pub fn invoked_by_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     !crate::extension::call_names::<Walk>(ctx, &invoke, value, ArityFallback::Refused).is_empty()
 }
 
-
 /// Whether an extension `invoke` that an implicit receiver or a local scope
 /// declares takes a value of type `value` and the arguments of `call`. It is
 /// asked with the value, before a function declared further out.
@@ -419,10 +418,12 @@ pub fn invoked_by_scoped_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ..*call
     };
     let names = crate::extension::call_names::<Walk>(ctx, &invoke, value, ArityFallback::Refused);
-    let given =
-        vlie_infer_kt_plugins::receivers::member_extensions(ctx, call.expr_id, invoke.method_name, &|name| {
-            names.contains(name)
-        });
+    let given = vlie_infer_kt_plugins::receivers::member_extensions(
+        ctx,
+        call.expr_id,
+        invoke.method_name,
+        &|name| names.contains(name),
+    );
     names.iter().any(|name| {
         let scoped = given.contains(name)
             || match name.name {
@@ -438,7 +439,6 @@ pub fn invoked_by_scoped_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     })
 }
 
-
 /// Whether a value of type `value` is a function or has an `invoke` of its
 /// own that takes the arguments of `call`.
 pub fn invokes_itself<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -453,7 +453,9 @@ pub fn invokes_itself<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 crate::bare_call::takes_arguments::<Walk>(
                     ctx,
                     call,
-                    vlie_infer_resolve::call::function_invoke_candidate(ctx, unwrapped, params, ret),
+                    vlie_infer_resolve::call::function_invoke_candidate(
+                        ctx, unwrapped, params, ret,
+                    ),
                 )
             });
     }
@@ -473,10 +475,11 @@ pub fn invokes_itself<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     invokes.into_iter().any(|(invoke, accessible)| {
         accessible
             && takes_callback_shapes(ctx, call, invoke.clone())
-            && crate::bare_call::takes_arguments_with_witnesses::<Walk>(ctx, call, invoke, &witnesses)
+            && crate::bare_call::takes_arguments_with_witnesses::<Walk>(
+                ctx, call, invoke, &witnesses,
+            )
     })
 }
-
 
 /// The type of the Kotlin call `call` on a value of type `receiver`, which
 /// it is resolved to: the member that takes the arguments, or else the
@@ -493,11 +496,11 @@ pub fn operator_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             return Some(result);
         }
     }
-    let (function, result) = crate::extension::type_extension_call::<Walk>(ctx, call, receiver, false)?;
+    let (function, result) =
+        crate::extension::type_extension_call::<Walk>(ctx, call, receiver, false)?;
     vlie_infer_solve::call::record_call_resolution(ctx, call.expr_id, &function);
     Some(result)
 }
-
 
 /// The type of `call`, `it(..)`, which neither the implicit lambda parameter
 /// `it` nor a function of the name takes. A function still gives its result.
@@ -528,7 +531,6 @@ pub fn refused_implicit_it_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx.error_ty()
 }
 
-
 /// [`invoked_by_scoped_extension`] for the call `expr_id` while it is
 /// scheduled, with the argument types `known_arg_tys` that a scope-tower
 /// search offers, and for the others the types they have so far.
@@ -542,7 +544,6 @@ pub fn scoped_extension_so_far<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         invoked_by_scoped_extension::<Walk>(ctx, call, value)
     })
 }
-
 
 /// Settle pending unstable smart-cast arguments passed to a Kotlin function
 /// value (`f(x)` where `f: (T) -> R` or `R.(T) -> U`) against each parameter's
@@ -590,7 +591,6 @@ pub fn settle_function_value_args<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// The type of calling a value of type `value` with the arguments of `call`.
 /// `None` when it takes no such arguments.
 pub fn value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -623,7 +623,12 @@ pub fn value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             )
         };
         let taken = invocations.into_iter().find(|invoke| {
-            crate::bare_call::takes_arguments_with_witnesses::<Walk>(ctx, call, invoke.clone(), &witnesses)
+            crate::bare_call::takes_arguments_with_witnesses::<Walk>(
+                ctx,
+                call,
+                invoke.clone(),
+                &witnesses,
+            )
         });
         if let Some(invoke) = taken {
             return Some(crate::call::type_value_call::<Walk>(ctx, call, &invoke));
@@ -665,4 +670,3 @@ pub fn value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     result
 }
-

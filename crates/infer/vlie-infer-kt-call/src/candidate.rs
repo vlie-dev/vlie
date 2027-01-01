@@ -9,7 +9,6 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The receiver of a call through an expression or a type, as the class
 /// whose member is looked up sees it.
 use vlie_infer_ctx::state::CandidateResult;
@@ -20,26 +19,19 @@ pub trait CandidateFunctionValueOps<'db>: Sized {
     /// The value `name` of the function type `ty`, whose call invokes it: an
     /// extension function type takes its receiver as the first argument.
     /// `None` when `ty` is no function type.
-    fn function_value(        ctx: &InferenceContext<'db>,
+    fn function_value(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         ty: Type<'db>,
     ) -> Option<Self>;
 }
 
 impl<'db> CandidateFunctionValueOps<'db> for vlie_infer_ctx::state::Candidate<'db> {
-
-
-
-
-
-
-
-
-
     /// The value `name` of the function type `ty`, whose call invokes it: an
     /// extension function type takes its receiver as the first argument.
     /// `None` when `ty` is no function type.
-    fn function_value(        ctx: &InferenceContext<'db>,
+    fn function_value(
+        ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         ty: Type<'db>,
     ) -> Option<Self> {
@@ -58,7 +50,8 @@ impl<'db> CandidateFunctionValueOps<'db> for vlie_infer_ctx::state::Candidate<'d
             .and_then(|params| params.iter().position(|param| param.is_vararg))
             .map(|index| index + usize::from(receiver.is_some()));
         if let Some(param) = vararg.and_then(|index| params.get_mut(index)) {
-            *param = vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, *param).unwrap_or(*param);
+            *param = vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, *param)
+                .unwrap_or(*param);
         }
         Some(Self {
             name: name.clone(),
@@ -80,12 +73,4 @@ impl<'db> CandidateFunctionValueOps<'db> for vlie_infer_ctx::state::Candidate<'d
             extended: None,
         })
     }
-
-
-
-
-
-
-
 }
-

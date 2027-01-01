@@ -355,12 +355,7 @@ impl LintOptions {
     /// from the file manager's `Locations`, which reports them only where
     /// `Options.isLintSet("path")` holds: `-Xlint:path`, or `-Xlint` or
     /// `-Xlint:all` without `-Xlint:-path`.
-    pub fn enables(
-        &self,
-        category: &str,
-        release: vlie_core::JavaVersion,
-        preview: bool,
-    ) -> bool {
+    pub fn enables(&self, category: &str, release: vlie_core::JavaVersion, preview: bool) -> bool {
         let named = |list: &[SmolStr]| list.iter().any(|c| c == category);
         if category == "options" {
             return !self.none && !named(&self.disabled);

@@ -7,10 +7,10 @@
 use smol_str::SmolStr;
 use vlie_core::{FeatureStatus, JavaFeature};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{Expr, FunctionLoc};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::WellKnownType;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 
 use crate::HirFileCheck;

@@ -8,7 +8,6 @@ use vlie_types::InferTy;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Schedules the Java invocation `expr_id` in the walk: its outer instance
 /// and receiver, each a standalone expression (JLS 15.12, 8.8.7.1), then each
 /// argument with no target, then the invocation itself. No argument is typed
@@ -40,4 +39,3 @@ pub fn check_polymorphic_arguments<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         }
     }
 }
-

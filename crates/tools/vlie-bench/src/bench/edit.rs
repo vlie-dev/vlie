@@ -31,9 +31,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use vlie_syntax_kind::SyntaxKind;
-use vlie_runtime::counters::WorkCount;
 use vlie_parser::AstNode as _;
+use vlie_runtime::counters::WorkCount;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};

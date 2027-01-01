@@ -4,9 +4,9 @@
 //! The end of a comma-separated list in brackets, and the recovery from what
 //! doesn't belong to the list.
 
-use vlie_syntax::parser::core::Parser;
 use crate::declarations::AfterElement;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::core::Parser;
 use vlie_syntax_kind::SyntaxKind;
 
 /// The token that closes a list, and the error for a list that lacks it.

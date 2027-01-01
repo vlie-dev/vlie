@@ -3,9 +3,9 @@
 
 //! Type reference helpers and operator lookup tables for Kotlin lowering.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::BinaryOp;
 

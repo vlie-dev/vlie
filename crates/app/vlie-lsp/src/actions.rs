@@ -602,7 +602,7 @@ mod tests {
     fn partial_reports_refuse_import_removal_at_offer_and_resolve() {
         use gen_lsp_types::Uri;
         use vlie_core::ContentHash;
-use vlie_diagnostics::DiagnosticKind;
+        use vlie_diagnostics::DiagnosticKind;
         use vlie_salsa::TestDb;
 
         let text = "import java.util.List;\n\nclass A {}\n";

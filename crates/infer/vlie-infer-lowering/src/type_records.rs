@@ -6,18 +6,18 @@
 //! or displayed diagnostic participates in the comparison.
 
 use rowan::{TextRange, TextSize};
+use vlie_core::Language;
 use vlie_core::type_record::{
     SemanticArgument, SemanticShape, SemanticType, TypeCoordinates, TypeNullability, TypeRecord,
     TypeRole, TypeSourceRange, TypeVariance,
 };
-use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::ClassViewKey;
 use vlie_hir::{
     BinaryOp, BindingId, Body, CompoundAssignOperator, DefKind, Expr, ExprId, FunctionLoc,
     LiteralKind, Pat, PatId, Stmt, UnaryOp,
 };
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 /// Collect all available attributed types in a file under its actual

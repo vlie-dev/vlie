@@ -260,7 +260,12 @@ impl<'db> InlineArgument<'_, 'db> {
                 &param.type_ref,
             )
             .unwrap_or_else(|| {
-                vlie_ty_hierarchy::type_resolve::resolve_type_ref_with_owner(self.db, &fim, &param.type_ref, Some(owner))
+                vlie_ty_hierarchy::type_resolve::resolve_type_ref_with_owner(
+                    self.db,
+                    &fim,
+                    &param.type_ref,
+                    Some(owner),
+                )
             });
             if !matches!(ty.kind(self.db), TypeKind::Error)
                 && !vlie_ty_base::function_class::is_kotlin_function_type(self.db, ty)
@@ -393,8 +398,6 @@ fn is_kotlin_array_class(db: &dyn Db, owner: TypeId<'_>) -> bool {
             | "BooleanArray"
     )
 }
-
-
 
 #[cfg(test)]
 mod tests {

@@ -7,9 +7,9 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{Expr, ExprId, InferenceResult};
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Type, TypeKind};
 
 use super::{HintKind, HintPart, Hinter, InlayHint, lambda_brace_end};

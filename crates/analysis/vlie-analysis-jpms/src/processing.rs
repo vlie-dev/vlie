@@ -29,8 +29,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::DiagnosticKind;
 use vlie_def::ClassViewKey;
+use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{Db, JavacOptions};
 use vlie_stubs::{
     ClassKind, ClassStub, MemberKind, Modality, ProcessorSupport, TypeRef, Visibility,

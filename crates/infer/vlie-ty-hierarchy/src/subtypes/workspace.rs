@@ -36,10 +36,7 @@ pub fn workspace_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<
 }
 
 /// The named direct subtypes, without reading any function bodies.
-pub fn workspace_named_subtypes_of<'db>(
-    db: &'db dyn Db,
-    tid: TypeId<'db>,
-) -> Vec<TypeId<'db>> {
+pub fn workspace_named_subtypes_of<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     workspace_named_subtypes_in_view(db, ClassViewKey::POOL, tid)
 }
 
@@ -354,8 +351,6 @@ fn workspace_named_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, 
     }
     Arc::new(index)
 }
-
-
 
 #[cfg(test)]
 mod tests {

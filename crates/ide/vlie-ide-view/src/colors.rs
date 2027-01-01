@@ -378,9 +378,7 @@ mod tests {
         // Compiled from UnsignedPalette.kt with kotlinc 2.4.20.
         let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/crates/vlie-service-tests/tests/fixtures/unsigned-palette.jar");
-        let hash = *vlie_runtime::hash_archive(&jar)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
         let mut db = TestDb::new();
         let classpath = vlie_salsa::ClasspathInput::new(
             db.db(),

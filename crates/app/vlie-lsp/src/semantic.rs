@@ -228,7 +228,6 @@ pub fn register(router: &mut Router<ServerState>) {
     });
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

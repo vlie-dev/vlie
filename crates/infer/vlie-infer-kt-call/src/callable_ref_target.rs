@@ -270,4 +270,3 @@ fn reflection_or_function_class_target<'db>(
         _ => None,
     }
 }
-

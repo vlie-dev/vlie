@@ -17,8 +17,8 @@ use std::time::Instant;
 
 use super::Plan;
 use super::catalog::{CATALOG, Spec};
-use vlie_bench_harness::outcome::Outcome;
 use super::session::Session;
+use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::record::Unit;
 
 /// The catalog's groups this module runs, in catalog order: every group but

@@ -7,11 +7,11 @@
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ImportItem, Name};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::{FileImportMap, Namespace, ResolvedName, java_file_scope};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{ImportBlock, ImportGroup};
 
@@ -136,12 +136,7 @@ impl<'db> Supplier<'db> {
     }
 
     /// What the import offers for `name`.
-    pub fn candidates(
-        &self,
-        db: &'db dyn Db,
-        name: &str,
-        ns: Namespace,
-    ) -> Vec<ResolvedName<'db>> {
+    pub fn candidates(&self, db: &'db dyn Db, name: &str, ns: Namespace) -> Vec<ResolvedName<'db>> {
         java_file_scope(db, &self.only, name, ns)
             .into_iter()
             .collect()

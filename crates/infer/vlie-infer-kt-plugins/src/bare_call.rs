@@ -52,7 +52,6 @@ pub fn choose_by_priority<'db>(
         .unwrap_or(chosen)
 }
 
-
 /// The `invoke` operators the class of `value` has that the body can access and
 /// that take the shape of `args`, the arguments of the call `expr` of the value.
 pub fn invoke_candidates<'db>(
@@ -71,13 +70,14 @@ pub fn invoke_candidates<'db>(
                 ConventionName::Invoke.as_str(),
                 args,
             );
-            invokes.retain(|invoke| vlie_infer_kt_call::func::potentially_applicable(ctx, invoke, args));
+            invokes.retain(|invoke| {
+                vlie_infer_kt_call::func::potentially_applicable(ctx, invoke, args)
+            });
             invokes
         })
         .find(|candidates| !candidates.is_empty())
         .unwrap_or_default()
 }
-
 
 /// The ways the bare call `expr` with `args` can call the declaration
 /// `declared` by the mapped shape of its arguments: the function or function
@@ -94,13 +94,13 @@ pub fn mapped_candidates_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .collect();
     if candidates.is_empty()
         && !vlie_infer_ctx::utils::is_java(ctx)
-        && let Some(InferTy::Resolved(value)) = vlie_infer_kt_dispatch::call::called_value_type::<Walk>(ctx, expr, declared)
+        && let Some(InferTy::Resolved(value)) =
+            vlie_infer_kt_dispatch::call::called_value_type::<Walk>(ctx, expr, declared)
     {
         return invoke_candidates(ctx, expr, value, args);
     }
     candidates
 }
-
 
 /// The extensions of `name` that one of the implicit receivers asked before
 /// `chosen`, or any of them when the call can't invoke `chosen`, takes and
@@ -127,7 +127,8 @@ pub fn nearer_extensions<'db>(
     if receivers.is_empty() {
         return None;
     }
-    let is_extension = |name: &Reached<'db>| vlie_infer_solve::call::is_extension_function(ctx, name);
+    let is_extension =
+        |name: &Reached<'db>| vlie_infer_solve::call::is_extension_function(ctx, name);
     let in_file = !in_scope(ctx, expr, name, &is_extension).is_empty();
     let given = !crate::receivers::member_extensions(ctx, expr, name, &|_| true).is_empty();
     if !in_file && !given {
@@ -152,7 +153,6 @@ pub fn nearer_extensions<'db>(
     })
 }
 
-
 /// Nominal value can invoke.
 pub fn nominal_value_can_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
@@ -164,4 +164,3 @@ pub fn nominal_value_can_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && !vlie_infer_resolve::call::is_local_function_declaration(ctx, name)
         && unmapped_value_can_invoke::<Walk>(ctx, expr, name)
 }
-

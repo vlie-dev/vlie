@@ -17,11 +17,11 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::decl_syntax::{annotation_nodes, default_value_node, parameter_nodes};
 use vlie_def::{ClassItem, ImportItem, Item, MemberItem, TypeRef};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 /// How one language writes annotations.
 trait AnnotationSyntax {

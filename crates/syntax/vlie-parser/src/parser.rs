@@ -17,8 +17,8 @@ pub use vlie_syntax::parser::{
 pub mod reparse {
     use rowan::GreenNode;
     use vlie_diagnostics::Diagnostic;
-    use vlie_syntax::parser::core::Parser;
     use vlie_syntax::parser::ParseMode;
+    use vlie_syntax::parser::core::Parser;
     use vlie_syntax::token_cache::TokenSnapshot;
     use vlie_syntax_kind::SyntaxKind;
 
@@ -292,7 +292,8 @@ mod tests {
                 unread,
             };
             let lexed = lexer::java::token_stream(source).into();
-            let java = vlie_parser_java::parse_java_from_raw(source, &lexed, ParseMode::Full, entry);
+            let java =
+                vlie_parser_java::parse_java_from_raw(source, &lexed, ParseMode::Full, entry);
             assert_eq!(java.cst().text().to_string(), source);
         }
         let entry = Entry {

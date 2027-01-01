@@ -54,7 +54,6 @@ pub fn enter<'db>(
     }
 }
 
-
 /// Whether the context the walk stands in gives an expression no target at
 /// all, or one that makes no function of a lambda. False where inference
 /// doesn't know the target, about which nothing may be concluded.
@@ -65,7 +64,6 @@ pub fn gives_no_target(ctx: &InferenceContext<'_>) -> bool {
     }
 }
 
-
 /// Whether a lambda written against `ty` is a function of no known type:
 /// `ty` is neither a function type nor an interface Kotlin converts a lambda
 /// to, such as `Any` or a plain interface. False for a type that can't be
@@ -73,7 +71,6 @@ pub fn gives_no_target(ctx: &InferenceContext<'_>) -> bool {
 pub fn is_no_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     is_no_target_bounded(ctx, ty, 0)
 }
-
 
 /// Is no target bounded.
 pub fn is_no_target_bounded<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: usize) -> bool {
@@ -112,4 +109,3 @@ pub fn is_no_target_bounded<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, dep
         _ => false,
     }
 }
-

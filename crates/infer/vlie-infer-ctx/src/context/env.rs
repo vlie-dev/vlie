@@ -3,9 +3,7 @@
 
 //! Construction, environment lookup, and recording methods on [`InferenceContext`].
 
-use super::fixup::{
-    add_poly_operands, branch_result_expressions, lambda_result_expressions,
-};
+use super::fixup::{add_poly_operands, branch_result_expressions, lambda_result_expressions};
 use super::*;
 
 impl<'db> InferenceContext<'db> {
@@ -66,10 +64,7 @@ impl<'db> InferenceContext<'db> {
 
     /// The declarations of `file` as this body's language reads them: a
     /// Kotlin file's JVM projection from a Java body (ADR-0679).
-    pub fn declarations(
-        &self,
-        file: vlie_salsa::SourceFile,
-    ) -> &'db Arc<vlie_def::ItemTree> {
+    pub fn declarations(&self, file: vlie_salsa::SourceFile) -> &'db Arc<vlie_def::ItemTree> {
         vlie_def::declarations_in(self.db, self.view, file)
     }
 
@@ -81,7 +76,13 @@ impl<'db> InferenceContext<'db> {
         loc: &vlie_def::ItemLoc,
         member_index: u32,
     ) -> FunctionLoc<'db> {
-        vlie_ty_base::provider::declared_member_function(self.db, self.view, file, loc, member_index)
+        vlie_ty_base::provider::declared_member_function(
+            self.db,
+            self.view,
+            file,
+            loc,
+            member_index,
+        )
     }
 
     /// The omitted return type of the Kotlin function `callee` of `file`, as
@@ -95,16 +96,15 @@ impl<'db> InferenceContext<'db> {
         callee: FunctionLoc<'db>,
     ) -> Option<vlie_types::Type<'db>> {
         let ty = vlie_ty_base::provider::fn_inferred_return_type(self.db, callee)?;
-        Some(vlie_ty_base::provider::as_viewed(self.db, self.view, file, ty))
+        Some(vlie_ty_base::provider::as_viewed(
+            self.db, self.view, file, ty,
+        ))
     }
 
     /// The omitted return type of the Kotlin function `callee`, as
     /// [`vlie_ty_base::provider::fn_inferred_return_type`] infers it, recorded as read by this
     /// body.
-    pub fn implicit_return_type(
-        &self,
-        callee: FunctionLoc<'db>,
-    ) -> Option<vlie_types::Type<'db>> {
+    pub fn implicit_return_type(&self, callee: FunctionLoc<'db>) -> Option<vlie_types::Type<'db>> {
         self.record_implicit_return(callee);
         vlie_ty_base::provider::fn_inferred_return_type(self.db, callee)
     }
@@ -446,10 +446,7 @@ impl<'db> InferenceContext<'db> {
     /// Evaluate a Java compile-time constant expression under the walk's live
     /// [`Self::resolution_facts`] so pattern bindings introduced after enhanced
     /// switches shadow constant fields of the same name.
-    pub fn constant_value(
-        &self,
-        expr: ExprId<'db>,
-    ) -> Option<vlie_types::constant::Constant> {
+    pub fn constant_value(&self, expr: ExprId<'db>) -> Option<vlie_types::constant::Constant> {
         vlie_resolve::constant::constant_value_with(
             self.db,
             self.func,
@@ -503,11 +500,7 @@ impl<'db> InferenceContext<'db> {
     /// Record the value an assignment stores, as opposed to the assignment
     /// expression's own type. An unresolved value stays in the solver until
     /// fixup. A candidate for which no value is written has no type proof.
-    pub fn record_assignment_value(
-        &mut self,
-        expr: ExprId<'db>,
-        value: Option<InferTy<'db>>,
-    ) {
+    pub fn record_assignment_value(&mut self, expr: ExprId<'db>, value: Option<InferTy<'db>>) {
         if !self.captured_mutable_locals.contains_write(self.func, expr)
             && self.func.inner_path(self.db).is_none()
         {
@@ -548,11 +541,7 @@ impl<'db> InferenceContext<'db> {
     }
 
     /// Whether the local's declaring body has candidate capturing writes.
-    pub fn has_capture_candidates(
-        &self,
-        owner: FunctionLoc<'db>,
-        binding: BindingId<'db>,
-    ) -> bool {
+    pub fn has_capture_candidates(&self, owner: FunctionLoc<'db>, binding: BindingId<'db>) -> bool {
         if owner == self.func {
             self.captured_mutable_locals.has_captures(binding)
         } else {
@@ -623,11 +612,7 @@ impl<'db> InferenceContext<'db> {
     /// The type of `receiver` as seen by a member access: without its null
     /// for a safe selector, which runs only on a value (`receiver?.f()` or
     /// `receiver?.field`).
-    pub fn access_receiver_ty(
-        &self,
-        access: ExprId<'db>,
-        receiver: ExprId<'db>,
-    ) -> InferTy<'db> {
+    pub fn access_receiver_ty(&self, access: ExprId<'db>, receiver: ExprId<'db>) -> InferTy<'db> {
         match self.receiver_ty(receiver) {
             InferTy::Resolved(ty)
                 if self.safe_call_inner.contains_key(&access)
@@ -637,7 +622,9 @@ impl<'db> InferenceContext<'db> {
                     )
                     && !matches!(ty.kind(self.db), TypeKind::Error | TypeKind::Never) =>
             {
-                InferTy::Resolved(vlie_ty_hierarchy::kotlin_nullability::non_null(self.db, self.view, ty))
+                InferTy::Resolved(vlie_ty_hierarchy::kotlin_nullability::non_null(
+                    self.db, self.view, ty,
+                ))
             }
             other => other,
         }
@@ -1004,7 +991,6 @@ impl<'db> InferenceContext<'db> {
     pub fn pat_range(&self, pat: vlie_hir::PatId<'db>) -> rowan::TextRange {
         self.bwsm.source_map.pat_range_in_body(pat)
     }
-
 
     /// Read-only scope for Java nullability enhancement queries.
     pub fn nullability_scope(&self) -> vlie_ty_overrides::NullabilityScope<'_, 'db> {

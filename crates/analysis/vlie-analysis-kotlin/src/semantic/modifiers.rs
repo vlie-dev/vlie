@@ -4,8 +4,8 @@
 //! The modifier keywords of a Kotlin declaration.
 
 use rowan::TextRange;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 /// Whether the modifier list of `node` has the modifier `name`.
 ///

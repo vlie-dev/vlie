@@ -18,9 +18,9 @@ use starlark::values::list::AllocList;
 use starlark::values::structs::AllocStruct;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::place::Place;
 use crate::run::{Run, Stop, stopped};

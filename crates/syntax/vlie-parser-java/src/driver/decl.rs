@@ -9,20 +9,20 @@
 //! nested classes, and enum constant bodies (`REQ-9889`).
 
 use smol_str::SmolStr;
-use vlie_runtime::depth::DepthGuard;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_runtime::depth::DepthGuard;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::annotation::AnnTask;
 use super::types::JavaTypeTask;
 use super::{JavaDriver, JavaTask};
-use vlie_syntax::parser::core::BodyContext;
 use crate::declarations::{
     BodyOwner, MethodBodies, can_start_class_member, keyword_as_name,
     looks_like_dangling_modifiers_before_rbrace, open_body, parse_extra_dims_public, parse_name,
     parse_param_list,
 };
 use crate::{declarations, lookahead, recovery, types};
+use vlie_syntax::parser::core::BodyContext;
 use vlie_syntax::parser::marker::{CompletedMarker, Marker};
 
 pub(super) enum JavaDeclTask {

@@ -24,7 +24,6 @@ pub struct ForLoop<'db> {
     pub steps: Option<Steps<'db>>,
 }
 
-
 /// Whether a value of the type `ty` that a class bounds can be null: the type
 /// says so, or each of the classes that bound it does.
 pub fn can_be_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
@@ -33,7 +32,6 @@ pub fn can_be_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
             .iter()
             .all(|class| class.nullability(ctx.db) == Nullability::Nullable)
 }
-
 
 /// The receiver type when at least one concrete class type bounds `ty` (after
 /// peeling type aliases, flexible types, captured types, intersections, and
@@ -50,4 +48,3 @@ pub fn resolved_class_receiver<'db>(
         .any(|class| matches!(class.kind(ctx.db), TypeKind::Applied { .. }))
         .then_some(t)
 }
-

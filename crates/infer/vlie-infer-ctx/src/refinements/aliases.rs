@@ -385,8 +385,6 @@ impl<'db> Aliases<'db> {
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

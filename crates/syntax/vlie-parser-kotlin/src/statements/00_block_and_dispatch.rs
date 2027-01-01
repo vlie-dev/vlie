@@ -5,8 +5,8 @@ pub(super) use super::*;
 
 // Kotlin statement parsing: blocks, loops, assignments, expression statements.
 
-pub(super) use vlie_syntax::parser::core::Parser;
 pub(super) use crate::declarations;
+pub(super) use vlie_syntax::parser::core::Parser;
 pub(super) use vlie_syntax_kind::SyntaxKind;
 
 /// Parse a block: `{ statement* }`

@@ -48,14 +48,12 @@ fn lower_values<'db>(
     let java_exprs = collect_java_exprs(annotations, defaults);
     let mut values = Vec::with_capacity(kt_args.len() + java_exprs.len());
     if !kt_args.is_empty() {
-        values.extend(
-            vlie_hir_lower_kotlin::lower_kotlin::driver::run_annotation_args(ctx, kt_args),
-        );
+        values
+            .extend(vlie_hir_lower_kotlin::lower_kotlin::driver::run_annotation_args(ctx, kt_args));
     }
     if !java_exprs.is_empty() {
-        values.extend(
-            vlie_hir_lower_java::lower_java::driver::run_annotation_exprs(ctx, java_exprs),
-        );
+        values
+            .extend(vlie_hir_lower_java::lower_java::driver::run_annotation_exprs(ctx, java_exprs));
     }
     values
 }

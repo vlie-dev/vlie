@@ -10,7 +10,6 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_infer_java_func::func::reference_members;
 use vlie_infer_java_func::func::type_is_unsolved;
@@ -48,7 +47,6 @@ pub fn array_constructor_ref_type<'db>(
         crate::resolve::resolve_type_ref_in_body_scope(ctx, array, ctx.expr_position(expr_id));
     (!ret.has_error(ctx.db)).then_some(ret)
 }
-
 
 /// [`check_java_lambda_congruence`] over each lambda, at the lambda.
 pub fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
@@ -118,9 +116,9 @@ pub fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                     ctx.in_progress
                         .diagnostics
                         .push(vlie_diagnostics::Diagnostic::new(
-                            vlie_diagnostics::DiagnosticKind::LambdaBodyNeitherValueNorVoidCompatible,
-                            range,
-                        ));
+                        vlie_diagnostics::DiagnosticKind::LambdaBodyNeitherValueNorVoidCompatible,
+                        range,
+                    ));
                 }
                 if lone && !unsolved {
                     let kind = if void_target {
@@ -280,7 +278,6 @@ pub fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
     }
 }
 
-
 /// JLS 15.27.3: a lambda is compatible with its target function type only
 /// when its body gives the result that type expects. Against a `void` result
 /// an expression body must be a statement expression and no `return` may
@@ -320,7 +317,6 @@ pub fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>) {
         }
     }
 }
-
 
 /// The function type a Kotlin local function's own signature gives, for the
 /// calls its body makes to it. `None` when an expression body leaves the
@@ -369,7 +365,6 @@ pub fn declared_function_type<'db>(
     ))
 }
 
-
 /// The arguments `receiver` gives `owner`'s class-level type parameters,
 /// `Traversable<Integer>`'s for a `List<Integer>` receiver whose `product()`
 /// `Traversable` declares, read off `parameterized_supertypes` so an ancestor
@@ -400,7 +395,6 @@ pub fn member_class_args<'db>(
         _ => Vec::new(),
     }
 }
-
 
 /// The type the method reference `expr_id` searches (JLS 15.13.1): its
 /// receiver expression's type, or the type its qualifier names, type
@@ -449,12 +443,14 @@ pub fn method_ref_qualifier<'db>(
     }
 }
 
-
 /// The type arguments the method reference `expr_id` writes after its `::`
 /// (JLS 15.13), resolved in the scope they are written in, as an
 /// invocation's explicit type arguments are (JLS 6.5.5.1); empty when it
 /// elides them.
-pub fn method_ref_type_args<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> Vec<Type<'db>> {
+pub fn method_ref_type_args<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Vec<Type<'db>> {
     match &ctx.bwsm.body.exprs[expr_id] {
         Expr::MethodRef { type_args, .. } => type_args
             .iter()
@@ -465,7 +461,6 @@ pub fn method_ref_type_args<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'d
         _ => Vec::new(),
     }
 }
-
 
 /// The methods that the reference `expr_id` could denote if it wrote `name`.
 pub fn reference_candidates<'db>(
@@ -479,22 +474,17 @@ pub fn reference_candidates<'db>(
         .unwrap_or_default()
 }
 
-
 /// Whether `expected`'s single-abstract-method return position is still an
 /// unsolved inference marker — the caller's own type parameter, not yet
 /// bound to anything. Only then is it worth describing a method reference by
 /// its own signature rather than by the target type (see
 /// [`infer_method_ref_combine`]).
-pub fn sam_return_is_unsolved<'db>(
-    ctx: &InferenceContext<'db>,
-    expected: Type<'db>,
-) -> bool {
+pub fn sam_return_is_unsolved<'db>(ctx: &InferenceContext<'db>, expected: Type<'db>) -> bool {
     let Some((_, ret)) = extract_sam_signature(expected, ctx) else {
         return false;
     };
     type_is_unsolved(ctx, ret)
 }
-
 
 /// Value function params.
 pub fn value_function_params<'db>(
@@ -520,9 +510,11 @@ pub fn value_function_params<'db>(
         .collect()
 }
 
-
 /// The receiver type `fun A.f()` or `fun A.()` writes.
-pub fn written_receiver<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> Option<Type<'db>> {
+pub fn written_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> Option<Type<'db>> {
     let Expr::Lambda {
         signature: Some(signature),
         ..
@@ -536,4 +528,3 @@ pub fn written_receiver<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -
         ctx, receiver, at,
     ))
 }
-

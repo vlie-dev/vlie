@@ -10,11 +10,11 @@ mod invocation;
 
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::{
     catch_clause_header, javac_tree_position, member_selection, significant_range,
 };
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::{BindingId, Body, BodySourceMap, Expr, ExprId, PatId, Stmt};
 use crate::{

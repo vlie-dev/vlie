@@ -584,8 +584,7 @@ mod physical_tests {
         let mut db = TestDb::new();
         let (source, _) = db.add_file_at("src/p/A.java", "package p; class A {}", Language::Java);
         db.seal_workspace();
-        let package =
-            PackageName::parse("_", Language::Java, vlie_core::JavaVersion::MIN).unwrap();
+        let package = PackageName::parse("_", Language::Java, vlie_core::JavaVersion::MIN).unwrap();
         let moved = moved_files(
             db.db(),
             &[FileMove {

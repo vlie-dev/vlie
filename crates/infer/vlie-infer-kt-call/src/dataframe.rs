@@ -81,7 +81,14 @@ fn operation<'db>(
         .and_then(|info| info.function())
         .map_or(member.name.as_str(), |function| function.name.as_str());
     let annotated = |annotation: &Annotation, name: &str| {
-        vlie_ty_hierarchy::identity::names_annotation(ctx.db, owner, None, annotation, ANNOTATIONS, name)
+        vlie_ty_hierarchy::identity::names_annotation(
+            ctx.db,
+            owner,
+            None,
+            annotation,
+            ANNOTATIONS,
+            name,
+        )
     };
     if !member
         .annotations

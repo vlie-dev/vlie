@@ -11,9 +11,9 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::checked::{resolve_fqn, subtype};
 use crate::semantic::common::declared_class;

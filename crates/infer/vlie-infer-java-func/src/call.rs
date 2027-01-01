@@ -11,7 +11,6 @@ use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeAr
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_solver::{Bound, BoundKind, BoundSource};
 
-
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_infer_ctx::utils::record_postponed_bindings;
@@ -41,7 +40,6 @@ pub struct ReceiverCall<'a, 'db> {
     pub pass: Pass,
 }
 
-
 /// Whether a receiver of type `actual`, whose variables the calls of a
 /// builder lambda have bounded so far, can be the `formal` that `extension`
 /// declares: a `Sink<α>` that took an `Int` is no `Sink<String>`.
@@ -63,7 +61,6 @@ pub fn builder_receiver_fits<'db>(
     ctx.pcla.receiver_fits(ctx.db, &bindings)
 }
 
-
 /// Capture the receiver at the same site regardless of how many invocation
 /// arguments have been attributed. The receiver is not a value argument.
 pub fn capture_extension_receiver<'db>(
@@ -81,7 +78,6 @@ pub fn capture_extension_receiver<'db>(
         vlie_types::CaptureSite::ExtensionReceiver(expr.into_raw().into_u32()),
     )
 }
-
 
 /// Record structural self-recursion and diagnose a recursive inline call.
 pub fn check_self_recursion<'db>(
@@ -111,7 +107,6 @@ pub fn check_self_recursion<'db>(
     }
 }
 
-
 /// The erasure of each type parameter of the class `tid`: what JLS 18.4
 /// resolves a variable to that nothing bounds but its declaration.
 pub fn erased_type_params<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<Type<'db>> {
@@ -128,7 +123,6 @@ pub fn erased_type_params<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) ->
         })
         .collect()
 }
-
 
 /// Extension receiver.
 pub fn extension_receiver<'db>(
@@ -247,7 +241,6 @@ pub fn extension_receiver<'db>(
     }
 }
 
-
 /// Body-driven PCLA constraint collection: walk `param_ty` (a builder
 /// lambda-body call's expected parameter type, already substituted with the
 /// call's postponed inference variable where applicable) and
@@ -266,7 +259,6 @@ pub fn extract_postponed_bindings<'db>(
 ) {
     extract_related_bindings(ctx, param_ty, arg_ty, BoundKind::Lower, out);
 }
-
 
 /// Collects into `out` how an expression of type `actual` that has to be an
 /// `expected` bounds the postponed variables of `actual`, which are in
@@ -342,7 +334,9 @@ pub fn extract_postponed_from_expected<'db>(
                     Bound {
                         kind: relation,
                         ty: if actual.nullability(ctx.db) == Nullability::Nullable {
-                            vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, expected)
+                            vlie_ty_hierarchy::kotlin_nullability::non_null(
+                                ctx.db, ctx.view, expected,
+                            )
                         } else {
                             expected
                         },
@@ -436,7 +430,6 @@ pub fn extract_postponed_from_expected<'db>(
         _ => {}
     }
 }
-
 
 /// [`extract_postponed_bindings`] with `relation`, how `arg_ty` bounds a
 /// variable at the position of `param_ty`.
@@ -630,7 +623,6 @@ pub fn extract_related_bindings<'db>(
     }
 }
 
-
 /// The type `Object.getClass()`, declared `Class<?>`, has where `site` is
 /// the type it is invoked on or referenced through: `Class<? extends |site|>`
 /// (JLS 4.3.2), as javac's `Attr.adjustMethodReturnType` gives both a call
@@ -653,9 +645,12 @@ pub fn get_class_at<'db>(
         return declared;
     }
     let erased = match site.kind(ctx.db) {
-        TypeKind::Applied { base, .. } => {
-            vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, *base, Nullability::NotNull)
-        }
+        TypeKind::Applied { base, .. } => vlie_ty_hierarchy::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            *base,
+            Nullability::NotNull,
+        ),
         TypeKind::Array(_)
         | TypeKind::TypeParam { .. }
         | TypeKind::Captured { .. }
@@ -670,7 +665,6 @@ pub fn get_class_at<'db>(
     }
     vlie_infer_ctx::utils::java_get_class_type(ctx.db, ctx.view, erased)
 }
-
 
 /// Whether the Kotlin call `call` has an unjoined argument that is a generic
 /// call without written type arguments. When such an argument was typed
@@ -706,7 +700,6 @@ pub fn has_inferred_argument<'db>(
         })
 }
 
-
 /// The inference failure [`report_inference_failure`] reports.
 pub fn inference_failure<'db>(
     ctx: &InferenceContext<'db>,
@@ -726,7 +719,6 @@ pub fn inference_failure<'db>(
     };
     vlie_diagnostics::Diagnostic::new(kind, ctx.expr_diagnostic_range(expr_id))
 }
-
 
 /// JLS 4.3.2: a Java `getClass()` call is a `Class<? extends |T|>`, `T`
 /// being the static type of its receiver, or the innermost enclosing class
@@ -753,7 +745,6 @@ pub fn java_get_class_result<'db>(
     InferTy::Resolved(get_class_at(ctx, declared_ty, searched))
 }
 
-
 /// The enclosing instance supplied to a Kotlin inner-class constructor.
 /// A written receiver supplies it directly; a bare call takes the nearest
 /// implicit receiver that has the inner class, including a subclass.
@@ -771,7 +762,13 @@ pub fn kotlin_constructor_outer<'db>(
         let InferTy::Resolved(qualifier) = ctx.access_receiver_ty(expr, receiver) else {
             return None;
         };
-        return vlie_infer_ctx::context::enclosing_type_of(ctx.db, ctx.view, class, Some(qualifier), None);
+        return vlie_infer_ctx::context::enclosing_type_of(
+            ctx.db,
+            ctx.view,
+            class,
+            Some(qualifier),
+            None,
+        );
     }
     let qualifier = vlie_infer_resolve::receivers::implicit_receivers(ctx, expr)
         .into_iter()
@@ -784,7 +781,6 @@ pub fn kotlin_constructor_outer<'db>(
         crate::resolve::innermost_class(ctx),
     )
 }
-
 
 /// The arguments of unresolved calls inside the builder lambdas
 /// `builder_lambda_args` whose type contains the postponed variable `id` and
@@ -822,7 +818,6 @@ pub fn postponed_uses<'db>(
     }
     uses
 }
-
 
 /// Record the selected dispatch receiver type for a Kotlin instance member
 /// call, property/field read, or member extension. For member extensions, the
@@ -878,7 +873,6 @@ pub fn record_dispatch_receiver<'db>(
         ctx.in_progress.dispatch_receiver_types.insert(expr_id, ty);
     }
 }
-
 
 /// Collect directional bounds from an expected-type context in a postponed
 /// body. Open variables in the actual type receive upper bounds, and open
@@ -963,7 +957,6 @@ pub fn record_postponed_from_expected<'db>(
     record_postponed_bindings(ctx, expr_id, bindings);
 }
 
-
 /// Record retyped poly arg.
 pub fn record_retyped_poly_arg<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -978,7 +971,6 @@ pub fn record_retyped_poly_arg<'db>(
         ctx.in_progress.record_expr(arg_id, InferTy::Resolved(ty));
     }
 }
-
 
 /// Report the access failure of a resolved constructor declaration.
 pub fn report_inaccessible_constructor<'db>(
@@ -997,7 +989,6 @@ pub fn report_inaccessible_constructor<'db>(
     );
 }
 
-
 /// J10002 / K10004 when a call's inference system is contradictory, or
 /// J10003 / K10005 when the contradiction traces back to a type parameter's
 /// declared bound (§18.1.3) rather than to the call's arguments or target. The
@@ -1012,15 +1003,11 @@ pub fn report_inference_failure<'db>(
     ctx.in_progress.diagnostics.push(diagnostic);
 }
 
-
 /// J10002 at the Java invocation `expr_id` whose target's bounds contradict
 /// its arguments' (JLS 18.5.2.1): javac reports it as `prob.found.req` at
 /// the invocation's `(`, the position of its tree, so it stands beside an
 /// error javac reports at the method's name, such as the call's ambiguity.
-pub fn report_target_contradiction<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) {
+pub fn report_target_contradiction<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
     let diagnostic = inference_failure(ctx, expr_id, false);
     let diagnostic = match ctx.java_sites().invocation_position_in_body(&expr_id) {
         Some(&at) => diagnostic.with_reported_at(at),
@@ -1028,7 +1015,6 @@ pub fn report_target_contradiction<'db>(
     };
     ctx.in_progress.diagnostics.push(diagnostic);
 }
-
 
 /// JLS 18.4 for an unchecked Java invocation: a variable its arguments leave
 /// unbounded, `None` in `types`, resolves in `solved` to its first declared
@@ -1057,7 +1043,6 @@ pub fn resolve_unchecked_unbounded<'db>(
         }
     }
 }
-
 
 /// Whether `resolved` refers to the function currently under inference — the basis
 /// for detecting a self-recursive call (K11001, K11010). Handles a top-level
@@ -1106,4 +1091,3 @@ pub fn resolved_is_enclosing_fn<'db>(
         _ => false,
     }
 }
-

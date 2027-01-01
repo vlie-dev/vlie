@@ -25,7 +25,11 @@ inventory::collect!(LoweringInferenceProvider);
 fn provider() -> Option<&'static LoweringInferenceProvider> {
     static PROVIDER: std::sync::OnceLock<Option<&'static LoweringInferenceProvider>> =
         std::sync::OnceLock::new();
-    *PROVIDER.get_or_init(|| inventory::iter::<LoweringInferenceProvider>.into_iter().next())
+    *PROVIDER.get_or_init(|| {
+        inventory::iter::<LoweringInferenceProvider>
+            .into_iter()
+            .next()
+    })
 }
 
 /// Run or read `body_inference_with_facts` via the link-time provider.
@@ -46,8 +50,7 @@ pub fn body_inference_with_facts<'db>(
 /// method reference callback (submitted by `vlie-infer` at link time).
 pub struct CallbackThrownProvider {
     /// Return checked exceptions thrown by `arg`.
-    pub callback_thrown:
-        for<'db> fn(&InferenceContext<'db>, ExprId<'db>) -> Option<Vec<Type<'db>>>,
+    pub callback_thrown: for<'db> fn(&InferenceContext<'db>, ExprId<'db>) -> Option<Vec<Type<'db>>>,
 }
 
 inventory::collect!(CallbackThrownProvider);
@@ -59,9 +62,8 @@ pub fn callback_thrown<'db>(
 ) -> Option<Vec<Type<'db>>> {
     static PROVIDER: std::sync::OnceLock<Option<&'static CallbackThrownProvider>> =
         std::sync::OnceLock::new();
-    let p = (*PROVIDER.get_or_init(|| {
-        inventory::iter::<CallbackThrownProvider>.into_iter().next()
-    }))?;
+    let p =
+        (*PROVIDER.get_or_init(|| inventory::iter::<CallbackThrownProvider>.into_iter().next()))?;
     (p.callback_thrown)(ctx, arg)
 }
 
@@ -85,9 +87,7 @@ pub fn sam_function_shape<'db>(
 ) -> Option<SamFunctionShape<'db>> {
     static PROVIDER: std::sync::OnceLock<Option<&'static SamSignatureProvider>> =
         std::sync::OnceLock::new();
-    let p = (*PROVIDER.get_or_init(|| {
-        inventory::iter::<SamSignatureProvider>.into_iter().next()
-    }))?;
+    let p = (*PROVIDER.get_or_init(|| inventory::iter::<SamSignatureProvider>.into_iter().next()))?;
     (p.sam_function_shape)(ty, ctx)
 }
 
@@ -95,14 +95,23 @@ pub fn sam_function_shape<'db>(
 /// used by receiver-tower queries in `vlie-infer-resolve`.
 pub struct ResolveHooksProvider {
     /// Resolve `type_ref` in `ctx`'s body scope at optional offset `at`.
-    pub resolve_type_ref_in_body_scope:
-        for<'db> fn(&InferenceContext<'db>, &vlie_def::TypeRef, Option<rowan::TextSize>) -> Type<'db>,
+    pub resolve_type_ref_in_body_scope: for<'db> fn(
+        &InferenceContext<'db>,
+        &vlie_def::TypeRef,
+        Option<rowan::TextSize>,
+    ) -> Type<'db>,
     /// Whether member `member_index` of `owner` is hidden at receiver `site`.
-    pub kotlin_member_hidden:
-        for<'db> fn(&InferenceContext<'db>, vlie_salsa::TypeId<'db>, vlie_salsa::TypeId<'db>, u32) -> bool,
+    pub kotlin_member_hidden: for<'db> fn(
+        &InferenceContext<'db>,
+        vlie_salsa::TypeId<'db>,
+        vlie_salsa::TypeId<'db>,
+        u32,
+    ) -> bool,
     /// Resolve `expr` to a flow-narrowing target place.
-    pub resolve_narrow_target:
-        for<'db> fn(&InferenceContext<'db>, ExprId<'db>) -> Option<crate::refinements::NarrowTarget<'db>>,
+    pub resolve_narrow_target: for<'db> fn(
+        &InferenceContext<'db>,
+        ExprId<'db>,
+    ) -> Option<crate::refinements::NarrowTarget<'db>>,
 }
 
 inventory::collect!(ResolveHooksProvider);
@@ -141,6 +150,5 @@ pub fn kotlin_member_hidden<'db>(
     owner: vlie_salsa::TypeId<'db>,
     member_index: u32,
 ) -> bool {
-    resolve_hooks()
-        .is_some_and(|p| (p.kotlin_member_hidden)(ctx, site, owner, member_index))
+    resolve_hooks().is_some_and(|p| (p.kotlin_member_hidden)(ctx, site, owner, member_index))
 }

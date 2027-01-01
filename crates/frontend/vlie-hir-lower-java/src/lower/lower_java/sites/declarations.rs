@@ -5,9 +5,9 @@
 
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::lower::ancestors_in_body;
 use crate::{

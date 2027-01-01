@@ -9,12 +9,12 @@ use rowan::{NodeOrToken, TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::positioning::significant_token_before;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::CompletionCandidateKind;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::Type;
 
 use crate::navigation::def_target;

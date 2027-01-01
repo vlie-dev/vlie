@@ -509,7 +509,9 @@ mod tests {
 
     #[test]
     fn an_archive_index_locates_the_complete_annotated_stub() {
-        let bytes = include_bytes!("../../../../tests/crates/vlie-stubs-tests/tests/fixtures/nullability/Contested.class");
+        let bytes = include_bytes!(
+            "../../../../tests/crates/vlie-stubs-tests/tests/fixtures/nullability/Contested.class"
+        );
         let stub = crate::parse_class_from_bytes(bytes).unwrap();
         let hash = *vlie_core::ContentHash::of_bytes(bytes).as_bytes();
         let dir = default_cache_dir(None);
@@ -599,9 +601,7 @@ mod tests {
         zip.finish().unwrap();
         let copy = tmp.path().join("copy.jar");
         std::fs::copy(&original, &copy).unwrap();
-        let hash = *vlie_runtime::hash_archive(&original)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&original).unwrap().as_bytes();
         let read = |path| {
             let entry = vlie_salsa::JarEntry::at_release(path, hash, 17);
             crate::jar_class_index(&db, entry.jar_id(&db))

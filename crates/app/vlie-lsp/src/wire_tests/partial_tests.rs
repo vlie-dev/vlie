@@ -5,8 +5,8 @@ use async_lsp::ErrorCode;
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
 
-use async_lsp::ResponseError;
 use crate::wire_tests::Wire;
+use async_lsp::ResponseError;
 
 enum StreamRequest {}
 
@@ -20,7 +20,7 @@ impl Request for StreamRequest {
 #[test]
 fn finished_streams_reuse_small_allocations_and_reclaim_bursts() {
     use crate::partial::Streams;
-use gen_lsp_types::ProgressToken;
+    use gen_lsp_types::ProgressToken;
 
     let streams = Streams::default();
     let register = |id| {

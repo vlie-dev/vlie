@@ -22,9 +22,9 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use vlie_cfg::FlowBody;
 
-use vlie_bench_servers::lsp::percentile;
 use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use vlie_bench_servers::lsp::percentile;
 
 /// A flow pass and its per-body budget, in seconds.
 struct Pass {

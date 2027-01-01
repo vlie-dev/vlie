@@ -364,7 +364,8 @@ pub fn render_with_skipped_extensions(
 pub fn normalize_text_sources(
     sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
 ) -> Vec<(String, vlie_lsp_proto::text_source::TextSource)> {
-    let mut by_path: FxHashMap<String, vlie_lsp_proto::text_source::TextSource> = FxHashMap::default();
+    let mut by_path: FxHashMap<String, vlie_lsp_proto::text_source::TextSource> =
+        FxHashMap::default();
     for (path, source) in sources {
         by_path.insert(path_to_json_string(path), *source);
     }
@@ -414,8 +415,7 @@ pub fn render_watch_check(
     text_sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
 ) -> String {
     if to_stdout
-        && let Some(document) =
-            check_document(format, diagnostics, crate::version(), text_sources)
+        && let Some(document) = check_document(format, diagnostics, crate::version(), text_sources)
     {
         return format!("{document}\n");
     }

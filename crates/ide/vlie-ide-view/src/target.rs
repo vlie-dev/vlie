@@ -134,10 +134,7 @@ fn qualify(package: &str, name: &str) -> String {
 }
 
 /// The qualified name of a source alias, from the declaring file and owner.
-pub fn source_alias_name<'db>(
-    db: &'db dyn Db,
-    loc: vlie_def::TypeAliasLoc<'db>,
-) -> Option<String> {
+pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> Option<String> {
     let (file, alias) = vlie_def::source_alias_item(db, loc)?;
     let owner = match loc {
         vlie_def::TypeAliasLoc::Member { owner, .. } => {

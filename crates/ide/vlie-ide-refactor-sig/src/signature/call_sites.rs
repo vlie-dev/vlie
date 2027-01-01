@@ -6,11 +6,11 @@
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::{KotlinValueParam, LastArgument};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::clash::ResolvedSignature;
 use super::family::{FamilyMember, param_node_name, value_parameter_nodes};

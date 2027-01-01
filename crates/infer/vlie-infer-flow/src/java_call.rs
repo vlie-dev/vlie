@@ -3,10 +3,10 @@
 
 //! Slice of `java_call` in `vlie-infer-flow`.
 
-use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
-use vlie_infer_kt_call::overload::ReceiverSelectionOps as _;
 use vlie_hir::ExprId;
+use vlie_infer_kt_call::overload::ReceiverSelectionOps as _;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
+use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -58,13 +58,13 @@ pub fn check_arguments<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             check_against_formal::<Walk>(ctx, call, leaf, formal, false);
         }
         if split && vlie_infer_solve::overload::met_by_form(ctx, arg) && !formal.has_error(ctx.db) {
-            let recorded = vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, formal);
+            let recorded =
+                vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, formal);
             ctx.in_progress
                 .record_expr(arg, InferTy::Resolved(recorded));
         }
     }
 }
-
 
 /// The type of the Java call `lookup` of the method at `member_index` of
 /// `owner`, which its selection chose, as a member of the class the
@@ -112,7 +112,12 @@ pub fn type_member_through<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             })
             .unwrap_or_else(|| {
                 (
-                    vlie_ty_hierarchy::supertypes::erased_class_type(db, ctx.view, owner, Nullability::NotNull),
+                    vlie_ty_hierarchy::supertypes::erased_class_type(
+                        db,
+                        ctx.view,
+                        owner,
+                        Nullability::NotNull,
+                    ),
                     None,
                 )
             })
@@ -140,13 +145,14 @@ pub fn type_member_through<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         lookup.written,
     )?;
     Some(match result {
-        InferTy::Resolved(t) => {
-            InferTy::Resolved(vlie_infer_ctx::context::substitute_enclosing(db, owner_outer, t))
-        }
+        InferTy::Resolved(t) => InferTy::Resolved(vlie_infer_ctx::context::substitute_enclosing(
+            db,
+            owner_outer,
+            t,
+        )),
         result => result,
     })
 }
-
 
 /// The type of the Java call `lookup` through its receiver, selected once
 /// among every method of the name the receiver's class has (JLS 15.12.2.1)
@@ -158,11 +164,13 @@ pub fn type_receiver_selection<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     lookup: &vlie_infer_java_call::call::SelectionLookup<'_, 'db>,
 ) -> Option<InferTy<'db>> {
     let call = lookup.call;
-    let candidates = vlie_infer_kt_dispatch::call::receiver_call_candidates(ctx, lookup.tid, call.method_name);
+    let candidates =
+        vlie_infer_kt_dispatch::call::receiver_call_candidates(ctx, lookup.tid, call.method_name);
     if candidates.is_empty() {
         return None;
     }
-    let made = vlie_infer_kt_call::call::select_through_receiver(ctx, call, lookup.site, &candidates);
+    let made =
+        vlie_infer_kt_call::call::select_through_receiver(ctx, call, lookup.site, &candidates);
     // A call no method applies to, which its diagnosis reports, is typed
     // through the method recovery takes among the same candidates, and one
     // no method of whose arity takes has no type.
@@ -180,7 +188,6 @@ pub fn type_receiver_selection<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
     Some(invocation_type(ctx, call.expr_id, typed))
 }
-
 
 /// The type of the Java call `call` through a receiver whose members are
 /// those of every class type in `classes`, an intersection's parts or a type
@@ -215,7 +222,11 @@ pub fn type_selection_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let mut seen: rustc_hash::FxHashSet<CandidateKey<'db>> = rustc_hash::FxHashSet::default();
     let mut met: Vec<(usize, Candidate<'db>)> = Vec::new();
     for (i, lookup) in lookups.iter().enumerate() {
-        for name in vlie_infer_kt_dispatch::call::receiver_call_candidates(ctx, lookup.tid, call.method_name) {
+        for name in vlie_infer_kt_dispatch::call::receiver_call_candidates(
+            ctx,
+            lookup.tid,
+            call.method_name,
+        ) {
             let key = match name {
                 ResolvedName::Member {
                     owner,
@@ -235,8 +246,9 @@ pub fn type_selection_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             {
                 continue;
             }
-            let site =
-                vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(lookup.site));
+            let site = vlie_infer_ctx::state::Site::Receiver(
+                vlie_infer_ctx::state::Receiver::written(lookup.site),
+            );
             let Some(candidate) = Candidate::of(ctx, &name, site) else {
                 continue;
             };
@@ -289,4 +301,3 @@ pub fn type_selection_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let result = invocation_type(ctx, call.expr_id, result);
     Some((lookup.site, result))
 }
-

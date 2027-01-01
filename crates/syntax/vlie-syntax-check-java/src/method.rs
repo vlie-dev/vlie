@@ -7,8 +7,8 @@
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_ast_java::{HasBody, HasModifierList, MethodDecl};
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 
 pub(super) struct MethodDeclCheck;

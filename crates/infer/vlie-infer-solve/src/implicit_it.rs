@@ -8,7 +8,6 @@ use vlie_types::{InferTy, Type};
 
 use vlie_infer_ctx::context::{Expected, InferenceContext};
 
-
 /// The implicit parameter that `it` names somewhere.
 use vlie_infer_ctx::state::ImplicitIt;
 use vlie_infer_resolve::implicit_it::informs_target;
@@ -32,7 +31,6 @@ pub fn inform<'db>(ctx: &mut InferenceContext<'db>) -> Expected<'db> {
     }
 }
 
-
 /// Note that the Kotlin `return` of `value` informs the target it returns
 /// to, which the walk stands in.
 pub fn inform_by_return<'db>(
@@ -47,7 +45,6 @@ pub fn inform_by_return<'db>(
         ctx.open_calls.remove(&call);
     }
 }
-
 
 /// The implicit parameter that `it` names directly inside `lambda`: its own,
 /// or the one around it when its target gives it none.
@@ -64,13 +61,11 @@ pub fn inside<'db>(
     }
 }
 
-
 /// Whether `ty` is the result type variable of a call that only the result
 /// of its one callback can solve.
 pub fn is_open_result<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     open_call(ctx, ty).is_some_and(|call| ctx.open_calls.contains(&call))
 }
-
 
 /// Record whether a smart cast gives `it` the type `narrowed` where `expr`,
 /// a read or a call of it, names it.
@@ -84,4 +79,3 @@ pub fn note_smart_cast<'db>(
         crate::resolve::note_smart_cast(ctx, expr, declared, narrowed);
     }
 }
-

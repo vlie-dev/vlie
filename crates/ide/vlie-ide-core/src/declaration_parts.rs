@@ -10,12 +10,12 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::decl_syntax::{annotation_nodes, class_parameter_annotation_nodes, parameter_nodes};
 use vlie_def::{ClassParameterRole, ImportItem};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation::{
     NavTarget, declaration_node_at, declaration_spans, declared_at, def_location, header_name,

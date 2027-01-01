@@ -13,15 +13,13 @@ use serde_json::{Value, json};
 
 use super::{ONCE, at_position, poll_until};
 use crate::servers::catalog;
-use vlie_bench_harness::judge;
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::record::ScenarioResult;
-use crate::servers::session::{
-    REQUEST_TIMEOUT, Session, client_capabilities, file_uri, seconds,
-};
+use crate::servers::session::{REQUEST_TIMEOUT, Session, client_capabilities, file_uri, seconds};
 use vlie_bench_harness::facts::positions::{Category, Expected, Location, Site};
 use vlie_bench_harness::facts::{Facts, check};
+use vlie_bench_harness::judge;
 use vlie_bench_harness::lsp_client::Message;
+use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::servers::{Description, LaunchContext};
 
 /// `FileChangeType`: created, changed and deleted.

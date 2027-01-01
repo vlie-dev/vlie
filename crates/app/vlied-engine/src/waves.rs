@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
-use vlie_diagnostics::Severity;
 use vlie_def::persist::CheckoutStore;
+use vlie_diagnostics::Severity;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -72,11 +72,7 @@ impl RebuildCeiling {
     /// database held right after its last rebuild, if that is higher: a
     /// workspace whose shared state alone comes near the ceiling then
     /// rebuilds once it has doubled, not after every wave.
-    pub fn passed_by(
-        self,
-        usage: vlie_salsa::MemoUsage,
-        baseline: vlie_salsa::MemoUsage,
-    ) -> bool {
+    pub fn passed_by(self, usage: vlie_salsa::MemoUsage, baseline: vlie_salsa::MemoUsage) -> bool {
         usage.structs > self.structs.max(baseline.structs.saturating_mul(2))
             || usage.memos > self.memos.max(baseline.memos.saturating_mul(2))
     }

@@ -3,9 +3,9 @@
 
 //! Java invocation and explicit type argument diagnostic sites.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::javac_tree_position;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::{BodySourceMap, ExprId};
 use crate::{ExplicitTypeArgument, JavaSites};

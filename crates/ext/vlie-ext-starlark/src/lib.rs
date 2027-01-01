@@ -67,7 +67,9 @@ pub const BUNDLED_SCRIPTS: &[BundledSource] = &[
         entry: include_str!("../../../../extensions/deprecated-callers/deprecated_callers.star"),
     },
     BundledSource {
-        manifest: include_str!("../../../../extensions/replace-deprecated-call/vlie-extension.toml"),
+        manifest: include_str!(
+            "../../../../extensions/replace-deprecated-call/vlie-extension.toml"
+        ),
         entry: include_str!(
             "../../../../extensions/replace-deprecated-call/replace_deprecated_call.star"
         ),

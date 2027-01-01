@@ -10,12 +10,14 @@ use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
-use vlie_ty_subtype::SubtypeChecker;
 use vlie_infer_ctx::state::{Candidate, OwnTypeParams};
 use vlie_infer_kt_lookup::solve::{self, Problem};
+use vlie_ty_subtype::SubtypeChecker;
 
 use vlie_infer_kt_call::kotlin_call::ConvertedParameters;
-use vlie_infer_kt_call::kotlin_call_mapping::{CandidateMapping, effective_kotlin_parameters, map_candidate_arguments};
+use vlie_infer_kt_call::kotlin_call_mapping::{
+    CandidateMapping, effective_kotlin_parameters, map_candidate_arguments,
+};
 
 /// The declaration and its call-site view in a Kotlin overload set. The
 /// signature retains the chosen result's implicit-return dependency and the
@@ -163,7 +165,8 @@ impl<'db> KotlinCandidate<'db> {
         {
             return false;
         }
-        let Some((owner, _)) = vlie_infer_ctx::utils::called_member(ctx, &self.signature.name) else {
+        let Some((owner, _)) = vlie_infer_ctx::utils::called_member(ctx, &self.signature.name)
+        else {
             return true;
         };
         if vlie_infer_ctx::utils::owner_is_java(ctx, owner) {
@@ -224,8 +227,9 @@ impl<'db> KotlinCandidate<'db> {
         compare_converted: bool,
     ) -> bool {
         let db = ctx.db;
-        let mut rigid =
-            rustc_hash::FxHashSet::clone(vlie_infer_java_func::resolve::rigid_type_param_owners(ctx));
+        let mut rigid = rustc_hash::FxHashSet::clone(
+            vlie_infer_java_func::resolve::rigid_type_param_owners(ctx),
+        );
         if let Some(own) = &self.signature.type_params {
             rigid.insert(own.owner);
         }
@@ -279,7 +283,8 @@ fn platform_primitive_is_less_specific<'db>(
     {
         return false;
     }
-    specific.nullability(db) == Nullability::Unknown && vlie_infer_resolve::kotlin_call::number_or_box(db, specific).is_some()
+    specific.nullability(db) == Nullability::Unknown
+        && vlie_infer_resolve::kotlin_call::number_or_box(db, specific).is_some()
 }
 
 /// Compare Kotlin signature types, including declared extension receivers,
@@ -299,7 +304,9 @@ pub fn signature_types_at_least_as_specific<'db>(
         }
         if other.is_some_and(|own| b.mentions_type_param_of(db, own.owner)) {
             open.push((b, a));
-        } else if !checker.is_subtype(a, b) && !vlie_ty_base::kotlin_view::is_preferred_number(db, a, b) {
+        } else if !checker.is_subtype(a, b)
+            && !vlie_ty_base::kotlin_view::is_preferred_number(db, a, b)
+        {
             return false;
         }
     }
@@ -388,7 +395,12 @@ fn declaration_metadata<'db>(
                 && !modifiers.contains(Modifiers::STATIC)
         })
         .map(|owner| {
-            vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull)
+            vlie_ty_hierarchy::supertypes::erased_class_type(
+                ctx.db,
+                ctx.view,
+                owner,
+                Nullability::NotNull,
+            )
         });
     let context_parameters = if let Some((file, function)) = source {
         if function.context_params.is_empty() {
@@ -402,7 +414,9 @@ fn declaration_metadata<'db>(
             function
                 .context_params
                 .iter()
-                .map(|param| vlie_infer_ctx::context::resolve_type_ref_impl(ctx.db, fim, &param.type_ref))
+                .map(|param| {
+                    vlie_infer_ctx::context::resolve_type_ref_impl(ctx.db, fim, &param.type_ref)
+                })
                 .collect()
         }
     } else if let Some((owner, index)) = owner.zip(member_index) {
@@ -460,4 +474,3 @@ pub fn equivalent_generic_signatures<'db>(
             .zip(right.bounds)
             .all(|(a, b)| equal(a, b))
 }
-

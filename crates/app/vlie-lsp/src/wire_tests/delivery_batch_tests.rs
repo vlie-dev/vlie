@@ -297,9 +297,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
                                 }));
                             assert!(held.is_err(), "the edit cancelled the round");
                         }
-                        if index == HELD
-                            && rounds == 2
-                            && hold_again.swap(false, Ordering::SeqCst)
+                        if index == HELD && rounds == 2 && hold_again.swap(false, Ordering::SeqCst)
                         {
                             let _ = resumed.send(());
                             let _ = released.lock().recv_timeout(Duration::from_secs(30));
@@ -315,8 +313,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
                         if rounds == 1 {
                             first.insert(index, result);
                         } else if let Some(kept) = first.get(&index) {
-                            syntax_reused +=
-                                usize::from(Arc::ptr_eq(&kept.syntax, &result.syntax));
+                            syntax_reused += usize::from(Arc::ptr_eq(&kept.syntax, &result.syntax));
                             semantic_reused +=
                                 usize::from(Arc::ptr_eq(&kept.semantic, &result.semantic));
                         }

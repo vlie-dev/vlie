@@ -209,7 +209,10 @@ fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
     for project in projects {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             for (name, budget) in [
-                (reparse_figure(mode), vlie_bench_servers::lsp::KEYSTROKE_BUDGET),
+                (
+                    reparse_figure(mode),
+                    vlie_bench_servers::lsp::KEYSTROKE_BUDGET,
+                ),
                 (declined_figure(mode), NONE_DECLINED),
             ] {
                 let figure = project.figure(name);

@@ -308,7 +308,8 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
     let self_type = declared_type(db, view, class);
 
     let cyclic = is_cyclic(db, view, class);
-    let mut complete = !cyclic && vlie_ty_hierarchy::supertypes::supertypes_resolved(db, view, class);
+    let mut complete =
+        !cyclic && vlie_ty_hierarchy::supertypes::supertypes_resolved(db, view, class);
     let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, view, self_type);
 
     let read_by_kotlin = kotlin_supertypes(db, view, class);
@@ -606,7 +607,9 @@ fn is_cyclic<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) 
             return true;
         }
         if seen.insert(next) {
-            pending.extend(vlie_ty_hierarchy::supertypes::direct_supertypes(db, view, next));
+            pending.extend(vlie_ty_hierarchy::supertypes::direct_supertypes(
+                db, view, next,
+            ));
         }
     }
     false
@@ -769,8 +772,6 @@ fn supertype_arguments<'db>(
         arguments
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

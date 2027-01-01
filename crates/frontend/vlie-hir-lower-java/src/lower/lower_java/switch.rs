@@ -8,9 +8,9 @@
 
 use la_arena::Idx;
 use smallvec::SmallVec;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::scopes::ScopeData;
 use crate::{BindingId, PatId};

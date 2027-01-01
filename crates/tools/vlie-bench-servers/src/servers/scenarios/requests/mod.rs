@@ -28,11 +28,11 @@ use serde_json::{Value, json};
 use self::text::lsp_position;
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
-use vlie_bench_harness::judge::{self, failed};
-use vlie_bench_harness::outcome::Outcome;
 use super::super::session::{Session, seconds};
 use vlie_bench_harness::facts::positions::Site;
+use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::lsp_client::Response;
+use vlie_bench_harness::outcome::Outcome;
 
 /// Run group `group`'s scenarios.
 pub(super) fn run(group: char, session: &mut Session<'_>, plan: &Plan) {

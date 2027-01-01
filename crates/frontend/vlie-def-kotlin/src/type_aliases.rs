@@ -728,16 +728,10 @@ pub fn type_alias_api_availability<'db>(
     own.merge(expanded)
 }
 
-fn resolve_expanded_class<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    ty: &TypeRef,
-) -> Option<TypeId<'db>> {
-    if let Some(tid) = crate::declaration_resolver::class_named(
-        db,
-        TypeScope::in_classes(db, from, &[]),
-        ty,
-    ) {
+fn resolve_expanded_class<'db>(db: &'db dyn Db, from: FileId, ty: &TypeRef) -> Option<TypeId<'db>> {
+    if let Some(tid) =
+        crate::declaration_resolver::class_named(db, TypeScope::in_classes(db, from, &[]), ty)
+    {
         return Some(tid);
     }
     let TypeRef::Named {

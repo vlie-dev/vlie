@@ -15,8 +15,8 @@ use clap::Args;
 
 use super::isolated_daemon::IsolatedDaemon;
 use super::probe;
-use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 use super::worktree_pair::commit_with_worktree;
+use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 /// Budget for attaching a 10,000-file sibling with 10 modified files.
 const BUDGET_SECS: f64 = 0.200;

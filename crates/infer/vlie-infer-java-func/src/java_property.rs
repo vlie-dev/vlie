@@ -7,12 +7,10 @@ use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
+use vlie_infer_ctx::state::JavaProperty;
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
-
 use vlie_infer_ctx::state::JavaPropertyAccessor as Accessor;
-use vlie_infer_ctx::state::JavaProperty;
 use vlie_infer_solve::java_property::is_direct_read_accessor;
 use vlie_infer_solve::java_property::same_type_bounded;
 
@@ -37,7 +35,6 @@ pub fn property_for_getter<'db>(
     }
 }
 
-
 /// Whether `a` and `b` are one type to kotlinc's `equalTypes`: a type whose
 /// nullness Java leaves open equals the type of either nullness, at any depth,
 /// and a mapped class equals its Kotlin side. A type that didn't resolve may
@@ -45,4 +42,3 @@ pub fn property_for_getter<'db>(
 pub fn same_type<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bool {
     same_type_bounded(ctx, a, b, 0)
 }
-

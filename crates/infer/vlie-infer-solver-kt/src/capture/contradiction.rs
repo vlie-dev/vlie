@@ -12,10 +12,10 @@
 use vlie_salsa::Db;
 use vlie_types::{InferVarId, Type};
 
+use crate::{KotlinPolicy, reduce_ground_kotlin};
 use vlie_infer_solver::bounds::BoundKind;
 use vlie_infer_solver::forks::check_fork_satisfiability;
 use vlie_infer_solver::{Constraint, InferVar, InferenceSession, Rel};
-use crate::{KotlinPolicy, reduce_ground_kotlin};
 
 /// Returns `true` when instantiating `var` to `candidate` instead of
 /// `original` breaks any bound of `var`, any cross-variable constraint in

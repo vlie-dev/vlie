@@ -8,13 +8,13 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::ast::java::{AnnotatedDeclarations, Annotation, modifier_annotations};
 use vlie_parser::positioning::declaration_header;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownAnnotation, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::declaration_place;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{
     ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId,
     FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem,
@@ -17,6 +16,7 @@ use vlie_def::{
 use vlie_parser::SyntaxNode;
 use vlie_resolve::word_filter::{called_words, filter_word, spelled_name};
 use vlie_resolve::{DeclarationPart, walk_declarations};
+use vlie_syntax_kind::SyntaxKind;
 use xxhash_rust::xxh3::Xxh3;
 
 use super::{DEPRECATED_MARKER, DeclarationHash, hashed};
@@ -360,11 +360,7 @@ impl<'t> Declared<'t> {
 
 /// Whether `nested` declared directly in `parent` can see `parent`'s type
 /// parameters.
-pub fn sees_type_params_of(
-    nested: &ClassItem,
-    parent: &ClassItem,
-    language: Language,
-) -> bool {
+pub fn sees_type_params_of(nested: &ClassItem, parent: &ClassItem, language: Language) -> bool {
     if language.is_kotlin() {
         nested.modifiers.contains(Modifiers::INNER)
     } else {

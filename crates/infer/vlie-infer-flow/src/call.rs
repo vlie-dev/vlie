@@ -3,10 +3,10 @@
 
 //! Slice of `call` in `vlie-infer-flow`.
 
-use vlie_infer_solve::overload::CallDiagnosisOps as _;
-use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
+use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
+use vlie_infer_solve::overload::CallDiagnosisOps as _;
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -89,7 +89,8 @@ pub fn check_selected_arguments<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // owned by `selected.0` is an in-scope type variable of the caller (such
     // as `new Box<T>(...)`, `this(...)`, or `other.accept(...)` inside
     // `Box<T>`).
-    let erased = vlie_infer_java_call::overload::is_erased_by_raw_type(ctx, &member, is_implicit_self, site);
+    let erased =
+        vlie_infer_java_call::overload::is_erased_by_raw_type(ctx, &member, is_implicit_self, site);
     let open: Vec<TypeId<'db>> = candidate
         .own_type_params()
         .map(|(owner, _)| owner)
@@ -119,7 +120,6 @@ pub fn check_selected_arguments<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     crate::java_call::check_arguments::<Walk>(ctx, call, &formals, varargs, None, args);
 }
 
-
 /// Report K04002 or K06004 when `call`, which runs a constructor of the Kotlin
 /// class `class` with `args` on the instance under construction, selects a
 /// hidden constructor or finds every constructor unavailable at the effective
@@ -142,7 +142,8 @@ pub fn check_supertype_constructor<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let arg_tys = argument_types(ctx, args);
     // The type arguments the supertype writes decide what its constructors
     // take: that of `Named<String?>` takes null.
-    let site = vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(class));
+    let site =
+        vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(class));
     let candidates: Vec<_> = constructors
         .candidates
         .iter()
@@ -158,17 +159,23 @@ pub fn check_supertype_constructor<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             &[],
         )
     };
-    let selection = vlie_infer_kt_conventions::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
-        let selection = select(arg_tys);
-        selection
-            .applicable_candidate()
-            .is_some()
-            .then_some(selection)
-    })
-    .unwrap_or_else(|| select(&arg_tys));
+    let selection =
+        vlie_infer_kt_conventions::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
+            let selection = select(arg_tys);
+            selection
+                .applicable_candidate()
+                .is_some()
+                .then_some(selection)
+        })
+        .unwrap_or_else(|| select(&arg_tys));
     if let Some(constructor) = selection.applicable_candidate() {
-        let settled =
-            vlie_infer_kt_conventions::unstable_smartcast::settle_arguments::<Walk>(ctx, call, constructor, args, &arg_tys);
+        let settled = vlie_infer_kt_conventions::unstable_smartcast::settle_arguments::<Walk>(
+            ctx,
+            call,
+            constructor,
+            args,
+            &arg_tys,
+        );
         if selection.is_unique(ctx) {
             record_builder_bounds(ctx, call, constructor, &settled, args);
         }
@@ -227,7 +234,6 @@ pub fn check_supertype_constructor<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// The Kotlin call `call` through the name of a class without a companion
 /// object, of type `class`, that no static member takes as it is written: a
 /// static function of the name takes it with its arguments diagnosed, and
@@ -259,7 +265,6 @@ pub fn class_name_miss<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     ctx.error_ty()
 }
-
 
 /// JLS 15.9.3 and 8.8.7.1 for Java: the constructors of `class_type`, chosen
 /// for the arguments in the three phases of JLS 15.12.2 through the same
@@ -321,12 +326,14 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // (`Resolve.selectBest`).
     let inaccessible = first_visibility
         .filter(|_| candidates.is_empty())
-        .map(|visibility| vlie_infer_resolve::overload::InaccessibleCreation {
-            class: base,
-            class_name: class_name.clone(),
-            visibility,
-            diamond,
-        });
+        .map(
+            |visibility| vlie_infer_resolve::overload::InaccessibleCreation {
+                class: base,
+                class_name: class_name.clone(),
+                visibility,
+                diamond,
+            },
+        );
     if inaccessible.is_some() {
         candidates = hidden.into_iter().map(|(name, _)| name).collect();
     }
@@ -478,7 +485,6 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     diagnosis.check_typed(ctx, args, typed.as_ref());
 }
 
-
 /// The type of the diamond creation `expr_id` of the generic class `tid`
 /// when it applies only by an unchecked conversion, or `None` when it
 /// doesn't. The creation is an invocation of a generic method returning the
@@ -518,7 +524,6 @@ pub fn erased_unchecked_diamond<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         Nullability::NotNull,
     ))
 }
-
 
 /// The type of a call `lookup_method_in_type` typed `result` on the class
 /// type `site`, the receiver's type or the bound of a type variable,
@@ -607,13 +612,12 @@ pub fn finish_receiver_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // A return type naming an enclosing class's parameter takes its argument
     // from the receiver's enclosing type.
     match (result, site.kind(ctx.db)) {
-        (InferTy::Resolved(t), TypeKind::Applied { outer, .. }) => {
-            InferTy::Resolved(vlie_infer_ctx::context::substitute_enclosing(ctx.db, *outer, t))
-        }
+        (InferTy::Resolved(t), TypeKind::Applied { outer, .. }) => InferTy::Resolved(
+            vlie_infer_ctx::context::substitute_enclosing(ctx.db, *outer, t),
+        ),
         (result, _) => result,
     }
 }
-
 
 /// The type of the Kotlin constructor call `call` of the generic class
 /// `tid`, using the chosen `constructor`. Its type arguments are the ones
@@ -642,7 +646,6 @@ pub fn generic_class_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         vlie_infer_ctx::state::Applicability::Applies,
     )
 }
-
 
 /// What the diamond of the anonymous class creation `expr_id` infers for
 /// `named`, the class or interface it names, from the arguments and the
@@ -678,7 +681,6 @@ pub fn infer_anonymous_diamond<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         Nullability::NotNull,
     )))
 }
-
 
 /// The type of `call`, a Kotlin call of the name of the class `tid`.
 ///
@@ -796,7 +798,8 @@ pub fn infer_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     if !constructs
         && let Some(value) = classifier_invoke_receiver(ctx, tid)
         && vlie_infer_kt_conventions::invoke::invoke_applicable::<Walk>(ctx, call, value)
-        && let Some(result) = vlie_infer_kt_conventions::invoke::value_call::<Walk>(ctx, call, value)
+        && let Some(result) =
+            vlie_infer_kt_conventions::invoke::value_call::<Walk>(ctx, call, value)
     {
         return result;
     }
@@ -964,7 +967,6 @@ pub fn infer_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     class
 }
 
-
 /// Infer the interface type arguments from a Kotlin SAM constructor's function
 /// argument. Inapplicable expected types cannot dictate this solution.
 pub fn infer_sam_constructor_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1006,10 +1008,14 @@ pub fn infer_sam_constructor_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let declared_bounds: Vec<Vec<Type<'db>>> = (0..count)
         .map(|i| resolve_type_param_bound_types(ctx, tid, i))
         .collect();
-    let joined: Vec<_> = vlie_infer_kt_conventions::kotlin_call_postponed::joint_argument::<Walk>(ctx, *lambda_expr, sam_fn)
-        .map(|kind| vlie_infer_ctx::state::Joined { pair: 0, kind })
-        .into_iter()
-        .collect();
+    let joined: Vec<_> = vlie_infer_kt_conventions::kotlin_call_postponed::joint_argument::<Walk>(
+        ctx,
+        *lambda_expr,
+        sam_fn,
+    )
+    .map(|kind| vlie_infer_ctx::state::Joined { pair: 0, kind })
+    .into_iter()
+    .collect();
     let problem = vlie_infer_kt_lookup::solve::Problem {
         call: None,
         owner: tid,
@@ -1018,7 +1024,9 @@ pub fn infer_sam_constructor_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return_target: None,
         recorded: Vec::new(),
         exact: Vec::new(),
-        mode: vlie_infer_solver::CompletionMode::Kotlin(vlie_infer_solver::KotlinCompletionMode::Full),
+        mode: vlie_infer_solver::CompletionMode::Kotlin(
+            vlie_infer_solver::KotlinCompletionMode::Full,
+        ),
         exceptions: Default::default(),
     };
     let sol = vlie_infer_kt_lookup::solve::solve_kotlin_call(
@@ -1040,11 +1048,14 @@ pub fn infer_sam_constructor_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     )))
 }
 
-
 /// Select a Kotlin member call among all the class components of its receiver.
 /// The winning class is the site through which the selected declaration is
 /// reached, and carries the type arguments used in that selection.
-pub fn kotlin_call_on_classes<'db, Walk: vlie_infer_ctx::ExprWalk<'db>, WalkIter: IntoIterator<Item = Type<'db>>>(
+pub fn kotlin_call_on_classes<
+    'db,
+    Walk: vlie_infer_ctx::ExprWalk<'db>,
+    WalkIter: IntoIterator<Item = Type<'db>>,
+>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     classes: WalkIter,
@@ -1054,10 +1065,11 @@ pub fn kotlin_call_on_classes<'db, Walk: vlie_infer_ctx::ExprWalk<'db>, WalkIter
         .into_iter()
         .filter_map(|class| SelectionLookup::at_site(ctx, call, class))
         .collect();
-    let (selected, result) = vlie_infer_kt_conventions::kotlin_call::type_receiver_call_among::<Walk>(ctx, &lookups, fallback)?;
+    let (selected, result) = vlie_infer_kt_conventions::kotlin_call::type_receiver_call_among::<
+        Walk,
+    >(ctx, &lookups, fallback)?;
     Some((lookups.get(selected)?.site, result))
 }
-
 
 /// Lookup method in type.
 pub fn lookup_method_in_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1083,7 +1095,6 @@ pub fn lookup_method_in_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     type_through_receiver::<Walk>(ctx, &lookup)
 }
 
-
 /// The type of the call `method_name(args)` on a receiver whose members are
 /// those of the class type `site`: the receiver's own type, an intersection
 /// component, a type variable's bound or a captured variable's upper bound
@@ -1100,7 +1111,6 @@ pub fn lookup_receiver_method<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     type_through_receiver::<Walk>(ctx, &lookup)
 }
 
-
 /// Report K04002 at `call` for the constructor of `class` hidden from it that
 /// takes its arguments, or for the first one when each is hidden.
 pub fn report_hidden_constructors<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1111,7 +1121,9 @@ pub fn report_hidden_constructors<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) -> bool {
     let takes_arguments = |name: &ResolvedName<'db>| {
         vlie_infer_ctx::state::Candidate::of(ctx, name, vlie_infer_ctx::state::Site::ImplicitSelf)
-            .is_some_and(|candidate| vlie_infer_kt_conventions::bare_call::takes_arguments::<Walk>(ctx, call, candidate))
+            .is_some_and(|candidate| {
+                vlie_infer_kt_conventions::bare_call::takes_arguments::<Walk>(ctx, call, candidate)
+            })
     };
     let selected = constructors
         .hidden
@@ -1136,7 +1148,6 @@ pub fn report_hidden_constructors<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     false
 }
-
 
 /// Solve a diamond `new Foo<>(args)`'s omitted class-level type arguments
 /// (JLS §15.9.3): the diamond is inferred as a generic method whose type
@@ -1165,7 +1176,6 @@ pub fn resolve_diamond_constructor_type_args<'db, Walk: vlie_infer_ctx::ExprWalk
     solve_diamond::<Walk>(ctx, expr_id, made, args).map(|d| d.args)
 }
 
-
 /// Settles the unstable smart cast of the argument of `call` against the
 /// function type that the SAM constructor of `class` takes.
 pub fn settle_sam_argument<'db>(
@@ -1184,7 +1194,6 @@ pub fn settle_sam_argument<'db>(
         vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(ctx, *argument, target);
     }
 }
-
 
 /// The class type arguments of the diamond creation `expr_id`, inferred
 /// through the constructor its selection `made` chose against the expected
@@ -1233,7 +1242,6 @@ pub fn solve_diamond<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     })
 }
 
-
 /// The Kotlin call `call` through the name of the class of type `class` as its
 /// static scope alone diagnoses it: a static function of the name takes it
 /// with its arguments diagnosed, and a static value of the name that can't be
@@ -1266,7 +1274,6 @@ pub fn static_miss<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Some(ctx.error_ty())
 }
 
-
 /// [`infer_constructor_call`] for the class `tid` a call names. `None` when
 /// [`Pass::Declared`] finds that neither a constructor nor an `invoke` takes
 /// the arguments.
@@ -1276,10 +1283,13 @@ pub fn type_class_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     tid: TypeId<'db>,
 ) -> Option<InferTy<'db>> {
     let takes_call = call.pass == Pass::Final
-        || vlie_infer_kt_conventions::bare_call::is_applicable::<Walk>(ctx, call, &Reached::declared(ResolvedName::Type(tid)));
+        || vlie_infer_kt_conventions::bare_call::is_applicable::<Walk>(
+            ctx,
+            call,
+            &Reached::declared(ResolvedName::Type(tid)),
+        );
     takes_call.then(|| infer_constructor_call::<Walk>(ctx, call, tid, None))
 }
-
 
 /// The type of the call `lookup` through its receiver, by its language's
 /// selection among the methods of the name the receiver's class has: a
@@ -1309,7 +1319,6 @@ pub fn type_through_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         )
     }
 }
-
 
 /// Kotlin augmented assignment on a non-variable requires an applicable
 /// assignment operator. An unknown receiver or an incomplete class hierarchy
@@ -1350,7 +1359,8 @@ pub fn value_lacks_operators<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         match operator_selection::select::<Walk>(ctx, &call, target, &recv_ty) {
             Selection::Unique(selected) => {
                 let result = selected.probed_result();
-                if result.has_error(ctx.db) || vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, result)
+                if result.has_error(ctx.db)
+                    || vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, result)
                 {
                     return false;
                 }
@@ -1361,4 +1371,3 @@ pub fn value_lacks_operators<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     true
 }
-

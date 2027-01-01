@@ -6,9 +6,9 @@
 //! enum entry's creation, and the constructor a secondary one delegates to.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{
     LoweringCtx, child_node, delegate_expr_node, expr, kind, lower_function_body, lower_kt_block,

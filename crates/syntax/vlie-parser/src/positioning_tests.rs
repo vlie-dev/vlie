@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod tests {
-    use rowan::{TextRange, TextSize, TokenAtOffset};
-    use vlie_syntax_kind::SyntaxKind;
-    use crate::{SyntaxNode, SyntaxToken};
     use crate::positioning::*;
     use crate::{ParseMode, parse_java};
+    use crate::{SyntaxNode, SyntaxToken};
+    use rowan::{TextRange, TextSize, TokenAtOffset};
+    use vlie_syntax_kind::SyntaxKind;
 
     fn range_of(source: &str, text: &str) -> TextRange {
         let start = source.find(text).unwrap();

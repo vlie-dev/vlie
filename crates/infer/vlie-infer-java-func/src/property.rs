@@ -31,7 +31,6 @@ pub fn inferred_property_type<'db>(
     ctx.viewed_implicit_return_type(file, body)
 }
 
-
 /// The type of the property under inference as its initializer gives it, or
 /// for a setter also as its getter does.
 pub fn own_value_type<'db>(
@@ -83,7 +82,6 @@ pub fn own_value_type<'db>(
         .unwrap_or_else(error)
 }
 
-
 /// `ty`, written in the declaration of `property`, the one under inference,
 /// whose own type parameters it may name.
 pub fn signature_type<'db>(
@@ -130,4 +128,3 @@ pub fn signature_type<'db>(
         class.map(|class| (class_names.as_slice(), class)),
     )
 }
-

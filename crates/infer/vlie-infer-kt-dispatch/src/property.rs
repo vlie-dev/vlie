@@ -7,8 +7,8 @@ use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_types::InferTy;
 
-use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use vlie_infer_ctx::context::InferenceContext;
+use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 
 use vlie_infer_kt_call::extension_property::ImplicitProperty;
 
@@ -32,7 +32,9 @@ pub fn assigned_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             let found = vlie_infer_kt_call::resolve::resolve_value_path(ctx, target, name);
             let nearer = match &found {
                 candidate if vlie_infer_java_func::resolve::is_local_read(ctx, candidate) => None,
-                ResolvedName::Error => vlie_infer_kt_call::extension_property::before::<Walk>(ctx, target, name, &[]),
+                ResolvedName::Error => {
+                    vlie_infer_kt_call::extension_property::before::<Walk>(ctx, target, name, &[])
+                }
                 _ => vlie_infer_kt_call::extension_property::before::<Walk>(
                     ctx,
                     target,
@@ -60,8 +62,8 @@ pub fn assigned_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     ResolvedName::Member {
                         owner,
                         member_index,
-                    } if !has_explicit_field(ctx, *owner, *member_index) => {
-                        Some(vlie_infer_kt_call::resolve::member_type_from_index_via_receiver(
+                    } if !has_explicit_field(ctx, *owner, *member_index) => Some(
+                        vlie_infer_kt_call::resolve::member_type_from_index_via_receiver(
                             ctx,
                             *owner,
                             *member_index,
@@ -70,8 +72,8 @@ pub fn assigned_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                                 *owner,
                                 *member_index,
                             ),
-                        ))
-                    }
+                        ),
+                    ),
                     _ => None,
                 };
                 if !matches!(found, ResolvedName::Error) {
@@ -87,4 +89,3 @@ pub fn assigned_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         _ => ctx.table.fresh_var(),
     }
 }
-

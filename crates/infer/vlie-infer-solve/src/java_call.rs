@@ -30,7 +30,6 @@ pub struct Waiting<'db> {
     pub arg: ExprId<'db>,
 }
 
-
 /// Whether each explicit type argument `witnesses` gives a Java method's
 /// type parameter `own` is within that parameter's declared bounds, the
 /// witnesses substituted for the method's type parameters in each bound
@@ -54,15 +53,19 @@ pub fn explicit_type_args_within_bounds<'db>(
         // carry `NotNull` on their bounds while Java witnesses are `Unknown`.
         let witness_plain = witness.with_nullability_stripped(ctx.db);
         bounds.iter().all(|&raw_bound| {
-            let bound = vlie_infer_ctx::utils::substitute_type_params(ctx, own.owner, raw_bound, witnesses);
+            let bound =
+                vlie_infer_ctx::utils::substitute_type_params(ctx, own.owner, raw_bound, witnesses);
             let bound_plain = bound.with_nullability_stripped(ctx.db);
             bound.has_error(ctx.db)
                 || checker.is_subtype(witness_plain, bound_plain)
-                || vlie_infer_resolve::overload::permits_unchecked_conversion(ctx, witness_plain, bound_plain)
+                || vlie_infer_resolve::overload::permits_unchecked_conversion(
+                    ctx,
+                    witness_plain,
+                    bound_plain,
+                )
         })
     })
 }
-
 
 /// The nested invocation one hop `hop` from `joined` reaches.
 pub fn hop_to<'a, 'db>(joined: &'a [Joined<'db>], hop: Hop) -> Option<&'a NestedCall<'db>> {
@@ -76,9 +79,11 @@ pub fn hop_to<'a, 'db>(joined: &'a [Joined<'db>], hop: Hop) -> Option<&'a Nested
     }
 }
 
-
 /// [`hop_to`], for a change to the nested invocation.
-pub fn hop_to_mut<'a, 'db>(joined: &'a mut [Joined<'db>], hop: Hop) -> Option<&'a mut NestedCall<'db>> {
+pub fn hop_to_mut<'a, 'db>(
+    joined: &'a mut [Joined<'db>],
+    hop: Hop,
+) -> Option<&'a mut NestedCall<'db>> {
     match (&mut joined.get_mut(hop.joined)?.kind, hop.result) {
         (JoinedKind::Call(call), None) => Some(call),
         (JoinedKind::Lambda(lambda), Some(r)) => match lambda.results.get_mut(r)? {
@@ -88,7 +93,6 @@ pub fn hop_to_mut<'a, 'db>(joined: &'a mut [Joined<'db>], hop: Hop) -> Option<&'
         _ => None,
     }
 }
-
 
 /// The variables of `owner`, `count` of them, a waiting argument at
 /// `formal` takes as inputs, the function type's parameters, or as outputs,
@@ -117,4 +121,3 @@ pub fn variables_in<'db>(
         })
         .collect()
 }
-

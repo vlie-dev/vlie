@@ -38,4 +38,3 @@ pub fn most_specific<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .map_or(first, |candidate| candidate.name.clone()),
     )
 }
-

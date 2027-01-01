@@ -11,8 +11,8 @@ use super::types::JavaTypeTask;
 use super::{ArgListState, ArrayInitState, JavaDriver, JavaTask, NewArrayState};
 use crate::declarations::BodyOwner;
 use crate::{declarations, expressions, lookahead, types};
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 impl JavaDriver<'_, '_> {
     pub(super) fn step_expr(&mut self, min_bp: u8) {

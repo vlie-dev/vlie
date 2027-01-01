@@ -23,9 +23,9 @@ use vlie_store::{CheckoutId, Table};
 
 use crate::declarations::workspace_declaration_fingerprint;
 use crate::dependencies::{closure_fingerprint, has_untracked_dependency};
+use crate::portable::stored_range;
 use crate::references::{ArchivedReferenceKind, ReferenceKind, file_references_with_contexts};
 use crate::symbol::{index_key, type_index_key};
-use crate::portable::stored_range;
 
 mod reference_keys;
 
@@ -415,4 +415,3 @@ pub fn for_key(
     }
     work.resolution += crate::references::SearchWork::elapsed(started);
 }
-

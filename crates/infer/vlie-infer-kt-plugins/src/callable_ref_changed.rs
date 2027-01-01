@@ -4,14 +4,14 @@
 //! What a Kotlin callable reference can mean once a refactoring changes the
 //! signatures of methods.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
-use vlie_infer_java_func::new_overload_ops::ReferencedAfterOps as _;
 use vlie_hir::MemberId;
+use vlie_infer_java_func::new_overload_ops::ReferencedAfterOps as _;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_types::Nullability;
 
 use vlie_infer_ctx::context::InferenceContext;
-use vlie_infer_ctx::state::{Candidate, Receiver, Site};
 use vlie_infer_ctx::state::ReferencedAfter;
+use vlie_infer_ctx::state::{Candidate, Receiver, Site};
 use vlie_infer_java_func::receivers::class_with_members_of;
 
 use crate::callable_ref_candidates::{
@@ -48,7 +48,12 @@ pub fn add_new_overloads<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .find(|&ty| class_with_members_of(ctx, ty, owner).is_some())
     };
     let class = class.unwrap_or_else(|| {
-        vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull)
+        vlie_ty_hierarchy::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            owner,
+            Nullability::NotNull,
+        )
     });
     let Some(after) = ReferencedAfter::of(ctx, site.method_name, class, &members) else {
         return;

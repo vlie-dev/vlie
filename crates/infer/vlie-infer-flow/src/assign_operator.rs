@@ -15,12 +15,12 @@
 //! assignment writes its target local, and the function it calls is recorded
 //! with those of the other operators.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
-use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{MemberDeclKind, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{BinaryOp, CompoundAssignOperator, Expr, ExprId};
+use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -29,11 +29,11 @@ use crate::{operator_call, operator_selection};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_subtype::SubtypeChecker;
 
-use vlie_infer_java_func::call::ReceiverCall;
 use crate::operator_call::IndexedWrite;
-use vlie_infer_resolve::operator_call::WriteKind;
 use crate::operator_report::{self, Reported};
 use crate::operator_selection::{Selected, Selection};
+use vlie_infer_java_func::call::ReceiverCall;
+use vlie_infer_resolve::operator_call::WriteKind;
 use vlie_infer_solve::operator_selection::Miss;
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
@@ -109,7 +109,10 @@ impl<'db> Assignment<'db> {
 
     /// Take the value operator that a built-in class declares for both
     /// operands, whose result the walk types itself.
-    fn take_built_in<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, ctx: &mut InferenceContext<'db>) -> InferTy<'db> {
+    fn take_built_in<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+    ) -> InferTy<'db> {
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Value);
         let value = ctx.expr_ty(self.args[0]);
@@ -184,12 +187,15 @@ impl<'db> Assignment<'db> {
             vlie_infer_ctx::state::Candidate::extension_property(ctx, &resolved_ext, dispatch)
         {
             let ext_recv = match &ctx.bwsm.body.exprs[self.target] {
-                Expr::FieldAccess { receiver, .. } => {
-                    Some(vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(*receiver)))
-                }
-                _ => {
-                    vlie_infer_kt_call::extension_property::implicit_receiver_of(ctx, self.target, &resolved_ext)
-                }
+                Expr::FieldAccess { receiver, .. } => Some(vlie_infer_resolve::overload::arg_type(
+                    ctx,
+                    &ctx.expr_ty(*receiver),
+                )),
+                _ => vlie_infer_kt_call::extension_property::implicit_receiver_of(
+                    ctx,
+                    self.target,
+                    &resolved_ext,
+                ),
             }?;
             let ty = vlie_infer_kt_call::delegate::extension_probe(ctx, &prop, ext_recv)?.probe();
             return (!ty.has_error(ctx.db)).then_some(ty);
@@ -199,7 +205,11 @@ impl<'db> Assignment<'db> {
                 vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(*receiver))
             }
             _ => dispatch.unwrap_or_else(|| {
-                vlie_infer_java_call::resolve::implicit_receiver_for_property(ctx, owner, member_index)
+                vlie_infer_java_call::resolve::implicit_receiver_for_property(
+                    ctx,
+                    owner,
+                    member_index,
+                )
             }),
         };
         let ty = vlie_infer_kt_call::resolve::member_type_from_index_via_receiver(
@@ -246,7 +256,9 @@ impl<'db> Assignment<'db> {
                 self.take_assign::<Walk>(ctx, *function, assign_name);
             }
             (_, Some(Selection::Unique(function))) => {
-                if let Some(range) = vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, self.target) {
+                if let Some(range) =
+                    vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, self.target)
+                {
                     vlie_infer_ctx::pcla::report_stub_receiver(ctx, range);
                 }
                 let function = function
@@ -343,9 +355,13 @@ impl<'db> Assignment<'db> {
         let written = (!self.has_indexed_set_write(ctx)).then(|| self.written_type(ctx));
         let stored = value.probe_result_type(ctx, value_call, written);
         let value_assignable = match written {
-            Some(written) => {
-                ctx.reads_if(|| assignable(ctx, vlie_infer_resolve::overload::arg_type(ctx, &stored), written))
-            }
+            Some(written) => ctx.reads_if(|| {
+                assignable(
+                    ctx,
+                    vlie_infer_resolve::overload::arg_type(ctx, &stored),
+                    written,
+                )
+            }),
             None => true,
         };
         if !value_assignable {
@@ -376,7 +392,8 @@ impl<'db> Assignment<'db> {
         if let Some(range) = vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, self.target) {
             vlie_infer_ctx::pcla::report_stub_receiver(ctx, range);
         }
-        let base = function.settle_update_receiver::<Walk>(ctx, &self.call(assign_name), self.target);
+        let base =
+            function.settle_update_receiver::<Walk>(ctx, &self.call(assign_name), self.target);
         let function = base.map_or(function, |base| *base);
         let receiver = ctx.expr_ty(self.target);
         ctx.compound_assign_operators
@@ -441,7 +458,11 @@ impl<'db> Assignment<'db> {
 
     /// Take the value operator, whose result, of type `stored`, the
     /// assignment writes to its target.
-    fn take_value<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, ctx: &mut InferenceContext<'db>, stored: InferTy<'db>) -> InferTy<'db> {
+    fn take_value<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        stored: InferTy<'db>,
+    ) -> InferTy<'db> {
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Value);
         self.write_back::<Walk>(ctx, stored.clone());
@@ -450,7 +471,11 @@ impl<'db> Assignment<'db> {
 
     /// Resolve the `set` that `a[i] op= v` stores the value operator's
     /// result, of type `stored`, with. Without one kotlinc finds no `op=`.
-    fn write_back<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, ctx: &mut InferenceContext<'db>, stored: InferTy<'db>) {
+    fn write_back<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        stored: InferTy<'db>,
+    ) {
         if let Some(write) = IndexedWrite::of(ctx, self.target, self.expr_id, stored) {
             let selection = match write.select::<Walk>(ctx) {
                 Selection::Absent(Miss::Arguments(_)) => Selection::Absent(Miss::Receiver),
@@ -477,7 +502,11 @@ impl<'db> Assignment<'db> {
     /// Whether a value of type `stored` can be written to the target: a
     /// `var`, an array's element or an index expression whose `set` takes
     /// the value. `None` when the target's declaration isn't known.
-    fn reassignable<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, ctx: &InferenceContext<'db>, stored: InferTy<'db>) -> Option<bool> {
+    fn reassignable<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        ctx: &InferenceContext<'db>,
+        stored: InferTy<'db>,
+    ) -> Option<bool> {
         let mut target = self.target;
         loop {
             target = match &ctx.bwsm.body.exprs[target] {
@@ -624,4 +653,3 @@ fn built_in<'db>(
             .any(|&sup| mutable(sup));
     is_mutable.then_some(CompoundAssignOperator::Assign)
 }
-

@@ -3,12 +3,10 @@
 
 //! Slice of `receivers` in `vlie-infer-kt-call`.
 
-
 use vlie_resolve::ResolvedName;
 use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
-
 
 use vlie_def::FieldScope;
 
@@ -33,4 +31,3 @@ pub fn member_property_for_use<'db>(
     };
     Some((resolved, field.ty))
 }
-

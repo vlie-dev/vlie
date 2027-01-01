@@ -3,19 +3,19 @@
 
 //! Slice of `extension` in `vlie-infer-kt-conventions`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use std::cell::Cell;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 
 use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_infer_java_func::call::ReceiverCall;
-use vlie_infer_ctx::state::Candidate;
 use crate::kotlin_call_selection::KotlinSelection;
-use vlie_infer_resolve::kotlin_call::ArityFallback;
-use vlie_infer_ctx::state::Applicability;
-use vlie_infer_kt_lookup::receivers::Reached;
 use vlie_infer_ctx::context::InferenceContext;
+use vlie_infer_ctx::state::Applicability;
+use vlie_infer_ctx::state::Candidate;
+use vlie_infer_java_func::call::ReceiverCall;
+use vlie_infer_kt_lookup::receivers::Reached;
+use vlie_infer_resolve::kotlin_call::ArityFallback;
 use vlie_ty_subtype::SubtypeChecker;
 
 /// The function a source file declares as `name`, with that file.
@@ -34,7 +34,6 @@ pub fn call_names<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
     call_names_with_applicability::<Walk>(ctx, call, receiver, fallback).0
 }
-
 
 /// The selected extension level and whether it is applicable rather than a
 /// recovery level.
@@ -78,7 +77,9 @@ pub fn call_names_with_applicability<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         )
     };
     let mut names = if fallback == ArityFallback::OrdinaryOnly {
-        in_scope(&|name| applies(name) && !vlie_infer_kt_call::kotlin_call_priority::has_low_priority(ctx, name))
+        in_scope(&|name| {
+            applies(name) && !vlie_infer_kt_call::kotlin_call_priority::has_low_priority(ctx, name)
+        })
     } else {
         vlie_infer_kt_call::kotlin_call_priority::by_priority(ctx, &applies, &in_scope)
     };
@@ -120,7 +121,6 @@ pub fn call_names_with_applicability<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     (names, applicable)
 }
 
-
 /// Whether an extension in scope with ordinary priority takes the arguments
 /// of `call` on a value of type `receiver`.
 pub fn has_ordinary_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -131,7 +131,6 @@ pub fn has_ordinary_extension<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     !call_names::<Walk>(ctx, call, receiver, ArityFallback::OrdinaryOnly).is_empty()
 }
 
-
 /// Check the argument applicability of an extension candidate whose receiver
 /// has already been checked by the lexical lookup.
 pub fn name_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -141,12 +140,17 @@ pub fn name_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     name: &Reached<'db>,
 ) -> bool {
     if vlie_infer_solve::call::is_lexical_function_value(ctx, name) {
-        return vlie_infer_kt_call::call::value_callee_type(ctx, call.expr_id, name).is_some_and(|value| {
-            crate::invoke::extension_value_applies::<Walk>(ctx, call, &value, receiver)
-        });
+        return vlie_infer_kt_call::call::value_callee_type(ctx, call.expr_id, name).is_some_and(
+            |value| crate::invoke::extension_value_applies::<Walk>(ctx, call, &value, receiver),
+        );
     }
     if receiver.nullability(ctx.db) == Nullability::Nullable
-        && !vlie_infer_kt_dispatch::flow::extension_accepts_nullable_receiver(ctx, call.expr_id, name, receiver)
+        && !vlie_infer_kt_dispatch::flow::extension_accepts_nullable_receiver(
+            ctx,
+            call.expr_id,
+            name,
+            receiver,
+        )
     {
         return false;
     }
@@ -159,7 +163,6 @@ pub fn name_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     vlie_infer_kt_call::call::value_callee_type(ctx, call.expr_id, name).is_some()
 }
-
 
 /// Whether a function takes `call` on a value of type `receiver` as it is: a
 /// member of its type, or an extension in scope. Neither takes a value that
@@ -213,7 +216,6 @@ pub fn takes_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .iter()
             .any(extension)
 }
-
 
 /// The function that the Kotlin call `call` on a value of type `receiver`
 /// means, as an extension in scope, with the call's type. `None` when no
@@ -288,7 +290,10 @@ pub fn type_extension_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     if let ResolvedName::Local(binding) = function {
         let selected = crate::call::local_extension::<Walk>(ctx, binding, call, Some(receiver))?;
-        return Some((function, crate::call::type_value_call::<Walk>(ctx, call, &selected)));
+        return Some((
+            function,
+            crate::call::type_value_call::<Walk>(ctx, call, &selected),
+        ));
     }
 
     if matches!(function, ResolvedName::Captured { .. }) {
@@ -311,4 +316,3 @@ pub fn type_extension_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     );
     Some((function, result))
 }
-

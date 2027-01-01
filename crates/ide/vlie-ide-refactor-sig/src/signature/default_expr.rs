@@ -7,12 +7,12 @@
 
 use rowan::WalkEvent;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_syntax_kind::SyntaxKind::{ARG_LIST, LAMBDA_EXPR, METHOD_REF_EXPR};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_infer::DetachedArgument;
 use vlie_parser::{AstNode, ParseMode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind::{ARG_LIST, LAMBDA_EXPR, METHOD_REF_EXPR};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use super::default_kotlin::KotlinDefault;

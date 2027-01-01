@@ -355,9 +355,7 @@ mod tests {
         .unwrap();
         zip.write_all(b"class").unwrap();
         zip.finish().unwrap();
-        let hash = *vlie_runtime::hash_archive(&path)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
         let _lease = crate::open_stub_cache();
         assert!(read_archive_symbols(&hash, None, None).is_none());
 

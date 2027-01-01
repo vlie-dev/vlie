@@ -14,7 +14,9 @@ use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
-use vlie_ty_subtype::subtype_checker::{SubtypeChecker, promote_by_declared_variance, variance_owner};
+use vlie_ty_subtype::subtype_checker::{
+    SubtypeChecker, promote_by_declared_variance, variance_owner,
+};
 
 use super::bounds::{Bound, BoundSource};
 use super::{Constraint, InferencePolicy, InferenceSession, Reduced, Rel};
@@ -239,7 +241,8 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>
             if lb != rb && c.rel == Rel::Subtype =>
         {
             let platform = sess.view.target_platform(db);
-            let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, sess.view, c.lhs);
+            let supertypes =
+                vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, sess.view, c.lhs);
             let of_class = |same: &dyn Fn(TypeId<'db>) -> bool| {
                 supertypes
                     .iter()
@@ -666,21 +669,25 @@ fn reduce_type_variable<'db>(
         else {
             return true;
         };
-        let ids = vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(db, sess.view, owner, index);
-        let vars = vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
+        let ids = vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(
+            db, sess.view, owner, index,
+        );
+        let vars = vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(
+            db, sess.view, owner, index,
+        );
         if ids.len() + vars.len() < declared {
-            if let Some(written) =
-                vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(db, sess.view, owner, index)
-                && let Some((next_owner, next_index)) =
-                    written.iter().find_map(|b| match b.kind(db) {
-                        TypeKind::TypeParam {
-                            owner: bo,
-                            index: bi,
-                        } if !matches!(bo.origin(db), vlie_salsa::DeclOrigin::Error) => {
-                            Some((*bo, *bi))
-                        }
-                        _ => None,
-                    })
+            if let Some(written) = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                db, sess.view, owner, index,
+            ) && let Some((next_owner, next_index)) =
+                written.iter().find_map(|b| match b.kind(db) {
+                    TypeKind::TypeParam {
+                        owner: bo,
+                        index: bi,
+                    } if !matches!(bo.origin(db), vlie_salsa::DeclOrigin::Error) => {
+                        Some((*bo, *bi))
+                    }
+                    _ => None,
+                })
             {
                 owner = next_owner;
                 index = next_index;
@@ -757,7 +764,8 @@ fn star_projection_upper_bound<'db>(
     }
     let result = (|| {
         let idx = u16::try_from(index).ok()?;
-        let raw_bounds = vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(db, view, owner, idx);
+        let raw_bounds =
+            vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(db, view, owner, idx);
         if raw_bounds.is_empty() {
             return None;
         }
@@ -1147,4 +1155,3 @@ fn is_top_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
     };
     is("java.lang", "Object") || is("kotlin", "Any")
 }
-

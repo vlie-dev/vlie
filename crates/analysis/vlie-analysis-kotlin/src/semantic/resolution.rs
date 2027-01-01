@@ -32,13 +32,15 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassifierLookup, DeclKind, MemberDeclKind, Name, TypeAliasLoc, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::Nullability;
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at};
+use vlie_analysis_jpms::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at,
+};
 
 /// Container kinds whose *direct* type-node children are type references we
 /// resolve. Every entry exposes a genuine type reference whose resolution needs
@@ -419,7 +421,8 @@ pub(crate) fn unresolved_head(
     let head = qualifier.first().unwrap_or(name);
     if let Some(scope) = declaring_scope(cx, user_type, head.as_str(), qualifier.is_empty()) {
         // A local declaration shadows the enclosing declaration model.
-        if scope.kind() == SyntaxKind::KT_BLOCK || vlie_analysis_jpms::semantic::common::is_kotlin_local(&scope)
+        if scope.kind() == SyntaxKind::KT_BLOCK
+            || vlie_analysis_jpms::semantic::common::is_kotlin_local(&scope)
         {
             return None;
         }
@@ -575,7 +578,9 @@ fn closes_alias_cycle<'db>(
     };
     match position.kind() {
         SyntaxKind::KT_DELEGATION_SPECIFIER => true,
-        SyntaxKind::KT_TYPEALIAS_DECL if !vlie_analysis_jpms::semantic::common::is_kotlin_local(&position) => {
+        SyntaxKind::KT_TYPEALIAS_DECL
+            if !vlie_analysis_jpms::semantic::common::is_kotlin_local(&position) =>
+        {
             super::receivers::decl_name(&position)
                 .and_then(|name| {
                     cx.type_alias_loc_at(&position, &TypeRef::named([], Name::new(name)))

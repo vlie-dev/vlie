@@ -251,4 +251,3 @@ fn well_known_id<'db>(ctx: &InferenceContext<'db>, known: WellKnownType) -> Type
             )
         })
 }
-

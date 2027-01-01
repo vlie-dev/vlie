@@ -8,12 +8,12 @@ use vlie_hir::{ExprId, FunctionLoc, ScopeIdx};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Type, TypeKind};
 
 use crate::context::{DeferredAssignability, InferenceContext, LambdaReceiver};
-use vlie_infer_solver_kt::KotlinPolicy;
-use vlie_infer_solver_kt::bounds_check::contains_unresolved_type;
 use vlie_infer_solver::{
     Bound, BoundKind, BoundSource, CompletionMode, InferenceSession, KotlinCompletionMode,
     PendingCheckpoint,
 };
+use vlie_infer_solver_kt::KotlinPolicy;
+use vlie_infer_solver_kt::bounds_check::contains_unresolved_type;
 
 /// The common base of the candidate constraint systems in postponed bodies.
 /// Variables retain their call-site identities while pending constraints are
@@ -458,11 +458,7 @@ impl<'db> Pcla<'db> {
 
     /// Resolve directly exposed callback input variables for member lookup.
     /// A nominal receiver still carries its type arguments into constraints.
-    pub fn receiver_lookup_type(
-        &self,
-        db: &'db dyn vlie_salsa::Db,
-        ty: Type<'db>,
-    ) -> Type<'db> {
+    pub fn receiver_lookup_type(&self, db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
         if self.input_views.is_empty() || receiver_variable(db, ty).is_none() {
             return ty;
         }
@@ -522,11 +518,7 @@ impl<'db> Pcla<'db> {
     /// Whether a partially completed variable still belongs to another
     /// invocation's open component. An independent proper solution can be
     /// used immediately; connected variables remain open to body constraints.
-    pub fn related_to_other_call(
-        &self,
-        db: &'db dyn vlie_salsa::Db,
-        id: InferVarId,
-    ) -> bool {
+    pub fn related_to_other_call(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> bool {
         let owner = self.owner(id);
         self.component(db, &[id])
             .vars()
@@ -694,10 +686,7 @@ pub fn take_checks<'db>(
 }
 
 /// Remove duplicate entries for statements already checked.
-pub fn remove_checked<'db>(
-    ctx: &mut InferenceContext<'db>,
-    checked: &FxHashSet<ExprId<'db>>,
-) {
+pub fn remove_checked<'db>(ctx: &mut InferenceContext<'db>, checked: &FxHashSet<ExprId<'db>>) {
     let affected: Vec<_> = ctx
         .postponed_assignability
         .iter()
@@ -1150,9 +1139,6 @@ pub fn complete_body_variables<'db>(
     solved.extend(ctx.pcla.completed.iter().map(|(&id, &ty)| (id, ty)));
     solved
 }
-
-
-
 
 #[cfg(test)]
 mod tests {

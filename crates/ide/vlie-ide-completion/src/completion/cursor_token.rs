@@ -6,9 +6,9 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::token_cache::TokenSnapshot;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::ranking::{by_rank, name_score};
 use super::{CompletionItem, CompletionKind, Completions, simple_item};

@@ -672,7 +672,7 @@ mod string;
 mod tests {
     use rowan::TextRange;
     use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax_kind::SyntaxKind;
+    use vlie_syntax_kind::SyntaxKind;
 
     use super::{Mode, Token, lex_with};
 

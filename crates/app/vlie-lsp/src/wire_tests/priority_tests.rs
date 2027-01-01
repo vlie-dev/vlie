@@ -17,14 +17,12 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use vlie_salsa::VlieDatabase;
 
-use crate::priority::*;
 use crate::cancellation::SERVER_CANCELLED;
-use crate::executor::{
-    Reruns, on_each_job, on_job, request_snapshot, spawn_disk_job, spawn_job,
-};
-use crate::wire_tests::Wire;
+use crate::executor::{Reruns, on_each_job, on_job, request_snapshot, spawn_disk_job, spawn_job};
+use crate::priority::*;
 use crate::router::Router;
 use crate::server::ServerState;
+use crate::wire_tests::Wire;
 
 /// How long a test waits for held work to reach its thread.
 const ENTERED_WITHIN: Duration = Duration::from_secs(10);
@@ -39,8 +37,7 @@ enum OutstandingSnapshots {}
 impl Request for OutstandingSnapshots {
     type Params = Value;
     type Result = usize;
-    const METHOD: LspRequestMethod<'static> =
-        LspRequestMethod::Custom("test/outstandingSnapshots");
+    const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/outstandingSnapshots");
     const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
 }
 
@@ -480,21 +477,18 @@ async fn queued_requests_never_hold_up_an_edit_and_keep_their_rerun_policy() {
                 .then(|| entered.lock().take())
                 .flatten();
             let entered = Arc::new(Mutex::new(entered));
-            request_snapshot::<DocumentDiagnosticRequest, _, _>(
-                state,
-                move |db: &VlieDatabase| {
-                    let entered = entered.lock().take();
-                    if let Some(entered) = entered {
-                        let _ = entered.send(());
-                        let deadline = Instant::now() + HELD_AT_MOST;
-                        while Instant::now() < deadline {
-                            db.unwind_if_revision_cancelled();
-                            std::thread::sleep(Duration::from_millis(1));
-                        }
+            request_snapshot::<DocumentDiagnosticRequest, _, _>(state, move |db: &VlieDatabase| {
+                let entered = entered.lock().take();
+                if let Some(entered) = entered {
+                    let _ = entered.send(());
+                    let deadline = Instant::now() + HELD_AT_MOST;
+                    while Instant::now() < deadline {
+                        db.unwind_if_revision_cancelled();
+                        std::thread::sleep(Duration::from_millis(1));
                     }
-                    empty_report()
-                },
-            )
+                }
+                empty_report()
+            })
         });
     });
     let capabilities = json!({"textDocument": {"diagnostic": {}}});

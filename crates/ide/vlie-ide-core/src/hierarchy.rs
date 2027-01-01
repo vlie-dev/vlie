@@ -106,4 +106,3 @@ pub fn is_call(symbol: &DefKind<'_>, kind: ReferenceKind) -> bool {
         _ => false,
     }
 }
-

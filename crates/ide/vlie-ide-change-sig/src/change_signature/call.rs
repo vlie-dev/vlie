@@ -4,9 +4,9 @@
 //! The calls of a function, each with the parameter every argument is for.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::{KotlinValueParam, LastArgument, Modifiers};
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::declaration::Declaration;
 use super::effects::Evaluation;
@@ -143,10 +143,7 @@ impl Call {
         Ok(())
     }
 
-    pub fn kotlin_mapping(
-        &self,
-        parameters: &[KotlinValueParam],
-    ) -> Option<Vec<Option<usize>>> {
+    pub fn kotlin_mapping(&self, parameters: &[KotlinValueParam]) -> Option<Vec<Option<usize>>> {
         let names: Vec<_> = self.arguments.iter().map(|a| a.name.clone()).collect();
         let last = if self.arguments.last().is_some_and(|a| a.position.is_none()) {
             LastArgument::ToLastParameter

@@ -10,12 +10,12 @@ pub(crate) mod java;
 pub(crate) mod kotlin;
 pub(crate) mod types;
 
+pub use java::class::synthesize_enum_members;
 pub use java::implied_permits;
 pub use kotlin::annot::kt_annotation_entry as kotlin_annotation_entry;
 pub(crate) use kotlin::annot::{
     kt_annotation_entries as kotlin_annotation_entries, use_site_target as kotlin_use_site_target,
 };
-pub use java::class::synthesize_enum_members;
 pub use types::primitive_from_name;
 pub use types::{
     java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,
@@ -24,8 +24,8 @@ pub use types::{
 };
 
 use vlie_core::{FileId, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ImportSpan;
 
@@ -533,7 +533,10 @@ fun g(x: Int = ) {}
     }
 
     /// The text of every node of `kind` under `root`.
-    fn node_texts(root: &vlie_parser::SyntaxNode, kind: vlie_syntax_kind::SyntaxKind) -> Vec<String> {
+    fn node_texts(
+        root: &vlie_parser::SyntaxNode,
+        kind: vlie_syntax_kind::SyntaxKind,
+    ) -> Vec<String> {
         root.descendants()
             .filter(|n| n.kind() == kind)
             .map(|n| n.text().to_string())

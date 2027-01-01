@@ -3,11 +3,11 @@
 
 //! Slice of `call` in `vlie-infer-kt-call`.
 
-use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
-use vlie_infer_kt_lookup::func::ReferenceSiteOps as _;
 use crate::overload::ReceiverSelectionOps as _;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
+use vlie_infer_kt_lookup::func::ReferenceSiteOps as _;
+use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
 use vlie_resolve::{ConventionName, Namespace, ResolvedName, resolve_name_in_body};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -15,8 +15,8 @@ use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_with_type_params};
 use vlie_infer_ctx::refinements::NarrowTarget;
 
-use vlie_infer_solve::overload::maybe_emit_platform_coercion;
 use vlie_infer_kt_lookup::receivers::Reached;
+use vlie_infer_solve::overload::maybe_emit_platform_coercion;
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
@@ -51,13 +51,11 @@ pub struct CalledValue<'db> {
     pub takes_receiver: bool,
 }
 
-
 /// A wrong-receiver call may retain a uniquely selected error candidate.
 pub enum ReceiverRecovery<'db> {
     Extension(Reached<'db>),
     FunctionValue(Type<'db>),
 }
-
 
 /// Whether applicability inference of a generic method, `pairs` its
 /// `(parameter, argument)` pairs in `tp_owner`'s type variables, chooses a
@@ -109,12 +107,12 @@ pub fn bound_met_only_unchecked<'db>(
         ty.is_some_and(|ty| {
             bounds.iter().any(|b| {
                 let bound = substitute_type_params(ctx, tp_owner, *b, &solved);
-                !bound.has_error(db) && vlie_infer_solve::overload::unchecked_conversion(ctx, ty, bound)
+                !bound.has_error(db)
+                    && vlie_infer_solve::overload::unchecked_conversion(ctx, ty, bound)
             })
         })
     })
 }
-
 
 /// Whether a lambda input exposes a builder type parameter. K2 can
 /// attribute a nominal parameter such as `Sink<T>` while `T` is still
@@ -145,7 +143,6 @@ pub fn builder_input_occurs<'db>(
     }
 }
 
-
 /// The call's own arguments that are lambda literals with a builder-shaped
 /// input mentioning `type_param_index`, in argument order. This is a
 /// purely structural read of the call's syntax — no body-driven solving
@@ -169,7 +166,6 @@ pub fn builder_lambda_args_for<'db>(
         })
         .collect()
 }
-
 
 /// Checks each method reference argument of the completed invocation `call`
 /// against the parameter the selected method, instantiated by the inferred
@@ -237,7 +233,8 @@ pub fn check_completed_call_method_refs<'db>(ctx: &mut InferenceContext<'db>, ca
         let Some(target) = target_of(ctx, index, true) else {
             continue;
         };
-        let Some((sam_params, _)) = vlie_infer_resolve::func::extract_sam_signature(target, ctx) else {
+        let Some((sam_params, _)) = vlie_infer_resolve::func::extract_sam_signature(target, ctx)
+        else {
             continue;
         };
         if target.has_error(ctx.db)
@@ -298,8 +295,12 @@ pub fn check_completed_call_method_refs<'db>(ctx: &mut InferenceContext<'db>, ca
                 ],
             )
         } else {
-            let erased =
-                vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, tid, Nullability::NotNull);
+            let erased = vlie_ty_hierarchy::supertypes::erased_class_type(
+                ctx.db,
+                ctx.view,
+                tid,
+                Nullability::NotNull,
+            );
             if erased.has_error(ctx.db) || erased.has_infer_var(ctx.db) {
                 continue;
             }
@@ -320,7 +321,6 @@ pub fn check_completed_call_method_refs<'db>(ctx: &mut InferenceContext<'db>, ca
         }
     }
 }
-
 
 /// The indices of the methods named `method_name` that `tid` itself
 /// declares and doesn't hide, whatever declares `tid`: a source file, a
@@ -359,7 +359,6 @@ pub fn declared_methods_named<'db>(
         .collect()
 }
 
-
 /// The declared type of a callable value, before call-site smart casts. A
 /// property inherited from a generic class, or read from an extension's
 /// receiver, has the type arguments of the implicit receiver the call reads it
@@ -371,7 +370,8 @@ pub fn declared_value_callee_type<'db>(
     match *best {
         ResolvedName::Local(binding) => ctx.binding_types.get(&binding).cloned(),
         ResolvedName::Captured { owner, binding } => {
-            vlie_infer_solve::class_facts::captured_declared_type(ctx, owner, binding).map(InferTy::Resolved)
+            vlie_infer_solve::class_facts::captured_declared_type(ctx, owner, binding)
+                .map(InferTy::Resolved)
         }
         ResolvedName::Member {
             owner,
@@ -381,8 +381,9 @@ pub fn declared_value_callee_type<'db>(
                 ctx,
                 owner,
                 member_index,
-                crate::narrow_places::dispatch_receiver(ctx, owner)
-                    .unwrap_or_else(|| vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner)),
+                crate::narrow_places::dispatch_receiver(ctx, owner).unwrap_or_else(|| {
+                    vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner)
+                }),
             ))
         }
         ResolvedName::Extension {
@@ -400,7 +401,6 @@ pub fn declared_value_callee_type<'db>(
     }
 }
 
-
 /// The argument targets of a delegated constructor read the class
 /// substitution used by final delegation selection.
 pub fn delegated_constructor_candidates<'db>(
@@ -414,7 +414,8 @@ pub fn delegated_constructor_candidates<'db>(
     let Some(constructors) = creation_constructors(ctx, *base, false) else {
         return Some(Vec::new());
     };
-    let site = vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(class));
+    let site =
+        vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(class));
     Some(
         constructors
             .candidates
@@ -423,7 +424,6 @@ pub fn delegated_constructor_candidates<'db>(
             .collect(),
     )
 }
-
 
 /// Whether a diamond creation `new Foo<>(args)` of the generic class `tid`
 /// fails applicability inference (JLS 15.9.3, 18.5.1): every arity-matching
@@ -499,8 +499,12 @@ pub fn diamond_applicability_fails<'db>(
         let Some(own) = candidate.type_params.as_ref() else {
             return false;
         };
-        let pairs =
-            vlie_infer_kt_lookup::solve::argument_pairs(ctx, &candidate.params, &arg_tys, candidate.varargs);
+        let pairs = vlie_infer_kt_lookup::solve::argument_pairs(
+            ctx,
+            &candidate.params,
+            &arg_tys,
+            candidate.varargs,
+        );
         let sol = vlie_infer_kt_lookup::solve::solve(
             ctx,
             &vlie_infer_kt_lookup::solve::Problem {
@@ -521,7 +525,6 @@ pub fn diamond_applicability_fails<'db>(
     }
     tested_any
 }
-
 
 /// Build the JLS 15.9.3 synthetic generic constructor candidates for a diamond
 /// instantiation of `tid`.
@@ -766,9 +769,12 @@ pub fn diamond_constructor_candidates<'db>(
                 owner: tid,
                 member_index,
             };
-            let accessible =
-                vlie_infer_ctx::state::Candidate::of(ctx, &name, vlie_infer_ctx::state::Site::Declared)
-                    .is_none_or(|c| c.accessible);
+            let accessible = vlie_infer_ctx::state::Candidate::of(
+                ctx,
+                &name,
+                vlie_infer_ctx::state::Site::Declared,
+            )
+            .is_none_or(|c| c.accessible);
             if ctor_tps.is_empty() {
                 let params = refs
                     .iter()
@@ -876,7 +882,6 @@ pub fn diamond_constructor_candidates<'db>(
     Some((cls_count, lists))
 }
 
-
 /// The return type of the method `member_index` of `owner` when `site`
 /// reaches it through a raw type, the erasure of its declared return type
 /// (JLS 4.8), or `None` when the member keeps its declared type.
@@ -895,7 +900,6 @@ pub fn erased_by_raw_site<'db>(
     }
     crate::overload::erased_member_return(ctx, owner, member_index)
 }
-
 
 /// The type of a Java method invocation that JLS 4.8 and 15.12.2.6 erase,
 /// `inferred` being the type its type arguments give it: the erasure of the
@@ -929,9 +933,9 @@ pub fn erased_invocation_type<'db>(
         .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
     let of_raw_type = !is_static && {
         let site = match &ctx.bwsm.body.exprs[expr_id] {
-            vlie_hir::Expr::Call { receiver: None, .. } => {
-                Some(vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner))
-            }
+            vlie_hir::Expr::Call { receiver: None, .. } => Some(
+                vlie_infer_java_call::resolve::implicit_receiver_for_owner(ctx, owner),
+            ),
             _ => receiver,
         };
         site.is_some_and(|site| vlie_infer_resolve::overload::member_of_raw_type(ctx, owner, site))
@@ -959,7 +963,6 @@ pub fn erased_invocation_type<'db>(
     None
 }
 
-
 /// Whether the extension function `candidate` has a type parameter of its
 /// own for its receiver type, as `T.rangeTo` does.
 pub fn extends_its_type_parameter<'db>(
@@ -967,11 +970,14 @@ pub fn extends_its_type_parameter<'db>(
     candidate: &ResolvedName<'db>,
 ) -> bool {
     is_extension_function(ctx, candidate)
-        && vlie_infer_ctx::state::Candidate::of(ctx, candidate, vlie_infer_ctx::state::Site::Declared)
-            .and_then(|function| function.extended)
-            .is_some_and(|receiver| matches!(receiver.kind(ctx.db), TypeKind::TypeParam { .. }))
+        && vlie_infer_ctx::state::Candidate::of(
+            ctx,
+            candidate,
+            vlie_infer_ctx::state::Site::Declared,
+        )
+        .and_then(|function| function.extended)
+        .is_some_and(|receiver| matches!(receiver.kind(ctx.db), TypeKind::TypeParam { .. }))
 }
-
 
 /// The receiver type the extension `candidate` declares, in its own type
 /// parameters, with the type of the receiver the call `expr_id` gives it:
@@ -989,7 +995,6 @@ pub fn extension_constraint<'db>(
         capture_extension_receiver(ctx, expr_id, formal, actual),
     ))
 }
-
 
 /// The receiver type the extension `candidate` declares, with the type of
 /// the receiver the call `expr_id` gives it.
@@ -1017,7 +1022,6 @@ pub fn extension_receiver_types<'db>(
     Some((formal, actual))
 }
 
-
 /// Handles `Solution::unsettled` for a generic invocation: reports
 /// `J90001`/`K90001` once at `expr_id` and returns the return type substituted
 /// with unresolved (`Error`) type arguments without recording `method_type_args`.
@@ -1041,7 +1045,6 @@ pub fn finish_unsettled_generic_call<'db>(
     };
     Some(InferTy::Resolved(result))
 }
-
 
 /// The extensions named `name` a Kotlin call through a receiver of type
 /// `receiver` would invoke at `expr` but for their visibility from here, as
@@ -1082,7 +1085,6 @@ pub fn hidden_extensions_in_scope<'db>(
         },
     )
 }
-
 
 /// Read the declared constructors with their class parameters open for
 /// inference, with the supplied enclosing type substituted into their
@@ -1139,7 +1141,9 @@ pub fn kotlin_constructor_candidates<'db>(
             type_params: None,
             params: Vec::new(),
             kotlin_mapping: None,
-            result: CandidateResult::declared(vlie_infer_solve::resolve::identity_class_type(ctx, class)),
+            result: CandidateResult::declared(vlie_infer_solve::resolve::identity_class_type(
+                ctx, class,
+            )),
             varargs: false,
             polymorphic_signature: false,
             throws: Vec::new(),
@@ -1184,8 +1188,12 @@ pub fn kotlin_constructor_candidates<'db>(
             && (visibility == Some(vlie_def::Visibility::Protected)
                 || visibility == Some(vlie_def::Visibility::Public) && modifiers.is_sealed())
         {
-            vlie_infer_java_call::resolve::member_access_denied(ctx, class, vlie_def::Visibility::Protected)
-                .then_some(vlie_def::Visibility::Protected)
+            vlie_infer_java_call::resolve::member_access_denied(
+                ctx,
+                class,
+                vlie_def::Visibility::Protected,
+            )
+            .then_some(vlie_def::Visibility::Protected)
         } else {
             constructors
                 .hidden
@@ -1221,7 +1229,6 @@ pub fn kotlin_constructor_candidates<'db>(
     result
 }
 
-
 /// The accessible Kotlin constructors that can compete with functions and
 /// companion invocations for the classifier's name.
 pub fn kotlin_constructors<'db>(
@@ -1231,7 +1238,6 @@ pub fn kotlin_constructors<'db>(
 ) -> Vec<vlie_infer_ctx::state::Candidate<'db>> {
     kotlin_constructor_candidates(ctx, class, outer).available
 }
-
 
 /// The selection the typing of the diamond creation `expr_id` of `tid` made
 /// last, taken out of the context for the caller to put back, which the
@@ -1252,7 +1258,6 @@ pub fn made_diamond_selection<'db>(
         }
     }
 }
-
 
 /// An extension's receiver is an ordinary value parameter. Only a
 /// non-null receiver type after the call's substitution requires a
@@ -1294,7 +1299,9 @@ pub fn maybe_emit_selected_receiver_coercion<'db>(
                     .type_params
                     .as_ref()
                     .and_then(|own| {
-                        let solved = vlie_infer_kt_lookup::delegate::receiver_solution(ctx, &extension, actual)?;
+                        let solved = vlie_infer_kt_lookup::delegate::receiver_solution(
+                            ctx, &extension, actual,
+                        )?;
                         Some(substitute_type_params(ctx, own.owner, formal, &solved))
                     })
                     .unwrap_or(formal)
@@ -1308,7 +1315,6 @@ pub fn maybe_emit_selected_receiver_coercion<'db>(
     }
     maybe_emit_platform_coercion(ctx, expr_id, receiver);
 }
-
 
 /// The property `name` of the call receiver `receiver`, whose type is `ty`, the
 /// value it gives: the companion object for a class's name.
@@ -1334,7 +1340,6 @@ pub fn property_of_receiver<'db>(
     crate::resolve::select_field_on_receiver(ctx, *ty, name, field_scope)
 }
 
-
 /// Record unchecked inferred args.
 pub fn record_unchecked_inferred_args<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -1350,7 +1355,8 @@ pub fn record_unchecked_inferred_args<'db>(
     if !ctx.in_progress.invocations.contains_key(&expr_id) {
         return;
     }
-    let pairs = vlie_infer_kt_lookup::solve::argument_pairs(ctx, param_types, arg_concrete, is_vararg);
+    let pairs =
+        vlie_infer_kt_lookup::solve::argument_pairs(ctx, param_types, arg_concrete, is_vararg);
     let open: Vec<usize> = pairs
         .iter()
         .enumerate()
@@ -1387,8 +1393,9 @@ pub fn record_unchecked_inferred_args<'db>(
         .filter_map(|i| {
             let (param, arg) = pairs[i];
             let formal = substitute_type_params(ctx, tp_owner, param, &solved);
-            (!formal.has_error(db) && vlie_infer_solve::overload::unchecked_conversion(ctx, arg, formal))
-                .then_some((args[i], param))
+            (!formal.has_error(db)
+                && vlie_infer_solve::overload::unchecked_conversion(ctx, arg, formal))
+            .then_some((args[i], param))
         })
         .collect();
     if let Some(invocation) = ctx.in_progress.invocations.get_mut(&expr_id) {
@@ -1399,7 +1406,6 @@ pub fn record_unchecked_inferred_args<'db>(
         }
     }
 }
-
 
 /// Whether a callable with convention name `convention` (a member or extension
 /// `operator fun T.<name>`) is visible in the scope at `expr_id` that could
@@ -1449,7 +1455,8 @@ pub fn scope_has_convention_candidate<'db>(
                 // The first parameter of a compiled top-level extension is its
                 // receiver.
                 Some(tr) => {
-                    let recv = vlie_infer_ctx::context::resolve_type_ref_impl(ctx.db, ctx.fim(), tr);
+                    let recv =
+                        vlie_infer_ctx::context::resolve_type_ref_impl(ctx.db, ctx.fim(), tr);
                     extension_receiver_matches(ctx, target_t, recv)
                 }
                 None => true,
@@ -1465,7 +1472,6 @@ pub fn scope_has_convention_candidate<'db>(
         _ => true,
     })
 }
-
 
 /// The selection of the diamond creation `expr_id` of `tid` for arguments of
 /// the types `arg_types`.
@@ -1504,7 +1510,6 @@ pub fn select_diamond<'db>(
     })
 }
 
-
 /// The selection of the Java call `expr_id` through the class type `site`
 /// among `candidates`, from [`receiver_call_candidates`].
 pub fn select_through_receiver<'db>(
@@ -1525,7 +1530,6 @@ pub fn select_through_receiver<'db>(
     );
     vlie_infer_ctx::state::ReceiverSelection::diagnosed(ctx, call, site, candidates, selection)
 }
-
 
 /// The proper target type the selected member gives each argument position,
 /// as a closure over `(ctx, index, element)`: the formal parameter at
@@ -1549,7 +1553,8 @@ pub fn selected_parameter_targets<'db>(
         owner: selected.0,
         member_index: selected.1,
     };
-    if vlie_infer_java_call::overload::is_erased_by_raw_type(ctx, &selected, is_implicit_self, site) {
+    if vlie_infer_java_call::overload::is_erased_by_raw_type(ctx, &selected, is_implicit_self, site)
+    {
         return None;
     }
     let candidate = vlie_infer_kt_lookup::overload::candidate_param_lists(
@@ -1584,7 +1589,6 @@ pub fn selected_parameter_targets<'db>(
         },
     )
 }
-
 
 /// Substitutes `tp_owner`'s type parameters in `ret_ty` from `solved`,
 /// preserving every post-solve adjustment to `solved` (widening, blind
@@ -1631,7 +1635,6 @@ pub fn substitute_kotlin_result_type<'db>(
     }
 }
 
-
 /// The selection the typing of the diamond creation `expr_id` of `tid`
 /// solves through, taken out of the context for the caller to put back:
 /// the one it made, while its arguments keep the types it was made for, and
@@ -1655,7 +1658,6 @@ pub fn typing_diamond_selection<'db>(
     select_diamond(ctx, expr_id, tid, args, arg_types)
 }
 
-
 /// What a bare use of `name` at `expr_id` reports when it is an extension
 /// function no implicit receiver there fits, a call and a read alike.
 /// `None` for any other declaration.
@@ -1678,7 +1680,6 @@ pub fn unfit_extension<'db>(
     )
 }
 
-
 /// The type of a call's resolved callee when the callee is a **value** — a
 /// local/parameter or a property/field member — whose invocation would be an
 /// `invoke` on that value. `None` for a callee that is itself a function/method,
@@ -1700,7 +1701,6 @@ pub fn value_callee_type<'db>(
         other => other,
     })
 }
-
 
 /// Whether invoking a value of type `callee_t` is provably a `FunctionExpected`
 /// error: the type is a fully-known nominal type that is not a function type and
@@ -1755,4 +1755,3 @@ pub fn value_not_invokable<'db>(
         _ => false,
     }
 }
-

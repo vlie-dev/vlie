@@ -12,11 +12,11 @@
 
 use smol_str::SmolStr;
 use vlie_core::{FeatureStatus, JavaFeature};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{PrimitiveType, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, FunctionLoc, Pat, PatId};
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 
 use super::version_gates::parenthesized_selector;

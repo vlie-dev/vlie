@@ -11,11 +11,11 @@ use serde_json::{Value, json};
 
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge::{self, failed, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::Session;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::judge::{self, failed, satisfies};
+use vlie_bench_harness::outcome::Outcome;
 
 use super::text::{first_uri, offset, uri_kind, uri_names_class};
 use super::{at, file_text, judge_since, not_offered, offered, per_site, to_last_byte};

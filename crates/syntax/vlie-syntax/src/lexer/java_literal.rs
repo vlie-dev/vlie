@@ -188,7 +188,7 @@ fn push_char(out: &mut Vec<u16>, c: char) {
 #[cfg(test)]
 mod tests {
     use vlie_core::JvmString;
-use vlie_syntax_kind::SyntaxKind;
+    use vlie_syntax_kind::SyntaxKind;
 
     use super::{java_char_value, java_string_value};
 

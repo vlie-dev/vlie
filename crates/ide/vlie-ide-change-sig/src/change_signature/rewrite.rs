@@ -10,8 +10,8 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_parser::SyntaxToken;
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::call::{Argument, Call};
 use super::declaration::Declaration;

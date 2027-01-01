@@ -185,7 +185,6 @@ pub fn attribute_in_order<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Attributes the waiting argument `arg` against `target`, its formal with
 /// its input variables resolved; `open` when `target`'s result still names
 /// the callee's variables, which `owner` owns.
@@ -204,7 +203,8 @@ pub fn attribute_waiting<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             }
             Added::Joined(JoinedKind::Lambda(JoinedLambda {
                 params: None,
-                results: vlie_infer_java_func::overload::lambda_results(ctx, body).unwrap_or_default(),
+                results: vlie_infer_java_func::overload::lambda_results(ctx, body)
+                    .unwrap_or_default(),
             }))
         }
         Expr::MethodRef { .. } => {
@@ -240,7 +240,6 @@ pub fn attribute_waiting<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Checks the argument expression `leaf` of the invocation `call` against
 /// `formal`, its instantiated formal parameter; `generic` when the declared
 /// formal names the callee's own type variables, so a lambda's fault there
@@ -253,8 +252,8 @@ pub fn check_against_formal<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     formal: Type<'db>,
     generic: bool,
 ) {
-    let proper =
-        !formal.has_error(ctx.db) && !vlie_infer_ctx::utils::type_contains_any_postponed(ctx, formal);
+    let proper = !formal.has_error(ctx.db)
+        && !vlie_infer_ctx::utils::type_contains_any_postponed(ctx, formal);
     if ctx.record_lowering_facts && proper {
         let entry = ctx.call_arg_targets.entry(call).or_default();
         if let Some((_, existing)) = entry.iter_mut().find(|(e, _)| *e == leaf) {
@@ -270,7 +269,8 @@ pub fn check_against_formal<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             if !ctx.propagated_invocations.contains(&call)
                 && let Some((_, ret)) = vlie_infer_resolve::func::extract_sam_signature(formal, ctx)
                 && !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, ret)
-                && let Some(own) = vlie_infer_kt_lookup::func::exact_method_ref_function_type(ctx, leaf)
+                && let Some(own) =
+                    vlie_infer_kt_lookup::func::exact_method_ref_function_type(ctx, leaf)
                 && let TypeKind::Function { ret: mref_ret, .. } = own.kind(ctx.db)
                 && vlie_infer_solve::overload::unchecked_conversion(ctx, *mref_ret, ret)
             {
@@ -280,7 +280,9 @@ pub fn check_against_formal<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         _ if proper && is_poly(ctx, leaf) => {
             // The type the check gives the argument, read even where a capture
             // of the formal's keeps it from being recorded (ADR-0541).
-            if let Some(ty) = vlie_infer_java_call::call::retype_and_record_poly_argument::<Walk>(ctx, leaf, formal) {
+            if let Some(ty) = vlie_infer_java_call::call::retype_and_record_poly_argument::<Walk>(
+                ctx, leaf, formal,
+            ) {
                 mark_if_unchecked(ctx, call, leaf, ty, formal);
             }
         }
@@ -295,7 +297,6 @@ pub fn check_against_formal<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         _ => {}
     }
 }
-
 
 /// The end of the check phase of the Java invocation `call` of a generic
 /// method, once its type arguments are `solved` (JLS 18.5.2, 15.12.2.6):
@@ -345,7 +346,6 @@ pub fn finish<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     });
 }
 
-
 /// The end of the check phase for the lambda `lambda`, an argument of
 /// `call` whose instantiated formal is `formal`: an implicitly typed lambda
 /// still waiting is attributed against it, its parameters keep the types it
@@ -366,7 +366,8 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
             continue;
         };
-        let Some((params, ret)) = vlie_infer_resolve::func::extract_sam_signature(formal, ctx) else {
+        let Some((params, ret)) = vlie_infer_resolve::func::extract_sam_signature(formal, ctx)
+        else {
             continue;
         };
         let implicit = vlie_infer_resolve::func::lambda_is_implicitly_typed(ctx, lambda)
@@ -392,7 +393,11 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     receiver: None,
                     params: params
                         .iter()
-                        .map(|p| vlie_infer_java_func::resolve::project_invocation_captures(ctx.db, ctx.view, *p))
+                        .map(|p| {
+                            vlie_infer_java_func::resolve::project_invocation_captures(
+                                ctx.db, ctx.view, *p,
+                            )
+                        })
                         .collect(),
                     ret,
                     suspend: false,
@@ -442,7 +447,8 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         {
             continue;
         }
-        let results = vlie_infer_solve::func::lambda_result_expressions(ctx, body).unwrap_or_default();
+        let results =
+            vlie_infer_solve::func::lambda_result_expressions(ctx, body).unwrap_or_default();
         let mut nested_lambdas = Vec::new();
         for result in results {
             ctx.invocation_lambda_results.insert(result, call);
@@ -464,9 +470,13 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                                 vlie_infer_resolve::func::extract_sam_signature(ret, ctx)
                             && !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, inner_ret)
                             && let Some(own) =
-                                vlie_infer_kt_lookup::func::exact_method_ref_function_type(ctx, leaf)
+                                vlie_infer_kt_lookup::func::exact_method_ref_function_type(
+                                    ctx, leaf,
+                                )
                             && let TypeKind::Function { ret: mref_ret, .. } = own.kind(ctx.db)
-                            && vlie_infer_solve::overload::unchecked_conversion(ctx, *mref_ret, inner_ret)
+                            && vlie_infer_solve::overload::unchecked_conversion(
+                                ctx, *mref_ret, inner_ret,
+                            )
                         {
                             mark_invocation_unchecked(ctx, call);
                         }
@@ -475,7 +485,9 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     _ => {}
                 }
                 if is_poly(ctx, leaf) {
-                    if let Some(t) = vlie_infer_java_call::call::retype_and_record_poly_argument::<Walk>(ctx, leaf, ret)
+                    if let Some(t) = vlie_infer_java_call::call::retype_and_record_poly_argument::<
+                        Walk,
+                    >(ctx, leaf, ret)
                         && !ctx.propagated_invocations.contains(&call)
                         && vlie_infer_solve::overload::unchecked_conversion(ctx, t, ret)
                     {
@@ -498,7 +510,9 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             // assignment context has the type of its final target (JLS 15.25.3,
             // 15.28.1). Its earlier attribution could only see open variables.
             let poly_result = match ctx.bwsm.body.exprs[result] {
-                Expr::If { .. } => vlie_infer_solve::call::conditional_operand_types(ctx, result).is_some(),
+                Expr::If { .. } => {
+                    vlie_infer_solve::call::conditional_operand_types(ctx, result).is_some()
+                }
                 Expr::Match {
                     is_expression: true,
                     ..
@@ -512,7 +526,6 @@ pub fn finish_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         worklist.extend(nested_lambdas.into_iter().rev());
     }
 }
-
 
 /// The invocation type of the Java invocation `expr_id` of the generic method
 /// `candidate`, with no explicit type arguments (JLS 18.5.2): its arguments,
@@ -698,7 +711,11 @@ pub fn infer_generic_invocation<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 vlie_infer_kt_lookup::solve::Retry::WithoutTarget,
             );
             while !sol.nested_unchecked.is_empty() && !sol.unsettled {
-                if !complete_unchecked_nested_calls::<Walk>(ctx, &mut arguments, &sol.nested_unchecked) {
+                if !complete_unchecked_nested_calls::<Walk>(
+                    ctx,
+                    &mut arguments,
+                    &sol.nested_unchecked,
+                ) {
                     break;
                 }
                 let exceptions = vlie_infer_kt_lookup::solve::Exceptions {
@@ -849,7 +866,11 @@ pub fn infer_generic_invocation<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                         ));
                 }
             }
-            _ => vlie_infer_java_func::call::report_inference_failure(ctx, expr_id, sol.violates_declared_bound),
+            _ => vlie_infer_java_func::call::report_inference_failure(
+                ctx,
+                expr_id,
+                sol.violates_declared_bound,
+            ),
         }
     }
     // A target whose constraint reduced but whose bounds contradict the
@@ -865,9 +886,9 @@ pub fn infer_generic_invocation<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && !diamond
         && target.is_some_and(|t| !t.has_error(ctx.db))
         && !applies_unchecked(ctx, expr_id, owner, &arguments, &declared_bounds, &solved)
-        && !declared_bounds
-            .iter()
-            .any(|b| vlie_ty_hierarchy::declared_bounds::bound_is_erroneous(db, ctx.view, owner, b));
+        && !declared_bounds.iter().any(|b| {
+            vlie_ty_hierarchy::declared_bounds::bound_is_erroneous(db, ctx.view, owner, b)
+        });
     if target_contradicted && !recovering {
         vlie_infer_java_func::call::report_target_contradiction(ctx, expr_id);
     }
@@ -908,4 +929,3 @@ pub fn infer_generic_invocation<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         denotable: sol.denotable,
     })
 }
-

@@ -5,10 +5,10 @@
 
 use rowan::TextRange;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{DefKind, FunctionLoc};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::declarations::{
     NavTarget, body_class_member_declared_here, declaration_node_at, declaration_spans,

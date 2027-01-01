@@ -31,7 +31,6 @@ pub enum Added<'db> {
     Nothing,
 }
 
-
 /// One step down the joined arguments of an invocation to a nested
 /// invocation that joined it: the index of a joined argument, and, when that
 /// argument is an attributed lambda, the index of the result that is the
@@ -41,7 +40,6 @@ pub struct Hop {
     pub joined: usize,
     pub result: Option<usize>,
 }
-
 
 /// What the inference of one Java invocation of a generic method, or of a
 /// diamond creation's constructor, concluded.
@@ -54,7 +52,6 @@ pub struct Inferred<'db> {
     pub denotable: Vec<bool>,
 }
 
-
 /// The parts of one invocation, the outer one or a nested one, that an
 /// attribution changes.
 pub struct InvocationParts<'a, 'db> {
@@ -63,7 +60,6 @@ pub struct InvocationParts<'a, 'db> {
     pub exact: &'a mut Vec<(u16, Type<'db>)>,
     pub pending: &'a mut Vec<(usize, ExprId<'db>)>,
 }
-
 
 /// The variables and formal of the invocation a [`Waiting`] argument
 /// belongs to; `call` is the nested invocation, `None` for the one checked.
@@ -77,13 +73,11 @@ pub struct Owner<'db> {
     pub resolved: Vec<Option<Type<'db>>>,
 }
 
-
 /// Whether the lambda `lambda` declares no parameters, which makes it
 /// explicitly typed (JLS 15.27.1).
 pub fn lambda_takes_no_parameters<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
     matches!(&ctx.bwsm.body.exprs[lambda], Expr::Lambda { params, .. } if params.is_empty())
 }
-
 
 /// Marks the invocation `call` unchecked (JLS §15.12.2.6, §18.5.2.1) without
 /// attaching a per-argument `J09011` site: used for unchecked conversion
@@ -96,7 +90,6 @@ pub fn mark_invocation_unchecked<'db>(ctx: &mut InferenceContext<'db>, call: Exp
     }
 }
 
-
 /// The placeholder of `owner`'s type parameter `index`.
 pub fn placeholder<'db>(db: &'db dyn vlie_salsa::Db, owner: TypeId<'db>, index: u16) -> Type<'db> {
     Type::new(
@@ -105,7 +98,6 @@ pub fn placeholder<'db>(db: &'db dyn vlie_salsa::Db, owner: TypeId<'db>, index: 
         Nullability::NotNull,
     )
 }
-
 
 /// Replaces `target_call` inside `joined` (at any nesting depth, including
 /// inside lambda results) with its concrete erased result `replacement`.
@@ -161,7 +153,6 @@ pub fn replace_nested_call_in_joined<'db>(
     replaced
 }
 
-
 /// Schedules the Java invocation `expr_id` in the walk: its outer instance
 /// and receiver, each a standalone expression (JLS 15.12, 8.8.7.1), then each
 /// argument with no target, then the invocation itself. No argument is typed
@@ -187,7 +178,6 @@ pub fn schedule_call<'db>(
         sched_child_with_expected(stack, o, Expected::Nothing);
     }
 }
-
 
 /// `formal` with each type argument that is `owner`'s type variable `i`, for
 /// an `i` that `unknown` holds, replaced by `?`.
@@ -228,4 +218,3 @@ pub fn unknown_where<'db>(
         formal.nullability(db),
     )
 }
-

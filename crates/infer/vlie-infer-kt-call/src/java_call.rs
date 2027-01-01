@@ -3,9 +3,9 @@
 
 //! Slice of `java_call` in `vlie-infer-kt-call`.
 
+use vlie_hir::{Expr, ExprId};
 use vlie_infer_kt_lookup::func::ReferenceSiteOps as _;
 use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
-use vlie_hir::{Expr, ExprId};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
@@ -61,7 +61,6 @@ pub struct Arguments<'db> {
     /// attributed yet, each with its pair.
     pub pending: Vec<(usize, ExprId<'db>)>,
 }
-
 
 impl<'db> Arguments<'db> {
     /// The arguments `args`, of types `arg_types`, of an invocation of a
@@ -121,7 +120,9 @@ impl<'db> Arguments<'db> {
                         if !vlie_infer_resolve::func::lambda_is_implicitly_typed(ctx, leaf)
                             || lambda_takes_no_parameters(ctx, leaf) =>
                     {
-                        match vlie_infer_java_func::overload::explicit_lambda(ctx, leaf).filter(|_| !bare) {
+                        match vlie_infer_java_func::overload::explicit_lambda(ctx, leaf)
+                            .filter(|_| !bare)
+                        {
                             Some(lambda) => {
                                 out.joined.push(Joined {
                                     pair: at,
@@ -188,11 +189,11 @@ impl<'db> Arguments<'db> {
             self.joined.iter().any(|j| j.pair == k)
                 || self.pending.iter().any(|(p, _)| *p == k)
                 || matches!(param.kind(ctx.db), TypeKind::Error)
-                || (!arg.has_error(ctx.db) && !vlie_infer_ctx::utils::type_contains_any_postponed(ctx, *arg))
+                || (!arg.has_error(ctx.db)
+                    && !vlie_infer_ctx::utils::type_contains_any_postponed(ctx, *arg))
         })
     }
 }
-
 
 /// Whether the invocation `expr_id`, its type arguments `solved` from its
 /// arguments alone, applies only by an unchecked conversion (JLS 15.12.2.6,
@@ -223,7 +224,6 @@ pub fn applies_unchecked<'db>(
             declared_bounds,
         )
 }
-
 
 /// Records what attributing the waiting argument `arg` at `pair` of the
 /// invocation `path` reaches added, with the variables it fixed.
@@ -278,7 +278,6 @@ pub fn apply_attribution<'db>(
     }
 }
 
-
 /// Completes each joined nested invocation that turned unchecked before
 /// propagating on its own from its arguments without a target (JLS §18.5.2.1,
 /// §15.12.2.6), passing its instantiated return type through
@@ -294,21 +293,21 @@ pub fn complete_unchecked_nested_calls<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>
     for &nested_call in nested_unchecked {
         mark_invocation_unchecked(ctx, nested_call);
         ctx.nested_calls.remove(&nested_call);
-        if let Some(erased) =
-            vlie_infer_java_call::call::retype_and_record_poly_argument::<Walk>(ctx, nested_call, Type::new_error(db))
-            && replace_nested_call_in_joined(
-                &mut arguments.joined,
-                &mut arguments.pairs,
-                nested_call,
-                erased,
-            )
-        {
+        if let Some(erased) = vlie_infer_java_call::call::retype_and_record_poly_argument::<Walk>(
+            ctx,
+            nested_call,
+            Type::new_error(db),
+        ) && replace_nested_call_in_joined(
+            &mut arguments.joined,
+            &mut arguments.pairs,
+            nested_call,
+            erased,
+        ) {
             replaced = true;
         }
     }
     replaced
 }
-
 
 /// The `(parameter, argument)` pairs the constructor of `class` that the
 /// constructor reference `arg` found adds against `target`: each of its
@@ -328,9 +327,13 @@ pub fn constructor_pairs<'db>(
     let Some((sam_params, _)) = vlie_infer_resolve::func::extract_sam_signature(target, ctx) else {
         return Vec::new();
     };
-    let Some(read) =
-        vlie_ty_members::member_parameters::member_parameters(ctx.db, ctx.fim(), class, owner, member_index)
-    else {
+    let Some(read) = vlie_ty_members::member_parameters::member_parameters(
+        ctx.db,
+        ctx.fim(),
+        class,
+        owner,
+        member_index,
+    ) else {
         return Vec::new();
     };
     sam_params
@@ -342,7 +345,6 @@ pub fn constructor_pairs<'db>(
         })
         .collect()
 }
-
 
 /// The formal parameter the argument at `index` of `count` meets, `arg_ty`
 /// its type: past a variable-arity method's fixed parameters the element
@@ -365,7 +367,9 @@ pub fn formal_at<'db>(
         return params.get(index).copied();
     }
     let last = *params.last()?;
-    if count == params.len() && vlie_infer_kt_lookup::solve::single_vararg_binds_array(db, arg_ty, last) {
+    if count == params.len()
+        && vlie_infer_kt_lookup::solve::single_vararg_binds_array(db, arg_ty, last)
+    {
         return Some(last);
     }
     match last.kind(db) {
@@ -373,7 +377,6 @@ pub fn formal_at<'db>(
         _ => Some(last),
     }
 }
-
 
 /// The type of the Java call `call` through a receiver, typed `typed`
 /// through the method its recorded selection types it by
@@ -388,7 +391,6 @@ pub fn invocation_type<'db>(
         None => typed,
     }
 }
-
 
 /// The invocation the waiting argument `w` belongs to, with its variables
 /// as `sol` resolved them.
@@ -438,7 +440,6 @@ pub fn owner_of<'db>(
     }
 }
 
-
 /// The class instance creation an inexact constructor reference to a
 /// generic class written raw, `LinkedHashMap::new`, stands for, as the
 /// result of its function type `target`: the class with fresh variables for
@@ -455,7 +456,9 @@ pub fn raw_generic_constructor_reference<'db>(
 ) -> Option<NestedCall<'db>> {
     let db = ctx.db;
     let site = vlie_infer_kt_lookup::func::reference_site(ctx, arg)?;
-    if site.name != "new" || !vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, site.qualifier()) {
+    if site.name != "new"
+        || !vlie_ty_hierarchy::supertypes::is_raw_class_type(db, ctx.view, site.qualifier())
+    {
         return None;
     }
     let tid = site.tid;
@@ -507,7 +510,6 @@ pub fn raw_generic_constructor_reference<'db>(
     })
 }
 
-
 /// Records each conditional or `switch` argument split into its results as
 /// having the type its formal gives it, the type of a poly conditional or
 /// switch expression in an invocation context (JLS 15.25.3, 15.28.1).
@@ -527,13 +529,13 @@ pub fn record_split_arguments<'db>(
         if let Some(formal) = formal_of(ctx, k)
             && !formal.has_error(ctx.db)
         {
-            let recorded = vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, formal);
+            let recorded =
+                vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, formal);
             ctx.in_progress
                 .record_expr(arg, InferTy::Resolved(recorded));
         }
     }
 }
-
 
 /// Types the method reference `arg` against `target`, a function type, as
 /// its compile-time declaration for that function type gives it (JLS
@@ -555,17 +557,22 @@ pub fn type_method_ref<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let (receiver, type_ref, method_name) = (*receiver, type_ref.clone(), method_name.clone());
     ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
     ctx.record_functional_target(arg);
-    let ty =
-        crate::func::infer_method_ref_combine::<Walk>(ctx, arg, receiver, type_ref.as_ref(), &method_name);
+    let ty = crate::func::infer_method_ref_combine::<Walk>(
+        ctx,
+        arg,
+        receiver,
+        type_ref.as_ref(),
+        &method_name,
+    );
     ctx.pop_expected();
     if let Some(target) = ctx.functional_targets.get_mut(&arg) {
         *target = vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, *target);
     }
     // Return the live type to the solver, but record its projected SAM type.
     let recorded = match ty {
-        InferTy::Resolved(t) => {
-            InferTy::Resolved(vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, t))
-        }
+        InferTy::Resolved(t) => InferTy::Resolved(
+            vlie_infer_java_func::resolve::project_callback_type(ctx.db, ctx.view, t),
+        ),
         _ => ty.clone(),
     };
     ctx.in_progress.record_expr(arg, recorded);
@@ -574,7 +581,6 @@ pub fn type_method_ref<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         _ => None,
     }
 }
-
 
 /// Every argument still waiting in `arguments` and in the nested
 /// invocations joined to it, at any depth, those a joined lambda returns
@@ -592,4 +598,3 @@ pub fn waiting_arguments<'db>(arguments: &Arguments<'db>) -> Vec<Waiting<'db>> {
     collect_nested_waiting(&arguments.joined, &mut Vec::new(), &mut out);
     out
 }
-

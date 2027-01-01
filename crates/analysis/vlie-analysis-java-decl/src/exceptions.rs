@@ -9,12 +9,12 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::Name;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::last_ident;
 

@@ -25,11 +25,11 @@ use serde_json::{Value, json};
 
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge;
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::{Session, file_uri};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge;
 use vlie_bench_harness::lsp_client::InFlight;
+use vlie_bench_harness::outcome::Outcome;
 
 /// Run group `group`'s scenarios.
 pub(super) fn run(group: char, session: &mut Session<'_>, plan: &Plan) {

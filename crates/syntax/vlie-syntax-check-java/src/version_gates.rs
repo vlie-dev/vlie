@@ -23,8 +23,8 @@ use vlie_core::{FeatureStatus, FileId, JavaFeature, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_ast_java::{ConstructorDecl, HasBody};
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::{AstNode, SyntaxNode, SyntaxToken};
 
 /// Reports a use of `feature` at `range` when the file's release lacks it,
@@ -95,7 +95,9 @@ fn gate_reported_at(
             }
             DiagnosticKind::JPreviewFeatureDisabled
         }
-        FeatureStatus::Preview | FeatureStatus::Absent => vlie_diagnostics::java_feature_code(feature),
+        FeatureStatus::Preview | FeatureStatus::Absent => {
+            vlie_diagnostics::java_feature_code(feature)
+        }
     };
     if !context.record_java_feature(feature) {
         return true;

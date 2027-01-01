@@ -3,8 +3,8 @@
 
 //! Slice of `extension_property` in `vlie-infer-kt-call`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_types::{Nullability, Type, TypeKind};
 
@@ -27,7 +27,6 @@ pub enum ImplicitProperty<'db> {
     /// One a Java getter gives the receiver.
     Java(Box<JavaProperty<'db>>),
 }
-
 
 /// The property a bare `name` at `expr` reads through an implicit receiver
 /// it asks before `found`, the declarations a lookup by name alone gives it.
@@ -53,7 +52,8 @@ pub fn before<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     } else {
         vlie_def::KotlinApiUseSite::Read
     };
-    let receivers = vlie_infer_java_call::receivers_tower::scoped_value_receivers_before(ctx, expr, found);
+    let receivers =
+        vlie_infer_java_call::receivers_tower::scoped_value_receivers_before(ctx, expr, found);
     let mut extends_cache: Option<bool> = None;
     let mut has_extension = || {
         *extends_cache
@@ -126,7 +126,8 @@ pub fn before<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             return Some(ImplicitProperty::Java(Box::new(property)));
         }
         if (crate::dataframe::is_configured(ctx) || has_extension())
-            && let Some(property) = on_receiver_for_use::<Walk>(ctx, expr, name, receiver.ty, use_site)
+            && let Some(property) =
+                on_receiver_for_use::<Walk>(ctx, expr, name, receiver.ty, use_site)
         {
             return Some(ImplicitProperty::Extension(property));
         }
@@ -173,7 +174,6 @@ pub fn before<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     None
 }
 
-
 /// The implicit receiver a bare name at `expr` that reads the extension
 /// property `name` passes to it, the innermost one it takes. `None` when
 /// `name` is no extension property.
@@ -187,10 +187,9 @@ pub fn implicit_receiver_of<'db>(
         ResolvedName::Member { owner, .. }
         | ResolvedName::Extension {
             receiver: owner, ..
-        } => receivers
-            .iter()
-            .copied()
-            .find(|ty| vlie_infer_java_func::receivers::class_with_members_of(ctx, *ty, owner).is_some()),
+        } => receivers.iter().copied().find(|ty| {
+            vlie_infer_java_func::receivers::class_with_members_of(ctx, *ty, owner).is_some()
+        }),
         _ => None,
     };
     let property = Candidate::extension_property(ctx, name, dispatch)?;
@@ -198,7 +197,6 @@ pub fn implicit_receiver_of<'db>(
         .into_iter()
         .find(|receiver| crate::delegate::extension_probe(ctx, &property, *receiver).is_some())
 }
-
 
 /// The extension property a bare `name` at `expr` reads, with its type: one
 /// for the innermost implicit receiver that fits any.
@@ -220,7 +218,6 @@ pub fn on_implicit_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .find_map(|receiver| on_receiver_for_use::<Walk>(ctx, expr, name, receiver, use_site))
 }
 
-
 /// The nearest applicable extension property on a receiver, observing Kotlin
 /// API-version bounds for `use_site`.
 pub fn on_receiver_for_use<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -232,7 +229,6 @@ pub fn on_receiver_for_use<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) -> Option<Property<'db>> {
     on_receiver_matching_for_use::<Walk>(ctx, expr, name, receiver, use_site, &|_| true)
 }
-
 
 /// On receiver matching for use.
 pub fn on_receiver_matching_for_use<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -250,12 +246,12 @@ pub fn on_receiver_matching_for_use<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         // Recovery for a nullable receiver no property takes: the access
         // itself reports it.
         (receiver.nullability(ctx.db) == Nullability::Nullable).then(|| {
-            let not_null = vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, receiver);
+            let not_null =
+                vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, receiver);
             taking_receiver_for_use::<Walk>(ctx, expr, name, not_null, use_site, accepts)
         })?
     })
 }
-
 
 /// A generated extension property is supplied by the receiver's schema
 /// and precedes source or binary extensions of the same name.
@@ -283,7 +279,6 @@ pub fn schema_property<'db>(
     })
 }
 
-
 /// Taking receiver for use.
 pub fn taking_receiver_for_use<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
@@ -310,9 +305,9 @@ pub fn taking_receiver_for_use<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let level = in_scope(ctx, expr, name, use_site, &|candidate, dispatch| {
         ctx.reads_if(|| probe(candidate, dispatch).is_some_and(|(property, _)| accepts(&property)))
     })?;
-    let selected = Walk::most_specific_extension_property(ctx, &level.names, level.dispatch, receiver)?;
+    let selected =
+        Walk::most_specific_extension_property(ctx, &level.names, level.dispatch, receiver)?;
     let (mut property, result) = probe(&selected, level.dispatch)?;
     property.ty = result.read(ctx);
     Some(property)
 }
-

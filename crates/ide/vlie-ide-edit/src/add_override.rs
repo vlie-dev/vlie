@@ -6,12 +6,12 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, MemberItem, Modifiers, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::{make, modifier_annotations};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, SourceFile, VlieDatabase, WellKnownAnnotation};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::fixes::{ActionKind, FixData, FixProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
@@ -235,4 +235,3 @@ fn insert(
     let _ = tx.splice(db, id, &[splice], options)?;
     tx.validate(db)
 }
-

@@ -158,10 +158,7 @@ pub fn primitive_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<PrimitiveType
 
 /// The JVM primitive the Kotlin class `ty` stands for, `int` for
 /// `kotlin.Int`, whatever `ty`'s nullability; `None` for any other type.
-pub fn primitive_of_kotlin_class<'db>(
-    db: &'db dyn Db,
-    ty: Type<'db>,
-) -> Option<PrimitiveType> {
+pub fn primitive_of_kotlin_class<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<PrimitiveType> {
     match ty.kind(db) {
         TypeKind::Applied { base, .. } => kotlin_primitive_class(db, *base),
         _ => None,
@@ -412,7 +409,6 @@ pub fn unsigned_name<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<&'static str
     .find_map(|(class, name)| ty.is_bare(db, class).then_some(name))
 }
 
-
 /// What an arithmetic operator function gives for two unsigned integers:
 /// `ULong` where one is a `ULong`, and `UInt` otherwise. `None` where one
 /// isn't unsigned.
@@ -504,11 +500,7 @@ pub fn array_element<'db>(
 /// The reference array `array` with `element` in place of its element, in
 /// both bounds of one that Kotlin reads from Java. Any other type is
 /// returned as it is.
-pub fn with_array_element<'db>(
-    db: &'db dyn Db,
-    array: Type<'db>,
-    element: Type<'db>,
-) -> Type<'db> {
+pub fn with_array_element<'db>(db: &'db dyn Db, array: Type<'db>, element: Type<'db>) -> Type<'db> {
     let kind = match array.kind(db) {
         TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
             lower: with_array_element(db, *lower, element),
@@ -539,11 +531,7 @@ pub fn with_array_element<'db>(
 
 /// The variable-arity parameter type `array` as inference reads one, the
 /// array of its element.
-pub fn vararg_array<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    array: Type<'db>,
-) -> Type<'db> {
+pub fn vararg_array<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, array: Type<'db>) -> Type<'db> {
     match array_element(db, view, array) {
         Some(element) => Type::new(db, TypeKind::Array(element), array.nullability(db)),
         None => array,

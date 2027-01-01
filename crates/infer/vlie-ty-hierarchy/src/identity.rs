@@ -288,8 +288,6 @@ pub fn names_annotation(
     })
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::{ClassViewKey, ItemLoc, resolve_type_id_in_view};

@@ -8,8 +8,8 @@
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use text_size::TextRange;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::IMPLICIT_PARAMETER;
 use crate::KotlinSites;

@@ -55,4 +55,3 @@ pub fn holds_so_far<'db>(
     };
     test(&call)
 }
-

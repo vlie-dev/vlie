@@ -9,8 +9,8 @@ use std::cell::Cell;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::DeclOrigin;
 
-use vlie_infer_ctx::context::InferenceContext;
 use crate::bare_call::Names;
+use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_kt_lookup::receivers::Reached;
 
 type Accepts<'a, 'db> = &'a dyn Fn(&Reached<'db>) -> bool;
@@ -43,10 +43,7 @@ pub fn by_priority<'db>(
 /// `kotlin.internal.LowPriorityInOverloadResolution`: one that a call means
 /// only where no other declaration applies, in its scope level or in a
 /// farther one.
-pub fn has_low_priority<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> bool {
+pub fn has_low_priority<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
     has_annotation(ctx, name, vlie_def::has_low_priority_in_overload_resolution)
 }
 

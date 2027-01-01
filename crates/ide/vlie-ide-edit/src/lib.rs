@@ -20,7 +20,9 @@ pub mod transaction;
 pub mod types;
 
 use fix_api as fixes;
-use vlie_ide_core::{access, cursor_scope, document, identifier as rename, implementation, references, symbol};
+use vlie_ide_core::{
+    access, cursor_scope, document, identifier as rename, implementation, references, symbol,
+};
 use vlie_ide_view::{library, render, signature, workspace_symbols};
 
 /// Internal navigation bridge combining core and library-aware destinations.

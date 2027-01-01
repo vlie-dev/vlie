@@ -8,7 +8,6 @@ use std::sync::Arc;
 use rowan::NodeOrToken;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::kotlin::{
@@ -16,6 +15,7 @@ use vlie_parser::ast::kotlin::{
     HasTypeConstraintList, HasTypeParamList, KtClassDecl, KtEnumEntry, KtFunDecl, KtObjectDecl,
     KtPrimaryConstructor, KtPropertyDecl, KtTypealiasDecl,
 };
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::Nullability;
 
 use super::annot::kt_annotations;

@@ -5,7 +5,6 @@
 
 use vlie_resolve::ResolvedName;
 
-
 use vlie_infer_kt_lookup::receivers::Reached;
 
 /// What an operator's call selects.
@@ -31,4 +30,3 @@ pub fn extension_cache_key<'db>(name: &Reached<'db>) -> Option<ExtensionCacheKey
         _ => return None,
     })
 }
-

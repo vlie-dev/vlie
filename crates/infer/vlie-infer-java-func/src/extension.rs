@@ -59,4 +59,3 @@ pub fn receiver_accepts<'db>(
         checker.is_assignable(bound, receiver)
     })
 }
-

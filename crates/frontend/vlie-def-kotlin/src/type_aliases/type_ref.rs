@@ -29,10 +29,7 @@ pub(super) trait TypeRefMapExt {
 }
 
 impl TypeRefMapExt for TypeRef {
-    fn map_named(
-        &self,
-        f: &mut dyn FnMut(&TypeRef, &mut usize) -> MapAction,
-    ) -> TypeRef {
+    fn map_named(&self, f: &mut dyn FnMut(&TypeRef, &mut usize) -> MapAction) -> TypeRef {
         let mut remaining = MAX_TYPE_REF_NODES;
         map_named_bounded(self, f, &mut remaining).unwrap_or(TypeRef::Error)
     }

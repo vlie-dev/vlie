@@ -1855,9 +1855,7 @@ pub(crate) mod tests {
         zip.start_file("META-INF/unique", options).unwrap();
         zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
         zip.finish().unwrap();
-        let hash = *vlie_runtime::hash_archive(&path)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
         (path, hash)
     }
 
@@ -2352,9 +2350,7 @@ pub(crate) mod tests {
         zip.start_file("META-INF/unique", options).unwrap();
         zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
         zip.finish().unwrap();
-        let hash = *vlie_runtime::hash_archive(&path)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
         (path, hash)
     }
 
@@ -3087,15 +3083,11 @@ pub(crate) mod tests {
         let entries = vec![
             JarEntry::new(
                 first.clone(),
-                *vlie_runtime::hash_archive(&first)
-                    .unwrap()
-                    .as_bytes(),
+                *vlie_runtime::hash_archive(&first).unwrap().as_bytes(),
             ),
             JarEntry::new(
                 second.clone(),
-                *vlie_runtime::hash_archive(&second)
-                    .unwrap()
-                    .as_bytes(),
+                *vlie_runtime::hash_archive(&second).unwrap().as_bytes(),
             ),
         ];
         use salsa::Setter;
@@ -3388,9 +3380,7 @@ mod class_directory {
 
         let cold = JarClassIndex::build_from_path(&jar, Some(8)).unwrap();
         assert_eq!(cold.class_path_for("a.A"), Some("a/A.class"));
-        let hash = *vlie_runtime::hash_archive(&jar)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
         let warm = warm_archive_index(&jar, hash, Some(8));
         assert!(*warm == cold);
         let persisted = crate::disk_cache::read_archive_index(&hash, Some(8));

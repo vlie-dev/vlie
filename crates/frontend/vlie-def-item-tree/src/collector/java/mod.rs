@@ -8,9 +8,9 @@ use std::sync::Arc;
 use rowan::NodeOrToken;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::{HasNameRefs, ImportDecl, ImportModuleDecl};
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ImportSpan;
 use crate::collector::{

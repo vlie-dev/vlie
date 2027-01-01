@@ -5,10 +5,12 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at};
+use vlie_analysis_jpms::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at,
+};
 
 use super::super::modifiers::has_modifier;
 use super::super::type_parameters::{own_type_param_names, type_param_names_in_scope};

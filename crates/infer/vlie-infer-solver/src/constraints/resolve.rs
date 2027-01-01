@@ -114,5 +114,4 @@ pub fn captured_type<'db>(
     )
 }
 
-
 pub use vlie_ty_base::type_keys::{canonical_type_key, collect_type_variable_owners, raw};

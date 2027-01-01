@@ -13,20 +13,20 @@ use std::cell::OnceCell;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::FunctionLoc;
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 use vlie_resolve::ConventionName;
 use vlie_salsa::{TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
-use vlie_analysis_java_hir::HirFileCheck;
-use vlie_analysis_jpms::semantic::SemanticContext;
 use crate::semantic::modifiers::{has_modifier, modifier_range};
 use crate::semantic::resolution::{in_scope_type_param_names, is_type_node};
+use vlie_analysis_java_hir::HirFileCheck;
+use vlie_analysis_jpms::semantic::SemanticContext;
 
 /// The check that reports K18002 on each `operator` function whose
 /// declaration isn't one its convention can call.

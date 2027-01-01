@@ -8,7 +8,6 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_members::member_parameters::{DeclaredSignature, declared_signature};
 
-
 /// The receiver of a call through an expression or a type, as the class
 /// whose member is looked up sees it.
 use vlie_infer_resolve::candidate::thrown_names;
@@ -82,7 +81,6 @@ pub fn class_file_thrown_params<'db>(
         .collect()
 }
 
-
 /// The indices of the type parameters of `signature` its `throws` clause
 /// names (JLS 18.1.3), a source file writing the bare name and a class file
 /// a type variable.
@@ -96,4 +94,3 @@ pub fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
         .filter_map(|(i, _)| u16::try_from(i).ok())
         .collect()
 }
-

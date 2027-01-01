@@ -10,8 +10,8 @@ use super::decl::JavaDeclTask;
 use super::pattern::JavaPatternTask;
 use super::{ForState, JavaDriver, JavaTask};
 use crate::{declarations, expressions, lookahead, statements, types};
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 impl JavaDriver<'_, '_> {
     pub(super) fn step_block(&mut self, recovering: bool) {

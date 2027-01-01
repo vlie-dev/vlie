@@ -5,12 +5,12 @@
 //! lowering steps for [`JavaLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::ast::java::{
     CallExpr, HasArgList, HasClassBody, HasParamList, LambdaExpr, NewExpr,
 };
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{
     CallLowerState, JavaLowerDriver, JavaLowerTask, LambdaLowerState, NewArrayLowerState,

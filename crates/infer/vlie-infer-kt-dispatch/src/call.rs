@@ -3,9 +3,9 @@
 
 //! Slice of `call` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -36,7 +36,6 @@ pub enum ReceiverMiss<'db> {
     NoneApplicable,
 }
 
-
 impl<'db> ReceiverMiss<'db> {
     /// The diagnostic of the miss.
     pub fn diagnostic(&self) -> vlie_diagnostics::DiagnosticKind {
@@ -45,7 +44,9 @@ impl<'db> ReceiverMiss<'db> {
             ReceiverMiss::WrongReceiver(_) => {
                 vlie_diagnostics::DiagnosticKind::KUnresolvedReferenceWrongReceiver
             }
-            ReceiverMiss::NoneApplicable => vlie_diagnostics::DiagnosticKind::KInapplicableCandidate,
+            ReceiverMiss::NoneApplicable => {
+                vlie_diagnostics::DiagnosticKind::KInapplicableCandidate
+            }
         }
     }
 
@@ -60,7 +61,8 @@ impl<'db> ReceiverMiss<'db> {
     ) -> Option<InferTy<'db>> {
         let result = match self {
             Self::WrongReceiver(Some(ReceiverRecovery::Extension(reached))) => {
-                let candidate = vlie_infer_kt_call::extension::candidate(ctx, call.expr_id, reached)?;
+                let candidate =
+                    vlie_infer_kt_call::extension::candidate(ctx, call.expr_id, reached)?;
                 let result = candidate.result.read(ctx);
                 if let Some((owner, count)) = candidate.own_type_params() {
                     let witnesses = if call.type_args.len() == count {
@@ -94,7 +96,6 @@ impl<'db> ReceiverMiss<'db> {
     }
 }
 
-
 /// [`receiver_call_candidates`] for `owner`, a local or anonymous class,
 /// whose own methods live in the body declaring it, which the member
 /// closure doesn't read: its own methods of the name, then those of each
@@ -113,8 +114,10 @@ pub fn body_class_call_candidates<'db>(
     method_name: &str,
 ) -> Vec<ResolvedName<'db>> {
     let db = ctx.db;
-    let own_type = vlie_ty_hierarchy::supertypes::erased_class_type(db, ctx.view, owner, Nullability::NotNull);
-    let as_member = vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(own_type));
+    let own_type =
+        vlie_ty_hierarchy::supertypes::erased_class_type(db, ctx.view, owner, Nullability::NotNull);
+    let as_member =
+        vlie_infer_ctx::state::Site::Receiver(vlie_infer_ctx::state::Receiver::written(own_type));
     let classes: Vec<TypeId<'db>> = std::iter::once(owner)
         .chain(
             vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, own_type)
@@ -201,7 +204,6 @@ pub fn body_class_call_candidates<'db>(
     met.into_iter().map(|(name, _)| name).collect()
 }
 
-
 /// The type at which `call` calls the value `best`, under the smart casts of
 /// the call site. [`value_callee_type`] leaves a property at its declared type,
 /// for the selection that checks whether its smart cast is stable.
@@ -213,12 +215,13 @@ pub fn called_value_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let ty = value_callee_type(ctx, call, best)?;
     Some(match (CalledOn::found_in_scope(ctx, best), ty) {
         (Some(on), InferTy::Resolved(declared)) if !vlie_infer_ctx::utils::is_java(ctx) => {
-            InferTy::Resolved(crate::resolve::member_callee_type::<Walk>(ctx, call, on, declared))
+            InferTy::Resolved(crate::resolve::member_callee_type::<Walk>(
+                ctx, call, on, declared,
+            ))
         }
         (_, ty) => ty,
     })
 }
-
 
 /// The methods named `method_name` the member closure of `owner`, a class
 /// the item tree or a class file declares, gives a call from the body:
@@ -243,14 +246,11 @@ pub fn closure_methods<'db>(
         .collect()
 }
 
-
 /// Whether the property `name` of the class type `class` is static, as an
 /// enum's entry is, so that the class's name reads it.
 pub fn has_static_property<'db>(ctx: &InferenceContext<'db>, class: Type<'db>, name: &str) -> bool {
-    crate::receivers::member_property(ctx, class, name, vlie_def::FieldScope::StaticOnly)
-        .is_some()
+    crate::receivers::member_property(ctx, class, name, vlie_def::FieldScope::StaticOnly).is_some()
 }
-
 
 /// The methods named `method_name` the class `owner` inherits from its
 /// supertypes (JLS 8.4.8, 9.4.1) that the member closure leaves out because
@@ -268,7 +268,8 @@ pub fn inaccessible_inherited_methods<'db>(
 ) -> Vec<ResolvedName<'db>> {
     let db = ctx.db;
     let own_package = owner.fqn(db).package;
-    let own_type = vlie_ty_hierarchy::supertypes::erased_class_type(db, ctx.view, owner, Nullability::NotNull);
+    let own_type =
+        vlie_ty_hierarchy::supertypes::erased_class_type(db, ctx.view, owner, Nullability::NotNull);
     let name_key = vlie_def::Name::new(method_name);
     let mut found = Vec::new();
     let mut seen = FxHashSet::default();
@@ -317,7 +318,6 @@ pub fn inaccessible_inherited_methods<'db>(
     found
 }
 
-
 /// The methods named `method_name` a Java call through the class `owner`
 /// chooses among (JLS 15.12.2.1): the ones `owner` declares or inherits,
 /// with every method `owner` itself declares, inaccessible ones too, since
@@ -351,7 +351,6 @@ pub fn receiver_call_candidates<'db>(
     candidates
 }
 
-
 /// Receiver function value type.
 pub fn receiver_function_value_type<'db>(
     ctx: &InferenceContext<'db>,
@@ -359,11 +358,12 @@ pub fn receiver_function_value_type<'db>(
     candidate: &ResolvedName<'db>,
 ) -> Option<Type<'db>> {
     match value_callee_type(ctx, expr, candidate)? {
-        InferTy::Resolved(ty) if vlie_infer_solve::invoke::is_receiver_function(ctx, ty) => Some(ty),
+        InferTy::Resolved(ty) if vlie_infer_solve::invoke::is_receiver_function(ctx, ty) => {
+            Some(ty)
+        }
         _ => None,
     }
 }
-
 
 /// Record the local whose value the call `expr_id` calls, and whether a
 /// smart cast narrows it there. A call typed again keeps what its last typing
@@ -403,7 +403,6 @@ pub fn record_value_callee<'db>(
     }
 }
 
-
 /// Register lambda arguments for loop analysis and inline contracts before
 /// the Kotlin candidate attributes any of their bodies.
 pub fn register_kotlin_lambda_args<'db>(
@@ -416,4 +415,3 @@ pub fn register_kotlin_lambda_args<'db>(
     vlie_infer_kt_call::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty);
     vlie_infer_kt_call::contracts::complete_lambda_classification(ctx, args);
 }
-

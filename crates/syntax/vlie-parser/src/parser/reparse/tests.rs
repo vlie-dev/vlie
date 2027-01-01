@@ -66,9 +66,8 @@ fn assert_matches_fresh_in(
     let (old_green, old_errors) = fresh_in(old, language, mode);
     let new_text = apply_edits(old, std::slice::from_ref(&edit));
     let (expected_green, expected_errors) = fresh_in(&new_text, language, mode);
-    let (green, errors) =
-        incremental_reparse(&old_green, &old_errors, old, &edit, language, mode)
-            .expect("an edit inside a body reparses incrementally");
+    let (green, errors) = incremental_reparse(&old_green, &old_errors, old, &edit, language, mode)
+        .expect("an edit inside a body reparses incrementally");
     assert_eq!(green, expected_green, "tree differs from a fresh parse");
     assert_eq!(errors, expected_errors, "errors differ from a fresh parse");
 }
@@ -159,8 +158,7 @@ fn diet_edit_that_unbalances_a_stub_declines() {
     let edit = TextEdit::new(TextRange::new(start.into(), (start + 1).into()), "{");
     let (green, errors) = fresh_in(old, Language::Java, ParseMode::Diet);
     assert!(
-        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet)
-            .is_none()
+        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet).is_none()
     );
 }
 
@@ -192,8 +190,7 @@ fn diet_edit_that_closes_a_recovered_java_body_declines() {
     let (green, errors) = fresh_in(old, Language::Java, ParseMode::Diet);
     assert_eq!(errors.len(), 1);
     assert!(
-        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet)
-            .is_none()
+        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet).is_none()
     );
 }
 
@@ -397,14 +394,9 @@ fn every_edit_inside_bodies_matches_a_fresh_parse_or_declines() {
                         ),
                         replacement,
                     );
-                    let Some((green, errors)) = incremental_reparse(
-                        &old_green,
-                        &old_errors,
-                        old,
-                        &edit,
-                        language,
-                        mode,
-                    ) else {
+                    let Some((green, errors)) =
+                        incremental_reparse(&old_green, &old_errors, old, &edit, language, mode)
+                    else {
                         continue;
                     };
                     let new_text = apply_edits(old, std::slice::from_ref(&edit));
@@ -509,8 +501,7 @@ fn assert_edit_matches_or_declines(
     language: Language,
 ) {
     for (mode, (green, errors)) in modes {
-        let Some(reparsed) = incremental_reparse(green, errors, old, edit, language, *mode)
-        else {
+        let Some(reparsed) = incremental_reparse(green, errors, old, edit, language, *mode) else {
             continue;
         };
         let new_text = apply_edits(old, std::slice::from_ref(edit));
@@ -542,8 +533,8 @@ fn edits_around_the_recursion_budget_match_or_decline() {
                 "} }".repeat(5)
             );
             for (old, language) in [(java, Language::Java), (kotlin, Language::Kotlin)] {
-                let modes = [ParseMode::Full, ParseMode::Diet]
-                    .map(|m| (m, fresh_in(&old, language, m)));
+                let modes =
+                    [ParseMode::Full, ParseMode::Diet].map(|m| (m, fresh_in(&old, language, m)));
                 let at = old.find("x =").unwrap();
                 let edit = edit_of(at..at + 1, "renamed");
                 assert_edit_matches_or_declines(&old, &modes, &edit, language);
@@ -562,8 +553,7 @@ fn edit_whose_recovery_swallows_the_body_brace_declines() {
     let edit = edit_of(at..at, "record ");
     let (green, errors) = fresh(old, Language::Java);
     assert!(
-        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full)
-            .is_none()
+        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full).is_none()
     );
 }
 
@@ -703,8 +693,7 @@ fn edit_on_a_body_brace_declines() {
     let edit = TextEdit::new(TextRange::new(start.into(), (start + 1).into()), "");
     let (green, errors) = fresh(old, Language::Java);
     assert!(
-        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full)
-            .is_none()
+        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full).is_none()
     );
 }
 
@@ -717,7 +706,6 @@ fn edit_in_a_signature_declines() {
     let edit = TextEdit::new(TextRange::new(start.into(), (start + 3).into()), "long");
     let (green, errors) = fresh(old, Language::Java);
     assert!(
-        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full)
-            .is_none()
+        incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full).is_none()
     );
 }

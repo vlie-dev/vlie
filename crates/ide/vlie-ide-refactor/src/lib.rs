@@ -39,9 +39,7 @@ pub(crate) mod navigation {
 }
 
 /// Internal moniker bridge.
-pub(crate) mod moniker {
-}
+pub(crate) mod moniker {}
 
 /// Internal hierarchy bridge.
-pub(crate) mod hierarchy {
-}
+pub(crate) mod hierarchy {}

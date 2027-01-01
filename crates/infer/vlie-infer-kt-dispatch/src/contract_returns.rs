@@ -8,7 +8,6 @@
 //! or on conditional return values (`true`, `false`, `null`, non-null, stored
 //! in `ctx.call_contract_narrowings`).
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use smol_str::SmolStr;
 use vlie_core::FileId;
 use vlie_def::{
@@ -16,11 +15,14 @@ use vlie_def::{
     MemberDeclKind, TypeRef, map_kotlin_call_args,
 };
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeKind};
 
-use vlie_infer_ctx::context::{CallContractNarrowings, InferenceContext, substitute_owner_type_params};
+use vlie_infer_ctx::context::{
+    CallContractNarrowings, InferenceContext, substitute_owner_type_params,
+};
 use vlie_infer_ctx::refinements::{NarrowTarget, Narrowing};
 
 use vlie_infer_kt_call::contracts::{ContractSource, contract_effects};
@@ -274,17 +276,21 @@ fn eval_contract_cond<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 let is_null = holds ^ *negated;
                 if let Some(arg_expr) = param_expr(*param, receiver, param_to_arg) {
                     if is_null {
-                        if let Some(target) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(
-                            ctx,
-                            crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
-                        ) {
+                        if let Some(target) =
+                            vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(
+                                ctx,
+                                crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
+                            )
+                        {
                             out.push((target, Narrowing::Null));
                         }
                         if let Some(facts) = ctx.call_contract_narrowings.get(&arg_expr) {
                             out.extend(facts.on_null.iter().cloned());
                         }
                     } else {
-                        out.extend(crate::refinements_facts::non_null_facts::<Walk>(ctx, arg_expr));
+                        out.extend(crate::refinements_facts::non_null_facts::<Walk>(
+                            ctx, arg_expr,
+                        ));
                     }
                 } else if *param == ContractParam::Receiver
                     && let Some((target, _)) = implicit_receiver_target(ctx, expr_id, source)
@@ -322,17 +328,26 @@ fn eval_contract_cond<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 };
                 let is_type = holds ^ *negated;
                 if let Some(arg_expr) = arg_expr {
-                    let ty = vlie_infer_java_func::bare_type::complete(ctx, &ctx.expr_ty(arg_expr), ty);
+                    let ty =
+                        vlie_infer_java_func::bare_type::complete(ctx, &ctx.expr_ty(arg_expr), ty);
                     if is_type {
-                        out.extend(crate::refinements_facts::type_facts::<Walk>(ctx, arg_expr, ty));
-                    } else if let Some(target) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(
-                        ctx,
-                        crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
-                    ) {
+                        out.extend(crate::refinements_facts::type_facts::<Walk>(
+                            ctx, arg_expr, ty,
+                        ));
+                    } else if let Some(target) =
+                        vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(
+                            ctx,
+                            crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
+                        )
+                    {
                         out.push((target, Narrowing::IsNotType(ty)));
                     }
                 } else if let Some((target, recv_ty)) = implicit_target {
-                    let ty = vlie_infer_java_func::bare_type::complete(ctx, &InferTy::Resolved(recv_ty), ty);
+                    let ty = vlie_infer_java_func::bare_type::complete(
+                        ctx,
+                        &InferTy::Resolved(recv_ty),
+                        ty,
+                    );
                     out.push((
                         target,
                         if is_type {
@@ -401,8 +416,8 @@ fn implicit_receiver_target<'db>(
     source: &ContractSource<'db>,
 ) -> Option<(NarrowTarget<'db>, Type<'db>)> {
     let resolved = contract_source_name(ctx, expr_id, source);
-    let recv_ty =
-        vlie_infer_kt_call::bare_call::implicit_receiver_of(ctx, expr_id, &resolved).or_else(|| {
+    let recv_ty = vlie_infer_kt_call::bare_call::implicit_receiver_of(ctx, expr_id, &resolved)
+        .or_else(|| {
             ctx.in_progress
                 .dispatch_receiver_types
                 .get(&expr_id)
@@ -433,7 +448,8 @@ fn substitute_class_and_check_leaks<'db>(
             ty = substitute_owner_type_params(ctx.db, class, ty, &owner_args, None);
         }
         if ty.has_type_param(ctx.db) {
-            ty = vlie_infer_java_func::resolve::EnclosingTypes::of(ctx, class, recv_ty).substitute(ctx.db, ty);
+            ty = vlie_infer_java_func::resolve::EnclosingTypes::of(ctx, class, recv_ty)
+                .substitute(ctx.db, ty);
         }
     }
     if ty.has_type_param(ctx.db) {
@@ -547,7 +563,8 @@ fn resolve_getter_contract_type<'db>(
     target_type: &TypeRef,
 ) -> Option<Type<'db>> {
     let decl = ctx.type_decl(owner);
-    let source = vlie_infer_kt_lookup::extension_property::source_property(ctx, owner, member_index);
+    let source =
+        vlie_infer_kt_lookup::extension_property::source_property(ctx, owner, member_index);
     let (own, params, imports) = if let Some((file, loc, index, property)) = source {
         let own = (!property.type_params.is_empty()).then(|| {
             vlie_def::source_method_type_param_owner(
@@ -696,7 +713,9 @@ fn call_receiver_type<'db>(
             .get(&expr_id)
             .copied()
             .filter(|t| !t.has_error(ctx.db))
-            .or_else(|| vlie_infer_java_call::receivers::kotlin_this(ctx, expr_id, None).map(|(_, ty)| ty))
+            .or_else(|| {
+                vlie_infer_java_call::receivers::kotlin_this(ctx, expr_id, None).map(|(_, ty)| ty)
+            })
     }
 }
 
@@ -709,15 +728,20 @@ fn receiver_args_for_owner<'db>(
         && *base == owner
         && !args.is_empty()
     {
-        return Some(vlie_infer_ctx::context::type_args_as_types(ctx.db, owner, args));
+        return Some(vlie_infer_ctx::context::type_args_as_types(
+            ctx.db, owner, args,
+        ));
     }
-    let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, recv_ty);
+    let supertypes =
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, recv_ty);
     supertypes.iter().find_map(|sup| {
         if let TypeKind::Applied { base, args, .. } = sup.kind(ctx.db)
             && *base == owner
             && !args.is_empty()
         {
-            Some(vlie_infer_ctx::context::type_args_as_types(ctx.db, owner, args))
+            Some(vlie_infer_ctx::context::type_args_as_types(
+                ctx.db, owner, args,
+            ))
         } else {
             None
         }

@@ -11,16 +11,16 @@ use vlie_hir::{Expr, ExprId};
 use vlie_types::constant::Operand;
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
-use vlie_infer_checks::argument_exceptions;
 use crate::expr::infer_expr;
-use vlie_infer_java_call::flow::check_java_assignment;
-use vlie_infer_solve::flow::java_operand;
-use vlie_infer_java_call::func::check_java_lambda_congruence;
-use vlie_infer_kt_lookup::func::reference_site;
-use vlie_infer_kt_lookup::func::ReferenceSiteOps as _;
-use vlie_infer_resolve::func::extract_sam_signature;
-use vlie_infer_kt_lookup::functional::check_java_functional_exprs;
+use vlie_infer_checks::argument_exceptions;
 use vlie_infer_ctx::context::{Expected, InferenceContext};
+use vlie_infer_java_call::flow::check_java_assignment;
+use vlie_infer_java_call::func::check_java_lambda_congruence;
+use vlie_infer_kt_lookup::func::ReferenceSiteOps as _;
+use vlie_infer_kt_lookup::func::reference_site;
+use vlie_infer_kt_lookup::functional::check_java_functional_exprs;
+use vlie_infer_resolve::func::extract_sam_signature;
+use vlie_infer_solve::flow::java_operand;
 
 /// Walk the expression that is the whole body as an argument for a parameter
 /// of the type `parameter`, and report what is wrong with it. The answer is

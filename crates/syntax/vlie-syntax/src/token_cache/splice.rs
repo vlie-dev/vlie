@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use vlie_runtime::counters::AnalysisPhase;
 use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
+use vlie_runtime::counters::AnalysisPhase;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::lexer::Token;

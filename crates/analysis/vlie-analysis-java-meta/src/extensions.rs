@@ -14,11 +14,11 @@
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::DeclarationNodeTable;
 use vlie_def::extensions::ClassFact;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -270,8 +270,8 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use vlie_salsa::TestDb;
     use vlie_ext_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+    use vlie_salsa::TestDb;
 
     use super::*;
     use crate::semantic::semantic_diagnostics;

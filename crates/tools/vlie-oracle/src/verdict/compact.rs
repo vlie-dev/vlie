@@ -10,11 +10,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use vlie_core::{JavaVersion, KotlinVersion, Language};
 use vlie_fixtures::inferred_types::{
     KnownTypeDifference, TYPE_SIDECAR_SUFFIX, TypeSnapshot, decode_type_json, fixture_type_hash,
 };
-use vlie_core::{JavaVersion, KotlinVersion, Language};
-use vlie_fixtures::{FixtureCompiler, FixtureHeaderEncoding, FixtureHeaderSplit, ReferencePins, split_multi_file_fixture};
+use vlie_fixtures::{
+    FixtureCompiler, FixtureHeaderEncoding, FixtureHeaderSplit, ReferencePins,
+    split_multi_file_fixture,
+};
 use walkdir::WalkDir;
 
 use super::{AFTER_EDIT, CompilerInputs};

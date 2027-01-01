@@ -484,9 +484,7 @@ impl<'db> CapturedLocals<'db> {
 
     /// Grounded captured mutable locals and their closure/member writes in
     /// deterministic binding and site order, for `crate::BodyLoweringFacts`.
-    pub fn entries_for_lowering(
-        &self,
-    ) -> Box<[crate::state::CapturedMutableLocal<'db>]> {
+    pub fn entries_for_lowering(&self) -> Box<[crate::state::CapturedMutableLocal<'db>]> {
         use crate::state::{CapturedMutableLocal, CapturedWrite};
         use salsa::plumbing::AsId;
 
@@ -579,9 +577,9 @@ impl<'db> CapturedLocals<'db> {
                 .map_or(Stored::Unknown, Stored::Value);
         }
         for (&class, initializer) in &self.initializers {
-            let result = results
-                .entry(initializer.member)
-                .or_insert_with(|| vlie_ty_base::provider::first_stage_inference(db, initializer.member));
+            let result = results.entry(initializer.member).or_insert_with(|| {
+                vlie_ty_base::provider::first_stage_inference(db, initializer.member)
+            });
             self.initializer_flows
                 .insert(class, initializer.flow(result));
         }

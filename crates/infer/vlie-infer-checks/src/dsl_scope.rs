@@ -15,8 +15,8 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{MemberDeclKind, MemberItem, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{SourceFile, TypeId};
@@ -25,7 +25,9 @@ use vlie_types::{Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_infer_java_call::receivers::{extension_type, receivers_around_class};
-use vlie_infer_java_func::receivers::{class_with_members_of, kotlin_enclosing_class_and_companion_receivers, member_classes};
+use vlie_infer_java_func::receivers::{
+    class_with_members_of, kotlin_enclosing_class_and_companion_receivers, member_classes,
+};
 use vlie_infer_resolve::receivers::implicit_receivers;
 
 /// Report each name of the body whose implicit receiver a nearer one hides
@@ -210,8 +212,9 @@ fn is_hidden<'db>(
     }
     let extended = bare
         .then(|| {
-            vlie_infer_kt_call::bare_call::implicit_receiver_of(ctx, expr, name)
-                .or_else(|| vlie_infer_kt_call::extension_property::implicit_receiver_of(ctx, expr, name))
+            vlie_infer_kt_call::bare_call::implicit_receiver_of(ctx, expr, name).or_else(|| {
+                vlie_infer_kt_call::extension_property::implicit_receiver_of(ctx, expr, name)
+            })
         })
         .flatten();
     let extended = extended.and_then(|ty| receivers.iter().position(|receiver| *receiver == ty));

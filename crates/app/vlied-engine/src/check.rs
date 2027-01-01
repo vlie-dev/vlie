@@ -18,9 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie::cli::OutputFormat;
-use vlie_runtime::counters::WorkCount;
 use vlie_core::FileId;
 use vlie_diagnostics::Severity;
+use vlie_runtime::counters::WorkCount;
 use vlie_vfs::Vfs;
 
 pub use self::metrics::{CheckTimings, FileTiming, Measure, SourceStats};
@@ -488,9 +488,7 @@ pub struct LoadedCheckContext<'a> {
     pub selected: Option<Vec<FileId>>,
 }
 
-pub fn ensure_complete_sources(
-    layout: &vlie_workspace::SourceLayout,
-) -> Result<(), CheckError> {
+pub fn ensure_complete_sources(layout: &vlie_workspace::SourceLayout) -> Result<(), CheckError> {
     match layout.unread_paths().next() {
         Some(path) => Err(CheckError::IncompleteSources(path.to_path_buf())),
         None => Ok(()),

@@ -16,7 +16,8 @@ use super::schema::{Pos, Span};
 use super::{Facts, derive_into};
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/facts-project")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/facts-project")
 }
 
 /// The home of a JDK 21 or newer: `JAVA_HOME`, else the one `java` on `PATH`

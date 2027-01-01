@@ -385,7 +385,7 @@ mod tests {
     fn a_modules_diagnostics_follow_the_paths_of_its_files() {
         use std::collections::{BTreeMap, BTreeSet};
         use vlie_core::{JavaVersion, Language, TargetVersions};
-use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
+        use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
         use vlie_salsa::{CompilerOptions, LanguageVersions, ModuleAssignments};
 
         let kind = DiagnosticKind::ObsoleteSourceLevel;
@@ -488,7 +488,7 @@ use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
     fn obsolete_level_reports(files: &[AppFile<'_>], folders: &[Folder<'_>]) -> Vec<Severity> {
         use std::collections::BTreeSet;
         use vlie_core::{JavaVersion, Language, TargetVersions};
-use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
+        use vlie_diagnostics::{LevelTable, PathGlobs, PathLints, PathOverride};
         use vlie_salsa::{
             Compilation, CompilationId, CompilerOptions, FileCompilations, LanguageVersions,
             ModuleAssignments,

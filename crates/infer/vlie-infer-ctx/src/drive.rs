@@ -193,7 +193,6 @@ pub enum PostStep<'db> {
     },
 }
 
-
 const _: () = assert!(size_of::<PostStep<'static>>() <= 32);
 
 /// One unit of work on the inference worklist.
@@ -245,7 +244,6 @@ pub enum Step<'db> {
     /// Run an expression's or a statement's post-child logic.
     Post(PostStep<'db>),
 }
-
 
 /// Schedule a Kotlin safe call `x?.f(a)`, or the whole chain
 /// `x?.f(a)?.g(b)` it ends: the receiver `x`, then each selector, which runs
@@ -305,11 +303,7 @@ pub fn sched_safe_chain<'db>(
 /// arranged so both frames are live for the whole of the body's subtree;
 /// `super::func::begin_lambda_body` and `super::func::finish_lambda_body`
 /// manage refinement entry/exit around the body.
-pub fn sched_body<'db>(
-    stack: &mut Vec<Step<'db>>,
-    body: ExprId<'db>,
-    expected: Expected<'db>,
-) {
+pub fn sched_body<'db>(stack: &mut Vec<Step<'db>>, body: ExprId<'db>, expected: Expected<'db>) {
     stack.push(Step::PopReturnTarget);
     stack.push(Step::PopExpected);
     sched_child(stack, body);

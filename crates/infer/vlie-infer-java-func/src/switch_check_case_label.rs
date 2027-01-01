@@ -24,8 +24,8 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
-use vlie_ty_subtype::SubtypeChecker;
 use vlie_infer_ctx::context::InferenceContext;
+use vlie_ty_subtype::SubtypeChecker;
 
 /// How a switch's selector type decides what its constant labels may be.
 
@@ -101,23 +101,24 @@ pub fn check_case_label<'db>(
             _ => {}
         },
         Selector::Integral | Selector::String if value.is_none() && named == Named::Variable => {
-            let fits = match vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
-                Some(
-                    vlie_types::constant::Operand::Primitive(p)
-                    | vlie_types::constant::Operand::Boxed(p),
-                ) => {
-                    selector == Selector::Integral
-                        && matches!(
-                            p,
-                            PrimitiveType::Byte
-                                | PrimitiveType::Short
-                                | PrimitiveType::Char
-                                | PrimitiveType::Int
-                        )
-                }
-                Some(vlie_types::constant::Operand::String) => selector == Selector::String,
-                _ => false,
-            };
+            let fits =
+                match vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
+                    Some(
+                        vlie_types::constant::Operand::Primitive(p)
+                        | vlie_types::constant::Operand::Boxed(p),
+                    ) => {
+                        selector == Selector::Integral
+                            && matches!(
+                                p,
+                                PrimitiveType::Byte
+                                    | PrimitiveType::Short
+                                    | PrimitiveType::Char
+                                    | PrimitiveType::Int
+                            )
+                    }
+                    Some(vlie_types::constant::Operand::String) => selector == Selector::String,
+                    _ => false,
+                };
             if fits
                 && let InferTy::Resolved(selector_ty) = selector_ty
                 && !selector_ty.has_error(ctx.db)
@@ -134,16 +135,21 @@ pub fn check_case_label<'db>(
         Selector::Integral | Selector::String => {}
         Selector::PrimitivePreview(p) => match value {
             None if named == Named::Variable => {
-                let compatible =
-                    match vlie_infer_solve::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
-                        Some(
-                            vlie_types::constant::Operand::Primitive(q)
-                            | vlie_types::constant::Operand::Boxed(q),
-                        ) => {
-                            q == p || vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(q, p)
-                        }
-                        _ => false,
-                    };
+                let compatible = match vlie_infer_solve::flow::java_operand(
+                    ctx.db,
+                    &InferTy::Resolved(label_ty),
+                ) {
+                    Some(
+                        vlie_types::constant::Operand::Primitive(q)
+                        | vlie_types::constant::Operand::Boxed(q),
+                    ) => {
+                        q == p
+                            || vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(
+                                q, p,
+                            )
+                    }
+                    _ => false,
+                };
                 if compatible {
                     push(ctx, DiagnosticKind::PatternOrEnumConstantRequired, label);
                 }
@@ -205,7 +211,6 @@ pub fn check_case_label<'db>(
     }
 }
 
-
 /// How a switch's selector type decides what its constant labels may be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Selector<'db> {
@@ -222,7 +227,6 @@ enum Selector<'db> {
     /// must have the selector's own type.
     Other(Type<'db>),
 }
-
 
 /// The selector's kind, or `None` for a type this check leaves alone: one
 /// that didn't resolve, and primitive preview selectors when preview is off.
@@ -260,7 +264,6 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
     }
 }
 
-
 /// What a label that is a name denotes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Named<'db> {
@@ -276,7 +279,6 @@ enum Named<'db> {
     /// Anything else, or a name that didn't resolve.
     Other,
 }
-
 
 fn named<'db>(
     ctx: &InferenceContext<'db>,
@@ -347,14 +349,12 @@ fn named<'db>(
     }
 }
 
-
 fn is_null(ctx: &InferenceContext<'_>, label: ExprId<'_>) -> bool {
     matches!(
         &ctx.bwsm.body.exprs[label],
         Expr::Literal(lit) if matches!(lit.kind, LiteralKind::Null)
     )
 }
-
 
 /// The reference type a value of `ty` converts to by boxing, or `ty` itself.
 fn boxed<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
@@ -365,7 +365,6 @@ fn boxed<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
         _ => ty,
     }
 }
-
 
 fn push<'db>(ctx: &mut InferenceContext<'db>, kind: DiagnosticKind, label: ExprId<'db>) {
     let range = ctx.expr_diagnostic_range(label);

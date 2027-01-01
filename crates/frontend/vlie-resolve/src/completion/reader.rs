@@ -13,10 +13,10 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::flow::{FlowArm, FlowControl, FlowJumpKind, FlowSkeleton, flow_skeleton};
 use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, Pat, PatId, Stmt, StmtId};
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::constant::Constant;
 
 use crate::constant::OnDemandConstants;

@@ -5,9 +5,9 @@
 
 use rowan::NodeOrToken;
 use rustc_hash::FxHashMap;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::{java, kotlin};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::Nullability;
 
 use super::{Annotation, Name, PrimitiveType, TypeRef, Variance, WildcardBound};

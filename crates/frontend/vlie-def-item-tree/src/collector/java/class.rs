@@ -8,13 +8,13 @@ use std::sync::Arc;
 use rowan::NodeOrToken;
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::{
     AnnotationDecl, ClassDecl, ConstructorDecl, EnumConstant, EnumDecl, HasBody, HasClassBody,
     HasType, HasTypeParamList, InterfaceDecl, MethodDecl, RecordDecl,
 };
+use vlie_syntax_kind::SyntaxKind;
 
 use super::attr::{java_annotations, java_modifiers};
 use super::{java_name, java_name_at, java_name_or_error};

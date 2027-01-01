@@ -10,7 +10,9 @@ use vlie_test_support as _;
 pub mod change_signature;
 pub mod helpers;
 
-use vlie_ide_core::{access, callables, expression_types, file_references, implementation, references, symbol};
+use vlie_ide_core::{
+    access, callables, expression_types, file_references, implementation, references, symbol,
+};
 use vlie_ide_edit::{formatting, transaction};
 
 /// Internal fixes bridge exposing `fix_api` plus a test-only `compute_fix`
@@ -47,8 +49,7 @@ pub(crate) mod moniker {
 }
 
 /// Internal hierarchy bridge.
-pub(crate) mod hierarchy {
-}
+pub(crate) mod hierarchy {}
 
 /// Internal refactor bridge for paths inside `change_signature`.
 pub(crate) mod refactor {

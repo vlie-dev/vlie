@@ -19,8 +19,8 @@ use std::time::Duration;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_def::{ClassItem, ImportItem, Item, MemberItem, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_hir::DefKind;
 use vlie_salsa::{CheckedFiles, Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeArg, TypeKind};
@@ -400,11 +400,8 @@ impl CompletedClassFiles {
     pub fn record_file(&mut self, db: &dyn Db, file: SourceFile) {
         let file_id = file.file_id(db);
         if file.language(db) != Language::Java
-            || crate::file_availability(
-                db,
-                file,
-                vlie_salsa::AvailabilityLevel::FullSemantic,
-            ) < vlie_salsa::AvailabilityLevel::FullSemantic
+            || crate::file_availability(db, file, vlie_salsa::AvailabilityLevel::FullSemantic)
+                < vlie_salsa::AvailabilityLevel::FullSemantic
         {
             self.forget_file(file_id);
             return;

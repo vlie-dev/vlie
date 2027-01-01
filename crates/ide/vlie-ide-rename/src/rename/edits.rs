@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use salsa::Database as _;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::make::NameContext;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::*;
 

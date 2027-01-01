@@ -10,10 +10,10 @@ use std::sync::atomic::AtomicBool;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
-use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_core::{FileId, canonical_target, require_under};
 use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_lsp::session::{OpenBuffer, WorkspaceActor};
+use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::VlieDatabase;
 use vlie_script::{DiagnosticsDelta, RunOutput, Script, ScriptError, TransactionReport};
 use vlie_service::transaction::RefactoringTransaction;

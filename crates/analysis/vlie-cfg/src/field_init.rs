@@ -14,8 +14,8 @@
 //! constructor's body are checked by the constructor's own flow analysis.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{Item, MemberItem, queries::item_tree};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
 use vlie_salsa::{Db, SourceFile};
 
@@ -292,7 +292,10 @@ fn check<'db>(
         // A compact constructor assigns each component its body leaves alone,
         // so only one it assigns on some paths is reported.
         let unassigned = if init.compact {
-            vlie_cfg_core::definite_assignment::partly_assigned_at_normal_completion(&cfg, &candidates)
+            vlie_cfg_core::definite_assignment::partly_assigned_at_normal_completion(
+                &cfg,
+                &candidates,
+            )
         } else {
             vlie_cfg_core::definite_assignment::unassigned_at_normal_completion(&cfg, &candidates)
         };

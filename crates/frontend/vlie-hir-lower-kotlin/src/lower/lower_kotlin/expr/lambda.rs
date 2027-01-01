@@ -5,9 +5,9 @@
 //! generic type operands.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::super::super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
 use super::super::kind::{is_kt_type, kt_type_after_colon, kt_type_args, kt_type_ref};

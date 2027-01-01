@@ -13,11 +13,11 @@
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{Expr, FunctionLoc, file_functions, function_body, is_initializer};
 use vlie_infer::inference;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::flow::expr_range;
 

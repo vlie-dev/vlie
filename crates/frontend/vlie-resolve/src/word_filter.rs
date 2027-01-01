@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::operator_functions;
 

@@ -31,12 +31,10 @@ pub enum Conversion {
     LambdaReturn,
 }
 
-
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
 pub type Narrowings<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
-
 
 /// What an access of a name on a receiver can select, which decides the
 /// extensions that can answer it on a nullable one.
@@ -49,12 +47,10 @@ pub enum NullableAccess {
     Function,
 }
 
-
 /// As primitive.
 pub fn as_primitive<'db>(ty: Type<'db>, db: &'db dyn vlie_salsa::Db) -> Option<PrimitiveType> {
     vlie_ty_base::kotlin_view::primitive_of(db, ty)
 }
-
 
 /// Binary symbol.
 pub fn binary_symbol(op: BinaryOp) -> &'static str {
@@ -83,7 +79,6 @@ pub fn binary_symbol(op: BinaryOp) -> &'static str {
         _ => "?",
     }
 }
-
 
 /// J08007: flag a cast `(Target) operand` that has no casting conversion
 /// (JLS 5.5), as the shared relation [`vlie_ty_subtype::castability`] decides it: two
@@ -131,7 +126,6 @@ pub fn check_inconvertible_cast<'db>(
         ));
 }
 
-
 /// J08007 for a JEP 507 primitive `instanceof` or type pattern when either
 /// side is primitive and no casting conversion exists between `operand` and
 /// `target` (JLS 5.5, 14.30.3, 15.20.2).
@@ -176,7 +170,6 @@ pub fn check_primitive_inconvertible<'db>(
         ));
 }
 
-
 /// The first of the two operand types that failed to resolve, if either did.
 ///
 /// An operator whose result type is a function of both operand types cannot
@@ -194,7 +187,6 @@ pub fn error_operand<'db>(
         .cloned()
 }
 
-
 /// An `Applied` type whose declaration is an `enum class`.
 pub fn is_enum_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
@@ -202,7 +194,6 @@ pub fn is_enum_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     };
     matches!(ctx.type_decl(*base).kind(ctx.db), vlie_def::DeclKind::Enum)
 }
-
 
 /// True when `ty` is exactly `java.lang.String` — the operand shape that makes
 /// Java's `+` string concatenation rather than numeric addition (JLS §15.18.1).
@@ -216,7 +207,6 @@ pub fn is_java_string<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bo
     base.is(db, vlie_salsa::WellKnownType::JavaLangString)
 }
 
-
 /// Whether `ty` is a literal's own type, which keeps a constant narrowable in
 /// an assignment context no check has read the constant evaluator for yet.
 pub fn is_literal_ty(ty: &InferTy<'_>) -> bool {
@@ -225,7 +215,6 @@ pub fn is_literal_ty(ty: &InferTy<'_>) -> bool {
         InferTy::IntLiteral | InferTy::LongLiteral | InferTy::FloatLiteral | InferTy::DoubleLiteral
     )
 }
-
 
 /// A concrete class/enum/record type whose value set cannot overlap an unrelated
 /// sibling's. Interfaces, annotations, and non-`Applied` kinds are excluded.
@@ -241,7 +230,6 @@ pub fn is_unrelatable_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> 
             | vlie_def::DeclKind::ValueClass
     )
 }
-
 
 /// Java binary operator.
 pub fn java_binary_operator(op: BinaryOp) -> Option<vlie_types::constant::BinaryOperator> {
@@ -270,7 +258,6 @@ pub fn java_binary_operator(op: BinaryOp) -> Option<vlie_types::constant::Binary
     })
 }
 
-
 /// JLS 5.6.1 unary numeric promotion: `byte`/`short`/`char` (and their boxed
 /// wrappers, plus `Integer`) promote to `int`; `Long` unboxes to `long`;
 /// `Float`/`Double` unbox to themselves. Numeric literals keep their literal
@@ -293,7 +280,6 @@ pub fn java_unary_numeric_promotion<'db>(
     }
 }
 
-
 /// What `op` on a Kotlin number or character returns, as the operator
 /// functions of `kotlin.Int` and its siblings declare: the wider operand's
 /// type and at least `Int`. A character moves by an `Int`, and the distance
@@ -313,7 +299,6 @@ pub fn kotlin_arithmetic_result(
     }
 }
 
-
 /// The width order of a numeric literal's type, `int` < `long` < `float` <
 /// `double`; `None` for any other type.
 pub fn literal_rank(ty: &InferTy<'_>) -> Option<u8> {
@@ -325,7 +310,6 @@ pub fn literal_rank(ty: &InferTy<'_>) -> Option<u8> {
         _ => None,
     }
 }
-
 
 /// Whether `ty` names, at any depth, a type parameter of one of `rigid`.
 pub fn mentions_rigid<'db>(
@@ -387,7 +371,6 @@ pub fn mentions_rigid<'db>(
     false
 }
 
-
 /// Whether the Java initializer `init`, of a literal's type, fits the narrow
 /// `target`. The constant evaluator gives its value (JLS 15.29), so `1 + 2`
 /// and `'a' + 1` count, and an initializer that isn't constant fits nothing
@@ -399,7 +382,6 @@ pub fn narrowing_literal_fits<'db>(
 ) -> bool {
     ctx.constant_value(init).is_none_or(|c| c.fits(target))
 }
-
 
 /// Whether `op` types its right operand under its left operand's narrowings.
 ///
@@ -419,11 +401,13 @@ pub fn narrows_rhs(op: BinaryOp) -> bool {
     )
 }
 
-
 /// The error that the initializer of the `var` local `pat` names gives it no
 /// type, over the declaration's header (ADR-0531) and reported at the name,
 /// where javac reports it.
-pub fn no_type_to_infer<'db>(ctx: &InferenceContext<'db>, pat: PatId<'db>) -> vlie_diagnostics::Diagnostic {
+pub fn no_type_to_infer<'db>(
+    ctx: &InferenceContext<'db>,
+    pat: PatId<'db>,
+) -> vlie_diagnostics::Diagnostic {
     let diagnostic = vlie_diagnostics::Diagnostic::new(
         vlie_diagnostics::DiagnosticKind::CannotInferLocalVariableType,
         ctx.local_header_range(pat),
@@ -439,7 +423,6 @@ pub fn no_type_to_infer<'db>(ctx: &InferenceContext<'db>, pat: PatId<'db>) -> vl
         None => diagnostic,
     }
 }
-
 
 /// Display a resolved nullable Kotlin receiver.
 pub fn nullable_receiver_display<'db>(
@@ -461,14 +444,10 @@ pub fn nullable_receiver_display<'db>(
     Some(ctx.type_printer().display_type(*t))
 }
 
-
 /// The source operator token, in the coordinate system of its body.
 /// Operands are child nodes of the expression and the operator is its
 /// own non-trivia token. Recovered or synthetic HIR can lack that site.
-pub fn operator_range<'db>(
-    ctx: &InferenceContext<'db>,
-    outer: ExprId<'db>,
-) -> rowan::TextRange {
+pub fn operator_range<'db>(ctx: &InferenceContext<'db>, outer: ExprId<'db>) -> rowan::TextRange {
     let whole = ctx.expr_diagnostic_range(outer);
     let Some(ptr) = ctx
         .bwsm
@@ -491,7 +470,6 @@ pub fn operator_range<'db>(
         .map_or(whole, |token| token.text_range())
 }
 
-
 /// Whether the K46001 platform-type coercion check runs here, counting one
 /// execution when it does.
 ///
@@ -507,7 +485,6 @@ pub fn platform_coercion_checked(ctx: &InferenceContext<'_>) -> bool {
     enabled
 }
 
-
 /// Primitive name.
 pub fn primitive_name(p: PrimitiveType) -> &'static str {
     match p {
@@ -521,7 +498,6 @@ pub fn primitive_name(p: PrimitiveType) -> &'static str {
         PrimitiveType::Double => "double",
     }
 }
-
 
 /// JLS 18.5.5: whether the type arguments of the raw generic record pattern
 /// infer from `matched`, the type the pattern matches. The
@@ -581,12 +557,12 @@ pub fn record_pattern_infers<'db>(
         },
         Nullability::NotNull,
     );
-    let supertype = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, generic)
-        .iter()
-        .copied()
-        .find(
-            |s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if base == matched_base),
-        )?;
+    let supertype = vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+        ctx.db, ctx.view, generic,
+    )
+    .iter()
+    .copied()
+    .find(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if base == matched_base))?;
     let TypeKind::Applied {
         args: super_args, ..
     } = supertype.kind(ctx.db)
@@ -628,8 +604,12 @@ pub fn record_pattern_infers<'db>(
     for (index, actual) in equated.iter().enumerate() {
         let Some(actual) = actual else { continue };
         let param_index = u16::try_from(index).ok()?;
-        let bounds =
-            vlie_ty_hierarchy::declared_bounds::declared_bound_types(ctx.db, ctx.view, *base, param_index)?;
+        let bounds = vlie_ty_hierarchy::declared_bounds::declared_bound_types(
+            ctx.db,
+            ctx.view,
+            *base,
+            param_index,
+        )?;
         for bound in bounds {
             if bound.has_error(ctx.db) || bound.has_type_param(ctx.db) {
                 return None;
@@ -641,7 +621,6 @@ pub fn record_pattern_infers<'db>(
     }
     Some(true)
 }
-
 
 /// K12002 when `value` is the literal `null` and `expected` has no null.
 /// Nothing is reported against a type an unresolved name leaves unknown.
@@ -674,7 +653,6 @@ pub fn report_null_for_non_null<'db>(
         ));
     true
 }
-
 
 /// J08008 at `range`, the operator: `symbol` has no rule for `operands`.
 pub fn report_operator_not_applicable<'db>(
@@ -714,9 +692,12 @@ pub fn report_operator_not_applicable<'db>(
         ));
 }
 
-
 /// Report unsafe receiver.
-pub fn report_unsafe_receiver(ctx: &mut InferenceContext<'_>, range: rowan::TextRange, display: &str) {
+pub fn report_unsafe_receiver(
+    ctx: &mut InferenceContext<'_>,
+    range: rowan::TextRange,
+    display: &str,
+) {
     ctx.in_progress
         .diagnostics
         .push(vlie_diagnostics::Diagnostic::with_args(
@@ -726,7 +707,6 @@ pub fn report_unsafe_receiver(ctx: &mut InferenceContext<'_>, range: rowan::Text
         ));
 }
 
-
 /// Report `J01072` when `expr`, of type `ty`, is a `void` method invocation
 /// where Java needs a value (JLS 14.8, 15.1), and return whether it is.
 pub fn reports_void_value<'db>(
@@ -734,8 +714,7 @@ pub fn reports_void_value<'db>(
     expr: ExprId<'db>,
     ty: &InferTy<'db>,
 ) -> bool {
-    let is_void =
-        matches!(ty, InferTy::Resolved(t) if vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, *t));
+    let is_void = matches!(ty, InferTy::Resolved(t) if vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, *t));
     if is_void {
         let range = ctx.expr_diagnostic_range(expr);
         ctx.in_progress
@@ -747,7 +726,6 @@ pub fn reports_void_value<'db>(
     }
     is_void
 }
-
 
 /// The wrapper type both operands of a conditional name, when they are the same
 /// wrapper class (JLS 15.25 Tables A and B: `Boolean`/`Boolean`,
@@ -792,7 +770,6 @@ pub fn same_wrapper_class<'db>(
     )))
 }
 
-
 /// Schedule an `if`/`when`-with-subject expression, threading smart-cast
 /// narrowings across the branches exactly as the recursive path did, but without
 /// call recursion. Three stages: (A) after the condition, apply positive
@@ -814,7 +791,6 @@ pub fn schedule_if<'db>(
     vlie_infer_ctx::drive::sched_child_with_expected(stack, condition, Expected::Type(bool_ty));
 }
 
-
 /// Equality can compare a nullable operand without a smart cast. Keep the
 /// declared type of an unstable property read so the comparison's transfer
 /// cannot use a narrowing the read never needed or established.
@@ -828,20 +804,15 @@ pub fn settle_unstable_comparison_operand<'db>(
     }
 }
 
-
 /// `ty` with null left out, what the left operand of a `?:` gives.
-pub fn strip_nullable_infer<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: InferTy<'db>,
-) -> InferTy<'db> {
+pub fn strip_nullable_infer<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> InferTy<'db> {
     match ty {
-        InferTy::Resolved(t) => {
-            InferTy::Resolved(vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, t))
-        }
+        InferTy::Resolved(t) => InferTy::Resolved(vlie_ty_hierarchy::kotlin_nullability::non_null(
+            ctx.db, ctx.view, t,
+        )),
         other => other,
     }
 }
-
 
 /// Whether `init` is an initializer that leaves a Java `var` declaration with
 /// no denotable type to infer, per JLS §14.4.1.
@@ -864,7 +835,6 @@ pub fn var_initializer_is_non_denotable<'db>(
         ),
     }
 }
-
 
 /// Whether the initializer `init` of the Java `var` local `pat` declares
 /// names that local, outside any lambda or class body in it.
@@ -897,4 +867,3 @@ pub fn var_initializer_reads_itself<'db>(
     }
     false
 }
-

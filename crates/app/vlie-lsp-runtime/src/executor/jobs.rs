@@ -131,12 +131,8 @@ pub fn spawn_prepared<E, P, W>(
 /// Always delivers a terminal outcome to the job's handler: if the analysis
 /// runtime can't start or `work` unwinds, logs the failure and emits
 /// `failed(message)` so callers waiting on the job's completion never hang.
-pub fn spawn_disk_job<E, W, F>(
-    state: &mut ServerState,
-    kind: &'static str,
-    work: W,
-    failed: F,
-) where
+pub fn spawn_disk_job<E, W, F>(state: &mut ServerState, kind: &'static str, work: W, failed: F)
+where
     E: Send + 'static,
     W: FnOnce() -> E + Send + 'static,
     F: FnOnce(String) -> E + Send + 'static,
@@ -145,12 +141,8 @@ pub fn spawn_disk_job<E, W, F>(
 }
 
 /// External build tools can wait for minutes without doing analysis.
-pub fn spawn_external_job<E, W, F>(
-    state: &mut ServerState,
-    kind: &'static str,
-    work: W,
-    failed: F,
-) where
+pub fn spawn_external_job<E, W, F>(state: &mut ServerState, kind: &'static str, work: W, failed: F)
+where
     E: Send + 'static,
     W: FnOnce() -> E + Send + 'static,
     F: FnOnce(String) -> E + Send + 'static,

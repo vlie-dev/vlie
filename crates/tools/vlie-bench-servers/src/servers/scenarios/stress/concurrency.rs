@@ -12,15 +12,15 @@ use serde_json::{Value, json};
 use super::{Doc, InFlight, ONCE, at_position, diagnostics_after, offered, position_of};
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge::{self, failed, failure, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::record::ScenarioResult;
 use crate::servers::session::{REQUEST_TIMEOUT, Session, seconds};
 use vlie_bench_harness::facts::documents::Fold;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
 use vlie_bench_harness::facts::{Facts, check};
+use vlie_bench_harness::judge::{self, failed, failure, satisfies};
 use vlie_bench_harness::lsp_client::Response;
+use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::servers::{Description, LaunchContext};
 
 /// How long a request runs before M1 cancels it.

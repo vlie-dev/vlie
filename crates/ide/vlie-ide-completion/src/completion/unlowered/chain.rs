@@ -15,12 +15,12 @@
 //! package after a type or package.
 
 use rowan::TextRange;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{MemberDeclKind, MemberItem, Name};
 use vlie_hir::{BindingId, FunctionLoc, ScopeIdx};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use super::{Receiver, named_type, unlowered_super_type, unlowered_this_type};

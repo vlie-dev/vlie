@@ -163,4 +163,3 @@ pub fn level_reached(state: &mut ServerState) {
         }
     });
 }
-

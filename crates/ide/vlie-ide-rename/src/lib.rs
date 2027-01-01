@@ -11,7 +11,10 @@ pub mod rename;
 
 pub use rename::{RenameError, prepare_rename, rename};
 
-use vlie_ide_core::{access, callables, cursor_scope, expression_types, implementation, may_spell, range_tree, references, semantic, spelling, structure, symbol};
+use vlie_ide_core::{
+    access, callables, cursor_scope, expression_types, implementation, may_spell, range_tree,
+    references, semantic, spelling, structure, symbol,
+};
 use vlie_ide_edit::{formatting, imports, member_stub, transaction};
 use vlie_ide_view::{hover, target, text_search, workspace_symbols};
 
@@ -26,8 +29,7 @@ pub(crate) mod moniker {
 }
 
 /// Internal hierarchy bridge.
-pub(crate) mod hierarchy {
-}
+pub(crate) mod hierarchy {}
 
 #[cfg(test)]
 #[path = "../../../../tests/crates/vlie-service-tests/tests/it/library_jar.rs"]

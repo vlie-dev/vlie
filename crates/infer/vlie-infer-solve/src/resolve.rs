@@ -31,7 +31,6 @@ pub struct CalleeCast<'db> {
     pub unstable_report: Option<vlie_diagnostics::Diagnostic>,
 }
 
-
 /// Memoized, depth-bounded capture projection for [`upward_projection`],
 /// [`project_invocation_captures`], and [`project_callback_type`].
 pub struct CaptureProjector<'a, 'db, F> {
@@ -40,7 +39,6 @@ pub struct CaptureProjector<'a, 'db, F> {
     pub project: &'a F,
     pub mentions_memo: rustc_hash::FxHashMap<Type<'db>, bool>,
 }
-
 
 impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
     /// [`project_captures`] of a type in the bounds of the captures `within`. One
@@ -307,7 +305,6 @@ impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
     }
 }
 
-
 /// What a Kotlin classifier `tid` is when it stands in value position.
 pub enum ClassifierValue<'db> {
     /// An `object`, `companion object`, or `kotlin.Unit`: the name is itself a
@@ -324,7 +321,6 @@ pub enum ClassifierValue<'db> {
     Unknown,
 }
 
-
 /// A field a Java lookup met in a supertype, and whether the access may use
 /// it.
 #[derive(Clone, Copy)]
@@ -332,7 +328,6 @@ pub struct InheritedField<'db> {
     pub owner: TypeId<'db>,
     pub accessible: bool,
 }
-
 
 /// The outcome of classifying a bare Kotlin name that heads a dotted access.
 pub enum KtQualifier {
@@ -347,11 +342,9 @@ pub enum KtQualifier {
     UnresolvedSegment(SmolStr, rowan::TextRange),
 }
 
-
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 pub const MAX_DEPTH: usize = 64;
-
 
 /// Which of a wildcard's bound and its parameter's declared bound is a
 /// subtype of the other.
@@ -362,7 +355,6 @@ pub enum Narrower {
     Declared,
 }
 
-
 /// A top-level property a qualified name selects in a package.
 pub struct PackageProperty<'db> {
     /// The facade class that holds the property.
@@ -371,7 +363,6 @@ pub struct PackageProperty<'db> {
     /// The file that declares it, `None` for a library's.
     pub source: Option<vlie_core::FileId>,
 }
-
 
 /// Outcome of classifying an unresolved base name that heads a `field-access`
 /// chain (a possible qualified reference like `com.nosuch.Pkg.field`).
@@ -398,7 +389,6 @@ pub enum QualifierOutcome {
     Ambiguous(rowan::TextRange),
 }
 
-
 /// The field or property a member access selects.
 #[derive(Copy, Clone)]
 pub struct SelectedField<'db> {
@@ -415,7 +405,6 @@ pub struct SelectedField<'db> {
     pub hidden: bool,
 }
 
-
 /// Memoized, depth-bounded wildcard projection for [`project_wildcard_args`].
 pub struct WildcardProjector<'a, 'db> {
     pub db: &'db dyn vlie_salsa::Db,
@@ -425,7 +414,6 @@ pub struct WildcardProjector<'a, 'db> {
     pub mentions_memo: rustc_hash::FxHashMap<Type<'db>, bool>,
     pub project_memo: rustc_hash::FxHashMap<Type<'db>, Type<'db>>,
 }
-
 
 impl<'db> WildcardProjector<'_, 'db> {
     pub fn project_type(&mut self, ty: Type<'db>, depth: usize) -> Type<'db> {
@@ -607,7 +595,6 @@ impl<'db> WildcardProjector<'_, 'db> {
     }
 }
 
-
 /// Whether `pred` holds for any child [`Type`] visited by [`push_type_children`].
 pub fn any_type_child<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -635,7 +622,6 @@ pub fn any_type_child<'db>(
     }
 }
 
-
 /// The simple type name `name` in the signature of a member of `class`, a
 /// local or anonymous class, as [`resolve_body_class_signature_type`] reads
 /// it; `None` when nothing names it.
@@ -654,7 +640,6 @@ pub fn body_class_signature_type_name<'db>(
     )
     .map(vlie_ty_hierarchy::supertypes::SignatureTypeName::body_type_name)
 }
-
 
 /// A body class has its own receiver even when its creator is static. Read
 /// the member of this body before consulting the root item tree (JLS 8.1.3).
@@ -675,7 +660,6 @@ pub fn body_is_static<'db>(ctx: &InferenceContext<'db>, func: vlie_hir::Function
         _ => vlie_hir::is_enum_constant(ctx.db, func),
     }
 }
-
 
 /// [`body_scope_type_name`] where `parameters` tells whether a type variable
 /// answers, and `check_typealias_api` whether a typealias newer than the
@@ -723,7 +707,9 @@ pub fn body_scope_type_name_in<'db>(
                 .iter()
                 .position(|tp| tp.name.as_str() == name)
         {
-            return match vlie_ty_hierarchy::supertypes::declared_nested_type_in(ctx.db, ctx.view, class, name) {
+            return match vlie_ty_hierarchy::supertypes::declared_nested_type_in(
+                ctx.db, ctx.view, class, name,
+            ) {
                 Some(tid) => Some(BodyTypeName::Class(tid)),
                 // A class file holds at most `u16::MAX` type parameters.
                 None => Some(BodyTypeName::TypeVariable {
@@ -750,7 +736,6 @@ pub fn body_scope_type_name_in<'db>(
     None
 }
 
-
 /// Select the body-class value declaration without reading its type.
 pub fn body_value_member<'a>(
     members: &'a [vlie_def::MemberItem],
@@ -773,7 +758,6 @@ pub fn body_value_member<'a>(
         .map(|(index, member)| (index as u32, member))
 }
 
-
 /// [`check_top_level_visible`] for a use reported at `range`.
 pub fn check_top_level_visible_at(
     ctx: &mut InferenceContext<'_>,
@@ -795,7 +779,8 @@ pub fn check_top_level_visible_at(
             "private"
         }
         vlie_def::Visibility::Internal
-            if !vlie_infer_ctx::utils::is_java(ctx) && !vlie_salsa::can_read_internal(ctx.db, from, file) =>
+            if !vlie_infer_ctx::utils::is_java(ctx)
+                && !vlie_salsa::can_read_internal(ctx.db, from, file) =>
         {
             "internal"
         }
@@ -821,7 +806,6 @@ pub fn check_top_level_visible_at(
         ));
 }
 
-
 /// Whether a closure that doesn't run in place reassigns the local
 /// `binding`. Receiverless in-place calls are preclassified before the walk;
 /// K17005/K17006 local reads are settled in `fixup` once every call's
@@ -834,12 +818,14 @@ pub fn closure_reassigns<'db>(
         .reassigns(binding, |lambda| ctx.in_place_closures.contains(&lambda))
 }
 
-
 /// The classifier whose static scope Kotlin context-sensitive resolution
 /// searches for a bare name expected to be `ty`: the class behind aliases, a
 /// type parameter's bound and a smart cast's intersection. None without the
 /// language feature, which leaves such a name to ordinary resolution.
-pub fn context_classifier<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<TypeId<'db>> {
+pub fn context_classifier<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: &InferTy<'db>,
+) -> Option<TypeId<'db>> {
     if !vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
         .kotlin_feature_enabled("ContextSensitiveResolutionUsingExpectedType")
     {
@@ -863,14 +849,15 @@ pub fn context_classifier<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -
             TypeKind::Flexible { lower, .. } => pending.push(*lower),
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::TypeParam { owner, index } => pending.extend(
-                vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(ctx.db, ctx.view, *owner, *index),
+                vlie_ty_hierarchy::declared_bounds::type_parameter_upper_bounds(
+                    ctx.db, ctx.view, *owner, *index,
+                ),
             ),
             _ => {}
         }
     }
     None
 }
-
 
 /// The parameter types of the instance method `name` of `arity` parameters
 /// that `t` itself declares, if it declares one.
@@ -893,7 +880,6 @@ pub fn declared_instance_method<'db>(
             (params.len() == arity).then_some(params)
         })
 }
-
 
 /// Select the declared value member, preferring the Kotlin property over its
 /// JVM backing field when both have the same name. The property carries the
@@ -927,7 +913,6 @@ pub fn declared_value_member<'a>(
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
 
-
 /// Whether `class` is `owner` or has it among its supertypes.
 pub fn declares_or_inherits<'db>(
     ctx: &InferenceContext<'db>,
@@ -944,11 +929,12 @@ pub fn declares_or_inherits<'db>(
         if !seen.insert(next) {
             continue;
         }
-        stack.extend(vlie_ty_hierarchy::supertypes::direct_supertypes(db, ctx.view, next));
+        stack.extend(vlie_ty_hierarchy::supertypes::direct_supertypes(
+            db, ctx.view, next,
+        ));
     }
     false
 }
-
 
 /// Whether the class `tid` declares a field or property named `name` itself.
 pub fn declares_value_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &str) -> bool {
@@ -973,16 +959,13 @@ pub fn declares_value_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &
         })
 }
 
-
 /// The owner of the type parameters of the method, constructor, or property
 /// `ctx.func`'s body sits in — the declaration that owns an inner class when
 /// `ctx.func` is a member of one — validated against the file's item tree and
 /// using the canonical declaration name. Returns `None` for a body with no
 /// valid method, constructor, or property declaration instead of minting a
 /// `DeclOrigin::Error` owner.
-pub fn declaring_method_type_param_owner<'db>(
-    ctx: &InferenceContext<'db>,
-) -> Option<TypeId<'db>> {
+pub fn declaring_method_type_param_owner<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
     let file = ctx.func.file(ctx.db);
     let sf = ctx.db.lookup_file(file)?;
     let tree = ctx.declarations(sf);
@@ -1017,7 +1000,6 @@ pub fn declaring_method_type_param_owner<'db>(
     ))
 }
 
-
 /// The `context(...)` parameters (Kotlin 2.4+) declared directly on the
 /// function currently under inference — the nearest enclosing context-
 /// parameter scope for a call — covering both a top-level `fun` and a method
@@ -1028,9 +1010,7 @@ pub fn declaring_method_type_param_owner<'db>(
 /// A lambda body shares its enclosing function's `Body`/`FunctionLoc` (Kotlin
 /// lambdas are not their own `FunctionLoc`), so a call inside a lambda already
 /// resolves against this same enclosing scope with no extra walking needed.
-pub fn enclosing_context_params<'db>(
-    ctx: &InferenceContext<'db>,
-) -> Box<[vlie_def::ParamItem]> {
+pub fn enclosing_context_params<'db>(ctx: &InferenceContext<'db>) -> Box<[vlie_def::ParamItem]> {
     if ctx.func.inner_class(ctx.db).is_some() {
         return Box::new([]);
     }
@@ -1043,7 +1023,6 @@ pub fn enclosing_context_params<'db>(
         .map(|f| f.context_params.clone())
         .unwrap_or_default()
 }
-
 
 /// Whether the function currently under inference carries the `inline` modifier —
 /// covering both a top-level `inline fun` and an `inline` method of a top-level
@@ -1061,7 +1040,6 @@ pub fn enclosing_is_inline<'db>(ctx: &InferenceContext<'db>) -> bool {
         .is_some_and(|f| f.modifiers.is_inline())
 }
 
-
 /// The [`TypeId`] of the class directly enclosing `ctx.func` — respecting
 /// its *full* nesting path, not just its top-level ancestor (a `this`
 /// expression, or a bare reference to an enclosing class's own nested type,
@@ -1077,7 +1055,6 @@ pub fn enclosing_owner_type_id<'db>(ctx: &InferenceContext<'db>) -> Option<TypeI
     }
     Some(TypeId::new(ctx.db, DeclOrigin::Source(file_id), fqn))
 }
-
 
 /// Whether the enclosing type's whole supertype chain resolves. A bare value
 /// name can be an inherited field, so [`UnresolvedName`] (J06004) is only sound
@@ -1126,7 +1103,6 @@ pub fn enclosing_supertypes_fully_resolved<'db>(ctx: &InferenceContext<'db>) -> 
     })
 }
 
-
 /// The member index of the enum constant `name` that the type `tid`
 /// declares, if it declares one.
 pub fn enum_constant_member<'db>(
@@ -1170,7 +1146,6 @@ pub fn enum_constant_member<'db>(
         .map(|m| m.member_index)
 }
 
-
 /// Whether javac can't complete the class `tid` from its class file, one it
 /// rejects (J06009) or, for a Java reader, can't load (J04005). It completes
 /// as an erroneous symbol, so nothing selected from it reports again; its use
@@ -1184,17 +1159,13 @@ pub fn erroneous_class<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bo
             && vlie_def::classpath_class_unloadable(ctx.db, from, tid))
 }
 
-
 /// Whether a source or a class file declares `receiver`'s class and each of
 /// its supertypes, so that its members are all there to read: a Kotlin
 /// builtin no library declares has a model without members. Every Kotlin class
 /// implicitly extends `kotlin.Any`, whose language-defined root does not make
 /// a declared class's own hierarchy unknown when the compilation has no
 /// standard library.
-pub fn every_class_is_declared<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver: Type<'db>,
-) -> bool {
+pub fn every_class_is_declared<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
     let declared = |ty: Type<'db>, allow_root: bool| match ty.kind(ctx.db) {
         TypeKind::Applied { base, .. } => {
             !matches!(base.origin_ref(ctx.db), DeclOrigin::Error)
@@ -1210,7 +1181,6 @@ pub fn every_class_is_declared<'db>(
         .copied()
         .all(|ty| declared(ty, true))
 }
-
 
 /// Whether any enum in the file declares a constant named `name`. Enum-constant
 /// **case labels** (`case A ->`) lower to bare value paths that do not resolve
@@ -1262,7 +1232,6 @@ pub fn file_declares_enum_constant_named<'db>(ctx: &InferenceContext<'db>, name:
     })
 }
 
-
 /// Whether the file under inference declares a top-level **value** — a `val`/`var`
 /// property or a `fun` — named `name`. The body resolver surfaces a Kotlin
 /// file's own top-level functions and properties, but not a top-level
@@ -1306,7 +1275,6 @@ pub fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, nam
     })
 }
 
-
 /// Whether any type — top-level or nested at any depth — declared in the file
 /// under inference has the simple name `name`. Used to keep
 /// [`report_unresolved_type_ref`] sound against the not-yet-implemented
@@ -1339,11 +1307,11 @@ pub fn file_declares_type_named<'db>(ctx: &InferenceContext<'db>, name: &str) ->
     })
 }
 
-
 /// The superclass among `ty`'s supertypes, `Object` when it names none.
 pub fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
     if let TypeKind::Applied { base, args, .. } = ty.kind(ctx.db)
-        && let Some(superclass) = vlie_ty_hierarchy::supertypes::body_class_superclass(ctx.db, *base, args)
+        && let Some(superclass) =
+            vlie_ty_hierarchy::supertypes::body_class_superclass(ctx.db, *base, args)
     {
         return superclass;
     }
@@ -1363,7 +1331,6 @@ pub fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type
         .unwrap_or_else(|| object_type(ctx.db, ctx.view))
 }
 
-
 /// `tid` applied to its own type parameters, the type `this` has inside it.
 /// An inner class's enclosing type is the one its unqualified name has in its
 /// own body, so `this` in `Outer<T>.Inner` is that type and never the raw
@@ -1375,8 +1342,7 @@ pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -
     // platform occurrence here would introduce Java flexibility when an
     // explicitly written Kotlin type argument replaces it.
     let nullability = if !vlie_infer_ctx::utils::is_java(ctx)
-        && vlie_def::declaring_language(ctx.db, ctx.view, tid)
-            == Some(vlie_core::Language::Kotlin)
+        && vlie_def::declaring_language(ctx.db, ctx.view, tid) == Some(vlie_core::Language::Kotlin)
     {
         vlie_types::Nullability::NotNull
     } else {
@@ -1403,7 +1369,6 @@ pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -
     )
 }
 
-
 /// The enclosing type of `owner` as the supertype of `receiver` it is, when
 /// `owner` isn't `receiver`'s own class: the one the clause naming the inner
 /// supertype gives (`extends Out<Long>.A`), which a member typed by an
@@ -1426,12 +1391,10 @@ pub fn inherited_enclosing_type<'db>(
         .flatten()
 }
 
-
 /// Invocation capture.
 pub fn invocation_capture(site: CaptureSite) -> bool {
     !matches!(site, CaptureSite::Expression(_))
 }
-
 
 /// Whether the value member belongs only to the owner's static scope.
 pub fn is_class_static_value<'db>(
@@ -1458,7 +1421,6 @@ pub fn is_class_static_value<'db>(
     decl.member(ctx.db, member_index)
         .is_some_and(|m| !FieldScope::InstanceOnly.allows_member(decl.kind(ctx.db), &m))
 }
-
 
 /// Whether the member needs an instance. A class file represents an enum
 /// constant by its own member kind (JLS 8.9.3), which needs none.
@@ -1493,7 +1455,6 @@ pub fn is_instance_member<'db>(
         })
 }
 
-
 /// Whether Kotlin source declares the class `tid`, which is final unless it
 /// says otherwise. A class file marks its own final classes.
 pub fn is_kotlin_source<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
@@ -1507,7 +1468,6 @@ pub fn is_kotlin_source<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> b
         _ => false,
     }
 }
-
 
 /// A member declared by java.lang.Object that Kotlin's Any does not expose.
 /// Such declarations are available on an explicitly used java.lang.Object.
@@ -1528,7 +1488,6 @@ pub fn jvm_only_object_member<'db>(
             })
 }
 
-
 /// True when the Kotlin classifier path `expr` stands in **bare value
 /// position** — not the receiver of a dot access, the callee of a call, or the
 /// left side of a callable reference. Those three are the only qualifier uses
@@ -1546,7 +1505,6 @@ pub fn kotlin_classifier_in_value_position<'db>(
         .is_some_and(Option::is_some);
     written && !ctx.kotlin_sites().is_qualifier_name(&expr)
 }
-
 
 /// Whether a Kotlin property is a `var`, if the member is a property.
 pub fn kotlin_property_mutability<'db>(
@@ -1569,7 +1527,6 @@ pub fn kotlin_property_mutability<'db>(
         })
 }
 
-
 /// The class the Kotlin typealias `name` stands for, as the code of `class`
 /// sees `class`'s own aliases.
 pub fn member_alias_class<'db>(
@@ -1590,7 +1547,6 @@ pub fn member_alias_class<'db>(
         vlie_def::expand_enclosing_type_alias(ctx.db, ctx.fim().file, &[class], &written)?;
     vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &aliased)
 }
-
 
 /// Whether the member at `member_index` of `owner` is a **value** member — a
 /// property or field whose own type is the type of a bare reference to it — as
@@ -1617,7 +1573,6 @@ pub fn member_is_value<'db>(
             )
         })
 }
-
 
 /// J04001 (Java) / K04002 (Kotlin) — flag an access to member `member_index`
 /// of `owner` whose visibility forbids it from the current file/package (JLS
@@ -1667,7 +1622,6 @@ pub fn member_visibility_and_name<'db>(
     }
 }
 
-
 /// Record whether the read of a name at `expr` has a type a smart cast
 /// narrows from `declared`. A cast the declared type already satisfies tells
 /// nothing new, and Java has no smart cast.
@@ -1693,7 +1647,6 @@ pub fn note_smart_cast<'db>(
         }
     }
 }
-
 
 /// The top-level property `name` of `package`, declared in source or by a
 /// library, that the file can use.
@@ -1738,7 +1691,6 @@ pub fn package_property<'db>(
     })
 }
 
-
 /// Path scope.
 pub fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> ScopeIdx<'db> {
     ctx.bwsm
@@ -1749,7 +1701,6 @@ pub fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> Sco
         .unwrap_or(ctx.bwsm.scopes.root)
 }
 
-
 /// The nested class `Owner.name` names after a class name, one that `owner`
 /// declares or, in Kotlin, one that a typealias it declares stands for.
 pub fn qualified_nested_class<'db>(
@@ -1757,16 +1708,17 @@ pub fn qualified_nested_class<'db>(
     owner: TypeId<'db>,
     name: &str,
 ) -> Option<TypeId<'db>> {
-    vlie_ty_hierarchy::supertypes::declared_nested_type_in(ctx.db, ctx.view, owner, name).or_else(|| {
-        if vlie_infer_ctx::utils::is_java(ctx) {
-            return None;
-        }
-        let alias = vlie_def::declared_type_alias(ctx.db, ctx.view, owner, name)?;
-        let aliased = vlie_def::aliased_type(ctx.db, ctx.fim().file, alias)?;
-        vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &aliased)
-    })
+    vlie_ty_hierarchy::supertypes::declared_nested_type_in(ctx.db, ctx.view, owner, name).or_else(
+        || {
+            if vlie_infer_ctx::utils::is_java(ctx) {
+                return None;
+            }
+            let alias = vlie_def::declared_type_alias(ctx.db, ctx.view, owner, name)?;
+            let aliased = vlie_def::aliased_type(ctx.db, ctx.fim().file, alias)?;
+            vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &aliased)
+        },
+    )
 }
-
 
 /// The `TypeId` of the fully-qualified `package.Name` a `FIELD_ACCESS_EXPR`
 /// chain (or a bare `NAME_EXPR`) spells out, if every segment's `IDENT`
@@ -1793,7 +1745,6 @@ pub fn qualified_package_type_id<'db>(
     }
     vlie_resolve::package_class(ctx.db, ctx.fim().file, &pkg, name.as_str())
 }
-
 
 /// Reconstruct a dotted package/qualifier prefix (`"io.vavr.collection"`)
 /// from an already-lowered receiver expression, when it is nothing but a
@@ -1827,7 +1778,6 @@ pub fn qualifier_prefix_package<'db>(
     }
 }
 
-
 /// Whether the dotted chain that `receiver`, spelling `package`, starts has a
 /// segment after the one selected from it, which makes the qualifier walk
 /// resolve that selection.
@@ -1847,7 +1797,6 @@ pub fn qualifier_walk_reads_past<'db>(
         .dotted_names_in_body(&receiver)
         .is_some_and(|names| names.len() > selected)
 }
-
 
 /// `owner`'s type arguments as `receiver` gives them, wildcards kept: its own
 /// when it is an `owner`, else those of its supertype that is.
@@ -1869,7 +1818,6 @@ pub fn receiver_args_for<'db>(
         _ => None,
     }
 }
-
 
 /// Record the same stability demand for reads of locals in this body and
 /// locals captured from a lexical ancestor by a class member.
@@ -1911,7 +1859,6 @@ pub fn record_local_smartcast<'db>(
     }
 }
 
-
 /// J10001: a diamond `<>` used on a **non-generic** type — `new Foo<>()` where
 /// `Foo` declares no type parameters, so there is nothing for the diamond to
 /// infer. `ty` is the creation's type and `diamond` the creation's own flag;
@@ -1946,7 +1893,6 @@ pub fn report_diamond_on_non_generic<'db>(
             ctx.expr_diagnostic_range(expr_id),
         ));
 }
-
 
 /// [`report_inaccessible_member`] for a use reported at `range`.
 pub fn report_inaccessible_member_at<'db>(
@@ -1987,7 +1933,6 @@ pub fn report_inaccessible_member_at<'db>(
             ],
         ));
 }
-
 
 /// J07006 for `I.super` in a named class or interface where another direct
 /// supertype `J` is a subtype of the interface `I` (JLS 15.12.3): `J` may
@@ -2034,7 +1979,6 @@ pub fn report_redundant_super_interface<'db>(
         ));
 }
 
-
 /// A type written in the signature of a member of `class`, a local or
 /// anonymous class, read at a use of that member in `ctx`'s body, in the
 /// scopes the class's signatures see (`supertypes::body_class_signature_name`):
@@ -2048,9 +1992,14 @@ pub fn resolve_body_class_signature_type<'db>(
     class: TypeId<'db>,
     type_ref: &vlie_def::TypeRef,
 ) -> Type<'db> {
-    vlie_ty_hierarchy::supertypes::resolve_body_class_member_type(ctx.db, ctx.view, ctx.fim(), class, type_ref)
+    vlie_ty_hierarchy::supertypes::resolve_body_class_member_type(
+        ctx.db,
+        ctx.view,
+        ctx.fim(),
+        class,
+        type_ref,
+    )
 }
-
 
 /// The singleton objects of a sealed hierarchy whose simple name matches the
 /// arm's bare name. Kotlin context-sensitive resolution uses the expected type
@@ -2088,7 +2037,6 @@ pub fn sealed_object_leaves<'db>(
     leaves
 }
 
-
 /// Local and anonymous class declarations reside in HIR, outside the
 /// ordinary source and class-file declaration provider.
 pub fn stability_class_shape<'db>(
@@ -2104,7 +2052,6 @@ pub fn stability_class_shape<'db>(
     let decl = ctx.type_decl(owner);
     (decl.kind(ctx.db), decl.modifiers(ctx.db))
 }
-
 
 /// The upper bound a wildcard argument in `owner`'s `index`-th type-parameter
 /// position captures to: *every* declared bound, or `Object` when it has
@@ -2132,7 +2079,6 @@ pub fn star_capture_bound<'db>(
     star_capture_bound_in_mode(ctx, owner, index, args, CaptureMode::Java)
 }
 
-
 /// Substitute `TypeKind::TypeParam { owner, index }` placeholders in `ty`
 /// with entries from `solved`.
 ///
@@ -2154,13 +2100,9 @@ pub fn substitute_class_type_params<'db>(
     )
 }
 
-
 /// Whether every written supertype edge resolves throughout the class's
 /// hierarchy, including bytecode declarations and modeled Kotlin builtins.
-pub fn supertypes_fully_resolved<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver_t: Type<'db>,
-) -> bool {
+pub fn supertypes_fully_resolved<'db>(ctx: &InferenceContext<'db>, receiver_t: Type<'db>) -> bool {
     let resolved = |ty: Type<'db>| match ty.kind(ctx.db) {
         TypeKind::Applied { base, .. } => {
             vlie_ty_hierarchy::supertypes::supertypes_resolved(ctx.db, ctx.view, *base)
@@ -2174,7 +2116,6 @@ pub fn supertypes_fully_resolved<'db>(
         .into_iter()
         .all(resolved)
 }
-
 
 /// Resolve the return type of a Kotlin top-level function (`Item::Function` at
 /// `item_index` in `file`'s item tree).
@@ -2216,7 +2157,9 @@ pub fn top_level_fn_return_type<'db>(
                 0,
             );
             match ctx.implicit_return_type(callee) {
-                Some(ty) => InferTy::Resolved(vlie_ty_base::provider::as_viewed(ctx.db, ctx.view, sf, ty)),
+                Some(ty) => {
+                    InferTy::Resolved(vlie_ty_base::provider::as_viewed(ctx.db, ctx.view, sf, ty))
+                }
                 None => ctx.error_ty(),
             }
         }
@@ -2224,10 +2167,13 @@ pub fn top_level_fn_return_type<'db>(
     }
 }
 
-
 /// Whether `sub` has `sup` among its proper supertypes, walking the declared
 /// superclass and interface chain.
-pub fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: TypeId<'db>) -> bool {
+pub fn type_id_extends<'db>(
+    ctx: &InferenceContext<'db>,
+    sub: TypeId<'db>,
+    sup: TypeId<'db>,
+) -> bool {
     let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
     let mut queue = vec![sub];
     while let Some(t) = queue.pop() {
@@ -2242,7 +2188,6 @@ pub fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: 
     }
     false
 }
-
 
 /// Cached variant of [`type_id_extends`] sharing negative/positive reachability
 /// to `sup` across repeated queries.
@@ -2278,16 +2223,17 @@ pub fn type_id_extends_cached<'db>(
     false
 }
 
-
 /// The type parameters a simple name written as a type in the body sees.
 pub fn type_parameters(ctx: &InferenceContext<'_>) -> vlie_def::TypeParameterScope {
     vlie_def::TypeParameterScope::for_file(ctx.db, ctx.fim().file)
 }
 
-
 /// Whether `type_ref` names, as a simple name at any depth, a name `is_name`
 /// accepts.
-pub fn type_ref_mentions_name(type_ref: &vlie_def::TypeRef, is_name: &dyn Fn(&str) -> bool) -> bool {
+pub fn type_ref_mentions_name(
+    type_ref: &vlie_def::TypeRef,
+    is_name: &dyn Fn(&str) -> bool,
+) -> bool {
     use vlie_def::TypeRef;
     let mut work = vec![type_ref];
     while let Some(current) = work.pop() {
@@ -2333,7 +2279,6 @@ pub fn type_ref_mentions_name(type_ref: &vlie_def::TypeRef, is_name: &dyn Fn(&st
     false
 }
 
-
 /// The word that names `visibility` in a message.
 pub fn visibility_word(visibility: vlie_def::Visibility) -> &'static str {
     use vlie_def::Visibility;
@@ -2345,4 +2290,3 @@ pub fn visibility_word(visibility: vlie_def::Visibility) -> &'static str {
         Visibility::Public => "public",
     }
 }
-

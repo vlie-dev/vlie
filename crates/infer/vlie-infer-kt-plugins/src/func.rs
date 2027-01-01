@@ -35,7 +35,10 @@ use vlie_infer_solve::func::sam_constructor_parameter;
 
 /// Bind the context parameters written by a local or anonymous function
 /// before any default expressions or its body are inferred.
-pub fn bind_lambda_context_params<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceContext<'db>, lambda: ExprId<'db>) {
+pub fn bind_lambda_context_params<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) {
     let hir = ctx.bwsm.clone();
     if let Expr::Lambda {
         signature: Some(signature),
@@ -46,7 +49,6 @@ pub fn bind_lambda_context_params<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx:
         crate::entry_helpers::bind_context_params::<Walk>(ctx, &signature.context_params, at);
     }
 }
-
 
 /// Whether `candidate`'s projected concrete parameter types accept every
 /// already-typed plain argument in `known_arg_tys`.
@@ -84,7 +86,9 @@ pub fn candidate_fits_known_args<'db>(
                         param.kind(ctx.db),
                         TypeKind::Applied { .. } | TypeKind::Function { .. }
                     )
-                    || !vlie_ty_hierarchy::supertypes::comparison_hierarchy_resolved(ctx.db, ctx.view, known)
+                    || !vlie_ty_hierarchy::supertypes::comparison_hierarchy_resolved(
+                        ctx.db, ctx.view, known,
+                    )
                 {
                     return true;
                 }
@@ -107,7 +111,8 @@ pub fn candidate_fits_known_args<'db>(
             let actual = if !vlie_infer_ctx::utils::is_java(ctx)
                 && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
                 && vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, param).is_none()
-                && let Some(element) = vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, actual)
+                && let Some(element) =
+                    vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, actual)
             {
                 element
             } else {
@@ -116,7 +121,6 @@ pub fn candidate_fits_known_args<'db>(
             checker.is_assignable(actual, param)
         })
 }
-
 
 /// Candidates at a declaration level containing functions or a classifier.
 /// Functions and accessible constructors compete first; the classifier's SAM
@@ -185,7 +189,6 @@ pub fn classifier_call_candidates<'db>(
     CallCandidates::Functions(available)
 }
 
-
 /// The extension `name` as a candidate of the call `expr_id` on `receiver`,
 /// its parameters in the order of `args`, when the shape of `args` can call
 /// it.
@@ -197,9 +200,11 @@ pub fn extension_by_shape<'db>(
     name: &vlie_infer_kt_lookup::receivers::Reached<'db>,
 ) -> Option<Candidate<'db>> {
     if vlie_infer_solve::call::is_lexical_function_value(ctx, name)
-        && let Some(InferTy::Resolved(value)) = vlie_infer_kt_call::call::value_callee_type(ctx, expr_id, name)
+        && let Some(InferTy::Resolved(value)) =
+            vlie_infer_kt_call::call::value_callee_type(ctx, expr_id, name)
         && (value.nullability(ctx.db) == Nullability::Nullable
-            || vlie_infer_java_call::invoke::receiver_function_params(ctx, value, receiver).is_none())
+            || vlie_infer_java_call::invoke::receiver_function_params(ctx, value, receiver)
+                .is_none())
     {
         return None;
     }
@@ -209,7 +214,6 @@ pub fn extension_by_shape<'db>(
     };
     candidate_by_shape(ctx, expr_id, args, candidate)
 }
-
 
 /// The extension candidates used to schedule a receiver call's callbacks,
 /// with the same argument mapping for expected types and disagreements.
@@ -244,12 +248,15 @@ pub fn extension_callback_candidates<'db>(
     if !candidates.is_empty() || !has_known {
         return candidates;
     }
-    vlie_infer_kt_call::kotlin_call_priority::by_priority(ctx, &|name| map(name).is_some(), &in_scope)
-        .iter()
-        .filter_map(map)
-        .collect()
+    vlie_infer_kt_call::kotlin_call_priority::by_priority(
+        ctx,
+        &|name| map(name).is_some(),
+        &in_scope,
+    )
+    .iter()
+    .filter_map(map)
+    .collect()
 }
-
 
 /// Filters `candidates` to those potentially applicable to `args`, then
 /// narrows by already-typed plain arguments when at least one candidate fits.
@@ -265,7 +272,6 @@ pub fn filter_signature_candidates<'db>(
         .collect();
     narrow_by_known_args(ctx, args, known_arg_tys, potential)
 }
-
 
 /// The [`receiver_member_candidates`] that the body under inference can
 /// access through `receiver`, and those it can't. The latter give way to a
@@ -294,7 +300,6 @@ pub fn members_by_access<'db>(
         })
 }
 
-
 /// Keeps only candidates whose concrete non-generic parameters accept the
 /// already-typed plain arguments in `known_arg_tys`, falling back to
 /// `candidates` unchanged if none fit or no plain arguments are known yet.
@@ -318,7 +323,6 @@ pub fn narrow_by_known_args<'db>(
         fitting
     }
 }
-
 
 /// Partial completion of a Kotlin candidate: instantiate its type parameters
 /// from the bounds accumulated so far (ordinary arguments, joined nested
@@ -564,7 +568,6 @@ pub fn partial_instantiation<'db>(
     }
 }
 
-
 /// The [`receiver_member_candidates`] that the body under inference can
 /// access through `receiver`.
 pub fn reachable_members<'db>(
@@ -576,7 +579,6 @@ pub fn reachable_members<'db>(
 ) -> Vec<Candidate<'db>> {
     members_by_access(ctx, expr_id, receiver, method_name, args).0
 }
-
 
 /// Mapped member and extension candidates for a call on a receiver of the type
 /// `recv`: accessible members, then extensions, then inaccessible members.
@@ -628,7 +630,9 @@ pub fn receiver_call_candidates<'db>(
         let mut java_applicable: Vec<Candidate<'db>> = Vec::new();
         let mut seen_members: FxHashSet<(TypeId<'db>, u32)> = FxHashSet::default();
         for class in vlie_infer_java_func::receivers::member_classes(ctx, recv) {
-            if let Some(java) = vlie_infer_kt_call::mapped_members::java_receiver(ctx, class, method_name) {
+            if let Some(java) =
+                vlie_infer_kt_call::mapped_members::java_receiver(ctx, class, method_name)
+            {
                 for candidate in receiver_member_candidates(ctx, expr_id, java, method_name, args) {
                     if potentially_applicable(ctx, &candidate, args) {
                         let is_new = match candidate.name {
@@ -658,7 +662,6 @@ pub fn receiver_call_candidates<'db>(
     }
 }
 
-
 /// The priority of those `candidates` that take the shape of `args` and its
 /// already-typed plain arguments, `None` when none does.
 pub fn shape_priority<'db>(
@@ -681,4 +684,3 @@ pub fn shape_priority<'db>(
     }
     low
 }
-

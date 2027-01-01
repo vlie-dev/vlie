@@ -37,7 +37,6 @@ pub fn captured_extension_result<'db>(
     ))
 }
 
-
 /// [`extension_result`] before `extension` is chosen: asking records no use
 /// of an inferred result.
 pub fn extension_probe<'db>(
@@ -52,7 +51,6 @@ pub fn extension_probe<'db>(
     }))
 }
 
-
 /// The result type of the extension function `extension`, whose first
 /// parameter is its receiver, on a receiver of type `receiver`: its own type
 /// parameters take what the receiver gives them, so `getValue` on a
@@ -64,4 +62,3 @@ pub fn extension_result<'db>(
 ) -> Option<Type<'db>> {
     extension_probe(ctx, extension, receiver).map(|result| result.read(ctx))
 }
-

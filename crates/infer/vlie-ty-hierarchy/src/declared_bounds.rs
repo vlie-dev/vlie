@@ -606,11 +606,14 @@ pub fn type_param_bound_classes<'db>(
         .into_iter()
         .filter_map(|part| match part.kind(db) {
             TypeKind::Applied { base, .. } => Some(*base),
-            TypeKind::Function { .. } => vlie_ty_base::function_class::function_class(db, view, part)
-                .and_then(|class| match class.kind(db) {
-                    TypeKind::Applied { base, .. } => Some(*base),
-                    _ => None,
-                }),
+            TypeKind::Function { .. } => {
+                vlie_ty_base::function_class::function_class(db, view, part).and_then(|class| {
+                    match class.kind(db) {
+                        TypeKind::Applied { base, .. } => Some(*base),
+                        _ => None,
+                    }
+                })
+            }
             _ => None,
         })
         .collect()
@@ -696,8 +699,6 @@ pub fn applied_bound_parts_in_view<'db>(
     }
     bounds
 }
-
-
 
 #[cfg(test)]
 mod tests {

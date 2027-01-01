@@ -10,7 +10,6 @@ use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The receiver type when at least one concrete class type bounds `ty` (after
 /// peeling type aliases, flexible types, captured types, intersections, and
 /// type parameter bounds via [`vlie_infer_java_func::receivers::member_classes`]).
@@ -23,7 +22,6 @@ pub fn body_context<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<Infe
     let imports = vlie_resolve::file_import_map(db, file);
     Some(InferenceContext::new(db, func, body, imports))
 }
-
 
 /// Whether `ty` is a `Boolean` that is known not to be null. The boxed type
 /// that a Java method declares isn't, unless an annotation says so.
@@ -38,7 +36,6 @@ pub fn is_boolean<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
         _ => false,
     }
 }
-
 
 /// Whether member `member_index` of `owner` is a method named `name`.
 pub fn member_is_method_named<'db>(
@@ -59,4 +56,3 @@ pub fn member_is_method_named<'db>(
             matches!(member.kind, MemberDeclKind::Method { .. }) && member.name.as_str() == name
         })
 }
-

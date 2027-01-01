@@ -9,8 +9,8 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_ctx::state::JavaProperty;
+use vlie_infer_java_func::call::ReceiverCall;
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
@@ -61,7 +61,6 @@ pub fn bare_java_property_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     })
 }
 
-
 /// A member property's top-level extension invoke is selected after the
 /// ordinary callable levels, just as a lexical value's extension invoke is.
 pub fn deferred_member_property_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -83,7 +82,6 @@ pub fn deferred_member_property_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     None
 }
-
 
 /// Type an applicable extension-property call. A function or member invoke
 /// competes at the property's dispatch level; an extension invoke comes
@@ -162,7 +160,6 @@ pub fn extension_property_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Some(result)
 }
 
-
 /// Has deferred invoke.
 pub fn has_deferred_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
@@ -173,7 +170,6 @@ pub fn has_deferred_invoke<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && !invoked_by_scoped_extension::<Walk>(ctx, call, value)
         && invoked_by_extension::<Walk>(ctx, call, value)
 }
-
 
 /// The type of `call`, `receiver.f(...)`, as a call of a member property `f`
 /// that an implicit receiver has and whose value takes `receiver`:
@@ -197,7 +193,6 @@ pub fn implicit_member_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     record_property(ctx, call, &property);
     Some(result)
 }
-
 
 /// Invoke a member property whose smart-cast stability was evaluated by
 /// [`vlie_infer_kt_dispatch::resolve::member_callee_cast`]. When the property is unstable, the
@@ -224,8 +219,9 @@ pub fn invoke_member_callee<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             method_name: ConventionName::Invoke.as_str(),
             ..*call
         };
-        if let Some((function, result)) =
-            vlie_infer_kt_conventions::extension::type_extension_call::<Walk>(ctx, &invoke, cast.declared, false)
+        if let Some((function, result)) = vlie_infer_kt_conventions::extension::type_extension_call::<
+            Walk,
+        >(ctx, &invoke, cast.declared, false)
         {
             if !vlie_infer_ctx::utils::is_java(ctx) {
                 let args: Vec<Type<'db>> = call
@@ -233,7 +229,12 @@ pub fn invoke_member_callee<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     .iter()
                     .map(|arg| vlie_infer_resolve::overload::arg_type(ctx, arg))
                     .collect();
-                vlie_infer_kt_conventions::convention::check_invoke_modifier::<Walk>(ctx, call.expr_id, cast.declared, &args);
+                vlie_infer_kt_conventions::convention::check_invoke_modifier::<Walk>(
+                    ctx,
+                    call.expr_id,
+                    cast.declared,
+                    &args,
+                );
             }
             if let ResolvedName::Member {
                 owner,
@@ -258,7 +259,6 @@ pub fn invoke_member_callee<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Some(result)
 }
 
-
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
 /// call's arguments. `on` says which receiver of the call that is. `None` when the receiver has no such property that the
@@ -275,7 +275,6 @@ pub fn member_property_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     })
 }
 
-
 /// Member property call matching.
 pub fn member_property_call_matching<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -285,7 +284,8 @@ pub fn member_property_call_matching<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     accepts: &dyn Fn(&InferenceContext<'db>, Type<'db>) -> bool,
 ) -> Option<InferTy<'db>> {
     let field_scope =
-        if vlie_infer_solve::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some() {
+        if vlie_infer_solve::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some()
+        {
             vlie_def::FieldScope::StaticOnly
         } else {
             vlie_def::FieldScope::InstanceOnly
@@ -296,11 +296,20 @@ pub fn member_property_call_matching<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // doesn't take the call: reading that one's type makes nothing recursive.
     let mut declared = false;
     let member = ctx.typed_if_chosen(|ctx| {
-        if vlie_infer_java_call::resolve::kotlin_property_hidden(ctx, receiver, call.method_name, field_scope) {
+        if vlie_infer_java_call::resolve::kotlin_property_hidden(
+            ctx,
+            receiver,
+            call.method_name,
+            field_scope,
+        ) {
             return None;
         }
-        let (property, ty) =
-            vlie_infer_kt_dispatch::receivers::member_property(ctx, receiver, call.method_name, field_scope)?;
+        let (property, ty) = vlie_infer_kt_dispatch::receivers::member_property(
+            ctx,
+            receiver,
+            call.method_name,
+            field_scope,
+        )?;
         declared = true;
         if vlie_infer_java_call::property::is_recursive_property(ctx, &property) {
             return None;
@@ -350,7 +359,6 @@ pub fn member_property_call_matching<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// [`implicit_member_value_call`] where the call has other declarations to
 /// choose: only a property whose function value applies, at its level in the
 /// tower ([`member_value_before`]).
@@ -367,7 +375,12 @@ pub fn nearer_member_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 vlie_infer_kt_conventions::bare_call::takes_arguments::<Walk>(
                     ctx,
                     call,
-                    vlie_infer_resolve::call::function_invoke_candidate(ctx, value, params.to_vec(), ret),
+                    vlie_infer_resolve::call::function_invoke_candidate(
+                        ctx,
+                        value,
+                        params.to_vec(),
+                        ret,
+                    ),
                 )
             })
     };
@@ -384,7 +397,6 @@ pub fn nearer_member_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Some(result)
 }
 
-
 /// The type of `call` as a call of the value of `property`.
 pub fn property_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -395,7 +407,6 @@ pub fn property_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     vlie_infer_kt_dispatch::java_property::call_value(ctx, call.expr_id, property);
     Some(result)
 }
-
 
 /// The type of `call`, `receiver.this(...)`, as a call of the function value
 /// `this`, which takes `receiver`.
@@ -415,4 +426,3 @@ pub fn this_value_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     report_nullable_function(ctx, call, value);
     Some(result)
 }
-

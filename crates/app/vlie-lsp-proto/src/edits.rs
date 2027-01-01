@@ -27,8 +27,8 @@ use vlie_service::transaction::{FileEdit, RefactoringTransaction};
 
 use crate::convert::Converter;
 use crate::position::Encoding;
-use crate::uri_mapper::UriMapper;
 use crate::uri;
+use crate::uri_mapper::UriMapper;
 
 /// What the client takes in a workspace edit, and how to name its files,
 /// carried with a request onto another thread.
@@ -84,9 +84,7 @@ fn failed(message: impl std::fmt::Display) -> ResponseError {
 }
 
 /// Convert a refused transaction to the request error the client can act on.
-pub fn transaction_error(
-    error: vlie_service::transaction::TransactionError,
-) -> ResponseError {
+pub fn transaction_error(error: vlie_service::transaction::TransactionError) -> ResponseError {
     let code = match error {
         vlie_service::transaction::TransactionError::StaleContent(_) => ErrorCode::CONTENT_MODIFIED,
         _ => ErrorCode::REQUEST_FAILED,
@@ -307,4 +305,3 @@ fn workspace_edit(
         change_annotations: None,
     })
 }
-

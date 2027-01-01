@@ -53,4 +53,3 @@ pub fn extension_overloads<'db>(
         .filter_map(|member| overload(&ctx, member, receiver))
         .collect()
 }
-

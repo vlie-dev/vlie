@@ -7,10 +7,10 @@ use std::fmt::{Display, Write};
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ItemLoc, Modifiers, TypeRef};
 use vlie_hir::FunctionLoc;
 use vlie_parser::{ParseMode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::constant::Constant;
 
 use super::declaration::may_read;

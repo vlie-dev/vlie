@@ -10,11 +10,11 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId, UsageCounts};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::context::{Context, context, statement_start};
 use super::cursor::CursorSyntax;

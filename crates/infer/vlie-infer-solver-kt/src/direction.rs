@@ -263,19 +263,16 @@ fn composite_variance(outer: Variance, declared: Variance, arg: &TypeArg<'_>) ->
     }
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ClassViewKey;
     use vlie_salsa::TestDb;
     use vlie_types::{InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
+    use super::{ResolveDirection, resolve_direction};
+    use crate::KotlinPolicy;
     use vlie_infer_solver::bounds::{Bound, BoundSource};
     use vlie_infer_solver::{CompletionMode, InferenceSession, KotlinCompletionMode};
-    use crate::KotlinPolicy;
-    use super::{ResolveDirection, resolve_direction};
 
     fn applied<'db>(
         db: &'db dyn vlie_salsa::Db,

@@ -9,11 +9,11 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassViewKey, Visibility};
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::packages::Plan;
 use super::{is_type, package_of};

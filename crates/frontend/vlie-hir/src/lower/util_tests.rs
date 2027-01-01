@@ -4,9 +4,9 @@
 //! Regression tests for left-associative operator spines and deep synthetic
 //! CST lowering on a default-sized stack (`REQ-9889`).
 
+use vlie_parser::SyntaxNode;
 use vlie_runtime::depth;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_parser::SyntaxNode;
 
 use crate::lower::LoweringCtx;
 use crate::lower::test_support::{

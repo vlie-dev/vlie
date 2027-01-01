@@ -15,12 +15,12 @@ use std::sync::Arc;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
 use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 
 use vlie_analysis_java_hir::HirFileCheck;
@@ -355,7 +355,7 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use vlie_core::Language;
-use vlie_diagnostics::DiagnosticKind;
+    use vlie_diagnostics::DiagnosticKind;
     use vlie_salsa::TestDb;
 
     #[test]

@@ -305,8 +305,7 @@ pub struct KotlinDefPort {
     /// The underlying Kotlin declaration for a projected member slot.
     pub jvm_projection_kotlin_decl: fn(&dyn Db, SourceFile, &ItemLoc, u32) -> KotlinDecl,
     /// Expands `ty` when it names a Kotlin typealias in `scope`.
-    pub expand_alias_in:
-        for<'db> fn(&'db dyn Db, TypeScope<'_, 'db>, &TypeRef) -> Option<TypeRef>,
+    pub expand_alias_in: for<'db> fn(&'db dyn Db, TypeScope<'_, 'db>, &TypeRef) -> Option<TypeRef>,
 }
 
 inventory::collect!(KotlinDefPort);

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use vlie_runtime::evaluation::EvalMode;
 use vlie_lsp::session::TextSource;
 use vlie_mcp::{Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome};
+use vlie_runtime::evaluation::EvalMode;
 use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script, ScriptError};
 use vlie_vfs::Vfs;
 use vlied_output::project_cli::{SyncReporting, ensure_model_current, format_error_chain, plain};

@@ -15,11 +15,11 @@ use starlark::values::none::NoneType;
 use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_core::FileId;
+use vlie_ext_starlark::Stability;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::file_moves::{FileMove, PackageName, moved_files};
 use vlie_service::imports::ImportBlock;
 use vlie_service::transaction::RefactoringTransaction;
-use vlie_ext_starlark::Stability;
 
 use crate::api::{Me, Method, Param, Pass, Type};
 use crate::declaration::DeclarationValue;

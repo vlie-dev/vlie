@@ -22,14 +22,14 @@ use vlie_infer_ctx::context::{
     Invocation, KotlinInvocationFact, PendingLocalSmartcast, SmartcastDemand, UnstableSmartcast,
     UnstableTypeTest,
 };
-use vlie_infer_solver::{Bound, BoundSource};
+use vlie_infer_ctx::drive::{PostStep, Step, push_post, sched_child_with_expected};
 use vlie_infer_ctx::refinements::{FlowNodeId, RefinementCheckpoint};
+use vlie_infer_ctx::state::Candidate;
 use vlie_infer_ctx::state::NestedCall;
 use vlie_infer_ctx::utils::type_contains_any_postponed;
 use vlie_infer_kt_dispatch::call::register_kotlin_lambda_args;
 use vlie_infer_resolve::call::is_callback_argument;
-use vlie_infer_ctx::state::Candidate;
-use vlie_infer_ctx::drive::{PostStep, Step, push_post, sched_child_with_expected};
+use vlie_infer_solver::{Bound, BoundSource};
 
 use crate::kotlin_call_callee::{CallSite, callee};
 
@@ -349,7 +349,10 @@ pub fn joint_argument<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                         .collect();
                     LambdaResult::Branches(branches)
                 } else {
-                    LambdaResult::Type(vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(*value)))
+                    LambdaResult::Type(vlie_infer_resolve::overload::arg_type(
+                        ctx,
+                        &ctx.expr_ty(*value),
+                    ))
                 }
             }
             None => LambdaResult::Type(ctx.unit_type()),
@@ -439,7 +442,8 @@ pub fn record_nested<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .iter()
             .map(|ty| ty.unwrap_or_else(|| Type::new_error(ctx.db)))
             .collect();
-        let raw_ret = vlie_infer_ctx::utils::substitute_type_params(ctx, call.owner, call.ret, &types);
+        let raw_ret =
+            vlie_infer_ctx::utils::substitute_type_params(ctx, call.owner, call.ret, &types);
         let ret = vlie_infer_solver_kt::approximate_exit_captures(ctx.db, ctx.view, raw_ret);
         let stored_types: Vec<_> = types
             .iter()
@@ -489,9 +493,8 @@ pub fn refresh_branch_expr<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             leaf_ty
         };
         ty = Some(match ty {
-            Some(prev) => {
-                vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view).common_supertype(prev, contrib)
-            }
+            Some(prev) => vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view)
+                .common_supertype(prev, contrib),
             None => contrib,
         });
     }
@@ -501,7 +504,10 @@ pub fn refresh_branch_expr<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-fn refresh_lambda_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceContext<'db>, lambda: ExprId<'db>) {
+fn refresh_lambda_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) {
     let Some(values) = ctx.kotlin_joined_lambda_results.get(&lambda).cloned() else {
         return;
     };
@@ -514,7 +520,9 @@ fn refresh_lambda_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut Inf
             Some(expr) => vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(*expr)),
             None => ctx.unit_type(),
         })
-        .reduce(|a, b| vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view).common_supertype(a, b))
+        .reduce(|a, b| {
+            vlie_ty_subtype::SubtypeChecker::new(ctx.db, ctx.view).common_supertype(a, b)
+        })
     else {
         return;
     };
@@ -559,15 +567,17 @@ fn refresh_lambda_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut Inf
             },
             ty.nullability(ctx.db),
         ),
-        TypeKind::Applied { .. } => match vlie_infer_resolve::func::extract_sam_signature(ty, ctx) {
-            Some((_, ret)) => vlie_infer_java_func::func::refine_sam_return_type_arg(
-                ctx,
-                ty,
-                ret,
-                &InferTy::Resolved(result),
-            ),
-            None => ty,
-        },
+        TypeKind::Applied { .. } => {
+            match vlie_infer_resolve::func::extract_sam_signature(ty, ctx) {
+                Some((_, ret)) => vlie_infer_java_func::func::refine_sam_return_type_arg(
+                    ctx,
+                    ty,
+                    ret,
+                    &InferTy::Resolved(result),
+                ),
+                None => ty,
+            }
+        }
         _ => ty,
     };
     ctx.in_progress
@@ -664,7 +674,11 @@ pub fn post_call_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     );
     for (i, &arg) in args.iter().enumerate().rev() {
         if !is_callback_argument(ctx, arg) {
-            sched_child_with_expected(stack, arg, agreed_expected::<Walk>(&targets.types, &disagree, i));
+            sched_child_with_expected(
+                stack,
+                arg,
+                agreed_expected::<Walk>(&targets.types, &disagree, i),
+            );
         }
     }
     if !pending {
@@ -676,7 +690,11 @@ pub fn post_call_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 /// `disagree` says that the functions the call can mean expect different
 /// types there. A shared callback input target already accounts for the
 /// disagreement, as does a target on which they all expect nothing.
-fn agreed_expected<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(expected: &[Expected<'db>], disagree: &[bool], i: usize) -> Expected<'db> {
+fn agreed_expected<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    expected: &[Expected<'db>],
+    disagree: &[bool],
+    i: usize,
+) -> Expected<'db> {
     match expected.get(i) {
         Some(Expected::Nothing) => Expected::Nothing,
         Some(inputs @ Expected::CallbackInputs(_)) => inputs.clone(),
@@ -1747,7 +1765,10 @@ fn proper_completion_target<'db>(ctx: &InferenceContext<'db>, target: &Expected<
 /// Propagate an incomplete nested candidate's bounds. Its actual argument
 /// attribution and diagnostics resume once the enclosing candidate gives it
 /// more information.
-pub fn suspend_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) -> bool {
+pub fn suspend_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    call: ExprId<'db>,
+) -> bool {
     let before = ctx.in_progress.diagnostics.len();
     let saved = SavedCallState::snapshot(ctx, call);
     clear_call_state(ctx, call);
@@ -1784,7 +1805,8 @@ pub fn suspend_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut I
 pub trait KotlinCandidatePostponedOps<'db>: Sized {
     /// Instantiate the targets of this candidate with its currently known
     /// arguments, retaining the atoms that have not yet been attributed.
-    fn completion_targets<Walk: vlie_infer_ctx::ExprWalk<'db>>(        ctx: &InferenceContext<'db>,
+    fn completion_targets<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        ctx: &InferenceContext<'db>,
         signature: &Candidate<'db>,
         call: ExprId<'db>,
         args: &[ExprId<'db>],
@@ -1792,11 +1814,13 @@ pub trait KotlinCandidatePostponedOps<'db>: Sized {
     ) -> crate::kotlin_call_postponed::Targets<'db>;
 }
 
-impl<'db> KotlinCandidatePostponedOps<'db> for vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate<'db> {
-
+impl<'db> KotlinCandidatePostponedOps<'db>
+    for vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate<'db>
+{
     /// Instantiate the targets of this candidate with its currently known
     /// arguments, retaining the atoms that have not yet been attributed.
-    fn completion_targets<Walk: vlie_infer_ctx::ExprWalk<'db>>(        ctx: &InferenceContext<'db>,
+    fn completion_targets<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        ctx: &InferenceContext<'db>,
         signature: &Candidate<'db>,
         call: ExprId<'db>,
         args: &[ExprId<'db>],
@@ -1834,4 +1858,3 @@ impl<'db> KotlinCandidatePostponedOps<'db> for vlie_infer_kt_dispatch::kotlin_ca
         }
     }
 }
-

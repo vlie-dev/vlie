@@ -143,7 +143,6 @@ pub fn infer_class_name_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx.error_ty()
 }
 
-
 /// Infer field access.
 pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -167,7 +166,11 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // capture (`Attr.visitSelect` selects in `capture(site.getUpperBound())`).
     let receiver_t = match receiver_t.kind(ctx.db) {
         TypeKind::Captured { .. } if vlie_infer_ctx::utils::is_java(ctx) => {
-            vlie_infer_ctx::utils::capture_at_expression(ctx, receiver_expr, receiver_t.capture_upper_bound(ctx.db))
+            vlie_infer_ctx::utils::capture_at_expression(
+                ctx,
+                receiver_expr,
+                receiver_t.capture_upper_bound(ctx.db),
+            )
         }
         _ => receiver_t,
     };
@@ -198,7 +201,13 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 select_field_on_receiver_for_use(ctx, receiver_t, field_name, base_scope, use_site)
                 && !field.hidden
             {
-                return finish_selected_field::<Walk>(ctx, expr_id, receiver_expr, field_name, field);
+                return finish_selected_field::<Walk>(
+                    ctx,
+                    expr_id,
+                    receiver_expr,
+                    field_name,
+                    field,
+                );
             }
             if !ctx.in_progress.is_type_name(receiver_expr)
                 && let Some(property) = vlie_infer_kt_call::java_property::find(
@@ -339,9 +348,13 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         // lookup.
         if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
             if ctx.fim().language.is_kotlin() {
-                if let Some(property) =
-                    package_qualified_property::<Walk>(ctx, expr_id, receiver_expr, field_name, use_site)
-                {
+                if let Some(property) = package_qualified_property::<Walk>(
+                    ctx,
+                    expr_id,
+                    receiver_expr,
+                    field_name,
+                    use_site,
+                ) {
                     let PackageProperty {
                         owner,
                         index,
@@ -379,25 +392,36 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
 
     if vlie_infer_resolve::receivers::class_qualifier(ctx, receiver_expr) == Some(*owner_tid) {
-        return infer_class_name_access::<Walk>(ctx, expr_id, receiver_expr, receiver_t, field_name);
+        return infer_class_name_access::<Walk>(
+            ctx,
+            expr_id,
+            receiver_expr,
+            receiver_t,
+            field_name,
+        );
     }
 
-    let field_scope = if !vlie_infer_ctx::utils::is_java(ctx) && !ctx.in_progress.is_type_name(receiver_expr)
-    {
-        FieldScope::InstanceOnly
-    } else {
-        FieldScope::Any
-    };
-    let field_scope = vlie_infer_resolve::receivers::narrow_field_scope(ctx, receiver_t, field_scope);
+    let field_scope =
+        if !vlie_infer_ctx::utils::is_java(ctx) && !ctx.in_progress.is_type_name(receiver_expr) {
+            FieldScope::InstanceOnly
+        } else {
+            FieldScope::Any
+        };
+    let field_scope =
+        vlie_infer_resolve::receivers::narrow_field_scope(ctx, receiver_t, field_scope);
 
     // A field or property the code can't access yields to the property of a
     // Java getter it can, and then to an extension (REQ-9917).
     if !vlie_infer_ctx::utils::is_java(ctx)
         && kotlin_property_hidden_for_use(ctx, receiver_t, field_name, field_scope, use_site)
     {
-        if let Some(property) =
-            vlie_infer_kt_call::java_property::find(ctx, expr_id, receiver_t, field_name, Getters::Accessible)
-        {
+        if let Some(property) = vlie_infer_kt_call::java_property::find(
+            ctx,
+            expr_id,
+            receiver_t,
+            field_name,
+            Getters::Accessible,
+        ) {
             return vlie_infer_kt_call::java_property::read(ctx, expr_id, property);
         }
         if let Some(ty) = vlie_infer_kt_plugins::extension_property::infer_access::<Walk>(
@@ -537,9 +561,13 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return ctx.error_ty();
     }
 
-    if let Some(ty) =
-        vlie_infer_kt_plugins::extension_property::infer_access::<Walk>(ctx, expr_id, receiver_expr, receiver_t, field_name)
-    {
+    if let Some(ty) = vlie_infer_kt_plugins::extension_property::infer_access::<Walk>(
+        ctx,
+        expr_id,
+        receiver_expr,
+        receiver_t,
+        field_name,
+    ) {
         return ty;
     }
 
@@ -548,12 +576,19 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // type from a type test provides it, report the stability diagnostic on
     // the receiver and type the access against the narrowed type.
     if !vlie_infer_ctx::utils::is_java(ctx)
-        && let Some(test) =
-            vlie_infer_kt_conventions::unstable_smartcast::take_receiver_test(ctx, receiver_expr, receiver_t)
+        && let Some(test) = vlie_infer_kt_conventions::unstable_smartcast::take_receiver_test(
+            ctx,
+            receiver_expr,
+            receiver_t,
+        )
     {
-        if let Some(ty) =
-            resolve_field_on_narrowed::<Walk>(ctx, expr_id, receiver_expr, test.narrowed, field_name)
-        {
+        if let Some(ty) = resolve_field_on_narrowed::<Walk>(
+            ctx,
+            expr_id,
+            receiver_expr,
+            test.narrowed,
+            field_name,
+        ) {
             ctx.in_progress.require_type_test(test);
             return ty;
         }
@@ -574,12 +609,17 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let receiver_is_any = receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
     let known_top = receiver_is_any && known_callback_top(ctx, receiver_expr);
     let flow_refuses_member = receiver_is_any
-        && vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, receiver_expr).is_some_and(|target| {
-            !ctx.refinements.exclusions(&target).is_empty()
-                || vlie_infer_kt_call::narrow_places::unstable_alias(ctx, receiver_expr, &target)
-                || (ctx.safe_call_inner.contains_key(&expr_id)
-                    && ctx.refinements.has_type_narrowing(&target))
-        });
+        && vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, receiver_expr)
+            .is_some_and(|target| {
+                !ctx.refinements.exclusions(&target).is_empty()
+                    || vlie_infer_kt_call::narrow_places::unstable_alias(
+                        ctx,
+                        receiver_expr,
+                        &target,
+                    )
+                    || (ctx.safe_call_inner.contains_key(&expr_id)
+                        && ctx.refinements.has_type_narrowing(&target))
+            });
     if matches!(
         ctx.fim().language,
         vlie_core::Language::Kotlin | vlie_core::Language::KotlinScript
@@ -607,7 +647,6 @@ pub fn infer_field_access<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx.error_ty()
 }
 
-
 /// The type of `base[index]`: an array's element, or in Kotlin the result of
 /// the `get` operator the base's type or an extension declares, which the
 /// expression calls.
@@ -631,7 +670,9 @@ pub fn infer_index<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let t = match base_ty {
         InferTy::Resolved(t) => t,
         InferTy::Var(_) => return ctx.error_ty(),
-        literal if vlie_infer_ctx::utils::is_java(ctx) => vlie_infer_resolve::overload::arg_type(ctx, &literal),
+        literal if vlie_infer_ctx::utils::is_java(ctx) => {
+            vlie_infer_resolve::overload::arg_type(ctx, &literal)
+        }
         // A number has only the `get` of an extension.
         _ => return get(ctx),
     };
@@ -666,7 +707,6 @@ pub fn infer_index<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     get(ctx)
 }
-
 
 /// Report an absent Kotlin member once lookup has exhausted the known receiver,
 /// unless an extension of the name in scope takes it.
@@ -706,7 +746,6 @@ pub fn report_missing_kotlin_field<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     true
 }
 
-
 /// The type the `new` expression `expr_id` creates. `args` are the
 /// constructor's already-inferred arguments, and `diamond` says the type
 /// arguments are `<>`: a diamond's class type arguments are inferred from the
@@ -735,7 +774,13 @@ pub fn resolve_new_expr_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         let outer = if outer_ty.is_some() {
             *outer
         } else {
-            vlie_infer_ctx::context::enclosing_type_of(ctx.db, ctx.view, *base, None, innermost_class(ctx))
+            vlie_infer_ctx::context::enclosing_type_of(
+                ctx.db,
+                ctx.view,
+                *base,
+                None,
+                innermost_class(ctx),
+            )
         };
         return Type::new(
             ctx.db,
@@ -749,4 +794,3 @@ pub fn resolve_new_expr_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     ty
 }
-

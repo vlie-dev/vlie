@@ -3,13 +3,13 @@
 
 //! Slice of `extension` in `vlie-infer-kt-call`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 
+use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_kt_lookup::receivers::Reached;
-use vlie_infer_ctx::context::InferenceContext;
 
 /// The function a source file declares as `name`, with that file.
 
@@ -29,7 +29,6 @@ pub fn candidate<'db>(
     }
     declared_candidate(ctx, name, name.site(ctx))
 }
-
 
 /// The signature of a declared extension reached through `site`, excluding
 /// its receiver parameter.
@@ -63,4 +62,3 @@ pub fn declared_candidate<'db>(
     }
     Some(candidate)
 }
-

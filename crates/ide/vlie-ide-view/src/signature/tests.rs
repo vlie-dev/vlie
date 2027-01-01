@@ -54,7 +54,10 @@ fn kotlin_labels(files: &[&str], needle: &str) -> Vec<String> {
         last = Some((db.add_kotlin(text).0, *text));
     }
     db.seal_workspace();
-    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/crates/vlie-stubs-tests/tests/fixtures/");
+    let fixtures = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tests/crates/vlie-stubs-tests/tests/fixtures/"
+    );
     let archives = [
         "stdlib-slice.jar",
         "kotlin-callables.jar",

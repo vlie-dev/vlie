@@ -23,14 +23,7 @@ pub fn primitive(db: &dyn Db, ty: Type<'_>) -> bool {
                 && name.class_path.len() == 1
                 && matches!(
                     name.class_path[0].as_str(),
-                    "Boolean"
-                        | "Byte"
-                        | "Short"
-                        | "Int"
-                        | "Long"
-                        | "Float"
-                        | "Double"
-                        | "Char"
+                    "Boolean" | "Byte" | "Short" | "Int" | "Long" | "Float" | "Double" | "Char"
                 )
         }
         _ => false,

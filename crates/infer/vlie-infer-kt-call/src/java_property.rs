@@ -3,9 +3,9 @@
 
 //! Slice of `java_property` in `vlie-infer-kt-call`.
 
-use vlie_infer_java_call::java_property::JavaPropertyAccessorOps as _;
 use smol_str::SmolStr;
 use vlie_hir::ExprId;
+use vlie_infer_java_call::java_property::JavaPropertyAccessorOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
@@ -17,11 +17,10 @@ use vlie_infer_java_call::call::SelectionLookup;
 use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_resolve::kotlin_call::ReceiverMember;
 
+use vlie_infer_ctx::state::JavaProperty;
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
-
 use vlie_infer_ctx::state::JavaPropertyAccessor as Accessor;
-use vlie_infer_ctx::state::JavaProperty;
 use vlie_infer_java_call::java_property::getter_names;
 use vlie_infer_java_func::java_property::property_for_getter;
 use vlie_infer_java_func::java_property::same_type;
@@ -41,10 +40,7 @@ pub trait JavaPropertyOps<'db>: Sized {
     /// Whether a write to the property at `expr` has a setter to call.
     /// `None` when it finds none and a supertype that doesn't resolve may
     /// declare it.
-    fn is_writable(        &self,
-        ctx: &InferenceContext<'db>,
-        expr: ExprId<'db>,
-    ) -> Option<bool>;
+    fn is_writable(&self, ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<bool>;
     /// Whether the code under inference can't access the getter.
     fn is_hidden(&self, ctx: &InferenceContext<'db>) -> bool;
     /// Resolve `expr` to the getter, report it where the code can't access
@@ -56,51 +52,51 @@ pub trait JavaPropertyOps<'db>: Sized {
     /// result, as a fluent setter returns its receiver. Its parameter has
     /// the getter's type, or a supertype of it where a supertype of the
     /// receiver pairs the two accessors. `None` for a read-only property.
-    fn setter(        &self,
-        ctx: &InferenceContext<'db>,
-        expr: ExprId<'db>,
-    ) -> Option<(TypeId<'db>, u32)>;
+    fn setter(&self, ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<(TypeId<'db>, u32)>;
 }
 
 impl<'db> JavaPropertyOps<'db> for vlie_infer_ctx::state::JavaProperty<'db> {
-
     /// The class type the accessors are members of.
-    fn receiver(&self) -> Type<'db> {        self.receiver
+    fn receiver(&self) -> Type<'db> {
+        self.receiver
     }
 
     /// The property's name.
-    fn name(&self) -> SmolStr {        self.name.clone()
+    fn name(&self) -> SmolStr {
+        self.name.clone()
     }
 
     /// The property's type, for a lookup that may not choose the property.
-    fn ty(&self, ctx: &InferenceContext<'db>) -> Type<'db> {        self.getter.result(ctx)
+    fn ty(&self, ctx: &InferenceContext<'db>) -> Type<'db> {
+        self.getter.result(ctx)
     }
 
     /// The owner and member index of the getter backing this property.
-    fn getter_member(&self) -> (TypeId<'db>, u32) {        self.getter.member
+    fn getter_member(&self) -> (TypeId<'db>, u32) {
+        self.getter.member
     }
 
     /// Whether a write to the property at `expr` has a setter to call.
     /// `None` when it finds none and a supertype that doesn't resolve may
     /// declare it.
-    fn is_writable(        &self,
-        ctx: &InferenceContext<'db>,
-        expr: ExprId<'db>,
-    ) -> Option<bool> {
+    fn is_writable(&self, ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<bool> {
         if self.setter(ctx, expr).is_some() {
             return Some(true);
         }
-        vlie_ty_hierarchy::supertypes::hierarchy_resolved(ctx.db, ctx.view, self.receiver).then_some(false)
+        vlie_ty_hierarchy::supertypes::hierarchy_resolved(ctx.db, ctx.view, self.receiver)
+            .then_some(false)
     }
 
     /// Whether the code under inference can't access the getter.
-    fn is_hidden(&self, ctx: &InferenceContext<'db>) -> bool {        let (owner, index) = self.getter.member;
+    fn is_hidden(&self, ctx: &InferenceContext<'db>) -> bool {
+        let (owner, index) = self.getter.member;
         vlie_infer_java_call::resolve::kotlin_member_denied(ctx, owner, index)
     }
 
     /// Resolve `expr` to the getter, report it where the code can't access
     /// it, and record its type as read by the body, the property's type.
-    fn use_getter(&self, ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) -> Type<'db> {        let (owner, index) = self.getter.member;
+    fn use_getter(&self, ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) -> Type<'db> {
+        let (owner, index) = self.getter.member;
         ctx.in_progress
             .call_resolutions
             .insert(expr, Some((owner, index)));
@@ -118,10 +114,7 @@ impl<'db> JavaPropertyOps<'db> for vlie_infer_ctx::state::JavaProperty<'db> {
     /// result, as a fluent setter returns its receiver. Its parameter has
     /// the getter's type, or a supertype of it where a supertype of the
     /// receiver pairs the two accessors. `None` for a read-only property.
-    fn setter(        &self,
-        ctx: &InferenceContext<'db>,
-        expr: ExprId<'db>,
-    ) -> Option<(TypeId<'db>, u32)> {
+    fn setter(&self, ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<(TypeId<'db>, u32)> {
         if self.direct {
             return None;
         }
@@ -143,7 +136,6 @@ impl<'db> JavaPropertyOps<'db> for vlie_infer_ctx::state::JavaProperty<'db> {
         })
     }
 }
-
 
 /// The methods named `name` that the class type `receiver` has and that have
 /// an accessor's shape: instance methods with `arity` parameters, none a
@@ -169,7 +161,6 @@ pub fn accessors<'db>(
     };
     accessors_from_lookup(ctx, &lookup, name, arity)
 }
-
 
 /// Accessors from lookup.
 pub fn accessors_from_lookup<'db>(
@@ -209,7 +200,6 @@ pub fn accessors_from_lookup<'db>(
     .collect()
 }
 
-
 /// The property `name` that a Java getter gives a receiver of type
 /// `receiver` at `expr`, as Kotlin reads `getName()` as `name`, `getURL()`
 /// as `url` and `isOpen()` as `isOpen`. Only an instance method with no
@@ -235,7 +225,9 @@ pub fn find<'db>(
             for getter in getter_names(ctx, receiver, name)
                 .into_iter()
                 .flat_map(|getter| accessors(ctx, expr, receiver, &getter, 0))
-                .filter(|getter| !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, getter.result(ctx)))
+                .filter(|getter| {
+                    !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, getter.result(ctx))
+                })
             {
                 let (owner, index) = getter.member;
                 if !vlie_infer_java_call::resolve::kotlin_member_denied(ctx, owner, index) {
@@ -249,7 +241,6 @@ pub fn find<'db>(
         })
 }
 
-
 /// Whether a supertype of `receiver` has a property of the getter `getter`
 /// overrides and of the setter that `setter` is or overrides, as
 /// `getPart(): String` narrows the `Object` that `setPart(Object)` takes.
@@ -260,8 +251,9 @@ pub fn paired_above<'db>(
     getter: &Accessor<'db>,
     setter: &Accessor<'db>,
 ) -> bool {
-    let erased =
-        |ty: Type<'db>| vlie_infer_solve::overload::erasure(ctx, ty).with_nullability_stripped(ctx.db);
+    let erased = |ty: Type<'db>| {
+        vlie_infer_solve::overload::erasure(ctx, ty).with_nullability_stripped(ctx.db)
+    };
     let Some(&setter_param) = setter.candidate.params.first() else {
         return false;
     };
@@ -296,7 +288,6 @@ pub fn paired_above<'db>(
     })
 }
 
-
 /// The type of the read of `property` at `expr`, which resolves to a call of
 /// the getter. A write to the same expression pairs the setter with it
 /// ([`vlie_infer_kt_dispatch::setter_access::check`]).
@@ -309,7 +300,6 @@ pub fn read<'db>(
     ctx.java_properties.insert(expr, property);
     InferTy::Resolved(ty)
 }
-
 
 /// The setter `name` of the class type `receiver` that kotlinc pairs with
 /// `getter` (`setterTypeIsConsistentWithGetterType`).
@@ -347,4 +337,3 @@ pub fn setter_for<'db>(
         })
         .map(|setter| setter.member)
 }
-

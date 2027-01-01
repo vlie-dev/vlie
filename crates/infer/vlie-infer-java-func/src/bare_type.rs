@@ -29,7 +29,8 @@ pub fn complete<'db>(
     }
     let mut completed = vec![TypeArg::Star; count];
     let generic = vlie_infer_solve::resolve::identity_class_type(ctx, *base);
-    let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, generic);
+    let supertypes =
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, generic);
     let complete_from = |class: Type<'db>, completed: &mut [TypeArg<'db>]| {
         let TypeKind::Applied {
             base: known,
@@ -68,7 +69,8 @@ pub fn complete<'db>(
     if completed.iter().any(|arg| matches!(arg, TypeArg::Star)) {
         for class in classes {
             for &ancestor in
-                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).iter()
+                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
+                    .iter()
             {
                 complete_from(ancestor, &mut completed);
             }

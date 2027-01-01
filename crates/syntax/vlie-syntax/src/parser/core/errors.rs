@@ -474,13 +474,7 @@ impl<'t> Parser<'t> {
 
     /// Emit a typed parse error over `start..end`, text the parser already
     /// read, found and reported where javac reports it, at `at` (ADR-0531).
-    pub fn error_over_found_at(
-        &mut self,
-        kind: DiagnosticKind,
-        start: u32,
-        end: u32,
-        at: u32,
-    ) {
+    pub fn error_over_found_at(&mut self, kind: DiagnosticKind, start: u32, end: u32, at: u32) {
         if !self.passes_frontier(at) || self.errors_closed() {
             return;
         }

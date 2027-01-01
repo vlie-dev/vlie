@@ -257,7 +257,10 @@ pub(super) fn sample(
             {
                 let count = sampled.errors.entry(method).or_default();
                 if *count == 0 {
-                    let _ = writeln!(std::io::stderr(), "{method} answered with an error: {error}");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "{method} answered with an error: {error}"
+                    );
                 }
                 *count += 1;
                 continue;

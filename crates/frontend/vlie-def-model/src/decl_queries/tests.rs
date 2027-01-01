@@ -764,8 +764,9 @@ fn a_files_declared_view_is_its_compilations() {
 fn multifile_part_in_own_output_is_shadowed_by_source_facade() {
     use std::collections::BTreeMap;
 
-    let jar_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-multifile-assertions.jar");
+    let jar_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-multifile-assertions.jar",
+    );
     let hash = *vlie_runtime::hash_archive(&jar_path)
         .expect("fixture jar hash")
         .as_bytes();

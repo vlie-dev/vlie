@@ -7,10 +7,10 @@
 //! fallback.
 
 use rowan::TextRange;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::FunctionLoc;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use super::context::dotted_name;

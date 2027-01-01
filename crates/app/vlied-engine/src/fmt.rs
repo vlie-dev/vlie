@@ -147,8 +147,9 @@ fn run_fmt_with<R: std::io::Read>(
 
     if let Some(git_ref) = &options.changed_since {
         let base_dir = first_directory(&raw_paths);
-        let repo = vlie_project::discover_git_dirs(&base_dir)
-            .ok_or_else(|| FmtError::Git(vlie_workspace_git::GitFallback::NotWorkTree.to_string()))?;
+        let repo = vlie_project::discover_git_dirs(&base_dir).ok_or_else(|| {
+            FmtError::Git(vlie_workspace_git::GitFallback::NotWorkTree.to_string())
+        })?;
         let reader = vlie_workspace_git::GitScope::new(&repo.top)
             .map_err(|error| FmtError::Git(error.to_string()))?;
         let changed: FxHashSet<_> = reader

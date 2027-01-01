@@ -849,7 +849,8 @@ mod tests {
 
     #[test]
     fn repository_allowlist_loads() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/corpus-allowlist.json");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/corpus-allowlist.json");
         Allowlist::load(&path).unwrap();
     }
 

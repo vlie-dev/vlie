@@ -5,8 +5,8 @@
 //! hand.
 
 use rowan::TextRange;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind, TypeName};
 use vlie_def::MemberItem;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind, TypeName};
 use vlie_hir::{BinaryOp, DefKind, Expr, ExprId, LiteralKind, Pat, Stmt, StmtId};
 use vlie_types::{PrimitiveType, TypeKind};
 

@@ -17,13 +17,11 @@ use vlie_syntax_kind::SyntaxKind;
 
 use crate::parser::{SyntaxNode, SyntaxToken};
 
-pub use context::{JumpTarget, SyntaxContext, java_label_name};
 use context::TraversalFrame;
+pub use context::{JumpTarget, SyntaxContext, java_label_name};
 
 /// The first token after `last` that isn't trivia.
-pub fn token_after(
-    last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
-) -> Option<SyntaxToken> {
+pub fn token_after(last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>) -> Option<SyntaxToken> {
     // An empty node, such as a declarator recovery left without a name, has
     // no last token; the token after it is the first one starting at or
     // past its end.
@@ -370,4 +368,3 @@ fn walk_iterative(
         }
     }
 }
-

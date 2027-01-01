@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 
 use super::{REQUEST_TIMEOUT, file_uri, readiness};
 use vlie_bench_harness::budgets::Budget as Threshold;
-use vlie_bench_harness::record::Bound;
 use vlie_bench_harness::lsp_client::Client;
+use vlie_bench_harness::record::Bound;
 
 /// The line count a measured file is chosen by, and how far from it a file
 /// may be.

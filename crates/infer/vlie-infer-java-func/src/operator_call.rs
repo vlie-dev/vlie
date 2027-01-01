@@ -4,15 +4,14 @@
 //! Slice of `operator_call` in `vlie-infer-java-func`.
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{BinaryOp, Expr, ExprId};
 use vlie_resolve::ConventionName;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{InferTy, Type};
 
 use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_infer_ctx::drive::{PostStep, Step, push_post, sched_operand};
-
 
 /// The convention the Kotlin binary operator `op` calls, and whether its
 /// left operand receives the call: `a + b` calls `a.plus(b)`, `a in b`
@@ -56,7 +55,6 @@ pub fn arithmetic_signature<'db>(
     Some((ctx.value_type(right), ctx.value_type(result)))
 }
 
-
 /// The convention the Kotlin binary operator `op` calls on its left operand,
 /// a comparison's `compareTo` included, which is unsafe on a nullable one.
 pub fn left_receiver_convention(op: BinaryOp) -> Option<ConventionName> {
@@ -71,13 +69,9 @@ pub fn left_receiver_convention(op: BinaryOp) -> Option<ConventionName> {
     }
 }
 
-
 /// The operand that receives the call of the Kotlin operator `expr_id`,
 /// `None` for an expression that is no operator's call.
-pub fn operand<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) -> Option<ExprId<'db>> {
+pub fn operand<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> Option<ExprId<'db>> {
     match ctx.bwsm.body.exprs[expr_id] {
         Expr::Index { base, .. } => Some(base),
         Expr::BinaryOp { lhs, rhs, op } => match op {
@@ -90,7 +84,6 @@ pub fn operand<'db>(
         _ => None,
     }
 }
-
 
 /// Schedule `operand`, the argument of the call that the operator
 /// `operator` stands for, to run after the operand scheduled next, which
@@ -114,7 +107,6 @@ pub fn schedule_argument<'db>(
         push_post(stack, PostStep::OperatorCallback(operator));
     }
 }
-
 
 /// The range of `symbol` in the Kotlin expression `outer`, after its operand
 /// `before` or at its start: what follows blanks, comments and the
@@ -167,4 +159,3 @@ pub fn token_range<'db>(
     }
     None
 }
-

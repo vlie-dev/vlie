@@ -22,8 +22,8 @@ use std::cmp::Ordering;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{ClassItem, ClassKind, Item, ItemLoc, ItemTree, MemberItem, Modifiers, Visibility};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::FunctionLoc;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};

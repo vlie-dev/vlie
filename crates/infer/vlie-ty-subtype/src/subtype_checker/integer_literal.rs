@@ -87,11 +87,7 @@ pub fn is_integer_type<'db>(db: &'db dyn Db, ty: Type<'db>, unsigned: bool) -> b
 /// Whether `ty` is an integer type of `constant`'s signedness that holds
 /// `constant` (for example, `Long` holds `1`, while `Byte` rejects `300` and
 /// signed `Long` rejects `1u`).
-pub fn accepts_constant<'db>(
-    db: &'db dyn Db,
-    ty: Type<'db>,
-    constant: IntegerConstant,
-) -> bool {
+pub fn accepts_constant<'db>(db: &'db dyn Db, ty: Type<'db>, constant: IntegerConstant) -> bool {
     integer_bits(db, ty, constant.unsigned).is_some_and(|bits| fits(constant, bits))
 }
 
@@ -213,8 +209,6 @@ impl<'db> super::SubtypeChecker<'db> {
         }
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

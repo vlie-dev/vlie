@@ -17,11 +17,11 @@ pub mod schema;
 #[cfg(test)]
 mod oracle_tests;
 
+use std::io::Write as _;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -328,7 +328,11 @@ fn cached(project: &Path, path: &Path) -> Option<Facts> {
     match read {
         Ok(facts) => Some(facts),
         Err(error) => {
-            let _ = writeln!(std::io::stderr(), "deriving the facts at {} again: {error:#}", path.display());
+            let _ = writeln!(
+                std::io::stderr(),
+                "deriving the facts at {} again: {error:#}",
+                path.display()
+            );
             None
         }
     }
@@ -388,7 +392,9 @@ mod tests {
     use super::*;
 
     /// One fact of every kind, as the oracle writes them.
-    const SAMPLE: &str = include_str!("../../../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/facts-sample.jsonl");
+    const SAMPLE: &str = include_str!(
+        "../../../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/facts-sample.jsonl"
+    );
 
     #[test]
     fn a_facts_file_round_trips_through_its_json_lines() {
@@ -431,7 +437,8 @@ mod tests {
     /// a shell script, so the tests that use it run on Unix.
     #[cfg(unix)]
     fn stub_jdk() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/stub-jdk")
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/stub-jdk")
     }
 
     /// A synced project without sources, whose stub oracle writes `output`.

@@ -26,6 +26,4 @@ pub use castability::{
 };
 pub use override_return::ReturnSubstitution;
 pub use subtype_checker::SubtypeChecker;
-pub use type_tests::{
-    tests_castable_type, tests_non_reifiable_type, tests_unconditional_pattern,
-};
+pub use type_tests::{tests_castable_type, tests_non_reifiable_type, tests_unconditional_pattern};

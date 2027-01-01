@@ -16,8 +16,8 @@
 //! (`vlie_resolve::unresolved_type_name`).
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{BodyClassSignaturePlace, BodyClassSignatureType};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::TypeKind;
@@ -26,10 +26,7 @@ use crate::supertypes::{SignatureScope, SignatureTypeName};
 
 /// The diagnostics for the signatures of every local and anonymous class
 /// the Java `file` declares, at any depth.
-pub fn java_body_class_signature_diagnostics(
-    db: &dyn Db,
-    file: SourceFile,
-) -> Vec<Diagnostic> {
+pub fn java_body_class_signature_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     let fim = vlie_resolve::import_map::file_import_map(db, file);
     let view = vlie_def::ClassViewKey::of_file(db, fim.file);
     let mut out = Vec::new();

@@ -11,9 +11,9 @@
 //! type holds no solver state, so inference records the approximation and
 //! here tells which one stands for a captured type.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_def::MemberDeclKind;
 use vlie_hir::{Expr, ExprId, Stmt};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{CaptureSite, InferTy, Type, TypeArg, TypeKind};
@@ -41,10 +41,7 @@ pub fn captured_subjects<'db>(ctx: &InferenceContext<'db>) -> Vec<ExprId<'db>> {
 
 /// The same classification while a `when` is attributed. A local read
 /// synthesized for a declared subject takes the type of its initializer.
-pub fn is_captured_when_subject<'db>(
-    ctx: &InferenceContext<'db>,
-    subject: ExprId<'db>,
-) -> bool {
+pub fn is_captured_when_subject<'db>(ctx: &InferenceContext<'db>, subject: ExprId<'db>) -> bool {
     let body = &ctx.bwsm.body;
     let value = match &body.exprs[subject] {
         Expr::LocalRef(binding)
@@ -342,4 +339,3 @@ fn substitute_captured<'db>(
     }
     Some(ty)
 }
-

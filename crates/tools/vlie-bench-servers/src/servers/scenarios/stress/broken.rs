@@ -16,11 +16,11 @@ use serde_json::{Value, json};
 use super::{Doc, at_position, diagnostics_after, position_of};
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge::{failed, judge_from, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::{REQUEST_TIMEOUT, Session, seconds};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::judge::{failed, judge_from, satisfies};
+use vlie_bench_harness::outcome::Outcome;
 
 /// How long P waits for a server to report a break in a copy. A server that
 /// never does would idle a run for the 60 s a request may take at every

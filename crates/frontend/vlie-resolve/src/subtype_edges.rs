@@ -14,11 +14,11 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
 use vlie_def::{ClassItem, ImportItem, Item, ItemTree, MemberItem, TypeRef};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ConventionName;
 

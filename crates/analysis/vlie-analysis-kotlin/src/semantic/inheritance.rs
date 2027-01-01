@@ -10,15 +10,15 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{
     ClassItem, ClassKind, DeclKind, DeclarationNodeTable, MemberItem, Modifiers, PackageName,
     TypeRef,
 };
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::{Comparer, OverrideTable, TableMember};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_jpms::semantic::common::{
     MAX_SUPERTYPE_NODES, class_item_of, declared_class, last_ident, significant_text,

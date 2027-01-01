@@ -6,11 +6,11 @@
 
 use rowan::TextRange;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{DeclOrigin, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::Refusal;
 use super::effects::tokens;
@@ -37,11 +37,7 @@ pub struct Declaration<'db> {
 impl<'db> Declaration<'db> {
     /// The function whose parameter `range` stands in, and the parameter's
     /// index.
-    pub fn at(
-        db: &'db VlieDatabase,
-        file: SourceFile,
-        range: TextRange,
-    ) -> Option<(Self, usize)> {
+    pub fn at(db: &'db VlieDatabase, file: SourceFile, range: TextRange) -> Option<(Self, usize)> {
         let root = vlie_parser::queries::full_cst(db, file).cst();
         let (parameter, node) = vlie_parser::positioning::token_at_offset(&root, range.start())
             .filter_map(|token| {
@@ -486,5 +482,4 @@ fn function_item(db: &VlieDatabase, member: MemberId<'_>) -> Option<FunctionItem
 
 /// The languages the rewrites serve. A script declares functions as a
 /// Kotlin file does.
-pub const LANGUAGES: &[Language] =
-    &[Language::Java, Language::Kotlin, Language::KotlinScript];
+pub const LANGUAGES: &[Language] = &[Language::Java, Language::Kotlin, Language::KotlinScript];

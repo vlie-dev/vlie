@@ -19,12 +19,12 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{MemberItem, Name};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::{InheritedMethodClosure, MemberParameters};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::inheritance::anonymous_classes;
 use crate::semantic::common::class_item_of;

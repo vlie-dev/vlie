@@ -5,9 +5,9 @@ use vlie_def::ClassViewKey;
 use vlie_salsa::{Db, TestDb};
 use vlie_types::{InferVarFlavour, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
+use crate::KotlinPolicy;
 use vlie_infer_solver::bounds::{Bound, BoundKind, BoundSource};
 use vlie_infer_solver::{Constraint, InferenceSession, Rel};
-use crate::KotlinPolicy;
 
 fn function<'db>(
     db: &'db dyn Db,
@@ -144,7 +144,10 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
         ("vlie-infer-solver-kt/src/completion.rs", completion_impl),
         ("vlie-infer-solver-kt/src/direction.rs", direction_impl),
         ("vlie-infer-solver-kt/src/literal.rs", literal_impl),
-        ("vlie-infer-solver-kt/src/bounds_check.rs", bounds_check_impl),
+        (
+            "vlie-infer-solver-kt/src/bounds_check.rs",
+            bounds_check_impl,
+        ),
         ("vlie-infer-solver-kt/src/capture/mod.rs", capture_mod_impl),
         (
             "vlie-infer-solver-kt/src/capture/contradiction.rs",
@@ -825,7 +828,9 @@ fn captured_nullable_projection_against_nullable_var_satisfies_non_null_bound() 
         solve_case(u_n, true),
         (
             false,
-            Some(vlie_ty_hierarchy::kotlin_nullability::definitely_non_null(db, view, u_ty))
+            Some(vlie_ty_hierarchy::kotlin_nullability::definitely_non_null(
+                db, view, u_ty
+            ))
         )
     );
     assert_eq!(solve_case(v_n, true), (false, Some(v_ty)));

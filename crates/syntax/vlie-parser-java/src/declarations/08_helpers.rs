@@ -111,8 +111,7 @@ pub(crate) fn parse_extra_dims(p: &mut Parser) {
         if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
             p.bump();
             p.bump();
-        } else if p.at(SyntaxKind::AT) && crate::lookahead::annotated_bracket_ahead(p)
-        {
+        } else if p.at(SyntaxKind::AT) && crate::lookahead::annotated_bracket_ahead(p) {
             // Annotations before `[]`
             while p.at(SyntaxKind::AT) {
                 parse_annotation(p);

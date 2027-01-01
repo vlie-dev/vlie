@@ -4,11 +4,11 @@
 //! The classes and parameters that the names in a default argument
 //! expression mean in the declaring class.
 
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::TypeRef;
 use vlie_hir::MemberId;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind::*;
 use vlie_types::{Type, TypeKind};
 
 use super::default_reader::{Reader, dotted};

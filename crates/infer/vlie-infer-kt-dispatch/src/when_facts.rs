@@ -9,13 +9,13 @@ use rustc_hash::FxHashSet;
 use vlie_core::KotlincChange;
 use vlie_hir::{Expr, ExprId, LiteralKind, Pat, PatId};
 
+use crate::refinements_conditions::{equality_non_null_subject, null_comparison_subject};
+use crate::refinements_facts::non_null_facts;
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::refinements::{
     NarrowTarget, Narrowing, NarrowingVec, collect_assigned_targets, common_facts, excludes_null,
     place_read,
 };
-use crate::refinements_conditions::{equality_non_null_subject, null_comparison_subject};
-use crate::refinements_facts::non_null_facts;
 
 /// What one entry's conditions, or one of them, tell.
 #[derive(Default)]
@@ -123,7 +123,10 @@ pub fn of_entry<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         (None, Vec::new(), None)
     } else {
         (
-            vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(ctx, place_read(&ctx.bwsm.body, subject)),
+            vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(
+                ctx,
+                place_read(&ctx.bwsm.body, subject),
+            ),
             non_null_facts::<Walk>(ctx, subject),
             ctx.condition_writes.get(&when_expr),
         )
@@ -280,7 +283,10 @@ fn of_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                         all.value.matched.extend(contract.on_null.iter().cloned());
                     }
                     if let Some(value_target) =
-                        vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(ctx, place_read(&ctx.bwsm.body, *value))
+                        vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(
+                            ctx,
+                            place_read(&ctx.bwsm.body, *value),
+                        )
                     {
                         if let Some(imp) = ctx.refinements.implications_for(&value_target) {
                             all.value.matched.extend(imp.on_null.iter().cloned());
@@ -292,8 +298,12 @@ fn of_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 _ => {
                     all.matched_non_null =
                         equality_non_null_subject(ctx, &subject, value) == Some(subject);
-                    let (of_subject, of_value) =
-                        crate::equality::equal_type_facts::<Walk>(ctx, subject, *value, crate::equality::Equality::Structural);
+                    let (of_subject, of_value) = crate::equality::equal_type_facts::<Walk>(
+                        ctx,
+                        subject,
+                        *value,
+                        crate::equality::Equality::Structural,
+                    );
                     facts.matched.extend(of_subject);
                     all.value.matched = of_value;
                     let case = vlie_infer_ctx::when_case::case_in_progress(ctx, *value);
@@ -313,9 +323,14 @@ fn of_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 .type_ref_resolutions
                 .get(&vlie_hir::TypeRefSource::Pattern { pat });
             let written = recorded.copied().unwrap_or_else(|| {
-                vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, ctx.pat_position(pat))
+                vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+                    ctx,
+                    type_ref,
+                    ctx.pat_position(pat),
+                )
             });
-            let tested = vlie_infer_java_func::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
+            let tested =
+                vlie_infer_java_func::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
             let non_null = excludes_null(ctx.db, ctx.view, tested);
             if *negated {
                 all.failed_non_null = non_null;
@@ -334,4 +349,3 @@ fn of_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     all
 }
-

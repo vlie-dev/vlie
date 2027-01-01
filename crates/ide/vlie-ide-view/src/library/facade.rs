@@ -411,10 +411,12 @@ mod tests {
     use super::super::render::render_kotlin;
     use super::*;
 
-    const CALLABLES: &str =
-        include_str!("../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-callables/Callables.kt");
-    const TOOLS: &str =
-        include_str!("../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-renamed-facade/Tools.kt");
+    const CALLABLES: &str = include_str!(
+        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-callables/Callables.kt"
+    );
+    const TOOLS: &str = include_str!(
+        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-renamed-facade/Tools.kt"
+    );
 
     fn stub_in(jar: &str, class: &str) -> ClassStub {
         let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

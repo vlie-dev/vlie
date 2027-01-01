@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use rowan::TextRange;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::declaration_nodes;
 use vlie_hir::{DefKind, FunctionLoc};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::targets::header_parameters;
 

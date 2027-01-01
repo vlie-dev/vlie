@@ -5,10 +5,10 @@
 
 use rowan::{NodeOrToken, TextRange, TextSize};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::{ArgList, NameRef};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::collector::{Annotation, AnnotationArgument, Modifiers, Name, Visibility, child_node};
 use crate::decl_syntax::annotation_nodes;

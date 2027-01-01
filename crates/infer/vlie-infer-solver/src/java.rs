@@ -106,11 +106,14 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         let c = if c.rel == Rel::Compatible && !is_ground {
             match (c.lhs.kind(db), c.rhs.kind(db)) {
                 (TypeKind::Primitive(p), _) => {
-                    let lhs = vlie_ty_subtype::subtype_checker::primitives::boxed_type(*p, db, sess.view);
+                    let lhs =
+                        vlie_ty_subtype::subtype_checker::primitives::boxed_type(*p, db, sess.view);
                     return self.reduce_with(db, sess, Constraint { lhs, ..c }, out, unchecked);
                 }
                 (_, TypeKind::Primitive(p)) => Constraint {
-                    rhs: vlie_ty_subtype::subtype_checker::primitives::boxed_type(*p, db, sess.view),
+                    rhs: vlie_ty_subtype::subtype_checker::primitives::boxed_type(
+                        *p, db, sess.view,
+                    ),
                     rel: Rel::Equal,
                     ..c
                 },
@@ -869,7 +872,6 @@ pub fn java_glb<'db>(
     }
 }
 
-
 pub use vlie_ty_subtype::override_return::{raw_unchecked_conversion, reaches_through_raw_type};
 
 fn reduce_ground<'db>(
@@ -1046,8 +1048,6 @@ fn project_fresh<'db>(
         _ => t,
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

@@ -11,12 +11,12 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{MemberItem, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::ast::java::{Block, CallExpr, ExprStmt};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::source_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

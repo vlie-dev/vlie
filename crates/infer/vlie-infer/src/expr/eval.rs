@@ -4,30 +4,32 @@
 pub(super) use vlie_hir::{BinaryOp, ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 pub(super) use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
-pub(super) use vlie_ty_subtype::SubtypeChecker;
 pub(super) use vlie_infer_ctx::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
+pub(super) use vlie_ty_subtype::SubtypeChecker;
 
-pub(super) use vlie_infer_resolve::call::AnonymousDiamond;
-pub(super) use vlie_infer_ctx::drive::{PostStep, Step, push_post, sched_child, sched_child_with_expected};
-pub(super) use crate::drive::run_worklist;
-pub(super) use vlie_infer_ctx::utils::{java_class_type, string_type};
-pub(super) use vlie_infer_ctx::utils::is_java;
-pub(super) use vlie_infer_kt_conventions::flow::lub_infer;
-pub(super) use vlie_infer_kt_dispatch::flow::clear_narrowings_for_target;
-pub(super) use vlie_infer_resolve::flow::strip_nullable_infer;
-pub(super) use vlie_infer_flow::func::schedule_lambda;
-pub(super) use vlie_infer_kt_call::func::infer_method_ref_combine;
-pub(super) use vlie_infer_kt_conventions::kotlin_call_postponed::schedule_call;
-pub(super) use vlie_infer_flow::resolve::{infer_field_access, infer_index};
-pub(super) use vlie_infer_java_call::resolve::enclosing_superclass_type;
-pub(super) use vlie_infer_java_func::resolve::enclosing_class_type_with_identity_args;
-pub(super) use vlie_infer_kt_plugins::resolve::infer_path;
-pub(super) use vlie_infer_solve::resolve::enclosing_owner_type_id;
-pub(super) use vlie_infer_kt_dispatch::setter_access::Write;
-pub(super) use vlie_infer_kt_conventions::unstable_smartcast::Settled;
 use super::post::{
     array_creation_type, check_catch_parameter_throwable, eval_leaf, expected_array_component,
 };
+pub(super) use crate::drive::run_worklist;
+pub(super) use vlie_infer_ctx::drive::{
+    PostStep, Step, push_post, sched_child, sched_child_with_expected,
+};
+pub(super) use vlie_infer_ctx::utils::is_java;
+pub(super) use vlie_infer_ctx::utils::{java_class_type, string_type};
+pub(super) use vlie_infer_flow::func::schedule_lambda;
+pub(super) use vlie_infer_flow::resolve::{infer_field_access, infer_index};
+pub(super) use vlie_infer_java_call::resolve::enclosing_superclass_type;
+pub(super) use vlie_infer_java_func::resolve::enclosing_class_type_with_identity_args;
+pub(super) use vlie_infer_kt_call::func::infer_method_ref_combine;
+pub(super) use vlie_infer_kt_conventions::flow::lub_infer;
+pub(super) use vlie_infer_kt_conventions::kotlin_call_postponed::schedule_call;
+pub(super) use vlie_infer_kt_conventions::unstable_smartcast::Settled;
+pub(super) use vlie_infer_kt_dispatch::flow::clear_narrowings_for_target;
+pub(super) use vlie_infer_kt_dispatch::setter_access::Write;
+pub(super) use vlie_infer_kt_plugins::resolve::infer_path;
+pub(super) use vlie_infer_resolve::call::AnonymousDiamond;
+pub(super) use vlie_infer_resolve::flow::strip_nullable_infer;
+pub(super) use vlie_infer_solve::resolve::enclosing_owner_type_id;
 
 // ── Expressions ──────────────────────────────────────────────────────────
 
@@ -119,14 +121,19 @@ fn eval_one_counted<'db>(
             // expected type: in Java it is not a poly context, and in Kotlin
             // `base[index]` desugars to `base.get(index)` where `base` is the
             // receiver and `index` is the call's argument.
-            vlie_infer_java_func::operator_call::schedule_argument(ctx, stack, expr_id, *index, true);
+            vlie_infer_java_func::operator_call::schedule_argument(
+                ctx, stack, expr_id, *index, true,
+            );
             crate::drive::sched_operand(stack, *base, true);
         }
 
         Expr::UnaryOp { op, expr: inner } => {
             push_post(stack, PostStep::Expr(expr_id));
             let java = vlie_infer_ctx::utils::is_java(ctx);
-            if java && *op == vlie_hir::UnaryOp::Not && vlie_infer_ctx::utils::is_synthetic(ctx, expr_id) {
+            if java
+                && *op == vlie_hir::UnaryOp::Not
+                && vlie_infer_ctx::utils::is_synthetic(ctx, expr_id)
+            {
                 // The synthetic `!cond` of a loop or an `assert` stands for
                 // its condition, which has target type `boolean` as an `if`'s
                 // has (`flow::schedule_if`, JLS 14.10, 14.12-14.14):
@@ -154,7 +161,9 @@ fn eval_one_counted<'db>(
                 );
                 sched_child(stack, *target);
             } else if vlie_infer_resolve::assign_plugin::is_configured(ctx) {
-                let expected = vlie_infer_kt_dispatch::property::assigned_type::<crate::drive::WorklistWalk>(ctx, *target);
+                let expected = vlie_infer_kt_dispatch::property::assigned_type::<
+                    crate::drive::WorklistWalk,
+                >(ctx, *target);
                 push_post(
                     stack,
                     PostStep::KotlinAssignValue {
@@ -214,7 +223,9 @@ fn eval_one_counted<'db>(
 
         Expr::CompoundAssign { target, value, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            vlie_infer_java_func::operator_call::schedule_argument(ctx, stack, expr_id, *value, false);
+            vlie_infer_java_func::operator_call::schedule_argument(
+                ctx, stack, expr_id, *value, false,
+            );
             sched_child(stack, *target);
         }
 
@@ -371,8 +382,9 @@ fn eval_one_counted<'db>(
             ..
         } => {
             push_post(stack, PostStep::Expr(expr_id));
-            let expected =
-                vlie_infer_flow::func::superclass_constructor_signature::<crate::drive::WorklistWalk>(ctx, expr_id, base_type, args);
+            let expected = vlie_infer_flow::func::superclass_constructor_signature::<
+                crate::drive::WorklistWalk,
+            >(ctx, expr_id, base_type, args);
             for (i, &arg) in args.iter().enumerate().rev() {
                 let expected = expected.as_ref().and_then(|e| e.get(i).cloned());
                 let expected = expected.unwrap_or(Expected::Unknown);
@@ -424,7 +436,8 @@ fn eval_one_counted<'db>(
             // K12003: a `?.` whose receiver is `super`, which can never be null —
             // a plain `.` is required. Structural (the receiver is the `super`
             // node), so zero false positives; no nullability or resolution needed.
-            if !vlie_infer_ctx::utils::is_java(ctx) && matches!(hir.body.exprs[receiver], Expr::Super { .. })
+            if !vlie_infer_ctx::utils::is_java(ctx)
+                && matches!(hir.body.exprs[receiver], Expr::Super { .. })
             {
                 ctx.in_progress
                     .diagnostics
@@ -482,12 +495,13 @@ fn eval_one_counted<'db>(
                 let mut alternatives = catch.exception_types.iter();
                 let exc_ty = match alternatives.next() {
                     Some(tr) => {
-                        let first =
-                            InferTy::Resolved(vlie_infer_java_func::resolve::resolve_catch_type_ref(ctx, tr, at));
+                        let first = InferTy::Resolved(
+                            vlie_infer_java_func::resolve::resolve_catch_type_ref(ctx, tr, at),
+                        );
                         alternatives.fold(first, |lub, tr| {
-                            let next = InferTy::Resolved(vlie_infer_java_func::resolve::resolve_catch_type_ref(
-                                ctx, tr, at,
-                            ));
+                            let next = InferTy::Resolved(
+                                vlie_infer_java_func::resolve::resolve_catch_type_ref(ctx, tr, at),
+                            );
                             vlie_infer_kt_conventions::flow::lub_infer(ctx, lub, next)
                         })
                     }
@@ -564,11 +578,13 @@ fn eval_one_counted<'db>(
                     ctx.polymorphic_cast_targets.insert(operand, target);
                 }
                 let expected = operand_is_function.then(|| {
-                    InferTy::Resolved(vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
-                        ctx,
-                        target_type,
-                        ctx.expr_position(expr_id),
-                    ))
+                    InferTy::Resolved(
+                        vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+                            ctx,
+                            target_type,
+                            ctx.expr_position(expr_id),
+                        ),
+                    )
                 });
                 sched_child_with_expected(stack, operand, expected.into());
             } else {
@@ -615,8 +631,8 @@ fn eval_one_counted<'db>(
             // Kotlin's convention operators (`+`, `-`, `*`, `/`, `%`, `in`,
             // `!in`) desugar to calls whose receiver and argument take no
             // target from whatever encloses the operator.
-            let standalone =
-                vlie_infer_ctx::utils::is_java(ctx) || vlie_infer_solve::operator_call::binary_convention(*op).is_some();
+            let standalone = vlie_infer_ctx::utils::is_java(ctx)
+                || vlie_infer_solve::operator_call::binary_convention(*op).is_some();
             // A bare right operand of a Kotlin equality can name a value
             // of the left operand's type, so it waits for that type.
             if !vlie_infer_ctx::utils::is_java(ctx)
@@ -634,7 +650,9 @@ fn eval_one_counted<'db>(
                     },
                 );
             } else if !vlie_infer_resolve::flow::narrows_rhs(*op) {
-                vlie_infer_java_func::operator_call::schedule_argument(ctx, stack, expr_id, *rhs, standalone);
+                vlie_infer_java_func::operator_call::schedule_argument(
+                    ctx, stack, expr_id, *rhs, standalone,
+                );
             }
             crate::drive::sched_operand(stack, *lhs, standalone);
         }
@@ -689,7 +707,9 @@ fn eval_one_counted<'db>(
             ..
         } => {
             if vlie_infer_ctx::utils::is_java(ctx) {
-                vlie_infer_resolve::java_call::schedule_call(stack, expr_id, *receiver, *outer, args);
+                vlie_infer_resolve::java_call::schedule_call(
+                    stack, expr_id, *receiver, *outer, args,
+                );
             } else {
                 schedule_call::<crate::drive::WorklistWalk>(stack, expr_id, *receiver, *outer);
             }
@@ -712,8 +732,13 @@ fn eval_one_counted<'db>(
                 sched_child(stack, r);
                 stack.push(Step::PushExpected(Expected::Nothing));
             } else {
-                let ty =
-                    infer_method_ref_combine::<crate::drive::WorklistWalk>(ctx, expr_id, None, type_ref.as_ref(), method_name);
+                let ty = infer_method_ref_combine::<crate::drive::WorklistWalk>(
+                    ctx,
+                    expr_id,
+                    None,
+                    type_ref.as_ref(),
+                    method_name,
+                );
                 ctx.in_progress.record_expr(expr_id, ty);
             }
         }
@@ -748,4 +773,3 @@ fn eval_one_counted<'db>(
         | Expr::Continue { .. } => eval_leaf(ctx, expr_id),
     }
 }
-

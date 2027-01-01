@@ -3,7 +3,6 @@
 
 //! Slice of `assign_plugin` in `vlie-infer-solve`.
 
-
 use vlie_infer_resolve::assign_plugin::resolve_nested_binary_tail;
 
 /// Resolve binary type in view.
@@ -31,4 +30,3 @@ pub fn resolve_binary_type_in_view<'db>(
     }
     None
 }
-

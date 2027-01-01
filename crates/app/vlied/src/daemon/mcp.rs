@@ -19,11 +19,11 @@ use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use vlie::cli::{Cli, Commands};
 use vlie::daemon::{CHUNK, Call, Outcome};
-use vlie_runtime::scheduler::Lane;
 use vlie_ipc::StreamKind;
 use vlie_lsp::logging::{DAEMON_TARGET, Scope};
 use vlie_lsp::session::TextSource;
 use vlie_mcp::EvalOptions;
+use vlie_runtime::scheduler::Lane;
 use vlied::script::ScriptCall;
 
 use self::stream::Interruptible;

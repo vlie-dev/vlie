@@ -4,17 +4,17 @@
 //! Slice of `bare_call` in `vlie-infer-kt-call`.
 
 use crate::candidate::CandidateFunctionValueOps as _;
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use smallvec::SmallVec;
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_java_call::receivers_tower::ScopedReceiver;
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_kt_lookup::receivers::Reached;
 
 /// Declarations of one name in one layer.
@@ -31,10 +31,8 @@ pub struct Callees<'db> {
     pub applicable: bool,
 }
 
-
 /// Declarations of one name in one layer.
 pub type Names<'db> = SmallVec<[Reached<'db>; 1]>;
-
 
 /// The function or function value `name` as a candidate of the bare call.
 pub fn candidate<'db>(
@@ -67,7 +65,6 @@ pub fn candidate<'db>(
         _ => None,
     }
 }
-
 
 /// Keeps of one layer's declarations what the call reads: a function without
 /// a receiver comes before the extensions beside it, and of those only the
@@ -115,12 +112,10 @@ pub fn choose_receiver<'db>(
     }
 }
 
-
 /// The declarations among `names`, however the call reaches them.
 pub fn declarations<'db>(names: &[Reached<'db>]) -> SmallVec<[ResolvedName<'db>; 1]> {
     names.iter().map(|name| name.name.clone()).collect()
 }
-
 
 /// Fits receiver.
 pub fn fits_receiver<'db>(
@@ -130,7 +125,6 @@ pub fn fits_receiver<'db>(
 ) -> bool {
     vlie_infer_kt_lookup::call::takes_receiver(ctx, name, Some(receiver))
 }
-
 
 /// The innermost implicit receiver at `expr` that the extension `name` takes.
 pub fn fitting_receiver<'db>(
@@ -142,7 +136,6 @@ pub fn fitting_receiver<'db>(
         .into_iter()
         .find(|receiver| fits_receiver(ctx, name, *receiver))
 }
-
 
 /// The implicit receiver the bare call `expr` passes to the extension
 /// `name`, the innermost one it takes. `None` when `name` is no extension
@@ -159,7 +152,6 @@ pub fn implicit_receiver_of<'db>(
     let name = Reached::find(ctx, expr, name, &supplied)?;
     fitting_receiver(ctx, expr, &name)
 }
-
 
 /// Look up functions and constructors together, using applicability before
 /// moving outward to the next lexical or import scope.
@@ -184,7 +176,6 @@ pub fn in_call_scope<'db>(
     );
     Reached::all(ctx, call.expr_id, found, accepts)
 }
-
 
 /// The declarations of `name` in the nearest layer around `expr` with one
 /// `accepts` takes, only those it takes.
@@ -211,16 +202,15 @@ pub fn in_scope<'db>(
     Reached::all(ctx, expr, found, accepts)
 }
 
-
 /// Is receiver supplied.
 pub fn is_receiver_supplied<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &Reached<'db>,
 ) -> bool {
-    !vlie_infer_solve::call::is_extension_function(ctx, name) || fitting_receiver(ctx, expr, name).is_some()
+    !vlie_infer_solve::call::is_extension_function(ctx, name)
+        || fitting_receiver(ctx, expr, name).is_some()
 }
-
 
 /// The [`member_call_receivers`](vlie_infer_java_call::receivers_tower::member_call_receivers) that
 /// a call of the bare `name` at `expr` asks. Every local declaration
@@ -240,4 +230,3 @@ pub fn literal_receivers<'db>(
         Vec::new()
     }
 }
-

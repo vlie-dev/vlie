@@ -15,13 +15,13 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{
     ClassItem, ClassKind, ImportItem, Item, ItemTree, KotlinValueParam, MemberItem, Modifiers,
     ParamItem, TypeRef,
 };
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::arguments::{Arguments, Lambda, Parameters};
 use super::{Overload, SignatureHelp, help, render_signature};

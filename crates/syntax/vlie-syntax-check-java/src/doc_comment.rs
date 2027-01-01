@@ -12,8 +12,8 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_doc_comment;
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::SyntaxNode;
 
 /// Every syntax problem of a documentation comment.

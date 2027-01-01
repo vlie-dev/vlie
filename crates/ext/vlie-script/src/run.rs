@@ -22,11 +22,11 @@ use salsa::{Cancelled, Database as _};
 use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
-use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_core::{ContentHash, FileId};
-use vlie_parser::LineIndex;
-use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 use vlie_ext_starlark::Stability;
+use vlie_parser::LineIndex;
+use vlie_runtime::evaluation::{EvalMode, Verify};
+use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 
 use crate::api;
 use crate::error::ScriptError;

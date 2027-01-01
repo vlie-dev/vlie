@@ -54,7 +54,6 @@ pub struct MethodSignature<'a, 'db> {
     pub params: Vec<Type<'db>>,
 }
 
-
 impl<'a, 'db> MethodSignature<'a, 'db> {
     /// The signature of `c` as it is declared.
     pub fn of(ctx: &InferenceContext<'db>, c: &'a Candidate<'db>) -> Self {
@@ -92,7 +91,6 @@ impl<'a, 'db> MethodSignature<'a, 'db> {
         }
     }
 }
-
 
 /// Whether an exact method reference's method takes the function type's
 /// parameters `sam_params` (JLS 18.2.1): each in a loose invocation context,
@@ -146,7 +144,6 @@ pub fn exact_method_ref_meets<'db>(
             .all(|(from, to)| checker.is_assignable(strip(*from), strip(*to)))
 }
 
-
 /// The explicitly typed Java lambda `lambda` as an attributed argument: its
 /// declared parameter types and the type, or open inference context, of
 /// each result expression. `None` when it hasn't been attributed, or a
@@ -170,7 +167,6 @@ pub fn explicit_lambda<'db>(
     })
 }
 
-
 /// The constraint each result expression of the lambda body `body` adds
 /// (JLS 18.2.1): a generic invocation or diamond whose inference stays open
 /// adds its context, a lambda or method reference result nothing here, a
@@ -185,7 +181,9 @@ pub fn lambda_results<'db>(
     for result in results {
         for leaf in result_leaves(ctx, result) {
             if let Some(call) = ctx.nested_calls.get(&leaf) {
-                out.push(vlie_infer_ctx::state::LambdaResult::Call(Box::new(call.clone())));
+                out.push(vlie_infer_ctx::state::LambdaResult::Call(Box::new(
+                    call.clone(),
+                )));
                 continue;
             }
             if matches!(
@@ -200,13 +198,14 @@ pub fn lambda_results<'db>(
                     out.push(vlie_infer_ctx::state::LambdaResult::Type(t));
                 }
                 InferTy::Resolved(_) | InferTy::Var(_) => return None,
-                literal => out.push(vlie_infer_ctx::state::LambdaResult::Type(arg_type(ctx, &literal))),
+                literal => out.push(vlie_infer_ctx::state::LambdaResult::Type(arg_type(
+                    ctx, &literal,
+                ))),
             }
         }
     }
     Some(out)
 }
-
 
 /// J11002 for a call whose candidates functional arguments rule out.
 pub fn no_applicable_overload<'db>(
@@ -225,7 +224,6 @@ pub fn no_applicable_overload<'db>(
         ],
     )
 }
-
 
 /// The argument types applicability tests: a Java argument that meets a
 /// formal by its form ([`met_by_form`]), a lambda, a method reference, a
@@ -254,7 +252,6 @@ pub fn pertinent_arg_types<'db>(
         })
         .collect()
 }
-
 
 /// J11015 at the creation `expr_id` of an anonymous class whose superclass
 /// constructor rejected an argument, called only when javac gives method
@@ -302,7 +299,6 @@ pub fn report_anonymous_constructor_echo<'db>(
             ],
         ));
 }
-
 
 /// J10003 for a creation whose generic constructor `sig` takes an argument
 /// whose type isn't within the declared bound of the type parameter its
@@ -371,7 +367,6 @@ pub fn report_constructor_bound_failure<'db>(
     false
 }
 
-
 /// Whether the return type of `s` is more specific than that of `s2` by
 /// `check`, `s2`'s type parameters renamed to those of `s` by position.
 pub fn return_more_specific<'db>(
@@ -403,7 +398,6 @@ pub fn return_more_specific<'db>(
         ReturnCheck::Substitutable => checker.is_assignable(t, other),
     }
 }
-
 
 /// Whether two signatures are the same (JLS 8.4.2, javac's
 /// `Types.hasSameArgs`): neither generic and with the same parameter types,
@@ -440,7 +434,6 @@ pub fn same_args<'db>(
     }
 }
 
-
 /// The arguments of a call as its diagnostics show them, each by its type.
 /// A functional argument has no type of its own here, so it reads as what
 /// it is written as.
@@ -452,7 +445,6 @@ pub fn shown_arguments<'db>(
     let printer = ctx.type_printer();
     shown_arguments_with(ctx, &printer, args, arg_types)
 }
-
 
 /// Shown arguments with.
 pub fn shown_arguments_with<'db>(
@@ -483,15 +475,17 @@ pub fn shown_arguments_with<'db>(
         .join(", ")
 }
 
-
 /// Whether the signature of the Java candidate `a` is a subsignature of
 /// `b`'s (JLS 8.4.2): the same, or the same as its erasure.
-pub fn subsignature<'db>(ctx: &InferenceContext<'db>, a: &Candidate<'db>, b: &Candidate<'db>) -> bool {
+pub fn subsignature<'db>(
+    ctx: &InferenceContext<'db>,
+    a: &Candidate<'db>,
+    b: &Candidate<'db>,
+) -> bool {
     let sa = MethodSignature::of(ctx, a);
     same_args(ctx, &sa, &MethodSignature::of(ctx, b))
         || same_args(ctx, &sa, &MethodSignature::erased(ctx, b))
 }
-
 
 /// The types `pertinent` of the arguments with a fresh type variable,
 /// of which only `Object` is known to be a supertype, for each part that
@@ -526,7 +520,6 @@ pub fn unknown_types<'db>(
     Some((first, types))
 }
 
-
 /// Whether an explicit type argument of the generic method `sig` meets its
 /// type parameter's declared bound only by an unchecked conversion, which
 /// makes the invocation unchecked as an inferred one does (JLS 15.12.2.6):
@@ -560,4 +553,3 @@ pub fn witness_meets_bound_only_unchecked<'db>(
         })
     })
 }
-

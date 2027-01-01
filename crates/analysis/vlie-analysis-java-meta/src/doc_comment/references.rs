@@ -14,7 +14,6 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::CstPtr;
 use vlie_parser::SyntaxNode;
 use vlie_parser::doc_comment::{
@@ -22,13 +21,14 @@ use vlie_parser::doc_comment::{
     is_anonymous_class_body,
 };
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{name_range, name_text, parameters, type_parameters};
 use crate::documentation::java::{
     DocReferenceTargets, JavaDocScope, JavaDocTarget, doc_reference_targets,
 };
-use vlie_analysis_java_decl::checked::resolve_fqn;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_java_decl::checked::resolve_fqn;
 
 /// The declarations of a file that carry a documentation comment javac
 /// reads, each with that comment and its start. The variables of one field

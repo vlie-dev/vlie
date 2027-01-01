@@ -25,12 +25,14 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_hir::{Expr, ExprId};
 use vlie_types::{InferTy, Type};
 
-use vlie_infer_ctx::context::{InferenceContext, PendingLocalSmartcast, SmartcastDemand, UnstableTypeTest};
+use vlie_infer_ctx::context::{
+    InferenceContext, PendingLocalSmartcast, SmartcastDemand, UnstableTypeTest,
+};
 use vlie_infer_ctx::refinements::LocalRead;
 use vlie_ty_subtype::SubtypeChecker;
 
-use vlie_infer_ctx::state::Candidate;
 use crate::kotlin_call_selection::KotlinSelection;
+use vlie_infer_ctx::state::Candidate;
 use vlie_infer_resolve::overload::arg_type;
 
 /// Whether no smart cast of the body waits for its use.
@@ -521,7 +523,8 @@ pub fn take_asserted<'db>(ctx: &mut InferenceContext<'db>, operand: ExprId<'db>)
         let asserted = SmartcastDemand::Local(local);
         if let Some(InferTy::Resolved(expected)) = expected {
             let mut takes = takes_of(ctx, expected);
-            let non_null = |ty| vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty);
+            let non_null =
+                |ty| vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty);
             if !takes(non_null(declared)) && takes(non_null(narrowed)) {
                 let asserted = asserted.non_null(ctx.db, ctx.view);
                 ctx.in_progress.require_smartcasts([asserted]);
@@ -639,7 +642,8 @@ fn joined_declared_type<'db>(ctx: &InferenceContext<'db>, value: ExprId<'db>) ->
     for result in results(ctx, value) {
         let ty =
             local_declared_type(ctx, result).unwrap_or_else(|| arg_type(ctx, &ctx.expr_ty(result)));
-        if vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty).is_nothing(ctx.db) {
+        if vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty).is_nothing(ctx.db)
+        {
             has_null |= !ty.is_nothing(ctx.db);
             continue;
         }
@@ -759,21 +763,32 @@ fn takes_types<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     types: &[InferTy<'db>],
 ) -> bool {
     let witnesses = vlie_infer_java_call::overload::explicit_type_args_at(ctx, call);
-    let Some(mut candidate) =
-        vlie_infer_kt_dispatch::kotlin_call::with_explicit_type_args(ctx, vec![candidate.clone()], call, &witnesses)
-            .into_iter()
-            .next()
-    else {
+    let Some(mut candidate) = vlie_infer_kt_dispatch::kotlin_call::with_explicit_type_args(
+        ctx,
+        vec![candidate.clone()],
+        call,
+        &witnesses,
+    )
+    .into_iter()
+    .next() else {
         return false;
     };
     let last_argument = vlie_infer_resolve::call::last_argument_of(ctx, call);
     if candidate.kotlin_mapping.is_none()
-        && !vlie_infer_kt_call::kotlin_call_mapping::map_arguments(ctx, &mut candidate, call, args, last_argument)
+        && !vlie_infer_kt_call::kotlin_call_mapping::map_arguments(
+            ctx,
+            &mut candidate,
+            call,
+            args,
+            last_argument,
+        )
     {
         return false;
     }
     let mut types: Vec<_> = types.iter().map(|ty| arg_type(ctx, ty)).collect();
-    if let Some((formal, actual)) = vlie_infer_kt_call::call::extension_constraint(ctx, &candidate, call) {
+    if let Some((formal, actual)) =
+        vlie_infer_kt_call::call::extension_constraint(ctx, &candidate, call)
+    {
         candidate.params.push(formal);
         types.push(actual);
     }

@@ -4,8 +4,8 @@
 //! Type-declaration and enum-body steps for [`JavaDriver`].
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_runtime::depth::DepthGuard;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::annotation::AnnTask;
 use super::decl::JavaDeclTask;
@@ -15,8 +15,8 @@ use crate::declarations::{
     BodyOwner, parse_name, parse_record_components, parse_type_decl_name_public,
 };
 use crate::{declarations, lookahead, module_info, types};
-use vlie_syntax::parser::marker::{CompletedMarker, Marker};
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::{CompletedMarker, Marker};
 
 impl JavaDriver<'_, '_> {
     pub(super) fn step_type_decl(&mut self, scope: lookahead::Scope) {

@@ -552,8 +552,6 @@ fn resolve_type_with_qualified_anonymous<'db>(
     base
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use vlie_salsa::TestDb;

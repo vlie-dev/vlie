@@ -7,7 +7,6 @@ use vlie_salsa::TypeId;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The property a Java getter gives a receiver. It keeps the getter the
 /// lookup selected, which every use of the property reads.
 
@@ -22,10 +21,8 @@ pub enum Getters {
     Accessible,
 }
 
-
 /// Maximum structural recursion depth for [`same_type`].
 pub const MAX_TYPE_DEPTH: usize = 64;
-
 
 /// Whether `kotlin_type` declares a function named `name`, as Kotlin's
 /// `Collection` declares `isEmpty()`.
@@ -39,7 +36,6 @@ pub fn declares_function(ctx: &InferenceContext<'_>, kotlin_type: TypeId<'_>, na
         .iter()
         .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
 }
-
 
 /// Whether `member` of `owner` is an instance method with `arity` parameters
 /// and no type parameters of its own. The arity is the provider's, since a
@@ -61,7 +57,6 @@ pub fn has_accessor_shape(
         && !member.modifiers.contains(vlie_def::Modifiers::STATIC)
         && !decl.member_declares_type_params(ctx.db, member.member_index)
 }
-
 
 /// The Kotlin side of `owner` when it is a mapped JVM type:
 /// `kotlin.collections.Collection` for `java.util.Collection`.
@@ -101,4 +96,3 @@ pub fn kotlin_side_of_mapped<'db>(
     let name = kotlin.get(split..)?.strip_prefix('.')?;
     vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, name)
 }
-

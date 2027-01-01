@@ -31,16 +31,14 @@ use vlie_types::{CaptureSite, InferVarFlavour, InferVarId, Type, TypeArg, TypeKi
 use vlie_infer_ctx::context::InferenceContext;
 pub use vlie_infer_ctx::state::{Joined, JoinedKind, JoinedReference, LambdaResult, NestedCall};
 use vlie_infer_solver::java::JavaPolicy;
-use vlie_infer_solver_kt::bounds_check::contains_unresolved_type;
-use vlie_infer_solver_kt::{KotlinPolicy, completion::compute_completion_mode};
 use vlie_infer_solver::{
     Bound, BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession,
     KotlinCompletionMode, Rel,
 };
+use vlie_infer_solver_kt::bounds_check::contains_unresolved_type;
+use vlie_infer_solver_kt::{KotlinPolicy, completion::compute_completion_mode};
 
 /// One call's inference problem, in terms of the callee's placeholders.
-
-
 mod part_1;
 pub use part_1::*;
 
@@ -74,11 +72,9 @@ pub struct Problem<'db> {
     pub exceptions: Exceptions<'db>,
 }
 
-
 const _: () = assert!(std::mem::size_of::<LambdaResult<'_>>() <= 32);
 
 const _: () = assert!(std::mem::size_of::<JoinedKind<'_>>() <= 96);
-
 
 /// The exception facts of one call's inference problem.
 #[derive(Default)]
@@ -91,7 +87,6 @@ pub struct Exceptions<'db> {
     /// can throw: a lambda body's, or the referenced method's (JLS 18.2.5).
     pub callbacks: Vec<(u16, Type<'db>, Vec<Type<'db>>)>,
 }
-
 
 /// What the engine concluded about a [`Problem`].
 pub struct Solution<'db> {
@@ -170,11 +165,9 @@ pub struct Solution<'db> {
     pub nested_unchecked: Vec<vlie_hir::ExprId<'db>>,
 }
 
-
 /// A variable of a joint inference context: `None` for the solved
 /// invocation's own, or the nested invocation that owns it, with its index.
 pub type VarKey<'db> = (Option<vlie_hir::ExprId<'db>>, u16);
-
 
 /// The closure of the inference graph of one joint inference context
 /// (javac's `InferenceGraph`), by [`VarKey`]: whether one variable's bounds
@@ -184,7 +177,6 @@ pub struct Influence<'db> {
     pub keys: Vec<VarKey<'db>>,
     pub reach: Vec<Vec<usize>>,
 }
-
 
 impl<'db> Influence<'db> {
     /// Whether `from`'s bounds reach `to`, which a variable does itself.
@@ -199,7 +191,6 @@ impl<'db> Influence<'db> {
         }
     }
 }
-
 
 /// How much of a nested invocation's context joins the enclosing one
 /// (javac's `InferenceContext.min`): the variables a root reaches through
@@ -216,7 +207,6 @@ pub enum Minimize {
     ToCheck,
 }
 
-
 impl<'db> Solution<'db> {
     /// Each variable's type, `Error` where nothing resolved it: a missing fact
     /// stays a missing fact (invariant 1).
@@ -227,7 +217,6 @@ impl<'db> Solution<'db> {
             .collect()
     }
 }
-
 
 /// How far a Java call's own solve may go.
 ///
@@ -254,15 +243,15 @@ pub fn completion_mode<'db>(
     let in_argument_position = !unchecked
         && (ctx.call_arguments.contains(&expr_id) || ctx.lambda_results.contains(&expr_id))
         && !ctx.call_receivers.contains(&expr_id);
-    let proper_target = target
-        .is_some_and(|t| !t.has_error(ctx.db) && !vlie_infer_ctx::utils::type_contains_any_postponed(ctx, t));
+    let proper_target = target.is_some_and(|t| {
+        !t.has_error(ctx.db) && !vlie_infer_ctx::utils::type_contains_any_postponed(ctx, t)
+    });
     if in_argument_position && !proper_target {
         CompletionMode::Applicability
     } else {
         CompletionMode::Full
     }
 }
-
 
 /// The `(parameter, argument)` pairs of one invocation, variable arity
 /// included (§15.12.2.4): each argument past the fixed parameters is paired
@@ -339,7 +328,6 @@ pub fn argument_pairs<'db>(
     pairs
 }
 
-
 /// Whether a lone argument `arg_ty` in a variable-arity parameter's slot binds
 /// the whole array parameter `vararg_param` rather than its element type
 /// (JLS 15.12.2.4, 15.12.4.2): true for an array whose element is not a
@@ -370,7 +358,6 @@ pub fn single_vararg_binds_array<'db>(
     !primitive_mismatch
 }
 
-
 /// Solve `p` with the engine, under the policy for the file's language.
 ///
 /// When the system with the target is contradictory, the call is solved
@@ -384,7 +371,6 @@ pub fn single_vararg_binds_array<'db>(
 pub fn solve<'db>(ctx: &InferenceContext<'db>, p: &Problem<'db>) -> Solution<'db> {
     solve_joint(ctx, p, &[], Retry::WithoutTarget)
 }
-
 
 /// Whether a solve the target contradicts is solved again from the
 /// arguments alone.
@@ -400,7 +386,6 @@ pub enum Retry {
     /// resolve the call from its arguments alone.
     Never,
 }
-
 
 /// How a Kotlin generic call selects its K2 completion mode before solving.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -418,7 +403,6 @@ pub enum KotlinCallMode {
     /// postponed receiver variable (`KotlinCompletionMode::PclaPostponedCall`).
     PclaPostponedCall,
 }
-
 
 /// Solve a Kotlin generic call with its joined partially completed arguments,
 /// choosing `Full`, `Partial`, or `PclaPostponedCall` according to `call_mode`
@@ -456,7 +440,6 @@ pub fn solve_kotlin_call<'db>(
     with_target
 }
 
-
 /// Solve phase 1 of a Kotlin call under K2's `UntilFirstLambda` completion
 /// mode, joining any partially completed nested arguments and holding
 /// `postponed_outputs` open when bounded only by non-function upper bounds.
@@ -490,7 +473,6 @@ pub fn solve_until_first_lambda<'db>(
     }
     with_target
 }
-
 
 /// [`solve`], with each argument in `joined` solved together with the call
 /// (JLS 18.5.2, ADR-0611): the nested call's variables join this call's
@@ -532,7 +514,6 @@ pub fn solve_joint<'db>(
     with_target
 }
 
-
 /// How a solve of the invocation `expr_id` treats a target it contradicts
 /// ([`Retry`]): an argument and a lambda's result are in an invocation
 /// context; anything else is not.
@@ -546,7 +527,6 @@ pub fn retry_for<'db>(ctx: &InferenceContext<'db>, expr_id: vlie_hir::ExprId<'db
         Retry::WithoutTarget
     }
 }
-
 
 /// §15.12.2.2 to §15.12.2.4: solve `p` to decide whether a candidate is
 /// applicable, reading a `?` argument as its capture, so that a `?` whose
@@ -579,7 +559,6 @@ pub fn solve_for_applicability<'db>(
     )
 }
 
-
 /// Kotlin overload applicability solve in `KotlinCompletionMode::Partial`,
 /// supplying the candidate's declared `return_type` so return-type-related
 /// variables stay open instead of being solved prematurely during candidate
@@ -606,14 +585,10 @@ pub fn solve_for_kotlin_applicability<'db>(
     )
 }
 
-
 /// §18.5.4, for §15.12.2.5: solve `p` with each argument a *subtype* of its
 /// parameter, not merely compatible with it — whether one candidate's
 /// parameter types can stand where another's are declared.
-pub fn solve_as_subtyping<'db>(
-    ctx: &InferenceContext<'db>,
-    p: &Problem<'db>,
-) -> Solution<'db> {
+pub fn solve_as_subtyping<'db>(ctx: &InferenceContext<'db>, p: &Problem<'db>) -> Solution<'db> {
     solve_with(
         ctx,
         p,
@@ -629,7 +604,6 @@ pub fn solve_as_subtyping<'db>(
         },
     )
 }
-
 
 /// The checked exceptions each lambda or method-reference argument of a call
 /// can throw, paired with the parameter it is passed to (JLS 18.2.5). A
@@ -652,7 +626,6 @@ pub fn callback_exceptions<'db>(
         .collect()
 }
 
-
 /// Solveconfig.
 #[derive(Copy, Clone)]
 pub struct SolveConfig<'a, 'db> {
@@ -664,7 +637,6 @@ pub struct SolveConfig<'a, 'db> {
     pub postponed_outputs: &'a [u16],
     pub kotlin_call_mode: Option<KotlinCallMode>,
 }
-
 
 /// Solve with.
 pub fn solve_with<'db>(
@@ -719,7 +691,8 @@ pub fn solve_with<'db>(
         vlie_infer_ctx::pcla::register_body_variables(ctx, &mut sess, call);
     }
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
-    let to_vars = |t: Type<'db>| vlie_infer_ctx::utils::substitute_type_params(ctx, p.owner, t, &var_tys);
+    let to_vars =
+        |t: Type<'db>| vlie_infer_ctx::utils::substitute_type_params(ctx, p.owner, t, &var_tys);
     // JLS 18.1.3: a type parameter the callee's `throws` clause names gets the
     // `throws α` bound; in Kotlin, mark `reified` parameters for K2 fixation
     // readiness.
@@ -753,12 +726,13 @@ pub fn solve_with<'db>(
     // missing bound already does (invariant 1). Neither is a bound javac
     // attributes as erroneous.
     for (id, declared) in ids.iter().zip(p.declared_bounds.iter()) {
-        let declared: &[Type<'db>] =
-            if vlie_ty_hierarchy::declared_bounds::bound_is_erroneous(db, ctx.view, p.owner, declared) {
-                &[]
-            } else {
-                declared
-            };
+        let declared: &[Type<'db>] = if vlie_ty_hierarchy::declared_bounds::bound_is_erroneous(
+            db, ctx.view, p.owner, declared,
+        ) {
+            &[]
+        } else {
+            declared
+        };
         let declared: Vec<Type<'db>> = declared
             .iter()
             .map(|b| to_vars(*b))
@@ -829,8 +803,9 @@ pub fn solve_with<'db>(
         // A variable of an enclosing builder call says nothing yet outside the
         // common constraint context, but the class or function type around it
         // does: a `Sink<α>` is no `Holder<T>`. Only the variable is unknown.
-        let erased = (!outer_pcla_arg && arg.has_infer_var(db))
-            .then(|| vlie_infer_ctx::utils::replace_infer_vars(db, *arg, &|_, _| Type::new_error(db)));
+        let erased = (!outer_pcla_arg && arg.has_infer_var(db)).then(|| {
+            vlie_infer_ctx::utils::replace_infer_vars(db, *arg, &|_, _| Type::new_error(db))
+        });
         let arg = erased.as_ref().unwrap_or(arg);
         let unknown = matches!(arg.kind(db), TypeKind::Error);
         // A lambda already typed against the parameter before this solve
@@ -929,7 +904,8 @@ pub fn solve_with<'db>(
         sess.incorporate(db, policy);
     }
     for &(i, t) in &p.exact {
-        if matches!(t.kind(db), TypeKind::Error) || vlie_infer_ctx::utils::type_contains_any_postponed(ctx, t)
+        if matches!(t.kind(db), TypeKind::Error)
+            || vlie_infer_ctx::utils::type_contains_any_postponed(ctx, t)
         {
             continue;
         }
@@ -984,7 +960,10 @@ pub fn solve_with<'db>(
         if unknown || is_unresolved(target) {
             mark_blind(&sess, ret);
         }
-        if use_target && !unknown && !(vlie_infer_ctx::utils::is_java(ctx) && sess.unchecked_conversion()) {
+        if use_target
+            && !unknown
+            && !(vlie_infer_ctx::utils::is_java(ctx) && sess.unchecked_conversion())
+        {
             // Target-only unchecked conversion (e.g. `List<String> a = id(raw)`)
             // belongs to the enclosing assignment, not the invocation itself
             // (javac `Infer.generateReturnConstraints` uses a separate Warner).
@@ -1350,7 +1329,11 @@ pub fn solve_with<'db>(
         unsettled: false,
         nested,
         pcla_bounds,
-        pcla_substitutions: vlie_infer_ctx::pcla::substitutions(ctx, &sess, kotlin_evidence.as_ref()),
+        pcla_substitutions: vlie_infer_ctx::pcla::substitutions(
+            ctx,
+            &sess,
+            kotlin_evidence.as_ref(),
+        ),
         influence,
         target_irreducible,
         target_contradicted: false,
@@ -1360,11 +1343,9 @@ pub fn solve_with<'db>(
     }
 }
 
-
 /// The variables a solve gave each nested invocation it joined, by the
 /// nested invocation.
 pub type JoinedVars<'db> = Vec<(vlie_hir::ExprId<'db>, Vec<InferVarId>)>;
-
 
 /// Variables whose joint bounds are grounded in actual call evidence before
 /// completion fixes upper-bound-only variables. An equality or subtype edge
@@ -1461,7 +1442,6 @@ pub fn kotlin_joint_evidence<'db>(
     }
 }
 
-
 /// Replay independently supported fixations through the original constraints.
 /// In particular, two lower bounds `Pair<K, V>` and `Pair<A, B>` for an
 /// enclosing vararg element variable can inform both `A` and `B` when the
@@ -1511,7 +1491,6 @@ pub fn extend_kotlin_joint_evidence<'db>(
         informed.extend(kotlin_joint_evidence(ctx, proof, roots, joined));
     }
 }
-
 
 /// Join argument.
 pub fn join_argument<'db>(
@@ -1726,7 +1705,9 @@ pub fn join_argument<'db>(
             sess.add_stuck(db, policy, inputs, outputs, constraints);
         }
         JoinedKind::MethodRef(method) => {
-            let Some((sam_params, sam_ret)) = vlie_infer_resolve::func::extract_sam_signature(param, ctx) else {
+            let Some((sam_params, sam_ret)) =
+                vlie_infer_resolve::func::extract_sam_signature(param, ctx)
+            else {
                 return;
             };
             let (params, actuals, ret, vars) = match method {
@@ -1740,8 +1721,9 @@ pub fn join_argument<'db>(
                         &[],
                         None,
                     );
-                    let to_ref_vars =
-                        |t| vlie_infer_ctx::utils::substitute_type_params(ctx, method.owner, t, &vars);
+                    let to_ref_vars = |t| {
+                        vlie_infer_ctx::utils::substitute_type_params(ctx, method.owner, t, &vars)
+                    };
                     let params = method.params.iter().copied().map(to_ref_vars).collect();
                     let ret = to_ref_vars(method.ret);
                     (params, method.actuals(&sam_params), ret, vars)
@@ -1790,7 +1772,6 @@ pub fn join_argument<'db>(
     }
 }
 
-
 /// Capture a Kotlin argument or extension receiver's top-level projections
 /// (`*`, `out`, `in`) into fresh [`TypeKind::Captured`] variables at `site` so
 /// the constraint solver can relate and approximate them as K2 does.
@@ -1805,7 +1786,6 @@ pub fn capture_kotlin_argument<'db>(
     }
     vlie_infer_ctx::utils::capture_kotlin_type(ctx, arg, site)
 }
-
 
 /// Capture a Java argument for a compatibility constraint, including the
 /// return type of an exact method reference, the one argument met by a
@@ -1850,7 +1830,6 @@ pub fn capture_java_argument<'db>(
     }
 }
 
-
 /// The return type `ret` of the method reference that is the argument at
 /// `index`, captured before it meets the function type's result `result`
 /// (JLS 18.2.1). Below Java 26 javac leaves it uncaptured, where a
@@ -1875,7 +1854,6 @@ pub fn captured_reference_result<'db>(
     vlie_infer_ctx::utils::capture_java_type(ctx, ret.capture_upper_bound(ctx.db), site)
 }
 
-
 /// The capture conversion site associated with an invocation's argument.
 pub fn argument_capture_site(source: BoundSource) -> CaptureSite {
     match source {
@@ -1883,7 +1861,6 @@ pub fn argument_capture_site(source: BoundSource) -> CaptureSite {
         _ => CaptureSite::Argument(u16::MAX),
     }
 }
-
 
 /// `‹lhs → rhs›` (JLS 18.2.2), attributed to `source`.
 pub fn compatible<'db>(lhs: Type<'db>, rhs: Type<'db>, source: BoundSource) -> Constraint<'db> {
@@ -1894,4 +1871,3 @@ pub fn compatible<'db>(lhs: Type<'db>, rhs: Type<'db>, source: BoundSource) -> C
         source,
     }
 }
-

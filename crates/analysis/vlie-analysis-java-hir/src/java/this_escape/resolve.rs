@@ -5,12 +5,12 @@
 //! `this`-escape analysis (`J24011`).
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassItem, ClassKind, ItemLoc, MemberItem, Modifiers, Visibility};
 use vlie_hir::{ExprId, FunctionLoc, InnerClass, InnerMember, InnerStep};
 use vlie_parser::AstNode;
 use vlie_parser::ast::java::Block;
 use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use super::refs::RefVal;

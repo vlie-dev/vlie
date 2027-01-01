@@ -6,8 +6,8 @@
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{annotation_end, is_primitive};
-use vlie_syntax::parser::core::Parser;
 use rustc_hash::FxHashMap;
+use vlie_syntax::parser::core::Parser;
 pub(crate) use vlie_syntax::parser::core::java_state::{Angle, TypeArgs};
 
 /// Whether `kind` closes at least one type argument list.

@@ -26,9 +26,9 @@ use crate::implementation::{all_supertypes, class_of, collide, overridden};
 use crate::imports::ImportBlock;
 use crate::member_stub::Declared;
 use crate::navigation::{file_bodies, symbol_view, type_decl};
-use vlie_ide_view::sig_helpers::{takes, throws_more};
 use crate::references::ReferenceKind;
 use crate::rename::{RenameError, local_changes, surroundings};
+use vlie_ide_view::sig_helpers::{takes, throws_more};
 
 const NEW_OVERRIDE: RenameError = RenameError::NotRenamable {
     reason: "a package-private method that a subclass in the new package would then override",

@@ -6,10 +6,10 @@
 //! language's module owns it.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassItem, DeclKind, Name, TypeRef};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::SemanticContext;
 
@@ -95,10 +95,7 @@ pub fn is_kotlin_local(node: &SyntaxNode) -> bool {
 /// of its name can find a namesake, such as a member class named like the
 /// class around it. Java body-local classes use the declaration identity
 /// recorded by HIR; Kotlin local classes resolve in their lexical scope.
-pub fn declared_class<'db>(
-    cx: &SemanticContext<'db>,
-    node: &SyntaxNode,
-) -> Option<TypeId<'db>> {
+pub fn declared_class<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
     if !cx.language().is_kotlin() {
         // A Java declaration's own identity is independent of name lookup
         // in its body (JLS 6.4.1, 8.5). In particular, an inherited member
@@ -168,10 +165,7 @@ pub fn is_interface(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
 
 /// The source-declared [`ClassItem`] for `tid`, if it is a class defined in this
 /// workspace's sources.
-pub fn class_item_of<'db>(
-    cx: &SemanticContext<'db>,
-    tid: TypeId<'_>,
-) -> Option<&'db ClassItem> {
+pub fn class_item_of<'db>(cx: &SemanticContext<'db>, tid: TypeId<'_>) -> Option<&'db ClassItem> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return None;
     };
@@ -188,10 +182,7 @@ pub fn class_item_of<'db>(
 /// The classes of its compilation unit that the source type `tid` permits
 /// where no `permits` clause is read (JLS 8.1.6), none for a type that
 /// isn't declared in source.
-pub fn implied_permits_of(
-    cx: &SemanticContext<'_>,
-    tid: TypeId<'_>,
-) -> Box<[vlie_def::TypeRef]> {
+pub fn implied_permits_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Box<[vlie_def::TypeRef]> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return Box::default();
     };
@@ -207,10 +198,7 @@ pub fn implied_permits_of(
 /// Where the source declaration of `tid` stands, as its file's path and its
 /// ordinal in the file, which grows with its position; `None` for a type with
 /// no source declaration.
-pub fn declaration_place(
-    cx: &SemanticContext<'_>,
-    tid: TypeId<'_>,
-) -> Option<(String, u32)> {
+pub fn declaration_place(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option<(String, u32)> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return None;
     };

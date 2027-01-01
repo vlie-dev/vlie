@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::Nullability;
 
 use crate::navigation::{

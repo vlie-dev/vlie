@@ -10,15 +10,15 @@ use std::collections::BTreeSet;
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use vlie_bench_harness::record::Unit;
 use crate::servers::Plan;
 use crate::servers::catalog::Spec;
-use vlie_bench_harness::judge::{self, failed};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::Session;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge::{self, failed};
+use vlie_bench_harness::outcome::Outcome;
+use vlie_bench_harness::record::Unit;
 
 use super::text::{
     Token, apply_token_delta, decode_tokens, lsp_position, lsp_range, read_range, token_data,

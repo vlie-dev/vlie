@@ -9,7 +9,6 @@ use vlie_salsa::SourceFile;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The property whose value or accessor the body under inference is.
 use vlie_infer_resolve::property::accessor_setter;
 use vlie_infer_resolve::property::typing_body;
@@ -34,9 +33,7 @@ pub fn declared_typing_body<'db>(
     typing_body(ctx.db, file, &loc, index, property)
 }
 
-
 /// Whether the body under inference is a property's getter.
 pub fn is_getter(ctx: &InferenceContext<'_>) -> bool {
     accessor_setter(ctx) == Some(false)
 }
-

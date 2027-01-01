@@ -269,11 +269,7 @@ async fn post_bootstrap_files_under_overlapping_restricted_root_respect_deepest_
         std::fs::write(&sync_inner, "class NewViaSync {}").unwrap();
         std::fs::write(&sync_unclaimed, "class LooseViaSync {}").unwrap();
         crate::workspace::sync_source(&mut state, &sync_inner, vlie_vfs::ChangeKind::Created);
-        crate::workspace::sync_source(
-            &mut state,
-            &sync_unclaimed,
-            vlie_vfs::ChangeKind::Created,
-        );
+        crate::workspace::sync_source(&mut state, &sync_unclaimed, vlie_vfs::ChangeKind::Created);
         let sync_inner_id = state.workspace.vfs.lookup(&sync_inner).unwrap();
         let sync_unclaimed_id = state.workspace.vfs.lookup(&sync_unclaimed).unwrap();
         assert!(

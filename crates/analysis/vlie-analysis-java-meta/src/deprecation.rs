@@ -15,12 +15,12 @@
 //! class outside the compilation's `-profile`.
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::Deprecation;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{DeclOrigin, WellKnownAnnotation};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 

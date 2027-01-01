@@ -27,8 +27,8 @@ use vlie_hir::{
 use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
-use vlie_cfg_core::builder::KotlinInputs;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, SwitchCoverage, UnreachableResult};
+use vlie_cfg_core::builder::KotlinInputs;
 use vlie_hir::flow::{FlowSkeleton, flow_skeleton};
 
 type JavaConstantsProvider<'db> = fn(

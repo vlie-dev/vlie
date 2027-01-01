@@ -9,7 +9,6 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::Item;
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
 use vlie_infer::ExtensionKind;
@@ -17,6 +16,7 @@ use vlie_parser::positioning::significant_token_before;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::CompletionCandidateKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 
 use super::expected::score_member;

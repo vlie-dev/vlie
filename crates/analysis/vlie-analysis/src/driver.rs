@@ -78,9 +78,7 @@ mod pool;
 mod schedule;
 pub(crate) mod unit;
 
-pub use costs::{
-    COST_FORMAT_VERSION, CostKey, CostLedger, order_by_cost, warm_shared_queries,
-};
+pub use costs::{COST_FORMAT_VERSION, CostKey, CostLedger, order_by_cost, warm_shared_queries};
 pub use schedule::{Jobs, JobsSource, Schedule, resolve_jobs};
 use unit::{Unwound, catch_unit, log_panic, run_unit};
 
@@ -823,8 +821,8 @@ mod tests {
     fn a_prefetch_never_changes_the_analysis() {
         use vlie_stubs::prefetch_archives;
 
-        let fixtures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
         let java_source = "import com.example.Dog; import com.example.Missing; \
              class A { void f(Dog d) { d.noSuchMember(); } }";
         let kotlin_source = "import com.example.KotlinDog\n\

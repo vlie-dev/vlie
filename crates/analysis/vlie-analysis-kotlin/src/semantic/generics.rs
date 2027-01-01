@@ -11,15 +11,17 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{TypeRef, Variance};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at};
+use vlie_analysis_jpms::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at,
+};
 
 mod bounds;
 mod parameter_uses;

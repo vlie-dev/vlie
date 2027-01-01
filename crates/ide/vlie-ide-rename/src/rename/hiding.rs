@@ -6,16 +6,16 @@
 
 use rustc_hash::FxHashMap;
 use salsa::Database as _;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassViewKey, MemberItem};
 use vlie_hir::{Expr, ExprId, FunctionLoc};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::*;
-use vlie_ide_core::type_text::member_classes;
 use crate::cursor_scope::{bodies_around, cursor_scope};
 use crate::implementation::{all_subtypes, all_supertypes, class_of};
+use vlie_ide_core::type_text::member_classes;
 
 /// `new_name`, when a use of a variable would name another one after `symbol`,
 /// a field, takes it. A field may hide one its class inherits, or a field or

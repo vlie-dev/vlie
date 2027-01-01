@@ -4,8 +4,8 @@
 //! Kotlin expression, lambda, and call-chain CST-to-IR lowering helpers.
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::comments::newlines_between;
 use crate::cst::{

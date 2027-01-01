@@ -15,10 +15,10 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_syntax_kind::SyntaxKind;
 
+use vlie_ast_java::{Declarator, Dimensions, HasDimensions};
 use vlie_syntax::analysis::{
     ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct, token_after,
 };
-use vlie_ast_java::{Declarator, Dimensions, HasDimensions};
 use vlie_syntax::parser::{AstNode, SyntaxElement, SyntaxNode, SyntaxToken};
 use vlie_syntax::positioning::significant_token_before;
 

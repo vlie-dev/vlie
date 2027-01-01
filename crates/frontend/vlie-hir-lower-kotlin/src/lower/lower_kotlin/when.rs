@@ -6,8 +6,8 @@
 //! Recursive `when` lowering runs on the explicit heap stack in
 //! `super::driver`.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::super::LoweringCtx;
 use crate::{Expr, ExprId, Literal, LiteralKind};

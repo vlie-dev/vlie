@@ -22,10 +22,10 @@ pub(crate) use field_init::FieldInitOverrides;
 pub(crate) use field_init::{PluginConstructorBody, lower_field_init};
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 pub(super) use super::{
     LoweringCtx, child_node, child_nodes, node_ident_range, node_ident_text, ptr_of,
@@ -45,10 +45,7 @@ use crate::lower::util::pattern_is_final;
 
 /// Lower function/constructor parameters to HIR PatId list. A compact
 /// constructor's are its record's components (JLS 8.10.4.2).
-pub fn lower_params<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    func_node: &SyntaxNode,
-) -> Box<[PatId<'db>]> {
+pub fn lower_params<'db>(ctx: &mut LoweringCtx<'db>, func_node: &SyntaxNode) -> Box<[PatId<'db>]> {
     let Some(param_list) =
         child_node(func_node, SyntaxKind::PARAM_LIST).and_then(java::ParamList::cast)
     else {

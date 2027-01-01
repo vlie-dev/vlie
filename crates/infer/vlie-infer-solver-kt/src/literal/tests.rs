@@ -8,12 +8,12 @@ use vlie_types::{
     TypeKind,
 };
 
+use crate::KotlinPolicy;
 use vlie_infer_solver::bounds::{Bound, BoundSource};
 use vlie_infer_solver::{
     CompletionMode, Constraint, InferencePolicy, InferenceSession, KotlinCompletionMode, Reduced,
     Rel, Resolution, StepSet,
 };
-use crate::KotlinPolicy;
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,

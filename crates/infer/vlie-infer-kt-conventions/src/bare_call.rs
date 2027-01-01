@@ -9,12 +9,12 @@ use vlie_types::{InferTy, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_func::call::ReceiverCall;
-use vlie_infer_ctx::state::Candidate;
 use crate::kotlin_call_selection::KotlinSelection;
+use vlie_infer_ctx::state::Candidate;
+use vlie_infer_java_call::receivers_tower::ScopedReceiver;
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_kt_call::kotlin_call_priority::{by_priority, has_low_priority};
 use vlie_infer_kt_call::narrow_places::CalledOn;
-use vlie_infer_java_call::receivers_tower::ScopedReceiver;
 use vlie_infer_kt_lookup::receivers::Reached;
 
 /// Declarations of one name in one layer.
@@ -57,7 +57,6 @@ pub fn any_takes_arguments<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .any(|c| takes_arguments_with_witnesses::<Walk>(ctx, call, c, &witnesses))
 }
 
-
 /// The callees of the bare call `call`: the declarations of the nearest
 /// layer with one the call can invoke, or of the nearest layer of all when
 /// none has one, which the call's diagnosis then judges.
@@ -91,7 +90,8 @@ pub fn callees<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // A local extension-function value is invoked with an implicit receiver
     // before an extension function of its name. For ordinary local calls,
     // applicable functions precede the value's implicit invoke.
-    let function = |name: &Reached<'db>| vlie_infer_resolve::call::is_local_function_declaration(ctx, name);
+    let function =
+        |name: &Reached<'db>| vlie_infer_resolve::call::is_local_function_declaration(ctx, name);
     if let Some(value) = named
         .iter()
         .find(|name| {
@@ -121,7 +121,6 @@ pub fn callees<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     choose_by_priority(ctx, call.expr_id, call.method_name, found, &applies)
 }
 
-
 /// The candidates of the bare call `expr` to `name` with `args`, before the
 /// types of its arguments are known: per the Kotlin Language
 /// Specification ("Overload resolution -> Scope tower"), those of the nearest
@@ -136,43 +135,44 @@ pub fn candidates_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Candidate<'db>>> {
-    let select = |known: Option<&[Option<Type<'db>>]>,
-                  judged: bool|
-     -> Option<Vec<Candidate<'db>>> {
-        let require_known = known.is_some();
-        let known = known.unwrap_or_default();
-        let fits = |name: &Reached<'db>| shape_applies::<Walk>(ctx, expr, args, known, require_known, name);
-        // A call nothing takes is judged against a value of the name.
-        let accepts = |name: &Reached<'db>| {
-            (judged
-                && ((matches!(name.name, ResolvedName::Local(_))
-                    && !vlie_infer_solve::overload::call_has_explicit_type_args(ctx, expr))
-                    || nominal_value_can_invoke::<Walk>(ctx, expr, name)))
-                || fits(name)
-        };
-        let names = by_priority(ctx, &accepts, &|accepts| in_scope(ctx, expr, name, accepts));
-        let applicable = names.iter().any(fits);
-        let found = Callees {
-            names,
-            extended: None,
-            applicable,
-        };
-        let callees = choose_by_priority(ctx, expr, name, found, &fits);
-        let names = functions_first(ctx, expr, callees.names);
-        let candidates: Vec<_> = names
-            .iter()
-            .flat_map(|name| mapped_candidates_by_shape::<Walk>(ctx, expr, args, name))
-            .map(|candidate| Candidate {
-                called_on: candidate.called_on.or(callees.extended),
-                ..candidate
-            })
-            .collect();
-        (!candidates.is_empty()
-            || names
+    let select =
+        |known: Option<&[Option<Type<'db>>]>, judged: bool| -> Option<Vec<Candidate<'db>>> {
+            let require_known = known.is_some();
+            let known = known.unwrap_or_default();
+            let fits = |name: &Reached<'db>| {
+                shape_applies::<Walk>(ctx, expr, args, known, require_known, name)
+            };
+            // A call nothing takes is judged against a value of the name.
+            let accepts = |name: &Reached<'db>| {
+                (judged
+                    && ((matches!(name.name, ResolvedName::Local(_))
+                        && !vlie_infer_solve::overload::call_has_explicit_type_args(ctx, expr))
+                        || nominal_value_can_invoke::<Walk>(ctx, expr, name)))
+                    || fits(name)
+            };
+            let names = by_priority(ctx, &accepts, &|accepts| in_scope(ctx, expr, name, accepts));
+            let applicable = names.iter().any(fits);
+            let found = Callees {
+                names,
+                extended: None,
+                applicable,
+            };
+            let callees = choose_by_priority(ctx, expr, name, found, &fits);
+            let names = functions_first(ctx, expr, callees.names);
+            let candidates: Vec<_> = names
                 .iter()
-                .any(|name| nominal_value_can_invoke::<Walk>(ctx, expr, name)))
-        .then_some(candidates)
-    };
+                .flat_map(|name| mapped_candidates_by_shape::<Walk>(ctx, expr, args, name))
+                .map(|candidate| Candidate {
+                    called_on: candidate.called_on.or(callees.extended),
+                    ..candidate
+                })
+                .collect();
+            (!candidates.is_empty()
+                || names
+                    .iter()
+                    .any(|name| nominal_value_can_invoke::<Walk>(ctx, expr, name)))
+            .then_some(candidates)
+        };
     let has_known = known_arg_tys.iter().any(Option::is_some);
     let search = |judged: bool| {
         let by_types = has_known
@@ -187,7 +187,6 @@ pub fn candidates_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     search(false).or_else(|| search(true))
 }
 
-
 /// Whether the bare call `call` can invoke `name`.
 pub fn is_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
@@ -200,7 +199,8 @@ pub fn is_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             return false;
         }
         if let ResolvedName::Type(class) = name.name {
-            let outer = vlie_infer_java_func::call::kotlin_constructor_outer(ctx, call.expr_id, class);
+            let outer =
+                vlie_infer_java_func::call::kotlin_constructor_outer(ctx, call.expr_id, class);
             let ctors = vlie_infer_kt_call::call::kotlin_constructors(ctx, class, outer);
             return any_takes_arguments::<Walk>(ctx, call, ctors)
                 || crate::call::classifier_fallback_applicable::<Walk>(ctx, call, class);
@@ -216,7 +216,9 @@ pub fn is_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             let receiver_supplied = receiver.is_none_or(|formal| {
                 vlie_infer_resolve::receivers::implicit_receivers(ctx, call.expr_id)
                     .into_iter()
-                    .any(|actual| vlie_infer_java_func::extension::receiver_accepts(ctx, formal, actual))
+                    .any(|actual| {
+                        vlie_infer_java_func::extension::receiver_accepts(ctx, formal, actual)
+                    })
             });
             return receiver_supplied
                 && crate::call::local_function_candidate::<Walk>(ctx, *binding, call).is_some();
@@ -230,10 +232,10 @@ pub fn is_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                         || crate::invoke::invoked_by_scoped_extension::<Walk>(ctx, call, value)
             );
         }
-        is_receiver_supplied(ctx, call.expr_id, name) && any_takes_arguments::<Walk>(ctx, call, candidates)
+        is_receiver_supplied(ctx, call.expr_id, name)
+            && any_takes_arguments::<Walk>(ctx, call, candidates)
     })
 }
-
 
 /// [`literal_receivers`] for a call with `args` whose types aren't known.
 pub fn literal_receivers_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -246,7 +248,6 @@ pub fn literal_receivers_by_shape<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         shape_applies::<Walk>(ctx, expr, args, &[], false, name)
     })
 }
-
 
 /// The ways the call `expr` with `args` can call the value of the property
 /// `name` that the implicit receiver `receiver` has as a `class`.
@@ -263,7 +264,9 @@ pub fn property_candidates<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     if vlie_infer_java_call::resolve::kotlin_property_hidden(ctx, class, name, scope) {
         return PropertyCandidates::default();
     }
-    let Some((property, value)) = vlie_infer_kt_dispatch::receivers::member_property(ctx, class, name, scope) else {
+    let Some((property, value)) =
+        vlie_infer_kt_dispatch::receivers::member_property(ctx, class, name, scope)
+    else {
         return PropertyCandidates::default();
     };
     let on = CalledOn::Implicit(receiver.id);
@@ -309,7 +312,6 @@ pub fn property_candidates<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Whether the bare call `expr` can mean `name` by the shape of `args`, and
 /// where `require_known`, by the types `known_arg_tys` of those typed so far.
 pub fn shape_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -325,7 +327,8 @@ pub fn shape_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         if vlie_infer_java_call::property::is_recursive_property(ctx, name) {
             return false;
         }
-        if let Some(InferTy::Resolved(value)) = vlie_infer_kt_dispatch::call::called_value_type::<Walk>(ctx, expr, name)
+        if let Some(InferTy::Resolved(value)) =
+            vlie_infer_kt_dispatch::call::called_value_type::<Walk>(ctx, expr, name)
             && crate::invoke::scoped_extension_so_far::<Walk>(ctx, expr, value, known_arg_tys)
         {
             return true;
@@ -335,12 +338,16 @@ pub fn shape_applies<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .any(|c| {
                 vlie_infer_kt_call::func::potentially_applicable(ctx, c, args)
                     && (!require_known
-                        || vlie_infer_kt_plugins::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
+                        || vlie_infer_kt_plugins::func::candidate_fits_known_args(
+                            ctx,
+                            c,
+                            args,
+                            known_arg_tys,
+                        ))
             })
             && is_receiver_supplied(ctx, expr, name)
     })
 }
-
 
 /// Whether `candidate` takes the arguments of `call`. Selection reads
 /// arguments by position, so those of a call that names some or leaves some
@@ -363,7 +370,6 @@ pub fn takes_arguments<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     takes_arguments_with_witnesses::<Walk>(ctx, call, candidate, &witnesses)
 }
 
-
 /// Like [`takes_arguments`], reusing pre-resolved explicit type arguments
 /// across a candidate loop.
 pub fn takes_arguments_with_witnesses<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -383,4 +389,3 @@ pub fn takes_arguments_with_witnesses<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     .applicable_candidate()
     .is_some()
 }
-

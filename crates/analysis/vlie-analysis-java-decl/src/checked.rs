@@ -11,13 +11,13 @@
 //! is unresolvable the classifier returns `None` and every rule skips.
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{DeclarationNodeTable, Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::declaration_header;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::semantic::common::{class_item_of, declared_class};

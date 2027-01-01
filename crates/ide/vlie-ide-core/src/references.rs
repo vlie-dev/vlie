@@ -504,10 +504,7 @@ pub fn judged_override_family<'db>(
 
 /// A workspace declaration's class view, including anonymous and local
 /// classes. Override edges must be read in the subtype's own compilation.
-pub fn declaring_view<'db>(
-    db: &'db dyn Db,
-    owner: TypeId<'db>,
-) -> Option<ClassViewKey<'db>> {
+pub fn declaring_view<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<ClassViewKey<'db>> {
     let (DeclOrigin::Source(file)
     | DeclOrigin::Anonymous { file, .. }
     | DeclOrigin::Local { file, .. }) = owner.origin(db)
@@ -617,4 +614,3 @@ fn reference_family<'db>(
         certain,
     }
 }
-

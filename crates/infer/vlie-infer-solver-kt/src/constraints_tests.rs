@@ -4,13 +4,13 @@
 use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
 use vlie_types::{InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
+use crate::KotlinPolicy;
 use vlie_infer_solver::BoundKind::{Equal, Lower, Upper};
 use vlie_infer_solver::constraints::*;
 use vlie_infer_solver::java::JavaPolicy;
 use vlie_infer_solver::{
     BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession, Rel,
 };
-use crate::KotlinPolicy;
 
 /// Declares Kotlin classes with each declaration-site variance, and a
 /// Java class whose parameter is invariant; [`class`] finds them by name.
@@ -218,10 +218,14 @@ fn a_use_site_or_star_projection_meets_a_promoted_parameter_as_written() {
         class(db, "Box"),
         raw(db, class(db, "Cat")),
     );
-    let any_nullable =
-        vlie_ty_base::kotlin_view::kotlin_class(db, vlie_def::ClassViewKey::POOL, "Any", Box::new([]))
-            .expect("kotlin.Any")
-            .or_null(db);
+    let any_nullable = vlie_ty_base::kotlin_view::kotlin_class(
+        db,
+        vlie_def::ClassViewKey::POOL,
+        "Any",
+        Box::new([]),
+    )
+    .expect("kotlin.Any")
+    .or_null(db);
     assert_eq!(
         reduce_against(
             db,

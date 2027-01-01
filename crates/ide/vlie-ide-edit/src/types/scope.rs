@@ -9,11 +9,11 @@ use std::sync::Arc;
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_analysis::body_classes::is_class_body;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassViewKey, MemberItem, Name, TypeRef, Visibility};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 
 use super::Unrepresentable;

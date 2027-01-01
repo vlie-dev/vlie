@@ -3,12 +3,9 @@
 
 //! Slice of `receivers` in `vlie-infer-kt-plugins`.
 
-
 use vlie_hir::{ExprId, PropertyReceiver};
 
 use vlie_infer_ctx::context::InferenceContext;
-
-
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
 /// body or, for a property, in its accessors'. In a member of a class the
@@ -43,4 +40,3 @@ pub fn member_extensions<'db>(
         .find(|functions| !functions.is_empty())
         .unwrap_or_default()
 }
-

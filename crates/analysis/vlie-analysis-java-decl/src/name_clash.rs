@@ -23,12 +23,12 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{FunctionItem, MemberItem, Modifiers};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::InheritedMethod;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::{class_item_of, declared_class};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

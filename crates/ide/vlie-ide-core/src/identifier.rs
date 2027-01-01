@@ -63,12 +63,7 @@ pub fn is_plain_identifier(name: &str, language: Language) -> bool {
 
 /// Whether the release of the Java file `source` takes the identifier `name`
 /// in `slot` (JLS 3.9).
-pub fn fits_java_slot(
-    db: &dyn Db,
-    source: SourceFile,
-    slot: NameContext,
-    name: &str,
-) -> bool {
+pub fn fits_java_slot(db: &dyn Db, source: SourceFile, slot: NameContext, name: &str) -> bool {
     let release = vlie_salsa::resolve_target_versions(db, source.file_id(db)).java;
     Identifier::new(name, release, slot).is_ok()
 }

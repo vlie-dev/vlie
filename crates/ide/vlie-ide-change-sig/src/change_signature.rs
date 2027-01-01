@@ -26,10 +26,10 @@ mod tests;
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::ast::{java::Expr, kotlin::KtExpr};
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::fixes::{ActionKind, FixData, FixProvider};
 use crate::formatting::FormatOptions;

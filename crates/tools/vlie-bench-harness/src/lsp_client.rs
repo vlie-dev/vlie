@@ -223,12 +223,7 @@ impl Client {
     }
 
     /// Send a request and wait for its answer.
-    pub fn request(
-        &mut self,
-        method: &str,
-        params: Value,
-        timeout: Duration,
-    ) -> Result<Response> {
+    pub fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Response> {
         let id = self.send_request(method, params)?;
         self.wait_response(id, timeout)
     }
@@ -506,8 +501,8 @@ pub(crate) mod tests {
     use std::io::BufReader;
     use std::sync::mpsc::{Sender, channel};
 
-    use super::*;
     pub(crate) use super::test_support::{connected, frame, read_frame};
+    use super::*;
 
     /// The fake server stamps the instant it writes each response's first
     /// byte, in the same process clock as the client, so the client's

@@ -4,8 +4,8 @@
 //! Shared Java and Kotlin layouts for brace bodies and delimited lists.
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::comments::newlines_between;
 use crate::ir::{

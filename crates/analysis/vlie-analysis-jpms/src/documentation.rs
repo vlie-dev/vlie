@@ -10,12 +10,12 @@ pub mod java;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{Name, TypeRef};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxToken;
 use vlie_parser::doc_comment::comment_starting_at;
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation;
 

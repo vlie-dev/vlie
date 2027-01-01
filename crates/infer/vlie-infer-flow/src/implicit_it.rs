@@ -8,7 +8,6 @@ use vlie_resolve::ResolvedName;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The implicit parameter that `it` names somewhere.
 use vlie_infer_java_func::implicit_it::named_in;
 use vlie_infer_kt_conventions::implicit_it::CallCandidate;
@@ -56,4 +55,3 @@ pub fn record_at_class<'db>(
     );
     read.map(|it| it.lambda)
 }
-

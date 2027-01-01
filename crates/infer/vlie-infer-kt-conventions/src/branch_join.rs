@@ -232,11 +232,7 @@ pub fn join<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> Typ
 /// `ty` with each type argument it leaves open taken from `other`, read as a
 /// value of the same class. An argument `ty` knows stays as it is, and so
 /// does an open one that `other` doesn't have or leaves open as well.
-pub fn complete<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: Type<'db>,
-    other: Type<'db>,
-) -> Type<'db> {
+pub fn complete<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, other: Type<'db>) -> Type<'db> {
     let db = ctx.db;
     if !ty.has_error(db) {
         return ty;

@@ -10,7 +10,6 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// The property whose value or accessor the body under inference is.
 use vlie_infer_resolve::property::BodyClassType;
 use vlie_infer_solve::property::declared_typing_body;
@@ -59,7 +58,6 @@ pub fn body_class_property_source<'db>(
     Some(BodyClassType::Inferred(value))
 }
 
-
 /// The type of the property `property` of `class`, a Kotlin local or
 /// anonymous class, read from a body that can name the class. `None` when
 /// nothing gives it one.
@@ -74,16 +72,11 @@ pub fn body_class_property_type<'db>(
     }
 }
 
-
 /// Whether the member at `index` of `owner`, a class or file facade of
 /// Kotlin source, is a property with no declared type whose value's type
 /// depends on itself. While kotlinc types such a property, a call of its name
 /// can't mean the property.
-pub fn depends_on_itself<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    index: u32,
-) -> bool {
+pub fn depends_on_itself<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>, index: u32) -> bool {
     use vlie_def::{Item, MemberItem};
     if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
         let Some(MemberItem::Property(property)) = members.get(index as usize) else {
@@ -142,7 +135,6 @@ pub fn depends_on_itself<'db>(
     }
 }
 
-
 /// Whether `name` is a property whose implicit type depends on itself
 /// ([`depends_on_itself`]), so that a call choosing among declarations
 /// can't mean it.
@@ -158,7 +150,6 @@ pub fn is_recursive_property<'db>(
             if depends_on_itself(ctx, owner, member_index)
     )
 }
-
 
 /// The type written for what a read of `property`, a member of `owner` or a
 /// top-level declaration of `file`, gives the body under inference: its
@@ -185,4 +176,3 @@ pub fn read_type_ref<'p, 'db>(
         property.type_ref.as_ref()
     }
 }
-

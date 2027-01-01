@@ -3,13 +3,13 @@
 
 //! Annotation, annotation-value, and modifier-list steps for [`JavaDriver`].
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_runtime::depth::DepthGuard;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{JavaDriver, JavaTask};
 use crate::{declarations, expressions, lookahead, types};
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 pub(super) enum AnnTask {
     /// Parse a single annotation `@Name(.Name)*[(elements)]`.

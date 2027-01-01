@@ -102,11 +102,12 @@ fn newly_active_configuration(
         .0
         .into_iter()
         .filter(|diagnostic| {
-            let detail = if diagnostic.kind == vlie_diagnostics::DiagnosticKind::MissingPlatformLibrary {
-                diagnostic.args[1].as_str()
-            } else {
-                ""
-            };
+            let detail =
+                if diagnostic.kind == vlie_diagnostics::DiagnosticKind::MissingPlatformLibrary {
+                    diagnostic.args[1].as_str()
+                } else {
+                    ""
+                };
             let key = format!("{}:{}:{detail}", diagnostic.code(), diagnostic.args[0]);
             active.insert(key.clone()) && !active_notices.contains(&key)
         })

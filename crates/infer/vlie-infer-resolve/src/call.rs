@@ -13,7 +13,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_solver::{Bound, BoundKind};
 use vlie_ty_subtype::SubtypeChecker;
 
-
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_infer_ctx::utils::replace_infer_vars;
@@ -30,7 +29,6 @@ pub enum AnonymousDiamond<'db> {
     Rejected,
 }
 
-
 /// What a call is written on.
 #[derive(Clone)]
 pub struct CallSite<'db> {
@@ -44,7 +42,6 @@ pub struct CallSite<'db> {
     pub package: Option<String>,
 }
 
-
 /// Creationconstructors.
 pub struct CreationConstructors<'db> {
     pub candidates: Vec<ResolvedName<'db>>,
@@ -55,7 +52,6 @@ pub struct CreationConstructors<'db> {
     pub had_unavailable_api: bool,
 }
 
-
 /// What [`solve_diamond`] concluded for the constructor it settled on.
 pub struct DiamondSolve<'db> {
     /// The class's type arguments.
@@ -63,7 +59,6 @@ pub struct DiamondSolve<'db> {
     /// Whether every argument is denotable (`Check.checkDenotable`).
     pub denotable: bool,
 }
-
 
 /// The constructor signatures of a Kotlin classifier, separated by whether a
 /// direct call may select them. Rejected signatures still type its arguments.
@@ -74,7 +69,6 @@ pub struct KotlinConstructorCandidates<'db> {
     pub reference_hidden: Vec<(ResolvedName<'db>, vlie_def::Visibility)>,
 }
 
-
 /// The members of a class a receiver reaches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MemberScope {
@@ -83,7 +77,6 @@ pub enum MemberScope {
     /// The class's name: its static members.
     Static,
 }
-
 
 /// The access through a receiver that selects no declaration, which decides
 /// the extensions of the name that are its candidates.
@@ -96,10 +89,8 @@ pub enum ReceiverAccess {
     Property(vlie_def::KotlinApiUseSite),
 }
 
-
 /// Receiverclasses.
 pub type ReceiverClasses<'db> = smallvec::SmallVec<[TypeId<'db>; 1]>;
-
 
 /// The per-argument named-argument labels of the `Call` at `expr_id` (see
 /// [`vlie_hir::Expr::Call::arg_names`]), or empty when `expr_id` is not a `Call`
@@ -115,7 +106,6 @@ pub fn call_arg_names<'db>(
     }
 }
 
-
 /// Candidate vararg element.
 pub fn candidate_vararg_element<'db>(
     ctx: &InferenceContext<'db>,
@@ -130,10 +120,11 @@ pub fn candidate_vararg_element<'db>(
                 .varargs
                 .then(|| candidate.params.last())
                 .flatten()
-                .map(|p| vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, *p).unwrap_or(*p))
+                .map(|p| {
+                    vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, *p).unwrap_or(*p)
+                })
         })
 }
-
 
 /// The class types whose members a captured type variable with upper bound
 /// `upper` has (JLS 4.4, 5.1.10): the bound's own class types, and for a
@@ -144,7 +135,10 @@ pub fn candidate_vararg_element<'db>(
 /// Mirror` found only `Object`'s members (pmd's `ReferenceCtx`). A capture,
 /// a type variable or an intersection given as `upper` itself yields its
 /// bounds' class types the same way.
-pub fn captured_bound_classes<'db>(ctx: &InferenceContext<'db>, upper: Type<'db>) -> Vec<Type<'db>> {
+pub fn captured_bound_classes<'db>(
+    ctx: &InferenceContext<'db>,
+    upper: Type<'db>,
+) -> Vec<Type<'db>> {
     let mut out = Vec::new();
     let mut pending = vec![upper];
     let mut seen = FxHashSet::default();
@@ -169,7 +163,6 @@ pub fn captured_bound_classes<'db>(ctx: &InferenceContext<'db>, upper: Type<'db>
     out
 }
 
-
 /// `name` as the one declaration it names: lookup gives a member extension
 /// as a member of its class or as an extension, by the way it reaches it.
 pub fn declaration<'db>(name: &ResolvedName<'db>) -> ResolvedName<'db> {
@@ -184,7 +177,6 @@ pub fn declaration<'db>(name: &ResolvedName<'db>) -> ResolvedName<'db> {
         _ => name.clone(),
     }
 }
-
 
 /// The receiver type the extension `name` declares, with the import map of
 /// its file when a source file declares it; a class file's is read by the
@@ -226,20 +218,14 @@ pub fn declared_extension_receiver<'db>(
     ))
 }
 
-
 /// Whether the class `tid` declares a method named `name` itself.
-pub fn declares_method_named(
-    ctx: &InferenceContext<'_>,
-    tid: TypeId<'_>,
-    name: &str,
-) -> bool {
+pub fn declares_method_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &str) -> bool {
     let name = vlie_def::Name::new(name);
     ctx.type_decl(tid)
         .members_named_in(ctx.db, ctx.file_import_map.language, &name)
         .iter()
         .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
 }
-
 
 /// Retain a selected use until every postponed variable it mentions settles.
 pub fn defer_postponed_check<'db>(
@@ -254,7 +240,6 @@ pub fn defer_postponed_check<'db>(
         }
     }
 }
-
 
 /// K10003: nothing at all — no argument, no expected-return-type context —
 /// constrains this type parameter. Kotlin-only: Java's diamond/inference story
@@ -274,7 +259,6 @@ pub fn detect_no_information_for_type_param<'db>(
             [smol_str::SmolStr::new(type_param_name)],
         ));
 }
-
 
 /// A type safe to display in diagnostics: `ty` itself when it carries neither
 /// an error type nor an inference variable, or its erased class type when its
@@ -301,7 +285,6 @@ pub fn displayable_type_or_erased<'db>(
     }
 }
 
-
 /// Every expression id reachable from `root` (inclusive), gathered via
 /// [`vlie_hir::each_child`]'s non-recursive child enumeration. Used to scope
 /// the scan of unresolved receiver uses to a single builder lambda's body.
@@ -319,7 +302,6 @@ pub fn exprs_in_subtree<'db>(body: &vlie_hir::Body<'db>, root: ExprId<'db>) -> V
     }
     out
 }
-
 
 /// Whether a compiled top-level extension's receiver `recv` could apply to a
 /// value of type `target_t`.
@@ -352,7 +334,6 @@ pub fn extension_receiver_matches<'db>(
     }
 }
 
-
 /// The package of the file under inference, dotted.
 pub fn from_package(ctx: &InferenceContext<'_>) -> String {
     ctx.fim()
@@ -367,7 +348,6 @@ pub fn from_package(ctx: &InferenceContext<'_>) -> String {
         })
         .unwrap_or_default()
 }
-
 
 /// The built-in `invoke` of the function type `value`, with the parameters
 /// `params`, as a candidate of a call.
@@ -402,7 +382,6 @@ pub fn function_invoke_candidate<'db>(
     }
 }
 
-
 /// `params`, the formal parameters of a member whose own type variables
 /// `method_owner` owns, with `instantiation` substituted in place when it
 /// solves that member's type variables.
@@ -422,13 +401,9 @@ pub fn instantiated_parameters<'db>(
     params
 }
 
-
 /// Whether the Java invocation `expr_id`, as overload selection or constraint
 /// reduction recorded it, applies only by an unchecked conversion.
-pub fn invocation_is_unchecked<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) -> bool {
+pub fn invocation_is_unchecked<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     ctx.unchecked_reduction_invocations.contains(&expr_id)
         || ctx
             .in_progress
@@ -437,7 +412,6 @@ pub fn invocation_is_unchecked<'db>(
             .is_some_and(|i| i.is_unchecked())
 }
 
-
 /// Whether `class_type` is an anonymous class of a class file. No class may
 /// extend it (J13028), and javac then types the superclass as erroneous
 /// (`Attr.checkBase`), so it selects no constructor of it.
@@ -445,7 +419,6 @@ pub fn is_anonymous_class<'db>(ctx: &InferenceContext<'db>, class_type: Type<'db
     matches!(class_type.kind(ctx.db), TypeKind::Applied { base, .. }
         if vlie_def::type_decl_in(ctx.db, ctx.view, *base).is_anonymous_class(ctx.db))
 }
-
 
 /// Whether the argument `arg` is a callback, a lambda or a method reference,
 /// which Kotlin candidate completion attributes when its inputs are ready.
@@ -456,13 +429,11 @@ pub fn is_callback_argument<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) 
     )
 }
 
-
 /// Whether `ty` is an enum class.
 pub fn is_enum<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
         if ctx.type_decl(*base).kind(ctx.db) == vlie_def::DeclKind::Enum)
 }
-
 
 /// Whether `expr_id` is the `get` call that a Kotlin index expression with
 /// several indices, `a[i, j]`, is lowered to.
@@ -473,7 +444,6 @@ pub fn is_index_call<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> 
         .and_then(|opt| opt.as_ref())
         .is_some_and(|ptr| ptr.kind() == vlie_syntax_kind::SyntaxKind::KT_INDEX_EXPR)
 }
-
 
 /// Whether `expr_id`'s call syntax is a Kotlin infix expression (`a to2 b`)
 /// rather than a plain dot-call. Infix calls desugar to the identical
@@ -488,7 +458,6 @@ pub fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>
         .is_some_and(|ptr| ptr.kind() == vlie_syntax_kind::SyntaxKind::KT_INFIX_EXPR)
 }
 
-
 /// Whether `class` is an inner class, one an instance of its outer class
 /// creates. A class declared in a body says so in that body alone.
 pub fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool {
@@ -497,7 +466,6 @@ pub fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> b
         None => ctx.type_decl(class).is_inner_class(ctx.db),
     }
 }
-
 
 /// Whether the callable is a local function declaration, including one
 /// captured from the body that declares the class.
@@ -514,7 +482,6 @@ pub fn is_local_function_declaration<'db>(
     }
 }
 
-
 /// Whether a conditional whose leaf operands have the types in `leaves` is a
 /// reference conditional (JLS 15.25): its operands aren't all numeric, nor
 /// all boolean.
@@ -522,7 +489,8 @@ pub fn is_reference_conditional<'db>(
     ctx: &InferenceContext<'db>,
     leaves: &[(ExprId<'db>, Type<'db>)],
 ) -> bool {
-    let unboxed = |(_, t): &(ExprId<'db>, Type<'db>)| vlie_infer_ctx::utils::unboxed_primitive(ctx.db, *t);
+    let unboxed =
+        |(_, t): &(ExprId<'db>, Type<'db>)| vlie_infer_ctx::utils::unboxed_primitive(ctx.db, *t);
     let boolean = vlie_types::PrimitiveType::Boolean;
     let numeric = leaves
         .iter()
@@ -530,7 +498,6 @@ pub fn is_reference_conditional<'db>(
     let booleans = leaves.iter().all(|leaf| unboxed(leaf) == Some(boolean));
     !numeric && !booleans
 }
-
 
 /// Whether `expr_id` is a synthetic `p.componentN()` call for *any* position
 /// `N` of a destructuring declaration — zero-arg, named `componentN` for some
@@ -547,7 +514,6 @@ pub fn is_synthetic_componentn_call<'db>(
         && vlie_resolve::is_component_name(method_name)
 }
 
-
 /// Whether `expr_id` is the synthetic `xs.iterator()` call a `for (x in xs)`
 /// loop desugars to: zero-arg, named `iterator`, and carrying no CST pointer
 /// (real, user-written `.iterator()` calls go through the ordinary
@@ -562,7 +528,6 @@ pub fn is_synthetic_iterator_call<'db>(
         && args.is_empty()
         && ctx.expr_range(expr_id).is_empty()
 }
-
 
 /// Whether `expr_id` is the synthetic `iter.hasNext()`/`iter.next()` call a
 /// `for (x : xs)`/`for (x in xs)` loop desugars to over its iterator: zero-arg,
@@ -579,15 +544,11 @@ pub fn is_synthetic_iterator_step_call<'db>(
     method_name == step.as_str() && args.is_empty() && ctx.expr_range(expr_id).is_empty()
 }
 
-
 /// Whether `expr_id` is a call the source writes through its receiver by
 /// name, `r.f()`, `r?.f()` or `r f x`, or by an index, `r[i]`, and not one a
 /// loop or a destructuring declaration desugars to: kotlinc reports a
 /// receiver that no extension of the name takes at the first.
-pub fn is_written_receiver_call<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) -> bool {
+pub fn is_written_receiver_call<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     use vlie_syntax_kind::SyntaxKind;
     // A safe call's own `Call` has no syntax of its own, the `SafeCall`
     // around it has, and both name the member they select.
@@ -606,7 +567,6 @@ pub fn is_written_receiver_call<'db>(
             })
 }
 
-
 /// Which parameter the last argument of the Kotlin call `call` is passed to:
 /// the last one for a lambda written after the parentheses.
 pub fn last_argument_of<'db>(
@@ -619,7 +579,6 @@ pub fn last_argument_of<'db>(
         vlie_def::LastArgument::InOrder
     }
 }
-
 
 /// The function literal of the local function `binding` names.
 pub fn local_function<'db>(
@@ -639,7 +598,6 @@ pub fn local_function<'db>(
         .is_kotlin_local_function(binding)
         .then_some(*value)
 }
-
 
 /// Whether `call` (or any nested call joined inside it) carries a genuinely
 /// erroneous or postponed argument of its own.
@@ -663,7 +621,6 @@ pub fn nested_call_has_error_arg<'db>(
     }
     false
 }
-
 
 /// `supers`, a supertype chain, with each supertype that `declares` a member
 /// moved after every later one that extends it and declares one too.
@@ -691,10 +648,11 @@ pub fn overriders_first<'db>(
     let super_bases: FxHashMap<Type<'db>, FxHashSet<TypeId<'db>>> = declaring
         .iter()
         .map(|&ty| {
-            let bases = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, ty)
-                .iter()
-                .filter_map(|s| base(*s))
-                .collect();
+            let bases =
+                vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, ty)
+                    .iter()
+                    .filter_map(|s| base(*s))
+                    .collect();
             (ty, bases)
         })
         .collect();
@@ -727,7 +685,6 @@ pub fn overriders_first<'db>(
     order
 }
 
-
 /// The segments of the dotted name `receiver` spells, `a.b`, if it is one.
 pub fn package_segments<'a, 'db>(
     ctx: &'a InferenceContext<'db>,
@@ -751,7 +708,6 @@ pub fn package_segments<'a, 'db>(
     segments.reverse();
     Some(segments)
 }
-
 
 /// Record the effective parameter type of each argument, including for
 /// function values that have no declaration to record as an invocation.
@@ -787,7 +743,6 @@ pub fn record_kotlin_argument_facts<'db>(
     }
     ctx.call_arg_targets.insert(expr_id, arg_pairs);
 }
-
 
 /// Replay deferred assignability checks now that the builder variable is
 /// concrete. Each selected use owns its diagnostic at its source range.
@@ -898,7 +853,6 @@ pub fn replay_postponed_assignability<'db>(
     vlie_infer_ctx::pcla::remove_checked(ctx, &seen_exprs);
 }
 
-
 /// A call through `super` has no implementation when its selected method is
 /// abstract (J07005 / K07005). Read the declaration of the selected member,
 /// including inherited and binary members, and keep typing its signature.
@@ -921,16 +875,20 @@ pub fn report_abstract_super_call<'db>(
                 arguments: args.len(),
             },
         ),
-        Expr::FieldAccess { receiver, name } if !vlie_infer_ctx::utils::is_java(ctx) => {
-            (*receiver, name, vlie_ty_overrides::super_members::SuperAccess::Property)
-        }
+        Expr::FieldAccess { receiver, name } if !vlie_infer_ctx::utils::is_java(ctx) => (
+            *receiver,
+            name,
+            vlie_ty_overrides::super_members::SuperAccess::Property,
+        ),
         _ => return,
     };
     if !matches!(ctx.bwsm.body.exprs[receiver], Expr::Super { .. })
-        || matches!(access, vlie_ty_overrides::super_members::SuperAccess::Call { .. })
-            && !ctx
-                .method_modifiers(owner, member_index)
-                .is_some_and(|modifiers| modifiers.contains(vlie_def::Modifiers::ABSTRACT))
+        || matches!(
+            access,
+            vlie_ty_overrides::super_members::SuperAccess::Call { .. }
+        ) && !ctx
+            .method_modifiers(owner, member_index)
+            .is_some_and(|modifiers| modifiers.contains(vlie_def::Modifiers::ABSTRACT))
     {
         return;
     }
@@ -941,7 +899,9 @@ pub fn report_abstract_super_call<'db>(
         return;
     };
     if vlie_ty_overrides::super_members::super_member_implementation(
-        ctx.db, ctx.view, ctx.func.file(ctx.db),
+        ctx.db,
+        ctx.view,
+        ctx.func.file(ctx.db),
         *base,
         owner,
         member_index,
@@ -969,15 +929,11 @@ pub fn report_abstract_super_call<'db>(
     ctx.in_progress.diagnostics.push(diagnostic);
 }
 
-
 /// J90001 / K90001 at the invocation `expr_id` whose incorporation didn't
 /// settle (`Solution::unsettled`): a fixpoint over a finite bound set that
 /// never settles is a defect of the engine, reported once for the invocation
 /// however often its inference runs.
-pub fn report_unsettled_inference<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) {
+pub fn report_unsettled_inference<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
     let range = ctx.expr_diagnostic_range(expr_id);
     let kind = if vlie_infer_ctx::utils::is_java(ctx) {
         vlie_diagnostics::DiagnosticKind::JInternalError
@@ -1004,7 +960,6 @@ pub fn report_unsettled_inference<'db>(
         ));
 }
 
-
 /// Whether the Java call `arg` resolved to a method that declares no type
 /// parameters of its own: no poly expression (JLS 15.12), so its type is
 /// the same whatever candidate it is an argument of, and a candidate's type
@@ -1019,10 +974,15 @@ pub fn resolves_to_non_generic_method<'db>(ctx: &InferenceContext<'db>, arg: Exp
     else {
         return false;
     };
-    vlie_ty_members::member_parameters::member_parameters(ctx.db, ctx.fim(), owner, owner, member_index)
-        .is_some_and(|read| !read.is_generic())
+    vlie_ty_members::member_parameters::member_parameters(
+        ctx.db,
+        ctx.fim(),
+        owner,
+        owner,
+        member_index,
+    )
+    .is_some_and(|read| !read.is_generic())
 }
-
 
 /// Reverse bound.
 pub fn reverse_bound(relation: BoundKind) -> BoundKind {
@@ -1032,7 +992,6 @@ pub fn reverse_bound(relation: BoundKind) -> BoundKind {
         BoundKind::Equal => BoundKind::Equal,
     }
 }
-
 
 /// The modifiers of the top-level source function or property `name` names,
 /// none for any other declaration.
@@ -1063,7 +1022,6 @@ pub fn source_modifiers<'db>(
     }
 }
 
-
 /// Type arg inner.
 pub fn type_arg_inner<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
     match arg {
@@ -1071,7 +1029,6 @@ pub fn type_arg_inner<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
         TypeArg::Star => None,
     }
 }
-
 
 /// Whether `target_t`'s class, or any type in its supertype closure, declares a
 /// member with the given operator convention name for an implicit invoke.
@@ -1099,7 +1056,6 @@ pub fn type_closure_declares_convention<'db>(
         .any(declares)
 }
 
-
 /// The class and interface types whose members the type variable `owner`'s
 /// `index`-th has (JLS 4.4, 4.9): its own class bounds, and those of each
 /// type variable it is bounded by, in turn, so `T extends E` with `E extends
@@ -1117,9 +1073,10 @@ pub fn type_param_member_bounds<'db>(
             continue;
         }
         out.extend(resolve_type_param_bound_types(ctx, owner, index));
-        let written =
-            vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index)
-                .unwrap_or_default();
+        let written = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+            ctx.db, ctx.view, owner, index,
+        )
+        .unwrap_or_default();
         for bound in written {
             let parts = match bound.kind(ctx.db) {
                 TypeKind::Intersection(parts) => parts.to_vec(),
@@ -1134,7 +1091,6 @@ pub fn type_param_member_bounds<'db>(
     }
     out
 }
-
 
 /// Read flexible bounds for structural matching, keeping the original leaf types.
 pub fn unwrap_structural<'db>(
@@ -1154,7 +1110,6 @@ pub fn unwrap_structural<'db>(
         }
     }
 }
-
 
 /// The class of `ty` parameterized by its own type parameters, `HashSet<E>`
 /// for any `HashSet<..>`: the type a diamond's constructor is read at with
@@ -1188,4 +1143,3 @@ pub fn with_own_type_params<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> 
         ty.nullability(ctx.db),
     )
 }
-

@@ -5,8 +5,8 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{ClassViewKey, MemberDeclKind, Modifiers, Name, TypeRef, Visibility, type_decl_in};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
     BindingId, Body, BodyScopes, BodyWithSourceMap, DefId, DefKind, Expr, ExprId, FunctionLoc,
     InferenceResult, InnerClass, MemberId, ResourceClose, function_body, inner_class_bodies,

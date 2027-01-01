@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_core::FileId;
-use vlie_diagnostics::Severity;
 use vlie_def::persist::CheckoutStore;
+use vlie_diagnostics::Severity;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -200,11 +200,7 @@ pub fn analyze_beside_prefetch<T>(
 /// Size every LRU-bounded query for `budget`, with the user's diet-tree cap
 /// `diet_trees` over the pool-derived one, because it is the user's memory
 /// bound for closed files (REQ-9897).
-pub fn size_memos(
-    db: &mut VlieDatabase,
-    budget: vlie_core::MemoBudget,
-    diet_trees: Option<usize>,
-) {
+pub fn size_memos(db: &mut VlieDatabase, budget: vlie_core::MemoBudget, diet_trees: Option<usize>) {
     vlie_analysis::set_memo_capacity(db, budget);
     if let Some(trees) = diet_trees {
         vlie_parser::queries::set_diet_capacity(db, trees);
@@ -733,8 +729,8 @@ pub fn load_until(
 fn has_cached_item_tree(db: &VlieDatabase, file: vlie_salsa::SourceFile) -> bool {
     let hash = file.content_hash(db);
     let language = file.language(db);
-    let module_info = language == vlie_core::Language::Java
-        && vlie_core::is_java_module_info_path(file.path(db));
+    let module_info =
+        language == vlie_core::Language::Java && vlie_core::is_java_module_info_path(file.path(db));
     file.shared(db)
         .and_then(|shared| shared.matching(hash, language).cloned())
         .is_some_and(|artifacts| artifacts.item_tree(module_info).is_some())

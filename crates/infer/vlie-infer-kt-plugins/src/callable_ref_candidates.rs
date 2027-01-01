@@ -4,10 +4,10 @@
 //! Candidate collection for Kotlin callable references (`::f`, `x::f`, `T::f`,
 //! properties, extensions, and constructors).
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
-use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use vlie_def::{Item, KotlinValueParam, MemberDeclKind, MemberItem, Modifiers, TypeRef};
 use vlie_hir::ExprId;
+use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -102,17 +102,17 @@ pub struct CallableCandidates<'db> {
 
 /// Whether a callable reference whose collected candidates are empty matched at
 /// least one declaration that Kotlin API-version availability hid.
-pub fn has_api_hidden_target<'db>(
-    ctx: &InferenceContext<'db>,
-    site: &RefSite<'_, 'db>,
-) -> bool {
+pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_, 'db>) -> bool {
     let use_site = vlie_def::KotlinApiUseSite::Reference;
     if site.receiver.is_none() && site.type_ref.is_none() {
         let pos = ctx.expr_position(site.expr_id);
         let any_type =
             vlie_infer_java_func::resolve::resolve_qualifier_as_type_id(ctx, site.method_name, pos);
-        let avail_type =
-            vlie_infer_java_func::resolve::resolve_callable_name_as_type_id(ctx, site.method_name, pos);
+        let avail_type = vlie_infer_java_func::resolve::resolve_callable_name_as_type_id(
+            ctx,
+            site.method_name,
+            pos,
+        );
         if any_type.is_some() && avail_type.is_none() {
             return true;
         }
@@ -157,9 +157,12 @@ pub fn has_api_hidden_target<'db>(
         {
             return true;
         }
-        if let Some((_, idx)) =
-            vlie_infer_kt_call::resolve::lookup_field_in_type(ctx, owner, site.method_name, field_scope)
-            && !vlie_resolve::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
+        if let Some((_, idx)) = vlie_infer_kt_call::resolve::lookup_field_in_type(
+            ctx,
+            owner,
+            site.method_name,
+            field_scope,
+        ) && !vlie_resolve::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
         {
             return true;
         }
@@ -169,8 +172,12 @@ pub fn has_api_hidden_target<'db>(
         if check_owner(*base) {
             return true;
         }
-        for &sup in
-            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver).iter()
+        for &sup in vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+            ctx.db,
+            ctx.view,
+            lookup_receiver,
+        )
+        .iter()
         {
             if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
                 && check_owner(*sup_base)
@@ -341,7 +348,9 @@ fn collect_unqualified<'db>(
     // literal. Search these receivers in the same lexical tower used by
     // ordinary implicit member calls. Their substituted parameter types
     // retain the enclosing body's open variables.
-    for receiver in vlie_infer_java_call::receivers_tower::scoped_receivers_before(ctx, expr_id, &names) {
+    for receiver in
+        vlie_infer_java_call::receivers_tower::scoped_receivers_before(ctx, expr_id, &names)
+    {
         if !receiver.resolves_members {
             continue;
         }
@@ -471,7 +480,8 @@ fn collect_qualified_members<'db>(
     else {
         return;
     };
-    let supers = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver);
+    let supers =
+        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver);
     let mut members = vlie_infer_kt_call::kotlin_call::receiver_members(
         ctx,
         *base,
@@ -489,7 +499,8 @@ fn collect_qualified_members<'db>(
             ..
         } = java_recv.kind(ctx.db)
     {
-        let java_supers = vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, java_recv);
+        let java_supers =
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, java_recv);
         members = vlie_infer_kt_call::kotlin_call::receiver_members(
             ctx,
             *java_base,
@@ -501,7 +512,9 @@ fn collect_qualified_members<'db>(
     }
     for member in members {
         let is_static = crate::callable_ref_mod::member_of(ctx, &member.candidate.name)
-            .is_some_and(|(owner, idx)| vlie_infer_resolve::func::member_is_static_ref(ctx, owner, idx));
+            .is_some_and(|(owner, idx)| {
+                vlie_infer_resolve::func::member_is_static_ref(ctx, owner, idx)
+            });
         if mode == ReceiverMode::Value && is_static {
             continue;
         }

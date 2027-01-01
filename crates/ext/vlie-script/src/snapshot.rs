@@ -9,8 +9,8 @@ use std::sync::{Arc, LazyLock};
 
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_salsa::{CallCancellation, VlieDatabase};
 use vlie_ext_starlark::args::ArgSchema;
+use vlie_salsa::{CallCancellation, VlieDatabase};
 
 /// Whether diagnostics come with the fixes they offer, which take longer.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

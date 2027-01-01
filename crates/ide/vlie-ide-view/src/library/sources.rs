@@ -368,11 +368,7 @@ pub fn attached_sources_with_reader(
     entry: &JarEntry,
     reader: &dyn LibrarySourceReader,
 ) -> Option<(PathBuf, SourceLayout)> {
-    if let Some(sources) = entry
-        .sources
-        .as_ref()
-        .filter(|s| reader.archive_exists(s))
-    {
+    if let Some(sources) = entry.sources.as_ref().filter(|s| reader.archive_exists(s)) {
         return Some((sources.clone(), SourceLayout::Packages));
     }
     let archive = &entry.path;

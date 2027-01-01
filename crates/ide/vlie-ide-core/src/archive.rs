@@ -197,10 +197,7 @@ pub fn type_in_archive<'db>(
 }
 
 /// The qualified name of a source alias, from the declaring file and owner.
-pub fn source_alias_name<'db>(
-    db: &'db dyn Db,
-    loc: vlie_def::TypeAliasLoc<'db>,
-) -> Option<String> {
+pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> Option<String> {
     let (file, alias) = vlie_def::source_alias_item(db, loc)?;
     let qualify = |owner: &str, name: &str| {
         if owner.is_empty() {

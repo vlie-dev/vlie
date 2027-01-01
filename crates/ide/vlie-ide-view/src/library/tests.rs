@@ -753,7 +753,8 @@ fn a_rendered_kotlin_stub_quotes_a_keyword_parameter_name() {
 fn a_facade_declaration_goes_to_its_attached_source() {
     use std::io::Write as _;
 
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let source =
         |name: &str| std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();
     let user = "package u\nimport lib.calls.shout\nimport lib.calls.partTwo\n\
@@ -839,14 +840,10 @@ fn kotlin_metadata_signatures_are_shared_by_editor_services() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/crates/vlie-service-tests/tests/fixtures/rendered-signatures.jar");
     let mut db = TestDb::new();
-    let hash = *vlie_runtime::hash_archive(&jar)
-        .unwrap()
-        .as_bytes();
+    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
     let mut jars = vec![JarEntry::new(jar, hash)];
     if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
-        let hash = *vlie_runtime::hash_archive(&stdlib)
-            .unwrap()
-            .as_bytes();
+        let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
         jars.push(JarEntry::new(stdlib, hash));
     }
     let classpath = ClasspathInput::new(db.db(), jars.into());
@@ -939,9 +936,7 @@ fn kotlin_facade_overloads_and_function_types_keep_their_source_shape() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/crates/vlie-service-tests/tests/fixtures/rendered-signatures.jar");
     let mut db = vlie_salsa::TestDb::new();
-    let hash = *vlie_runtime::hash_archive(&jar)
-        .unwrap()
-        .as_bytes();
+    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
     let classpath =
         vlie_salsa::ClasspathInput::new(db.db(), vec![vlie_salsa::JarEntry::new(jar, hash)].into());
     db.db_mut().set_classpath(classpath);
@@ -1067,7 +1062,8 @@ fn library_overloads_match_kotlin_and_annotated_java_parameters() {
 
 #[test]
 fn a_nested_library_type_alias_has_a_location_and_target() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let mut fixture = vlie_salsa::TestDb::new();
     fixture.add_kotlin("package p\nval n = 1\n");
     fixture.seal_workspace();
@@ -1366,7 +1362,8 @@ fn a_later_java_declarator_has_its_own_place() {
 /// properties, in the order the text declares them, as a class's are.
 #[test]
 fn declaration_symbols_follow_the_text() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let jar = fixtures.join("kotlin-callables.jar");
     let hash = vlie_runtime::hash_archive(&jar).unwrap();
     let db = archive_db(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()));

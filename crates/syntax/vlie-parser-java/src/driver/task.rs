@@ -3,16 +3,16 @@
 
 //! Task enum and continuation state structs for [`super::JavaDriver`].
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_runtime::depth::DepthGuard;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::Missing;
 use super::annotation::AnnTask;
 use super::decl::JavaDeclTask;
 use super::pattern::JavaPatternTask;
 use super::types::JavaTypeTask;
-use vlie_syntax::parser::marker::{CompletedMarker, Marker};
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::{CompletedMarker, Marker};
 
 /// Continuation state for a ternary expression `cond ? then : else`.
 pub(super) struct TernaryState {

@@ -5,11 +5,11 @@
 
 use crate::scope_helpers::{header_class_id, is_header_type_parameter};
 use rustc_hash::FxHashSet;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassifierLookup, TypeRef};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::callables::{CallableLookup, CallableTarget};
 

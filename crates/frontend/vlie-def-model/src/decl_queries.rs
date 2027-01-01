@@ -33,7 +33,6 @@ pub use self::facades::{
     classpath_package_member, classpath_package_members, source_facade, source_facade_name,
     source_facade_parts,
 };
-pub use crate::file_types::{FileTypes, indexed_file_types};
 pub use self::method_owners::{
     inner_method_type_param_owner, method_type_param_owner, method_type_param_owner_in_view,
     source_method_type_param_owner,
@@ -51,6 +50,7 @@ pub use self::source_index::{
 };
 pub(crate) use self::visibility::{compilation_distance, own_module_closure, sees_other_module};
 pub use self::visibility::{compilation_sees, visible_types};
+pub use crate::file_types::{FileTypes, indexed_file_types};
 
 /// A compilation, interned so per-compilation queries (class views and
 /// same-module visibility closures) share one Salsa key.

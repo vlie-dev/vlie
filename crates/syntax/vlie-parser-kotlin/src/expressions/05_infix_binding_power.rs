@@ -75,6 +75,5 @@ pub fn operator_binding_power(operator: SyntaxKind) -> Option<(u8, u8, InfixKind
 ///
 /// Every soft keyword can name an infix function: `1 out 2`.
 fn is_infix_call(p: &Parser) -> bool {
-    is_expr_start(p.nth(1))
-        && crate::statements::declaration_on_new_line(p).is_none()
+    is_expr_start(p.nth(1)) && crate::statements::declaration_on_new_line(p).is_none()
 }

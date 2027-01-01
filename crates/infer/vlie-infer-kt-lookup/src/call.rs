@@ -81,7 +81,9 @@ pub fn takes_receiver<'db>(
                 || class_entries.iter().any(|(_, base, _)| same(*base))
                 || class_entries.iter_mut().any(|(class, _, supertypes)| {
                     let supers = supertypes.get_or_insert_with(|| {
-                        vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, *class)
+                        vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+                            ctx.db, ctx.view, *class,
+                        )
                     });
                     supers.iter().any(|ty| {
                         matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if same(*base))
@@ -97,7 +99,6 @@ pub fn takes_receiver<'db>(
             .iter()
             .any(|&class| takes_receiver_arguments(ctx, candidate, class))
 }
-
 
 /// Whether the extension `candidate`, whose receiver has the class of the
 /// type `actual`, takes its type arguments too: `Iterable<Int>.sum()` has no
@@ -135,4 +136,3 @@ pub fn takes_receiver_arguments<'db>(
     let actual = Type::new(ctx.db, actual.kind(ctx.db).clone(), Nullability::NotNull);
     crate::delegate::receiver_solution(ctx, &extension, actual).is_some()
 }
-

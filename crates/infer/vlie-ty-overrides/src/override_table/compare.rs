@@ -148,7 +148,11 @@ impl<'db> Comparer<'db> {
     /// hierarchies, including those of substituted arguments, is incomplete.
     fn comparison_is_uncertain(&self, own: Type<'db>, above: Type<'db>) -> bool {
         [own, above].into_iter().any(|ty| {
-            !vlie_ty_hierarchy::supertypes::comparison_hierarchy_resolved(self.ctx.db, self.ctx.view, ty)
+            !vlie_ty_hierarchy::supertypes::comparison_hierarchy_resolved(
+                self.ctx.db,
+                self.ctx.view,
+                ty,
+            )
         })
     }
 
@@ -159,7 +163,8 @@ impl<'db> Comparer<'db> {
         if !self.is_mapped_collection(above) {
             return false;
         }
-        let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, self.ctx.view, own);
+        let supertypes =
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, self.ctx.view, own);
         std::iter::once(own)
             .chain(supertypes.iter().copied())
             .any(|sup| !self.ctx.erasures_differ(sup, above) && self.arguments_conform(sup, above))
@@ -346,7 +351,9 @@ impl<'db> CompareCtx<'db> {
                 Nullability::NotNull,
             ));
         }
-        Some(vlie_ty_base::kotlin_view::vararg_parameter(db, self.view, element))
+        Some(vlie_ty_base::kotlin_view::vararg_parameter(
+            db, self.view, element,
+        ))
     }
 
     fn parameter_types(

@@ -63,7 +63,6 @@ pub fn collect_nested_waiting<'db>(
     }
 }
 
-
 /// Whether `expr` is a generic invocation or diamond whose type its target
 /// decides: one that kept its context open, or any poly invocation (JLS
 /// 15.12, 15.9.3).
@@ -74,7 +73,6 @@ pub fn is_poly<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
             Expr::Call { .. } | Expr::New { diamond: true, .. } | Expr::NewAnonymous { .. }
         ) && vlie_infer_solve::call::is_poly_argument(ctx, expr))
 }
-
 
 /// Marks the invocation `call` unchecked when `expr`, of type `ty` as its
 /// check phase typed it against `target`, converts to `target` only by an
@@ -105,7 +103,6 @@ pub fn mark_if_unchecked<'db>(
     }
 }
 
-
 /// The nested invocation `path` reaches from `joined`.
 pub fn nested_at<'a, 'db>(joined: &'a [Joined<'db>], path: &[Hop]) -> Option<&'a NestedCall<'db>> {
     let (&first, rest) = path.split_first()?;
@@ -116,7 +113,6 @@ pub fn nested_at<'a, 'db>(joined: &'a [Joined<'db>], path: &[Hop]) -> Option<&'a
         nested_at(&call.joined, rest)
     }
 }
-
 
 /// [`nested_at`], for a change to the nested invocation.
 pub fn nested_at_mut<'a, 'db>(
@@ -131,7 +127,6 @@ pub fn nested_at_mut<'a, 'db>(
         nested_at_mut(&mut call.joined, rest)
     }
 }
-
 
 /// Only an Object result takes the descriptor its context supplies (JLS
 /// 15.12.3): `void` in an expression statement, the erasure of the type of
@@ -157,7 +152,6 @@ pub fn polymorphic_result<'db>(
     }
 }
 
-
 /// The expressions the argument `arg` meets its parameter through: each
 /// result of a conditional or `switch` argument that holds a lambda, a
 /// method reference or a generic invocation, or of a reference conditional
@@ -180,7 +174,6 @@ pub fn split_leaves<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> Vec<E
         vec![arg]
     }
 }
-
 
 /// The candidates of a Java call with the explicit type arguments
 /// `witnesses`, each as those arguments make it
@@ -218,7 +211,8 @@ pub fn with_explicit_type_args<'db>(
                     ..sig.clone()
                 };
             }
-            let mut applied = vlie_infer_resolve::overload::with_type_args_applied(ctx, sig, own, witnesses);
+            let mut applied =
+                vlie_infer_resolve::overload::with_type_args_applied(ctx, sig, own, witnesses);
             if !explicit_type_args_within_bounds(ctx, own, witnesses) {
                 applied.type_arg_fit = TypeArgFit::OutsideBounds;
             }
@@ -226,4 +220,3 @@ pub fn with_explicit_type_args<'db>(
         })
         .collect()
 }
-

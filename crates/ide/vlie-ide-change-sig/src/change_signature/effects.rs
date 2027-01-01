@@ -10,11 +10,11 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_def::{Item, MemberItem, Modifiers};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken, positioning::significant_range};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_types::{Type, TypeKind};
 
 use crate::refactor::selection::primitive;

@@ -10,10 +10,10 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::diet_cst;
 use vlie_salsa::{CompilationId, Db, FileId, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{
     Deprecation, Descriptor, JdkModule, ModuleGraph, ModuleNode, PackageDir, ProvidesDir,

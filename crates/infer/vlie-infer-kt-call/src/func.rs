@@ -3,19 +3,19 @@
 
 //! Slice of `func` in `vlie-infer-kt-call`.
 
+use vlie_def::TypeRef;
+use vlie_hir::{Expr, ExprId};
 use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_infer_kt_lookup::func::ReferenceSiteOps as _;
 use vlie_infer_kt_lookup::func::ReferencedMethodOps as _;
-use vlie_def::TypeRef;
-use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_infer_ctx::context::{InferenceContext, resolve_type_ref_with_type_params};
 
-use vlie_infer_ctx::utils::substitute_type_params;
 use vlie_infer_ctx::state::Candidate;
+use vlie_infer_ctx::utils::substitute_type_params;
 
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_infer_ctx::state::Declaration;
@@ -72,7 +72,6 @@ pub fn bind_lambda_implicit_scope<'db>(
     implicit_param
 }
 
-
 /// The [`Callback`] the argument `arg` at parameter `param` is, if it is a
 /// lambda or a method reference.
 pub fn callback_at<'db>(
@@ -96,7 +95,9 @@ pub fn callback_at<'db>(
                     }
                 )
         }
-        Expr::MethodRef { .. } => !vlie_infer_ctx::utils::is_java(ctx) || !method_ref_is_exact(ctx, arg),
+        Expr::MethodRef { .. } => {
+            !vlie_infer_ctx::utils::is_java(ctx) || !method_ref_is_exact(ctx, arg)
+        }
         _ => return None,
     };
     Some(Callback {
@@ -105,7 +106,6 @@ pub fn callback_at<'db>(
         has_inputs,
     })
 }
-
 
 /// The signature a constructor reference `C::new` converts to, read from the
 /// constructor at `member_idx` of `tid` that the reference names: its
@@ -290,7 +290,6 @@ pub fn constructor_ref_signature<'db>(
     Some((params, ret))
 }
 
-
 /// Infer the type of a method reference (`receiver::method`, `Type::method`,
 /// or `Type::staticMethod`).
 ///
@@ -313,13 +312,7 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return ctx.error_ty();
     }
     if !vlie_infer_ctx::utils::is_java(ctx) {
-        return Walk::infer_kotlin_callable_ref(
-            ctx,
-            expr_id,
-            receiver,
-            type_ref,
-            method_name,
-        );
+        return Walk::infer_kotlin_callable_ref(ctx, expr_id, receiver, type_ref, method_name);
     }
     if ctx.record_lowering_facts {
         ctx.intrinsic_signatures.remove(&expr_id);
@@ -331,8 +324,11 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && method_name == "new"
         && let Some(array @ TypeRef::Array { .. }) = type_ref.map(TypeRef::unannotated)
     {
-        let ret =
-            vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, array, ctx.expr_position(expr_id));
+        let ret = vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(
+            ctx,
+            array,
+            ctx.expr_position(expr_id),
+        );
         let int = ctx.value_type(vlie_types::PrimitiveType::Int);
         if ctx.record_lowering_facts {
             ctx.intrinsic_signatures.insert(
@@ -758,7 +754,6 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// A resolved descriptor that supplies no function type. Unknown types,
 /// including a candidate's own type parameters, remain possible targets.
 pub fn known_non_functional_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
@@ -767,7 +762,6 @@ pub fn known_non_functional_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'d
         vlie_infer_kt_lookup::functional::Descriptor::NotFunctional(_)
     )
 }
-
 
 /// The name of the class or interface a Java method reference's qualifier
 /// names or has as its type; `None` for an array type or an unknown one.
@@ -787,7 +781,6 @@ pub fn method_ref_owner_name<'db>(
         ),
     }
 }
-
 
 /// Whether `candidate` is potentially applicable to `args` as far as their
 /// functional arguments say (JLS 15.12.2.1): no primitive parameter takes a
@@ -856,7 +849,6 @@ pub fn potentially_applicable<'db>(
     })
 }
 
-
 /// Per-argument disagreement flags across `candidates`, comparing their
 /// projected argument-order parameter types at each supplied argument.
 /// Kotlin overload resolution compares functional parameter types after
@@ -914,7 +906,6 @@ pub fn projected_disagreements<'db>(
         .collect()
 }
 
-
 /// The signature a method reference converts to, described by the method it
 /// actually names rather than by the target type: its declared parameter and
 /// return types, with the owner's class-level type parameters taken from the
@@ -951,7 +942,8 @@ pub fn referenced_method<'db>(
         owner: owner_tid,
         member_index: member_idx,
     };
-    let declared = vlie_infer_ctx::state::Candidate::of(ctx, &name, vlie_infer_ctx::state::Site::Declared)?;
+    let declared =
+        vlie_infer_ctx::state::Candidate::of(ctx, &name, vlie_infer_ctx::state::Site::Declared)?;
     // A member of a Kotlin file's facade is a top-level function, static to
     // Java, whose result an expression body may give. A generic one keeps
     // the target's own signature.
@@ -975,8 +967,9 @@ pub fn referenced_method<'db>(
             receiver: None,
         });
     }
-    let signature =
-        vlie_ty_members::member_parameters::declared_signature(ctx.db, ctx.view, owner_tid, member_idx)?;
+    let signature = vlie_ty_members::member_parameters::declared_signature(
+        ctx.db, ctx.view, owner_tid, member_idx,
+    )?;
     if signature.constructor || signature.ret.is_none() && !signature.expression_body {
         return None;
     }
@@ -1000,7 +993,9 @@ pub fn referenced_method<'db>(
     // is a member of; with nothing to give them, they stay unknown, as
     // `Error`.
     let receiver = member_receiver(!is_static, unbound_instance, member_of, sam_params);
-    if receiver.is_some_and(|recv| vlie_infer_resolve::overload::member_of_raw_type(ctx, owner_tid, recv)) {
+    if receiver
+        .is_some_and(|recv| vlie_infer_resolve::overload::member_of_raw_type(ctx, owner_tid, recv))
+    {
         let erase = |ty| vlie_infer_solve::overload::erasure(ctx, ty);
         let params = declared.params.into_iter().map(erase).collect();
         return Some(ReferencedMethod {
@@ -1044,4 +1039,3 @@ pub fn referenced_method<'db>(
         receiver: unbound_receiver,
     })
 }
-

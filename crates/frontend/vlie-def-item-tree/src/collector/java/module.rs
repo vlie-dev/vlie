@@ -4,10 +4,10 @@
 //! Java module-info extraction (Java 9+).
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::{ModuleDecl, ModuleDirective};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::class::is_java_type;
 use crate::collector::{

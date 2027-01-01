@@ -7,8 +7,8 @@
 use std::ops::Range;
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 /// The items of one list.
 pub struct List {

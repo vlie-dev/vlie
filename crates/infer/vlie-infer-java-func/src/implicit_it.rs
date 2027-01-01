@@ -8,7 +8,6 @@ use vlie_types::{InferTy, Type, TypeKind};
 
 use vlie_infer_ctx::context::{Expected, InferenceContext};
 
-
 /// The implicit parameter that `it` names somewhere.
 use vlie_infer_ctx::state::ImplicitIt;
 use vlie_infer_resolve::implicit_it::informs_target;
@@ -32,21 +31,16 @@ pub fn asks_nothing(ctx: &InferenceContext<'_>) -> bool {
     }
 }
 
-
 /// The implicit parameter that the name `expr` names: that of the innermost
 /// lambda around it whose target takes one parameter. A lambda with a
 /// parameter list, or whose target takes no parameter or several, leaves `it`
 /// to the lambda around it, and so does one without a target. `None` when
 /// `expr` is no such name, when no lambda gives it a parameter, and when it
 /// names a local declared inside the lambda.
-pub fn implicit_it<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-) -> Option<ImplicitIt<'db>> {
+pub fn implicit_it<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<ImplicitIt<'db>> {
     let lambda = *ctx.kotlin_sites().implicit_it(&expr)?;
     named_in(ctx, lambda, ctx.bwsm.scopes.scope_of(expr))
 }
-
 
 /// The frame to push around the Kotlin branching expression `expr`, when its
 /// context asks nothing but one of its results informs the others:
@@ -76,7 +70,6 @@ pub fn informed_frame<'db>(
     informed.then(|| inform(ctx))
 }
 
-
 /// Whether the scope `declared` lies around `lambda`, whose own `it` then
 /// hides a local of the name declared there.
 pub fn is_declared_around<'db>(
@@ -94,7 +87,6 @@ pub fn is_declared_around<'db>(
     let inside = scopes.lambda_scopes(scopes.scope_of(body)).next();
     inside.is_some_and(|inside| scopes.strictly_encloses(declared, inside))
 }
-
 
 /// Whether nothing says what the type variable `index` of `owner` is in a
 /// call that expects `params` of its arguments `args`: the call itself is
@@ -117,7 +109,6 @@ pub fn is_uninformed<'db>(
         })
 }
 
-
 /// The implicit parameter that `it` names in `scope`, whose innermost lambda
 /// without a parameter list is `lambda`.
 pub fn named_in<'db>(
@@ -137,7 +128,6 @@ pub fn named_in<'db>(
     (!hidden).then_some(it)
 }
 
-
 /// Record whether the call `call`, whose plain arguments have the types
 /// `plain` and which has `callbacks` callback arguments, is one whose result
 /// variable only the result of its callback can solve.
@@ -151,4 +141,3 @@ pub fn record_open_call<'db>(
         ctx.open_calls.insert(call);
     }
 }
-

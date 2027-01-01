@@ -98,11 +98,7 @@ impl<'a> Converter<'a> {
     }
 
     /// The range `range` of `file`, as a location.
-    pub fn range(
-        &mut self,
-        file: FileId,
-        range: TextRange,
-    ) -> Result<Location, ResponseError> {
+    pub fn range(&mut self, file: FileId, range: TextRange) -> Result<Location, ResponseError> {
         let (uri, text) = self.file(file)?;
         Ok(Location {
             uri: uri.clone(),
@@ -134,10 +130,7 @@ impl<'a> Converter<'a> {
     }
 
     /// The declaration `destination`, in the workspace or a library.
-    pub fn place(
-        &mut self,
-        destination: &Destination,
-    ) -> Result<Option<Place>, ResponseError> {
+    pub fn place(&mut self, destination: &Destination) -> Result<Option<Place>, ResponseError> {
         match destination {
             Destination::Workspace(target) => self.target(target).map(Some),
             Destination::Library(location) => {

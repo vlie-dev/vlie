@@ -304,4 +304,3 @@ pub fn result_id(items: &[LspDiagnostic]) -> String {
     let bytes = serde_json::to_vec(items).unwrap_or_default();
     format!("{:016x}", xxhash_rust::xxh3::xxh3_64(&bytes))
 }
-

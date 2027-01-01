@@ -21,9 +21,9 @@ use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starl
 use vlie_core::Language;
 use vlie_def::ClassViewKey;
 use vlie_ext_abi::{AnnotationDecl, Declaration, ImportDecl, ParamDecl, TypeParamDecl};
+use vlie_ext_starlark::values;
 use vlie_salsa::VlieDatabase;
 use vlie_service::{DefKind, Destination, PartKind};
-use vlie_ext_starlark::values;
 
 use crate::api::Type;
 use crate::key::{Key, Member, kind_name};

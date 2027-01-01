@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ClassViewKey;
@@ -11,10 +10,10 @@ mod tests {
     use vlie_ty_base::TypePrinter;
     use vlie_ty_subtype::SubtypeChecker;
 
-    use vlie_infer_solver::bounds::{Bound, BoundSource};
-    use vlie_infer_solver::{CompletionMode, InferenceSession, KotlinCompletionMode};
     use crate::KotlinPolicy;
     use crate::resolve_upper_glb;
+    use vlie_infer_solver::bounds::{Bound, BoundSource};
+    use vlie_infer_solver::{CompletionMode, InferenceSession, KotlinCompletionMode};
 
     fn applied<'db>(
         db: &'db dyn vlie_salsa::Db,

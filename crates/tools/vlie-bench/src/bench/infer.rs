@@ -52,9 +52,9 @@ use vlie_core::Language;
 use vlie_hir::{FunctionLoc, InferenceResult};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
-use vlie_bench_servers::lsp::percentile;
 use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use vlie_bench_servers::lsp::percentile;
 
 /// Per-function type inference target, in seconds (REQ-3901: under 1 ms).
 const BUDGET: f64 = 0.001;

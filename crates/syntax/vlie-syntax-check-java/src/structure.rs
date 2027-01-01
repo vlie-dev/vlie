@@ -32,10 +32,10 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::restricted::single_ident;
+use vlie_ast_java::CallExpr;
 use vlie_syntax::analysis::{
     ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct, reported_after_construct,
 };
-use vlie_ast_java::CallExpr;
 use vlie_syntax::parser::{AstNode, SyntaxNode, SyntaxToken};
 
 pub(super) struct StructureCheck;
@@ -238,7 +238,9 @@ impl SyntaxCheck for StructureCheck {
                             range,
                             [smol_str::SmolStr::new(written)],
                         )
-                        .with_reported_at(vlie_syntax::positioning::javac_expression_position(&array))
+                        .with_reported_at(vlie_syntax::positioning::javac_expression_position(
+                            &array,
+                        ))
                         .with_javac_stage(JavacStage::Attribution),
                     );
                 }

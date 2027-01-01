@@ -5,10 +5,10 @@
 //! steps for [`KtLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::ast::kotlin::{HasParams, KtParamList};
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{
     CallReceiverMode, KtCallState, KtFunState, KtLambdaState, KtLowerDriver, KtLowerTask,

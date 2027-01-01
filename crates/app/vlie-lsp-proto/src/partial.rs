@@ -137,10 +137,7 @@ pub struct PartialSender {
 
 impl PartialSender {
     /// Send a filtered partial result, or `false` once the stream closes.
-    pub fn send<T: serde::Serialize + ?Sized>(
-        &self,
-        value: &T,
-    ) -> Result<bool, ResponseError> {
+    pub fn send<T: serde::Serialize + ?Sized>(&self, value: &T) -> Result<bool, ResponseError> {
         if !*self.active.open.lock() {
             return Ok(false);
         }
@@ -256,4 +253,3 @@ where
         self.inner.emit(event)
     }
 }
-

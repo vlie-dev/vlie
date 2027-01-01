@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use vlie_fixtures::inferred_types::{CompilerTypeRow, TypeCoordinates, TypeRecord, decode_type_json};
+use vlie_fixtures::inferred_types::{
+    CompilerTypeRow, TypeCoordinates, TypeRecord, decode_type_json,
+};
 
 /// The private output path that an oracle-owned local check writes after
 /// analyzing its selected files with its actual project model.

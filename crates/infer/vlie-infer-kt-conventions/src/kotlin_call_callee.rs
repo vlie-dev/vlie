@@ -8,10 +8,10 @@ use vlie_hir::ExprId;
 use vlie_resolve::ConventionName;
 use vlie_types::{InferTy, Type, TypeKind};
 
-use vlie_infer_ctx::context::{Expected, InferenceContext};
 use crate::call::{called_through_receiver, value_in_scope};
-use vlie_infer_kt_call::call::CalledValue;
 use crate::func::resolve_call_targets;
+use vlie_infer_ctx::context::{Expected, InferenceContext};
+use vlie_infer_kt_call::call::CalledValue;
 
 use crate::kotlin_call_postponed::Targets;
 
@@ -36,10 +36,15 @@ impl<'db> Callee<'_, 'db> {
         known_arg_tys: &[Option<Type<'db>>],
     ) -> Targets<'db> {
         match self {
-            Self::Function(receiver, name) => {
-                resolve_call_targets::<Walk>(ctx, expr_id, receiver.as_ref(), name, args, known_arg_tys)
-                    .unwrap_or_else(|| Targets::recovery::<Walk>(ctx, args, Vec::new()))
-            }
+            Self::Function(receiver, name) => resolve_call_targets::<Walk>(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+                known_arg_tys,
+            )
+            .unwrap_or_else(|| Targets::recovery::<Walk>(ctx, args, Vec::new())),
             Self::Value(params) => Targets::recovery::<Walk>(
                 ctx,
                 args,
@@ -114,14 +119,16 @@ impl<'db> Callee<'_, 'db> {
         known_arg_tys: &[Option<Type<'db>>],
     ) -> Vec<bool> {
         match self {
-            Self::Function(receiver, name) => crate::func::positions_candidates_disagree_on::<Walk>(
-                ctx,
-                expr_id,
-                receiver.as_ref(),
-                name,
-                args,
-                known_arg_tys,
-            ),
+            Self::Function(receiver, name) => {
+                crate::func::positions_candidates_disagree_on::<Walk>(
+                    ctx,
+                    expr_id,
+                    receiver.as_ref(),
+                    name,
+                    args,
+                    known_arg_tys,
+                )
+            }
             Self::Value(_) => vec![false; args.len()],
         }
     }
@@ -262,10 +269,16 @@ pub fn callee<'a, 'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let has_known = site.known_args.iter().any(Option::is_some);
     let classes = vlie_infer_java_func::receivers::member_classes(ctx, value);
     let own = classes.iter().copied().find(|&class| {
-        let candidates = vlie_infer_kt_plugins::bare_call::invoke_candidates(ctx, site.expr_id, class, args);
+        let candidates =
+            vlie_infer_kt_plugins::bare_call::invoke_candidates(ctx, site.expr_id, class, args);
         if has_known {
             candidates.iter().any(|c| {
-                vlie_infer_kt_plugins::func::candidate_fits_known_args(ctx, c, args, site.known_args)
+                vlie_infer_kt_plugins::func::candidate_fits_known_args(
+                    ctx,
+                    c,
+                    args,
+                    site.known_args,
+                )
             })
         } else {
             !candidates.is_empty()
@@ -297,7 +310,11 @@ pub fn callee<'a, 'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 site.fits::<Walk>(ctx, callee)
             }
         })
-        .or_else(|| callees.iter().position(|callee| site.recovers::<Walk>(ctx, callee)))
+        .or_else(|| {
+            callees
+                .iter()
+                .position(|callee| site.recovers::<Walk>(ctx, callee))
+        })
         .unwrap_or(0);
     callees.swap_remove(chosen)
 }

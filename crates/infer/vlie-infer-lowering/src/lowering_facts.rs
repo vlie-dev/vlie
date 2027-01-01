@@ -21,9 +21,7 @@ pub use vlie_infer_ctx::state::{
 
 /// Extract grounded [`BodyLoweringFacts`] and validated coercions from the
 /// inference tables collected during a single body walk.
-pub fn extract_lowering_facts<'db>(
-    input: LoweringFactsInput<'_, 'db>,
-) -> BodyLoweringFacts<'db> {
+pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLoweringFacts<'db> {
     let LoweringFactsInput {
         db,
         file,
@@ -542,7 +540,10 @@ pub fn sort_and_dedup_argument_targets<'db>(
     targets.dedup();
 }
 
-pub fn sort_and_dedup_coercions<'db>(db: &'db dyn Db, entries: &mut Vec<(ExprId<'db>, Coercion<'db>)>) {
+pub fn sort_and_dedup_coercions<'db>(
+    db: &'db dyn Db,
+    entries: &mut Vec<(ExprId<'db>, Coercion<'db>)>,
+) {
     entries.sort_by_cached_key(|&(expr, c)| {
         (
             expr.into_raw().into_u32(),
@@ -788,7 +789,9 @@ fn classify_kotlin_coercions<'db>(
         vlie_ty_base::kotlin_view::primitive_of(db, ty)
             .or_else(|| vlie_ty_base::kotlin_view::primitive_of_kotlin_class(db, ty))
             .or_else(|| match ty.kind(db) {
-                TypeKind::Applied { base, .. } => vlie_ty_subtype::castability::boxed_primitive_of(db, *base),
+                TypeKind::Applied { base, .. } => {
+                    vlie_ty_subtype::castability::boxed_primitive_of(db, *base)
+                }
                 _ => None,
             })
     };
@@ -917,9 +920,13 @@ pub fn sam_conversion_compatible<'db>(
     if !checker.is_assignable(from, to) {
         return false;
     }
-    let Some(sam_params) =
-        vlie_ty_members::member_parameters::member_parameters_in_view(db, view, *base, owner, member_index)
-    else {
+    let Some(sam_params) = vlie_ty_members::member_parameters::member_parameters_in_view(
+        db,
+        view,
+        *base,
+        owner,
+        member_index,
+    ) else {
         return true;
     };
     if sam_params.method_owner.is_some() {

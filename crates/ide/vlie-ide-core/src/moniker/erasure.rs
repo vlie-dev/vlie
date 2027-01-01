@@ -59,11 +59,7 @@ fn expand_alias_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> Option<TypeR
 /// typealiases in `owner`'s scope, returning the element type, total array
 /// dimensions, and whether the innermost unwrapped array boxes primitive
 /// elements (true for `kotlin.Array`, false for Java `T[]`).
-pub fn array_element_in(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    ty: &TypeRef,
-) -> (TypeRef, usize, bool) {
+pub fn array_element_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> (TypeRef, usize, bool) {
     let mut current = ty.clone();
     let mut dimensions = 0usize;
     let mut boxed = false;
@@ -113,11 +109,7 @@ pub fn array_element_in(
 }
 
 /// Erase a parameter type, leaving type variables open for override checks.
-pub fn open_parameter_erasure(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    ty: &TypeRef,
-) -> Option<String> {
+pub fn open_parameter_erasure(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> Option<String> {
     let (element, _, _) = array_element_in(db, owner, ty);
     let variable = match &element {
         TypeRef::TypeVariable { .. } => true,
@@ -681,11 +673,7 @@ fn append_type_descriptor(
 }
 
 /// The type `ty` names in `owner`'s scope.
-pub fn resolve_in<'db>(
-    db: &'db dyn Db,
-    owner: TypeId<'db>,
-    ty: &TypeRef,
-) -> Option<TypeId<'db>> {
+pub fn resolve_in<'db>(db: &'db dyn Db, owner: TypeId<'db>, ty: &TypeRef) -> Option<TypeId<'db>> {
     let Some(file) = owner_file(db, owner) else {
         // A class file names its types fully qualified.
         let TypeRef::Named {

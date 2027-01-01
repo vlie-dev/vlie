@@ -3,8 +3,8 @@
 
 //! Slice of `kotlin_call` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{Type, TypeKind};
@@ -42,10 +42,12 @@ pub fn members_of_classes<'db>(
                 tid: *base,
                 args,
                 written: Some(class),
-                supers: vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
-                    .iter()
-                    .copied()
-                    .collect(),
+                supers: vlie_ty_hierarchy::supertypes::parameterized_supertypes(
+                    ctx.db, ctx.view, class,
+                )
+                .iter()
+                .copied()
+                .collect(),
             }),
             _ => None,
         })
@@ -55,7 +57,6 @@ pub fn members_of_classes<'db>(
         .filter_map(|(root, member)| Some((roots[root].written?, member)))
         .collect()
 }
-
 
 /// Whether a Kotlin member overrides an inherited Java method. Re-read the
 /// declaration before call-site argument mapping and compare each inherited
@@ -80,7 +81,8 @@ pub fn overrides_java_method<'db>(
         return false;
     }
     let root = vlie_infer_solve::resolve::identity_class_type(ctx, owner);
-    let inherited = vlie_ty_overrides::abstract_members::inherited_method_closure(ctx.db, ctx.view, owner);
+    let inherited =
+        vlie_ty_overrides::abstract_members::inherited_method_closure(ctx.db, ctx.view, owner);
     let mut java_methods_by_owner: FxHashMap<TypeId<'db>, smallvec::SmallVec<[u32; 2]>> =
         FxHashMap::default();
     for method in &inherited.methods {
@@ -131,7 +133,6 @@ pub fn overrides_java_method<'db>(
         })
 }
 
-
 /// The candidates of a Kotlin call with explicit type arguments `witnesses`.
 /// Kotlin's `MapTypeArguments` resolution stage requires the count to match,
 /// including non-generic declarations. Substitute the witnesses before
@@ -159,7 +160,8 @@ pub fn with_explicit_type_args<'db>(
                 callee_is_java,
                 witnesses,
             );
-            let adapted = vlie_infer_solve::overload::kotlin_witness_substitution(ctx, call, own, &adapted);
+            let adapted =
+                vlie_infer_solve::overload::kotlin_witness_substitution(ctx, call, own, &adapted);
             Some(vlie_infer_resolve::overload::with_type_args_applied(
                 ctx, sig, own, &adapted,
             ))
@@ -177,4 +179,3 @@ pub fn with_explicit_type_args<'db>(
         applied
     }
 }
-

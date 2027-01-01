@@ -4,9 +4,9 @@
 //! Label targets follow the nesting of labeled statements and expressions.
 
 use rowan::{TextRange, TextSize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::document::SyntaxDocument;
 use crate::navigation::identifier_at;

@@ -32,12 +32,8 @@ pub(crate) struct HirCheckResult {
 /// multi-file bundles.
 pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
     let mut db = vlie_salsa::TestDb::new();
-    let mut source_files: Vec<(
-        String,
-        vlie_salsa::SourceFile,
-        vlie_core::FileId,
-        Language,
-    )> = Vec::new();
+    let mut source_files: Vec<(String, vlie_salsa::SourceFile, vlie_core::FileId, Language)> =
+        Vec::new();
 
     for unit in &project.units {
         let (sf, file_id) = match unit.language {
@@ -227,10 +223,14 @@ mod tests {
     use super::{catch_salsa_panic, check_hir, is_unwrapped_missing};
     use crate::corpus::check_common::{CorpusProject, SourceUnit};
     use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
+    use vlie_syntax_kind::SyntaxKind;
 
     fn ptr(kind: SyntaxKind) -> vlie_hir::CstPtr {
-        vlie_hir::CstPtr::from_file_range(text_size::TextRange::new(0.into(), 1.into()), kind, 0.into())
+        vlie_hir::CstPtr::from_file_range(
+            text_size::TextRange::new(0.into(), 1.into()),
+            kind,
+            0.into(),
+        )
     }
 
     #[test]

@@ -9,8 +9,6 @@ use vlie_types::{InferTy, PrimitiveType, Type};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
-
 /// The convention the Kotlin binary operator `op` calls, and whether its
 /// left operand receives the call: `a + b` calls `a.plus(b)`, `a in b`
 /// calls `b.contains(a)`. `None` for an operator with no convention call
@@ -22,7 +20,6 @@ use vlie_infer_resolve::operator_call::is_unsigned;
 use vlie_infer_resolve::operator_call::record_intrinsic_signature;
 
 pub use vlie_infer_ctx::utils::binary_convention;
-
 
 /// The base and the indices of the Kotlin index expression `target`, `a[i]`
 /// or `a[i, j]`; `None` for any other expression.
@@ -40,7 +37,6 @@ pub fn index_target<'db>(
         _ => None,
     }
 }
-
 
 /// Whether the call of `convention` on `receiver` with the arguments `args`
 /// is one the walk types itself ([`vlie_infer_java_func::flow::binary_op_combine`],
@@ -105,7 +101,6 @@ pub fn is_built_in<'db>(
     }
 }
 
-
 /// Publish the parameter and result of a selected intrinsic member.
 pub fn record_intrinsic_binary<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -118,4 +113,3 @@ pub fn record_intrinsic_binary<'db>(
     ctx.call_arg_targets
         .insert(expr, args.iter().map(|&arg| (arg, parameter)).collect());
 }
-

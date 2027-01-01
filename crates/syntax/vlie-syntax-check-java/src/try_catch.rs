@@ -10,8 +10,8 @@
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_ast_java::TryStmt;
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 
 pub(super) struct TryWithoutCatchFinally;

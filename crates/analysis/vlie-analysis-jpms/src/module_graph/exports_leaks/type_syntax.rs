@@ -7,8 +7,8 @@
 //! visited before the type name itself, and annotations are checked first.
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::LeakCheck;
 
@@ -276,7 +276,7 @@ mod tests {
         use std::sync::Arc;
 
         use vlie_core::Language;
-use vlie_diagnostics::DiagnosticKind;
+        use vlie_diagnostics::DiagnosticKind;
         use vlie_salsa::TestDb;
 
         use crate::module_graph::{ModulePath, module_graph};

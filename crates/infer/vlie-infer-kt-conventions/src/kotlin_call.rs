@@ -36,9 +36,9 @@ pub fn type_receiver_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     lookup: &vlie_infer_java_call::call::SelectionLookup<'_, 'db>,
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
-    type_receiver_call_among::<Walk>(ctx, std::slice::from_ref(lookup), fallback).map(|(_, result)| result)
+    type_receiver_call_among::<Walk>(ctx, std::slice::from_ref(lookup), fallback)
+        .map(|(_, result)| result)
 }
-
 
 /// [`type_receiver_call`] through every class in `lookups`, one call's
 /// lookups through a type parameter's bounds or an intersection's parts:
@@ -123,9 +123,10 @@ pub fn type_receiver_call_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && selection.applicable_candidate().is_none()
         && vlie_infer_resolve::call::is_written_receiver_call(ctx, call.expr_id)
         && !any_incomplete_members
-        && !lookups
-            .iter()
-            .any(|l| vlie_infer_kt_call::mapped_members::java_receiver(ctx, l.site, call.method_name).is_some())
+        && !lookups.iter().any(|l| {
+            vlie_infer_kt_call::mapped_members::java_receiver(ctx, l.site, call.method_name)
+                .is_some()
+        })
         && !diagnose_kt_nullability_arg_errors(ctx, &selection, call.args, call.arg_tys)
     {
         diagnose_kt_call_application::<Walk>(
@@ -185,7 +186,9 @@ pub fn type_receiver_call_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     // enclosing class's parameter reads.
     let outer = selected.and_then(|(_, m)| m.outer);
     let lookup = &lookups[root];
-    if vlie_infer_resolve::call::is_written_receiver_call(ctx, call.expr_id) && !any_incomplete_members {
+    if vlie_infer_resolve::call::is_written_receiver_call(ctx, call.expr_id)
+        && !any_incomplete_members
+    {
         kotlin_overload_ambiguity(
             ctx,
             call.expr_id,
@@ -217,11 +220,10 @@ pub fn type_receiver_call_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .map(|(_, member)| member.candidate.name.clone()),
     );
     let result = match result {
-        InferTy::Resolved(t) => {
-            InferTy::Resolved(vlie_infer_ctx::context::substitute_enclosing(ctx.db, outer, t))
-        }
+        InferTy::Resolved(t) => InferTy::Resolved(vlie_infer_ctx::context::substitute_enclosing(
+            ctx.db, outer, t,
+        )),
         result => result,
     };
     Some((root, result))
 }
-

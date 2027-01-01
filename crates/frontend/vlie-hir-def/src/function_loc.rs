@@ -237,9 +237,8 @@ impl<'db> FunctionLoc<'db> {
         if self.inner_step(db).is_some() {
             static RESOLVER: std::sync::OnceLock<Option<&'static InnerMethodResolver>> =
                 std::sync::OnceLock::new();
-            return (*RESOLVER.get_or_init(|| {
-                inventory::iter::<InnerMethodResolver>.into_iter().next()
-            }))
+            return (*RESOLVER
+                .get_or_init(|| inventory::iter::<InnerMethodResolver>.into_iter().next()))
             .and_then(|resolver| (resolver.anonymous_method_item)(db, self))
             .map(std::borrow::Cow::Owned);
         }

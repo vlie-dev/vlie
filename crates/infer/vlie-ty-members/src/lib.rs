@@ -12,6 +12,8 @@ pub mod inline_argument;
 /// Generated DataFrame schema properties.
 pub mod schema_properties;
 
+pub use inline_argument::{InlineCallee, inline_argument_is_transparent, inline_argument_kind};
+pub use schema_properties::schema_properties;
 pub use vlie_ty_subtype::functional::{self, is_functional_interface};
 pub use vlie_ty_subtype::member_parameters::{
     self, MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
@@ -21,5 +23,3 @@ pub use vlie_ty_subtype::member_parameters::{
     same_parameter_erasures, type_variable_parameters,
 };
 pub use vlie_ty_subtype::subtype_checker::undeclared_jvm_interfaces;
-pub use inline_argument::{InlineCallee, inline_argument_is_transparent, inline_argument_kind};
-pub use schema_properties::schema_properties;

@@ -3,10 +3,10 @@
 
 //! Slice of `overload` in `vlie-infer-kt-call`.
 
-use vlie_infer_solve::overload::CallDiagnosisOps as _;
-use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
+use vlie_infer_kt_lookup::overload::CallSelectionOps as _;
+use vlie_infer_solve::overload::CallDiagnosisOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeKind};
@@ -76,7 +76,8 @@ pub trait ReceiverSelectionOps<'db>: Sized {
     /// Diagnose the selected overloads before attributing the invocation
     /// through its candidate. As for a bare call, a rejected overload set
     /// is typed only for recovery (JLS 15.12.2).
-    fn diagnosed(        ctx: &mut InferenceContext<'db>,
+    fn diagnosed(
+        ctx: &mut InferenceContext<'db>,
         call: &vlie_infer_java_func::call::ReceiverCall<'_, 'db>,
         site: Type<'db>,
         candidates: &[ResolvedName<'db>],
@@ -85,11 +86,11 @@ pub trait ReceiverSelectionOps<'db>: Sized {
 }
 
 impl<'db> ReceiverSelectionOps<'db> for vlie_infer_ctx::state::ReceiverSelection<'db> {
-
     /// Diagnose the selected overloads before attributing the invocation
     /// through its candidate. As for a bare call, a rejected overload set
     /// is typed only for recovery (JLS 15.12.2).
-    fn diagnosed(        ctx: &mut InferenceContext<'db>,
+    fn diagnosed(
+        ctx: &mut InferenceContext<'db>,
         call: &vlie_infer_java_func::call::ReceiverCall<'_, 'db>,
         site: Type<'db>,
         candidates: &[ResolvedName<'db>],
@@ -104,7 +105,12 @@ impl<'db> ReceiverSelectionOps<'db> for vlie_infer_ctx::state::ReceiverSelection
                 member_index,
             } = candidate.name
         {
-            vlie_infer_java_call::resolve::check_member_visible(ctx, owner, member_index, call.expr_id);
+            vlie_infer_java_call::resolve::check_member_visible(
+                ctx,
+                owner,
+                member_index,
+                call.expr_id,
+            );
         }
         let diagnosis = crate::overload::diagnose_call_application(
             ctx,
@@ -123,7 +129,6 @@ impl<'db> ReceiverSelectionOps<'db> for vlie_infer_ctx::state::ReceiverSelection
         }
     }
 }
-
 
 /// The [`AccessVerdict`] on `lists`, or `None` when an argument or parameter
 /// type is unknown.
@@ -167,7 +172,6 @@ pub fn access_verdict<'db>(
     })
 }
 
-
 /// The candidate `sig` of a call's selection as the call invokes it: the
 /// candidate itself, or for a diamond creation of the class type `created`,
 /// whose selection reads its constructors as generic methods over the
@@ -189,7 +193,6 @@ pub fn as_created<'db>(
     }
 }
 
-
 /// Check callback shapes against one list of effective formal types.
 pub fn callback_shapes_fit<'db>(
     ctx: &InferenceContext<'db>,
@@ -204,7 +207,6 @@ pub fn callback_shapes_fit<'db>(
         candidate.type_params.as_ref().map(|own| own.owner),
     )
 }
-
 
 /// Diagnose call application.
 pub fn diagnose_call_application<'db>(
@@ -666,7 +668,6 @@ pub fn diagnose_call_application<'db>(
     CallDiagnosis::none_applies()
 }
 
-
 /// The constructor selection of a diamond creation, `new Box<>(…)`, that
 /// found no applicable constructor.
 ///
@@ -719,7 +720,6 @@ pub fn diagnose_diamond_selection<'db>(
     }
 }
 
-
 /// The return type of the method `member_index` of the source or classpath
 /// class `owner` for a call through a raw type (JLS 4.8): the erasure of the
 /// declared return type, `void` staying `void`, so `T get()` of a raw
@@ -740,7 +740,6 @@ pub fn erased_member_return<'db>(
     (!matches!(declared.kind(ctx.db), TypeKind::Error)).then(|| erasure(ctx, declared))
 }
 
-
 /// The first exact method reference argument whose method doesn't take the
 /// parameters of the function type of its parameter in `params`, with its
 /// index and that parameter (JLS 15.12.2.2, 18.2.1).
@@ -760,7 +759,6 @@ pub fn exact_method_ref_fault<'db>(
             (!exact_method_ref_meets(ctx, exact, &sam_params)).then_some((index, *param))
         })
 }
-
 
 /// The first lambda argument whose number of parameters the function type of
 /// its parameter in `params` doesn't take, with its index and that
@@ -791,7 +789,6 @@ pub fn lambda_arity_fault<'db>(
             (!shape.as_ref()?.arity.admits(ctx, sam_params.len())).then_some((index, param))
         })
 }
-
 
 /// Record diamond invocation.
 pub fn record_diamond_invocation<'db>(
@@ -840,7 +837,6 @@ pub fn record_diamond_invocation<'db>(
         }
     }
 }
-
 
 /// Records what selection decided about the member a Java invocation
 /// invokes, for the `unchecked` lints of the post-pass: the varargs array's
@@ -931,7 +927,6 @@ pub fn record_invocation<'db>(
     );
 }
 
-
 /// Reports an exact method reference argument at `index` whose method
 /// doesn't take the parameters of the function type of `param`, as javac
 /// does: in the compact form, its `cant.apply.symbol` rewritten to the
@@ -1001,7 +996,6 @@ pub fn report_exact_method_ref_fault<'db>(
         ));
 }
 
-
 /// J11002 at a method call none of whose applicable candidates is
 /// accessible, when the access error is folded ([`AccessVerdict`]). The
 /// access error already recorded for the call is withdrawn, as javac's is
@@ -1063,7 +1057,6 @@ pub fn report_inaccessible_beside_inapplicable<'db>(
     }
 }
 
-
 /// Report `creation`, whose constructors `selection` all holds, when one
 /// applies: the lone one's access error, or a folded one as `J11002`, and as
 /// `J10001` for a diamond (`Resolve.resolveDiamond`). Such a creation
@@ -1107,7 +1100,6 @@ pub fn report_inaccessible_creation<'db>(
     true
 }
 
-
 /// JLS 15.12.2.1 for Java: a method-reference argument that leaves no
 /// candidate of the argument count potentially applicable, because none of
 /// its methods takes the parameters of the function type it is passed as,
@@ -1147,8 +1139,9 @@ pub fn report_no_potentially_applicable<'db>(
             })
             .filter_map(|(&arg, &param)| {
                 let (sam_params, _) = vlie_infer_resolve::func::extract_sam_signature(param, ctx)?;
-                (vlie_infer_kt_lookup::func::method_ref_admits_arity(ctx, arg, sam_params.len()) == Some(false))
-                    .then_some((arg, sam_params.len()))
+                (vlie_infer_kt_lookup::func::method_ref_admits_arity(ctx, arg, sam_params.len())
+                    == Some(false))
+                .then_some((arg, sam_params.len()))
             })
             .collect()
     };
@@ -1192,11 +1185,14 @@ pub fn report_no_potentially_applicable<'db>(
             .enumerate()
             .zip(&shapes)
             .filter(|(_, shape)| shape.as_ref().is_some_and(|s| !s.value_ok && !s.void_ok))
-            .filter(|((_, arg), _)| vlie_infer_resolve::func::lambda_is_implicitly_typed(ctx, **arg))
+            .filter(|((_, arg), _)| {
+                vlie_infer_resolve::func::lambda_is_implicitly_typed(ctx, **arg)
+            })
             .filter_map(|((i, _), _)| params.get(i).map(|p| (i, *p)))
             .filter(|(_, p)| {
-                vlie_infer_resolve::func::extract_sam_signature(*p, ctx)
-                    .is_some_and(|(_, ret)| !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, ret))
+                vlie_infer_resolve::func::extract_sam_signature(*p, ctx).is_some_and(|(_, ret)| {
+                    !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, ret)
+                })
             })
             .collect()
     };
@@ -1342,7 +1338,6 @@ pub fn report_no_potentially_applicable<'db>(
     true
 }
 
-
 /// Resolve call return type.
 pub fn resolve_call_return_type<'db>(
     ctx: &InferenceContext<'db>,
@@ -1383,4 +1378,3 @@ pub fn resolve_call_return_type<'db>(
         _ => ctx.error_ty(),
     }
 }
-

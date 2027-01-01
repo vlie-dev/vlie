@@ -24,7 +24,10 @@ pub mod target;
 pub mod text_search;
 pub mod workspace_symbols;
 
-use vlie_ide_core::{access, callables, cursor_scope, declarations, document, expression_types, implementation, range_tree, references, scope, semantic, spelling, symbol, type_text};
+use vlie_ide_core::{
+    access, callables, cursor_scope, declarations, document, expression_types, implementation,
+    range_tree, references, scope, semantic, spelling, symbol, type_text,
+};
 
 /// Internal structure bridge combining `vlie_ide_core::structure` with
 /// `structure_links`.

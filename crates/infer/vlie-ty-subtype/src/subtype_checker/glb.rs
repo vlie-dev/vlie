@@ -163,7 +163,9 @@ fn meet_nullability<'db>(
     let mut all_explicitly_nullable = true;
     for &ty in components {
         match ty.nullability(db) {
-            Nullability::NotNull if !vlie_ty_hierarchy::kotlin_nullability::holds_null(db, view, ty) => {
+            Nullability::NotNull
+                if !vlie_ty_hierarchy::kotlin_nullability::holds_null(db, view, ty) =>
+            {
                 return MeetNullability::DefinitelyNotNull;
             }
             Nullability::NotNull => {
@@ -197,7 +199,9 @@ fn normalize_component_nullability<'db>(
 ) -> Type<'db> {
     match meet {
         MeetNullability::DefinitelyNotNull => {
-            if ty.nullability(db) != Nullability::NotNull || vlie_ty_hierarchy::kotlin_nullability::holds_null(db, view, ty) {
+            if ty.nullability(db) != Nullability::NotNull
+                || vlie_ty_hierarchy::kotlin_nullability::holds_null(db, view, ty)
+            {
                 vlie_ty_hierarchy::kotlin_nullability::non_null(db, view, ty)
             } else {
                 ty

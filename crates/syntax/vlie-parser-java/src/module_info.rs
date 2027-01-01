@@ -9,9 +9,9 @@
 
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::parser::core::Parser;
 use crate::lookahead;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::core::Parser;
 
 /// Parse a module descriptor, the module entry point's grammar.
 ///
@@ -382,10 +382,7 @@ fn parse_qualified_name(p: &mut Parser, stop_idents: &[&str]) {
     while p.at(SyntaxKind::DOT) {
         p.bump();
         if p.at(SyntaxKind::IDENT) {
-            crate::declarations::parse_name_ref(
-                p,
-                DiagnosticKind::JExpectedMemberName,
-            );
+            crate::declarations::parse_name_ref(p, DiagnosticKind::JExpectedMemberName);
         } else {
             // After dot, we expect an identifier (member name)
             p.error_diagnostic(DiagnosticKind::JExpectedMemberName);

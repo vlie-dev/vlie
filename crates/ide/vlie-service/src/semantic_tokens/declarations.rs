@@ -6,10 +6,10 @@
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::positioning::token_at_offset;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{SemanticToken, TokenType, classes, locals, modifier};
 use crate::structure::SymbolKind;

@@ -306,7 +306,7 @@ mod tests {
     use rowan::TextRange;
     use salsa::Setter as _;
     use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+    use vlie_diagnostics::{Diagnostic, DiagnosticKind};
     use vlie_salsa::{AvailabilityLevel, SourceFile, SourcePaths, TestDb};
 
     use super::*;

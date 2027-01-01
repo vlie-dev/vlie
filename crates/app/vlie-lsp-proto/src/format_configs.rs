@@ -99,7 +99,10 @@ impl WorkspaceFormats {
     ///
     /// Returns a configuration error when the selected configuration file is
     /// malformed.
-    pub fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, vlie_project::ConfigError> {
+    pub fn section_for(
+        &self,
+        path: &Path,
+    ) -> Result<Arc<FormatSection>, vlie_project::ConfigError> {
         self.clear_missing();
         self.configs
             .section_for_observing(path, |config, ignored, order| {
@@ -116,11 +119,7 @@ impl WorkspaceFormats {
 /// The import layout of the file at `path` written in `language`, from its
 /// selected configuration, for an edit that orders the imports of a file no
 /// request names (REQ-3313).
-pub fn import_layout(
-    configs: &WorkspaceFormats,
-    path: &Path,
-    language: Language,
-) -> ImportLayout {
+pub fn import_layout(configs: &WorkspaceFormats, path: &Path, language: Language) -> ImportLayout {
     let section = configs.section_for(path).unwrap_or_default();
     let overrides = section.overrides_for(language);
     ImportLayout::new(

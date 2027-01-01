@@ -9,11 +9,11 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::{FileImportMap, Namespace, ResolvedName};
 use vlie_salsa::{Db, SourceFile, TypeId, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::resolution::{
     Decl, Supplier, declarations, looked_up_names, map_of, root_of, same_meaning,

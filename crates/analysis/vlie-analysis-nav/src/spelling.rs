@@ -20,13 +20,13 @@ mod tests;
 pub use aliases::{aliased_uses, typealias_names, typealiased_uses};
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::jvm_names::{JvmName, JvmNameKind};
 use vlie_hir::{ConventionSite, ConventionSiteKind, DefId, DefKind, ExprId, InferenceResult};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 pub use vlie_resolve::operator_functions;
 use vlie_resolve::{ConventionName, operator_tokens};
 use vlie_salsa::{Db, DeclOrigin};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation::def_name;
 

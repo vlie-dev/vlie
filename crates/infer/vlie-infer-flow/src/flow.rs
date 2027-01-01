@@ -91,7 +91,6 @@ pub fn check_unsafe_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     report_unsafe_receiver(ctx, range, &display);
 }
 
-
 /// K12005: an operator convention (`+`, `<`, `[]`, `+=`, …) applied to a
 /// nullable receiver. Kotlin desugars these to member calls (`a.plus(b)`,
 /// `a.compareTo(b)`, `a.get(i)`), which — like any member call — are illegal on
@@ -127,7 +126,6 @@ pub fn check_unsafe_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ));
 }
 
-
 /// The type a local, `for` variable or resource declares, or `None` where
 /// its type is inferred from the initializer. A Java `var` asks for
 /// inference from the release that restricts it (JLS 14.4.1); below that
@@ -160,7 +158,6 @@ pub fn declared_local_type<'a, 'db>(
     })
 }
 
-
 /// Evaluate a statement in the non-recursive walk.
 pub fn eval_stmt_one<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -178,7 +175,9 @@ pub fn eval_stmt_one<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         } => {
             let at = ctx.stmt_position(stmt_id);
             let declared_ty = declared_local_type(ctx, type_ref.as_ref(), pat, at).map(|tr| {
-                InferTy::Resolved(vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
+                InferTy::Resolved(
+                    vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, at),
+                )
             });
             // A local whose written type a plugin names final, Lombok's
             // `val`, is checked as a `final` one (REQ-1496).
@@ -232,7 +231,6 @@ pub fn eval_stmt_one<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Whether a callable lexical value accepts the nullable receiver in a
 /// dotted call. The implicit lambda parameter uses the same receiver slot
 /// as an explicitly named value of an extension-function type.
@@ -242,7 +240,9 @@ pub fn extension_function_value_takes<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     name: &str,
     receiver: Type<'db>,
 ) -> bool {
-    let accepts = |value| vlie_infer_java_call::invoke::receiver_function_params(ctx, value, receiver).is_some();
+    let accepts = |value| {
+        vlie_infer_java_call::invoke::receiver_function_params(ctx, value, receiver).is_some()
+    };
     if vlie_infer_kt_conventions::implicit_it::call_candidates(ctx, expr)
         .iter()
         .filter_map(|candidate| match candidate.value::<Walk>(ctx, expr) {
@@ -250,19 +250,23 @@ pub fn extension_function_value_takes<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             _ => None,
         })
         .any(accepts)
-        || vlie_infer_kt_dispatch::invoke::member_value_before(ctx, expr, name, &[], None, &accepts).is_some()
+        || vlie_infer_kt_dispatch::invoke::member_value_before(ctx, expr, name, &[], None, &accepts)
+            .is_some()
     {
         return true;
     }
-    !vlie_infer_kt_plugins::call::extensions_in_scope_matching(ctx, expr, name, receiver, &|candidate| {
-        match vlie_infer_kt_call::call::value_callee_type(ctx, expr, candidate) {
+    !vlie_infer_kt_plugins::call::extensions_in_scope_matching(
+        ctx,
+        expr,
+        name,
+        receiver,
+        &|candidate| match vlie_infer_kt_call::call::value_callee_type(ctx, expr, candidate) {
             Some(InferTy::Resolved(value)) => accepts(value),
             _ => false,
-        }
-    })
+        },
+    )
     .is_empty()
 }
-
 
 /// JLS 15.25 conditional expression typing (`cond ? then_expr : else_expr`):
 ///
@@ -334,7 +338,6 @@ pub fn java_conditional_type<'db>(
     lub_infer(ctx, a, b)
 }
 
-
 /// Reconcile a `let`/local declaration's declared type and initializer type,
 /// emitting the initializer-mismatch / lossy-narrowing / cannot-infer findings,
 /// and return the type to bind the pattern to. A Java declaration goes through
@@ -355,8 +358,9 @@ pub fn let_binding_type<'db>(
                 if ctx.record_lowering_facts {
                     ctx.in_progress.assignment_targets.insert(init, *expected);
                 }
-                if vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(ctx, init, *expected)
-                    == vlie_infer_kt_conventions::unstable_smartcast::Settled::Reported
+                if vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(
+                    ctx, init, *expected,
+                ) == vlie_infer_kt_conventions::unstable_smartcast::Settled::Reported
                 {
                     return d;
                 }
@@ -488,7 +492,8 @@ pub fn let_binding_type<'db>(
                 // not theme 08 — skip it when the non-null forms are assignable, so
                 // the nullability quick-fixes can attach there instead.
                 let nullability_only = {
-                    let a_nn = vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, actual);
+                    let a_nn =
+                        vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, actual);
                     let e_nn =
                         Type::new(ctx.db, expected.kind(ctx.db).clone(), Nullability::NotNull);
                     SubtypeChecker::new(ctx.db, ctx.view)
@@ -570,13 +575,17 @@ pub fn let_binding_type<'db>(
             {
                 // An untyped `val s = b.name` requires no smart cast: `s` has
                 // the property's declared nullable type, as in kotlinc.
-                if let Some(copied) = vlie_infer_kt_conventions::unstable_smartcast::take_copied(ctx, init) {
+                if let Some(copied) =
+                    vlie_infer_kt_conventions::unstable_smartcast::take_copied(ctx, init)
+                {
                     i = copied;
                 }
                 if let InferTy::Resolved(t) = &i
                     && t.nullability(ctx.db) != Nullability::NotNull
                 {
-                    vlie_infer_kt_conventions::unstable_smartcast::settle_in_nullable_value(ctx, init);
+                    vlie_infer_kt_conventions::unstable_smartcast::settle_in_nullable_value(
+                        ctx, init,
+                    );
                 }
             }
             if is_java(ctx)
@@ -597,7 +606,9 @@ pub fn let_binding_type<'db>(
             {
                 // A `var` declares the upward projection of its initializer's
                 // type (JLS 14.4.1), so no capture names a variable's type.
-                InferTy::Resolved(vlie_infer_java_func::resolve::upward_projection(ctx.db, ctx.view, t))
+                InferTy::Resolved(vlie_infer_java_func::resolve::upward_projection(
+                    ctx.db, ctx.view, t,
+                ))
             } else if matches!(
                 i,
                 InferTy::IntLiteral
@@ -616,7 +627,6 @@ pub fn let_binding_type<'db>(
         (None, None) => ctx.table.fresh_var(),
     }
 }
-
 
 /// Drop what is known of `target`, which an assignment in Kotlin writes a
 /// value of type `stored` to, and smart cast a local variable to that type
@@ -648,7 +658,9 @@ pub fn narrow_to_assigned<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ),
         _ => return None,
     };
-    if vlie_infer_kt_call::resolve::local_property_instability(ctx, owner, binding, target).is_some() {
+    if vlie_infer_kt_call::resolve::local_property_instability(ctx, owner, binding, target)
+        .is_some()
+    {
         return Some(declared);
     }
     let Some(stored) = stored else {
@@ -656,14 +668,17 @@ pub fn narrow_to_assigned<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
     let stored = vlie_infer_resolve::overload::arg_type(ctx, &stored);
     if stored == declared
-        || vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, stored).is_nothing(ctx.db)
+        || vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, stored)
+            .is_nothing(ctx.db)
         || matches!(stored.kind(ctx.db), TypeKind::Error)
         || declared.has_error(ctx.db)
     {
         return Some(declared);
     }
     let narrowing = if !stored.has_error(ctx.db)
-        && !vlie_infer_kt_conventions::kotlin_call_diagnostics::mentions_function_type::<Walk>(ctx.db, stored)
+        && !vlie_infer_kt_conventions::kotlin_call_diagnostics::mentions_function_type::<Walk>(
+            ctx.db, stored,
+        )
         && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(stored, declared)
     {
         Narrowing::IsType(stored)
@@ -692,7 +707,6 @@ pub fn narrow_to_assigned<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Whether an extension visible at this access takes the nullable receiver as
 /// it is: one whose receiver type is nullable and takes the receiver's, or a
 /// type parameter that can be nullable. Only a declaration the access can
@@ -708,9 +722,13 @@ pub fn nullable_receiver_extension_in_scope<'db, Walk: vlie_infer_ctx::ExprWalk<
     };
     let function = || extension_function_takes(ctx, access_expr, name, *actual);
     let property = |accepts: &dyn Fn(Type<'db>) -> bool| {
-        vlie_infer_kt_dispatch::extension_property::taking_receiver::<Walk>(ctx, access_expr, name, *actual, &|property| {
-            accepts(property.ty)
-        })
+        vlie_infer_kt_dispatch::extension_property::taking_receiver::<Walk>(
+            ctx,
+            access_expr,
+            name,
+            *actual,
+            &|property| accepts(property.ty),
+        )
         .is_some()
     };
     match nullable_access(ctx, access_expr) {
@@ -723,7 +741,6 @@ pub fn nullable_receiver_extension_in_scope<'db, Walk: vlie_infer_ctx::ExprWalk<
         NullableAccess::Function => function(),
     }
 }
-
 
 /// A binary operation's step after `eval_one` scheduled it: with both
 /// operands typed, combine them; for an operator that [`narrows_rhs`], with
@@ -743,7 +760,12 @@ pub fn post_binary_op<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             && let InferTy::Resolved(lhs_resolved) = ctx.table.shallow_resolve(lhs_ty.clone())
         {
             let bool_ty = ctx.value_type(PrimitiveType::Boolean);
-            vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(ctx, lhs, lhs_resolved, bool_ty);
+            vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(
+                ctx,
+                lhs,
+                lhs_resolved,
+                bool_ty,
+            );
         }
         let (pos, neg) = narrowings_of::<Walk>(ctx, lhs);
         let narrowings = if matches!(op, BinaryOp::And | BinaryOp::BitAnd) {
@@ -807,7 +829,6 @@ pub fn post_binary_op<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx.in_progress.record_expr(expr_id, ty);
 }
 
-
 /// Stage (A) of [`schedule_if`]: the condition is typed.
 pub fn post_if_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -821,7 +842,9 @@ pub fn post_if_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         check_java_condition(ctx, condition);
     } else if let InferTy::Resolved(cond_ty) = ctx.table.shallow_resolve(ctx.expr_ty(condition)) {
         let bool_ty = ctx.value_type(PrimitiveType::Boolean);
-        vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(ctx, condition, cond_ty, bool_ty);
+        vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(
+            ctx, condition, cond_ty, bool_ty,
+        );
     }
     // Extract narrowings from the condition (structural — no inference).
     let (pos_narrowings, neg_narrowings) = narrowings_of::<Walk>(ctx, condition);
@@ -847,7 +870,6 @@ pub fn post_if_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     sched_child(stack, then_branch);
 }
 
-
 /// Stage (C) of [`schedule_if`]: the else-branch is typed.
 pub fn post_if_else<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -865,7 +887,10 @@ pub fn post_if_else<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     } else {
         let branch_nullable = |t: &InferTy<'db>| matches!(t, InferTy::Resolved(r) if r.nullability(ctx.db) == Nullability::Nullable);
         if branch_nullable(&then_ty) || branch_nullable(&else_ty) {
-            vlie_infer_kt_conventions::unstable_smartcast::settle_in_nullable_value(ctx, then_branch);
+            vlie_infer_kt_conventions::unstable_smartcast::settle_in_nullable_value(
+                ctx,
+                then_branch,
+            );
             vlie_infer_kt_conventions::unstable_smartcast::settle_in_nullable_value(ctx, else_expr);
         }
         vlie_infer_kt_conventions::branch_join::of_branches::<Walk>(
@@ -875,9 +900,13 @@ pub fn post_if_else<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         )
     };
     ctx.in_progress.record_expr(expr_id, ty);
-    vlie_infer_kt_conventions::unstable_smartcast::carry_to(ctx, expr_id, [then_branch, else_expr], false);
+    vlie_infer_kt_conventions::unstable_smartcast::carry_to(
+        ctx,
+        expr_id,
+        [then_branch, else_expr],
+        false,
+    );
 }
-
 
 /// Stage (B) of [`schedule_if`]: the then-branch is typed. `neg_narrowings`
 /// are the ones the condition makes when it doesn't hold, read in stage (A).
@@ -918,7 +947,6 @@ pub fn post_if_then<'db>(
         }
     }
 }
-
 
 /// A local declaration's step once its initializer or delegate is typed:
 /// type its binding, against `declared` when it has a written type.
@@ -1005,7 +1033,6 @@ pub fn post_let<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// A `match`'s step once arm `arm` is typed: fold its type into `result` and
 /// move on to the next arm.
 pub fn post_match_arm<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1049,7 +1076,9 @@ pub fn post_match_arm<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             if matches!(hir.body.pats[typed.pat], Pat::Wild) {
                 ctx.refinements.end_normal_flow();
             }
-            let facts = vlie_infer_kt_dispatch::when_facts::of_entry::<Walk>(ctx, expr_id, *scrutinee, typed.pat);
+            let facts = vlie_infer_kt_dispatch::when_facts::of_entry::<Walk>(
+                ctx, expr_id, *scrutinee, typed.pat,
+            );
             for (target, fact) in facts.failed {
                 ctx.refinements.narrow_target(&target, fact);
             }
@@ -1070,7 +1099,6 @@ pub fn post_match_arm<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
     schedule_match_arm::<Walk>(ctx, stack, expr_id, *scrutinee, arms, idx + 1, result_ty);
 }
-
 
 /// A `match`/`when`/`switch`'s step once its scrutinee is typed: type its
 /// arms. Arms are processed **sequentially** — each arm's pattern is bound
@@ -1111,7 +1139,6 @@ pub fn post_match_scrutinee<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     schedule_match_arm::<Walk>(ctx, stack, expr_id, scrutinee, arms, 0, result_ty);
 }
 
-
 /// Join the reachable exits of a short-circuit operator after typing its
 /// right operand, then combine the operand types.
 pub fn post_narrowing_rhs<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -1127,7 +1154,12 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         && let InferTy::Resolved(rhs_resolved) = ctx.table.shallow_resolve(rhs_ty.clone())
     {
         let bool_ty = ctx.value_type(PrimitiveType::Boolean);
-        vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(ctx, rhs, rhs_resolved, bool_ty);
+        vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(
+            ctx,
+            rhs,
+            rhs_resolved,
+            bool_ty,
+        );
     }
     if !is_java(ctx)
         && matches!(op, BinaryOp::And | BinaryOp::Or)
@@ -1138,7 +1170,8 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         // Restore the left operand's exit before applying that outcome,
         // since writes on the non-completing right path cannot reach here.
         ctx.refinements.follow_continuation();
-        if vlie_infer_kt_dispatch::refinements_facts::bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(op == BinaryOp::And)
+        if vlie_infer_kt_dispatch::refinements_facts::bool_literal(lhs, &ctx.bwsm.body.exprs)
+            == Some(op == BinaryOp::And)
         {
             ctx.refinements.end_normal_flow();
         } else {
@@ -1158,7 +1191,6 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
 }
-
 
 /// Bind arm `idx`'s pattern, schedule its guard and body, then (via a
 /// [`PostStep::MatchArmDone`]) fold its type into `result_ty` and move on to
@@ -1210,7 +1242,8 @@ pub fn schedule_match_arm<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat::<Walk>(ctx, arm.pat, scrutinee_ty);
     if !is_java(ctx) {
-        let facts = vlie_infer_kt_dispatch::when_facts::of_entry::<Walk>(ctx, expr_id, scrutinee, arm.pat);
+        let facts =
+            vlie_infer_kt_dispatch::when_facts::of_entry::<Walk>(ctx, expr_id, scrutinee, arm.pat);
         for (target, fact) in facts.matched {
             ctx.refinements.narrow_target(&target, fact);
         }
@@ -1253,4 +1286,3 @@ pub fn schedule_match_arm<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         sched_child(stack, g);
     }
 }
-

@@ -20,13 +20,13 @@ use serde_json::{Value, json};
 
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
-use vlie_bench_harness::judge::{failed, failure, judge, judge_from, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use super::super::session::{REQUEST_TIMEOUT, Session, file_uri, provider_options};
 use super::requests::text::apply_edits;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::judge::{failed, failure, judge, judge_from, satisfies};
 use vlie_bench_harness::lsp_client::{Message, Response};
+use vlie_bench_harness::outcome::Outcome;
 
 /// What C1 types into a method body, one keystroke per character.
 const TYPED: &str = "int vlieBenchTyped = 42;";
@@ -445,7 +445,10 @@ fn signature_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
 /// Where adding [`ADDED_PARAMETER`] to the method whose name starts at
 /// `name` goes, and the text to insert: just after its `(`, with a comma
 /// when it already has parameters.
-fn parameter_insertion(text: &str, name: vlie_bench_harness::facts::schema::Pos) -> Option<(usize, String)> {
+fn parameter_insertion(
+    text: &str,
+    name: vlie_bench_harness::facts::schema::Pos,
+) -> Option<(usize, String)> {
     let start = offset_at(text, name.line(), name.character())?;
     let paren = start + text[start..].find('(')?;
     let after = paren + 1;

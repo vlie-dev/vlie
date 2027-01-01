@@ -22,11 +22,11 @@ use vlie_salsa::{Db, FileId, Name, SourceFile, TypeId};
 use vlie_stubs::ANY_RECEIVER;
 
 use crate::decl_queries::{compilation_sees, source_facade};
+use crate::declaration_resolver::TypeAliasLoc;
 use crate::declaration_resolver::class_named;
 use crate::item_tree::{Item, TypeParam, TypeRef, Visibility};
 use crate::module_units::{SymbolUnit, symbol_units, unit_files};
 use crate::queries::item_tree;
-use crate::declaration_resolver::TypeAliasLoc;
 
 use self::file::{FileTopLevel, TopLevelKind, file_kotlin_facade, file_top_levels};
 
@@ -631,9 +631,7 @@ mod tests {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures")
                 .join(name);
-            let hash = *vlie_runtime::hash_archive(&path)
-                .unwrap()
-                .as_bytes();
+            let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
             JarEntry::new(path, hash)
         });
         let classpath = ClasspathInput::new(db.db(), Arc::from(jars));

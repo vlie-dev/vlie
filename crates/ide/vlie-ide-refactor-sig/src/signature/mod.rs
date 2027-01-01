@@ -44,11 +44,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxToken;
 use vlie_parser::positioning::significant_range;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 
 pub use options::ChangeSignatureOptions;
 pub use options::{

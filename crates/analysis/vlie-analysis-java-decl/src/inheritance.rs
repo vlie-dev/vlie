@@ -13,14 +13,14 @@ use std::collections::hash_map::Entry;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassItem, DeclKind, MemberItem, Modifiers, Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::ReturnSubstitution;
 use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::positioning::{declaration_header, declaration_keyword};
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{TypeId, WellKnownAnnotation, WellKnownType};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::{
     MAX_SUPERTYPE_NODES, class_item_of, declaration_place, declared_class, erasure_key,

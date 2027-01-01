@@ -11,11 +11,11 @@ use vlie_types::{Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::refinements::NarrowTarget;
 
-use vlie_infer_ctx::utils::{inner_class_type, is_class_static_value, member_is_value};
 use crate::receivers::{
     class_with_members_of, companions_of, declared_extension, declared_kotlin_enclosing_receivers,
     enclosing_receivers, inner_extension_type, inner_extension_type_of,
 };
+use vlie_infer_ctx::utils::{inner_class_type, is_class_static_value, member_is_value};
 
 /// One implicit receiver in the Kotlin lexical tower around an expression,
 /// carrying its receiver identity and type.

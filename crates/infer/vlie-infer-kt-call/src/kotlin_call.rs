@@ -3,8 +3,8 @@
 
 //! Slice of `kotlin_call` in `vlie-infer-kt-call`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
@@ -34,7 +34,6 @@ pub struct ConvertedParameters<'db> {
     pub java_sam: bool,
 }
 
-
 impl<'db> ConvertedParameters<'db> {
     /// Read callback conversions at the applicable candidate's mapped
     /// arguments, including the function types of JVM function classes.
@@ -52,14 +51,17 @@ impl<'db> ConvertedParameters<'db> {
             .enumerate()
             .map(|(i, (&param, &arg))| {
                 let callback = matches!(arg.kind(ctx.db), TypeKind::Function { .. })
-                    || vlie_ty_subtype::subtype_checker::function_value_signature(ctx.db, arg, true)
-                        .is_some()
-                    || args
-                        .get(i)
-                        .is_some_and(|&expr| vlie_infer_resolve::call::is_callback_argument(ctx, expr));
+                    || vlie_ty_subtype::subtype_checker::function_value_signature(
+                        ctx.db, arg, true,
+                    )
+                    .is_some()
+                    || args.get(i).is_some_and(|&expr| {
+                        vlie_infer_resolve::call::is_callback_argument(ctx, expr)
+                    });
                 if callback
                     && let TypeKind::Applied { base, .. } = param.kind(ctx.db)
-                    && let Some(sam_fn) = vlie_infer_kt_lookup::functional::function_type(param, ctx)
+                    && let Some(sam_fn) =
+                        vlie_infer_kt_lookup::functional::function_type(param, ctx)
                 {
                     if !vlie_ty_base::function_class::is_kotlin_function_class(ctx.db, *base) {
                         sam = true;
@@ -87,7 +89,6 @@ impl<'db> ConvertedParameters<'db> {
         })
     }
 }
-
 
 /// The methods named `method_name` of the classes `roots` and their
 /// supertypes, each with the index of the root that reaches it first.
@@ -129,7 +130,9 @@ pub fn inherited_members<'db>(
         vlie_infer_resolve::call::declares_method_named(ctx, class, method_name)
             || (super_access
                 && vlie_ty_base::kotlin_view::mapped_java_member_class(ctx.db, ctx.view, class)
-                    .is_some_and(|java| vlie_infer_resolve::call::declares_method_named(ctx, java, method_name)))
+                    .is_some_and(|java| {
+                        vlie_infer_resolve::call::declares_method_named(ctx, java, method_name)
+                    }))
     })
     .into_iter()
     .map(|ty| (reached.get(&ty).copied().unwrap_or(0), ty))
@@ -191,7 +194,11 @@ pub fn inherited_members<'db>(
                     )
                     || vlie_infer_solve::call::is_extension_function(ctx, &name)
                     || (roots[root].tid != part
-                        && vlie_infer_solve::resolve::jvm_only_object_member(ctx, part, member_index))
+                        && vlie_infer_solve::resolve::jvm_only_object_member(
+                            ctx,
+                            part,
+                            member_index,
+                        ))
                     || seen_names.contains(&name)
                     || vlie_infer_solve::call::replaced_by_delegation(
                         ctx,
@@ -298,7 +305,6 @@ pub fn inherited_members<'db>(
         .collect()
 }
 
-
 /// The JVM signature of a variable-arity declaration has an array parameter
 /// regardless of its vararg flag. A Kotlin source candidate carries its
 /// element type, while Java and class-file candidates carry the array.
@@ -319,9 +325,10 @@ pub fn override_parameter_erasures<'db>(
             .and_then(|params| params.get(index))
             .is_some_and(|p| p.is_vararg)
     };
-    let written = vlie_infer_ctx::utils::called_member(ctx, &candidate.name).and_then(|(owner, index)| {
-        vlie_ty_members::member_parameters::declared_signature(ctx.db, ctx.view, owner, index)
-    });
+    let written =
+        vlie_infer_ctx::utils::called_member(ctx, &candidate.name).and_then(|(owner, index)| {
+            vlie_ty_members::member_parameters::declared_signature(ctx.db, ctx.view, owner, index)
+        });
     let declared = source
         .as_ref()
         .filter(|params| params.iter().any(|p| p.is_vararg))
@@ -349,7 +356,6 @@ pub fn override_parameter_erasures<'db>(
         })
         .collect()
 }
-
 
 /// Whether `sub` overrides `sup`, checking both `sup`'s own instantiation and
 /// (when an intersection bound has a more generic supertype like `Slot<T>`
@@ -381,7 +387,6 @@ pub fn overrides_member<'db>(
         .collect();
     same_override_parameters(ctx, (sub, sub_erased), (&via_candidate, &via_erased))
 }
-
 
 /// The methods named `method_name` a Kotlin call through the class `tid`
 /// with the arguments `receiver_args` chooses among: the ones `tid`
@@ -416,7 +421,6 @@ pub fn receiver_members<'db>(
         .collect()
 }
 
-
 /// Compare erased parameters using the Kotlin view of JVM signatures, shared
 /// by inherited-member lookup and Java-override recognition.
 pub fn same_override_parameters<'db>(
@@ -441,4 +445,3 @@ pub fn same_override_parameters<'db>(
     let b_params = override_parameter_erasures(ctx, b, b_params);
     same(&a_params, &b_params)
 }
-

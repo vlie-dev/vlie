@@ -10,13 +10,13 @@ use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::{Expr, make as java_make};
 use vlie_parser::ast::kotlin::{KtExpr, make as kotlin_make};
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind::*;
 use vlie_types::{PrimitiveType, TypeKind};
 
 use super::calls::FileCalls;

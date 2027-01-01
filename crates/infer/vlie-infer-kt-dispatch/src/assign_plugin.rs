@@ -3,16 +3,15 @@
 
 //! Slice of `assign_plugin` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use rustc_hash::FxHashSet;
 use vlie_def::MemberDeclKind;
 use vlie_hir::ExprId;
+use vlie_infer_kt_call::java_property::JavaPropertyOps as _;
 use vlie_types::{InferTy, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
-use crate::setter_access as setter_access;
+use crate::setter_access;
 use vlie_infer_ctx::utils::binary_annotation_matches;
 use vlie_infer_resolve::assign_plugin::matches_source_annotation;
 use vlie_infer_resolve::assign_plugin::written;
@@ -37,7 +36,6 @@ pub fn is_val<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
             })
     })
 }
-
 
 /// Whether the plugin turns the assignment to `target`, which is typed, into
 /// a call.
@@ -87,4 +85,3 @@ pub fn takes<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>) -> bool 
     }
     false
 }
-

@@ -20,12 +20,10 @@ pub struct PropertyCandidates<'db> {
     pub deferred: Vec<Candidate<'db>>,
 }
 
-
 /// Whether a body declares `name`, this one or one around its class.
 pub fn is_local(name: &ResolvedName<'_>) -> bool {
     matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
 }
-
 
 /// Scope of.
 pub fn scope_of<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> ScopeIdx<'db> {
@@ -36,4 +34,3 @@ pub fn scope_of<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> ScopeIdx
         .copied()
         .unwrap_or(scopes.root)
 }
-

@@ -8,15 +8,15 @@ mod aliases;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::decl_syntax::kotlin_node_annotations;
 use vlie_def::{Annotation, ClassViewKey, DeclKind, TypeRef, queries::item_tree};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{DefKind, Expr, ExprId, HirNode};
 use vlie_parser::AstNode;
 use vlie_parser::ast::kotlin::KtName;
 use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
 use vlie_salsa::{Db, DeclOrigin, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::TypeKind;
 
 use vlie_analysis_java_hir::{HirCheck, HirContext, HirVisitor, OptInFacts};

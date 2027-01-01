@@ -16,8 +16,8 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_runtime::counters::AnalysisPhase;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
+use vlie_runtime::counters::AnalysisPhase;
 use vlie_salsa::{Db, Language, SourceFile};
 
 use crate::ParseMode;
@@ -151,10 +151,7 @@ pub fn lexer_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 
 /// `J00033` for each of `undecodable`'s sequences, then each of `lexed`
 /// except an error at a position a sequence is reported at.
-fn with_undecodable(
-    undecodable: &vlie_core::Undecodable,
-    lexed: &[Diagnostic],
-) -> Vec<Diagnostic> {
+fn with_undecodable(undecodable: &vlie_core::Undecodable, lexed: &[Diagnostic]) -> Vec<Diagnostic> {
     let replacement = TextSize::of('\u{FFFD}');
     let mut diagnostics: Vec<Diagnostic> = undecodable
         .sequences
@@ -371,10 +368,13 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     // Neither the timing nor the observation cache participates in the query result.
     db.full_parse_observations()
         .measure(file.file_id(db), file.content_hash(db), || {
-            vlie_runtime::alloc_stats::measure_allocs(vlie_runtime::alloc_stats::Phase::Parse, || {
-                reparse_from_base(db, file, ParseMode::Full)
-                    .unwrap_or_else(|| run_parser(db, file, ParseMode::Full))
-            })
+            vlie_runtime::alloc_stats::measure_allocs(
+                vlie_runtime::alloc_stats::Phase::Parse,
+                || {
+                    reparse_from_base(db, file, ParseMode::Full)
+                        .unwrap_or_else(|| run_parser(db, file, ParseMode::Full))
+                },
+            )
         })
 }
 

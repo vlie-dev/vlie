@@ -76,7 +76,6 @@ pub fn function_invocations<'db>(
     invocations
 }
 
-
 /// The parameters and result of a receiver-function value when its receiver
 /// slot accepts `receiver`. The value's own nullability is checked by the
 /// invocation path.
@@ -116,7 +115,6 @@ pub fn receiver_function_params<'db>(
     accepts.then_some((&params[..], *ret))
 }
 
-
 /// Whether `value` can be called as `receiver.value(...)` on a receiver of
 /// type `actual`: its type is a function type with a receiver that takes it,
 /// which no class can have for a supertype, or isn't known.
@@ -138,7 +136,9 @@ pub fn takes_receiver<'db>(
             TypeKind::Function {
                 receiver: Some(receiver),
                 ..
-            } if vlie_infer_java_func::extension::receiver_accepts(ctx, *receiver, actual) => return true,
+            } if vlie_infer_java_func::extension::receiver_accepts(ctx, *receiver, actual) => {
+                return true;
+            }
             TypeKind::Flexible { lower, upper } => pending.extend([*lower, *upper]),
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::Error | TypeKind::InferVar { .. } => return true,
@@ -147,4 +147,3 @@ pub fn takes_receiver<'db>(
     }
     false
 }
-

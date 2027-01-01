@@ -18,7 +18,6 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_hir::{
     BindingId, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, LiteralKind, Pat, PatId,
@@ -26,6 +25,7 @@ use vlie_hir::{
 };
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Type, TypeArg, TypeKind};
 
 use crate::symbol::SymbolId;

@@ -48,7 +48,6 @@ pub fn begin_lambda_body<'db>(
     });
 }
 
-
 /// `candidate` with its parameters in the order of `args`, when the shape of
 /// `args` can call it.
 pub fn candidate_by_shape<'db>(
@@ -60,7 +59,6 @@ pub fn candidate_by_shape<'db>(
     map_kotlin_candidate(ctx, expr_id, args, candidate)
         .filter(|c| potentially_applicable(ctx, c, args))
 }
-
 
 /// The explicit type arguments of the call `expr_id` as the exact solutions
 /// of a method with `count` type parameters (JLS 15.12.2.1): they are not
@@ -80,20 +78,24 @@ pub fn explicit_witnesses<'db>(
     if type_args.len() != count {
         return Vec::new();
     }
-    let callee_is_java = vlie_infer_kt_call::kotlin_call_mapping::candidate_is_java(ctx, &candidate.name);
-    vlie_ty_overrides::java_nullability::adapt_explicit_java_type_args(ctx.nullability_scope(), callee_is_java, &type_args)
-        .into_iter()
-        .enumerate()
-        .filter(|(i, _)| {
-            vlie_infer_ctx::utils::is_java(ctx)
-                || !vlie_infer_resolve::overload::written_type_args(ctx, expr_id)
-                    .get(*i)
-                    .is_some_and(vlie_infer_resolve::overload::inferred_type_witness)
-        })
-        .filter_map(|(i, ty)| u16::try_from(i).ok().map(|idx| (idx, ty)))
-        .collect()
+    let callee_is_java =
+        vlie_infer_kt_call::kotlin_call_mapping::candidate_is_java(ctx, &candidate.name);
+    vlie_ty_overrides::java_nullability::adapt_explicit_java_type_args(
+        ctx.nullability_scope(),
+        callee_is_java,
+        &type_args,
+    )
+    .into_iter()
+    .enumerate()
+    .filter(|(i, _)| {
+        vlie_infer_ctx::utils::is_java(ctx)
+            || !vlie_infer_resolve::overload::written_type_args(ctx, expr_id)
+                .get(*i)
+                .is_some_and(vlie_infer_resolve::overload::inferred_type_witness)
+    })
+    .filter_map(|(i, ty)| u16::try_from(i).ok().map(|idx| (idx, ty)))
+    .collect()
 }
-
 
 /// Projects `candidate`'s parameters into the order of `args` for a Kotlin
 /// call, returning `None` when Kotlin argument mapping rejects `args`.
@@ -104,13 +106,17 @@ pub fn map_kotlin_candidate<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !vlie_infer_ctx::utils::is_java(ctx)
-        && !vlie_infer_kt_call::kotlin_call_mapping::apply_expected_argument_mapping(ctx, &mut candidate, expr_id, args)
+        && !vlie_infer_kt_call::kotlin_call_mapping::apply_expected_argument_mapping(
+            ctx,
+            &mut candidate,
+            expr_id,
+            args,
+        )
     {
         return None;
     }
     Some(candidate)
 }
-
 
 /// All non-overridden own and inherited methods of `receiver` named
 /// `method_name` whose parameters map to `args` (source and bytecode
@@ -144,4 +150,3 @@ pub fn receiver_member_candidates<'db>(
     .filter(|c| c.takes_arity(args.len()))
     .collect()
 }
-

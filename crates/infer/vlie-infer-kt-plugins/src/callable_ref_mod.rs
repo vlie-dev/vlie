@@ -11,7 +11,6 @@
 //! expected function, reflection, or SAM type once the enclosing call supplies
 //! its input types.
 
-
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_def::{Item, MemberItem, TypeRef};
@@ -30,7 +29,9 @@ use crate::callable_ref_matching::{
     MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
     select_matched, standalone_params, target_checker,
 };
-use vlie_infer_kt_call::callable_ref_target::{ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of};
+use vlie_infer_kt_call::callable_ref_target::{
+    ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of,
+};
 
 /// How a Kotlin callable reference matches a candidate parameter's target type.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -221,12 +222,16 @@ pub fn formal_for_arg<'db>(
 ) -> Option<Type<'db>> {
     if let Some(&ty) = params.get(index) {
         if is_vararg && index + 1 == params.len() {
-            return Some(vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, ty).unwrap_or(ty));
+            return Some(
+                vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, ty).unwrap_or(ty),
+            );
         }
         return Some(ty);
     }
     if is_vararg && let Some(&last) = params.last() {
-        return Some(vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, last).unwrap_or(last));
+        return Some(
+            vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, last).unwrap_or(last),
+        );
     }
     None
 }
@@ -396,7 +401,10 @@ pub fn check_against_target<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 /// Whether the Kotlin callable reference `expr_id` has a fully resolved
 /// qualifier and candidate set so an inapplicable call can soundly report
 /// `K11003`.
-pub fn is_judgeable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+pub fn is_judgeable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> bool {
     let Expr::MethodRef {
         receiver,
         type_ref,
@@ -457,7 +465,10 @@ fn infer_with_expected<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     } = collect_candidates::<Walk>(ctx, &site);
 
     if candidates.is_empty() {
-        if diagnose && (candidates_complete || crate::callable_ref_candidates::has_api_hidden_target(ctx, &site)) {
+        if diagnose
+            && (candidates_complete
+                || crate::callable_ref_candidates::has_api_hidden_target(ctx, &site))
+        {
             match constructor_failure {
                 Some(ConstructorFailure::Inaccessible {
                     owner,
@@ -473,7 +484,9 @@ fn infer_with_expected<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                             .path_resolutions
                             .insert(expr_id, ResolvedName::Type(owner));
                     }
-                    vlie_infer_java_func::call::report_inaccessible_constructor(ctx, expr_id, owner, visibility);
+                    vlie_infer_java_func::call::report_inaccessible_constructor(
+                        ctx, expr_id, owner, visibility,
+                    );
                 }
                 Some(ConstructorFailure::NonInstantiable(kind)) => {
                     let range = if matches!(
@@ -504,7 +517,8 @@ fn infer_with_expected<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 
     if diagnose
-        && let Some(range) = receiver.and_then(|r| vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, r))
+        && let Some(range) =
+            receiver.and_then(|r| vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, r))
     {
         vlie_infer_ctx::pcla::report_stub_receiver(ctx, range);
     }
@@ -697,7 +711,10 @@ fn infer_standalone<'db>(
 
 /// Whether the function `name` is a `suspend` one; `None` when neither its
 /// source nor Kotlin metadata says.
-pub(crate) fn is_suspend<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<bool> {
+pub(crate) fn is_suspend<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<bool> {
     if let Some((_, function)) = vlie_infer_ctx::utils::source_function(ctx, name) {
         return Some(function.modifiers.contains(vlie_def::Modifiers::SUSPEND));
     }

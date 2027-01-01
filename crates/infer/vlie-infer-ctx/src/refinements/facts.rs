@@ -23,11 +23,7 @@ pub fn excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db
 }
 
 /// Whether the type's structure and declared bounds prove it excludes null.
-pub fn type_excludes_null<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> bool {
+pub fn type_excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
     const MAX_PROOF_TYPES: usize = 256;
     let mut pending: SmallVec<[Type<'db>; 4]> = smallvec::smallvec![ty];
     let mut visited = FxHashSet::default();
@@ -83,10 +79,7 @@ pub fn place_read<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
 }
 
 /// Bool literal.
-pub fn bool_literal<'db>(
-    expr_id: ExprId<'db>,
-    exprs: &la_arena::Arena<Expr<'db>>,
-) -> Option<bool> {
+pub fn bool_literal<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> Option<bool> {
     match &exprs[expr_id] {
         Expr::Literal(lit) => match lit.kind {
             vlie_hir::LiteralKind::Bool(b) => Some(b),

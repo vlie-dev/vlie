@@ -8,11 +8,7 @@ use super::*;
 /// Whether `class` is generic in the sense raw types read it (JLS 4.8): it
 /// declares type parameters, or it is an inner class of a class that does,
 /// so its instances depend on the enclosing class's arguments too.
-pub fn is_generic_class<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    class: TypeId<'db>,
-) -> bool {
+pub fn is_generic_class<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> bool {
     std::iter::successors(Some(class), |c| {
         vlie_def::enclosing_instance_class_in(db, view, *c)
     })
@@ -296,8 +292,8 @@ pub fn type_arg_from_supertype_arg<'db>(
                         _ => None,
                     }
                 }
-                None => {
-                    crate::type_resolve::enclosing_type_of(db, view, *tid, None, Some(class)).map(|o| {
+                None => crate::type_resolve::enclosing_type_of(db, view, *tid, None, Some(class))
+                    .map(|o| {
                         vlie_ty_base::owner_subst::substitute_owner_type_params(
                             db,
                             class,
@@ -305,8 +301,7 @@ pub fn type_arg_from_supertype_arg<'db>(
                             &crate::type_resolve::type_args_as_types(db, class, current_args),
                             None,
                         )
-                    })
-                }
+                    }),
             });
             let ty = Type::new(
                 db,
@@ -335,7 +330,9 @@ pub fn type_arg_from_supertype_arg<'db>(
         }
         vlie_def::SupertypeTypeArg::Array(element) => {
             let element = match element.as_ref() {
-                vlie_def::SupertypeTypeArg::Primitive(p) => crate::type_resolve::primitive_type(db, *p),
+                vlie_def::SupertypeTypeArg::Primitive(p) => {
+                    crate::type_resolve::primitive_type(db, *p)
+                }
                 // An unknown element leaves the whole array unknown.
                 other => match type_arg_from_supertype_arg(db, view, class, current_args, other) {
                     TypeArg::Invariant(t) if matches!(t.kind(db), TypeKind::Error) => {
@@ -816,7 +813,13 @@ pub(super) fn build_applied_with_substitution<'db>(
     // `current_args`.
     let outer = qualified_clause_outer(db, view, current_base, super_type_id)
         .unwrap_or_else(|| {
-            crate::type_resolve::enclosing_type_of(db, view, super_type_id, None, Some(current_base))
+            crate::type_resolve::enclosing_type_of(
+                db,
+                view,
+                super_type_id,
+                None,
+                Some(current_base),
+            )
         })
         .map(|o| {
             vlie_ty_base::owner_subst::substitute_owner_type_params(

@@ -3,13 +3,12 @@
 
 //! Slice of `flow` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::refinements::{NarrowTarget, Narrowing};
-
 
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
@@ -28,22 +27,25 @@ pub fn alias_assigned<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     if !vlie_infer_kt_call::narrow_places::is_stable_sink::<Walk>(ctx, value) {
         return;
     }
-    let Some(source) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, read) else {
+    let Some(source) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, read)
+    else {
         return;
     };
     if !matches!(
         target,
         NarrowTarget::Local(_) | NarrowTarget::Captured { .. }
-    ) || vlie_infer_kt_call::narrow_places::root_binding(ctx, target).is_some_and(|(owner, binding)| {
-        vlie_infer_kt_call::resolve::local_property_instability(ctx, owner, binding, value).is_some()
-    }) || source.is_within(target)
+    ) || vlie_infer_kt_call::narrow_places::root_binding(ctx, target).is_some_and(
+        |(owner, binding)| {
+            vlie_infer_kt_call::resolve::local_property_instability(ctx, owner, binding, value)
+                .is_some()
+        },
+    ) || source.is_within(target)
         || vlie_infer_kt_call::narrow_places::identity_unstable(ctx, read, &source)
     {
         return;
     }
     ctx.refinements.alias(target, &source);
 }
-
 
 /// K12006 / K17006: an implicit `invoke` (`g()`) on a value of nullable
 /// function type.
@@ -74,9 +76,13 @@ pub fn check_unsafe_implicit_invoke<'db>(
         let Some(InferTy::Resolved(base)) = ctx.binding_types.get(&binding) else {
             return;
         };
-        (*base, vlie_infer_ctx::refinements::NarrowTarget::Local(binding))
+        (
+            *base,
+            vlie_infer_ctx::refinements::NarrowTarget::Local(binding),
+        )
     } else {
-        let Some(base) = vlie_infer_solve::class_facts::captured_declared_type(ctx, owner, binding) else {
+        let Some(base) = vlie_infer_solve::class_facts::captured_declared_type(ctx, owner, binding)
+        else {
             return;
         };
         (
@@ -144,7 +150,8 @@ pub fn check_unsafe_implicit_invoke<'db>(
                 owner,
                 binding,
                 read,
-                kind: vlie_diagnostics::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
+                kind:
+                    vlie_diagnostics::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
                 declared: base,
                 narrowed,
                 recorded_smart_cast: ctx.smart_casts.contains(&call_expr),
@@ -154,14 +161,12 @@ pub fn check_unsafe_implicit_invoke<'db>(
     }
 }
 
-
 /// Drop facts about targets a back edge or exceptional exit may have changed.
 pub fn clear_assigned_narrowings<'db>(ctx: &mut InferenceContext<'db>, body: ExprId<'db>) {
     for target in vlie_infer_ctx::refinements::collect_assigned_targets(ctx, body) {
         ctx.refinements.clear_target(&target);
     }
 }
-
 
 /// Clear the facts a later iteration may change before typing a loop.
 pub fn clear_loop_narrowings<'db>(ctx: &mut InferenceContext<'db>, body: ExprId<'db>) {
@@ -174,17 +179,16 @@ pub fn clear_loop_narrowings<'db>(ctx: &mut InferenceContext<'db>, body: ExprId<
     }
 }
 
-
 /// Clear narrowings for target.
 pub fn clear_narrowings_for_target<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
 ) {
-    if let Some(key) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, target) {
+    if let Some(key) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, target)
+    {
         ctx.refinements.clear_target(&key);
     }
 }
-
 
 /// Whether the single extension candidate `extension` accepts a nullable
 /// receiver of type `actual` (including nullability of its declared receiver
@@ -196,27 +200,33 @@ pub fn extension_accepts_nullable_receiver<'db>(
     actual: Type<'db>,
 ) -> bool {
     let site = extension.site(ctx);
-    if let Some(function) = vlie_infer_ctx::state::Candidate::extension_function(ctx, extension, site) {
+    if let Some(function) =
+        vlie_infer_ctx::state::Candidate::extension_function(ctx, extension, site)
+    {
         return vlie_infer_kt_call::delegate::extension_result(ctx, &function, actual).is_some();
     }
-    if let Some((receiver_ref, imports)) = vlie_infer_resolve::call::declared_extension_receiver(ctx, extension)
+    if let Some((receiver_ref, imports)) =
+        vlie_infer_resolve::call::declared_extension_receiver(ctx, extension)
     {
         let imports = imports.as_deref().unwrap_or(ctx.fim());
-        let declared = vlie_infer_ctx::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref);
+        let declared =
+            vlie_infer_ctx::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref);
         return !matches!(declared.kind(ctx.db), TypeKind::Error)
-            && vlie_infer_kt_lookup::delegate::solve_receiver(ctx, declared, None, actual).is_some();
+            && vlie_infer_kt_lookup::delegate::solve_receiver(ctx, declared, None, actual)
+                .is_some();
     }
-    if let Some(InferTy::Resolved(value_ty)) = vlie_infer_kt_call::call::value_callee_type(ctx, expr, extension)
+    if let Some(InferTy::Resolved(value_ty)) =
+        vlie_infer_kt_call::call::value_callee_type(ctx, expr, extension)
         && let TypeKind::Function {
             receiver: Some(ext_recv),
             ..
         } = value_ty.kind(ctx.db)
     {
-        return vlie_infer_kt_lookup::delegate::solve_receiver(ctx, *ext_recv, None, actual).is_some();
+        return vlie_infer_kt_lookup::delegate::solve_receiver(ctx, *ext_recv, None, actual)
+            .is_some();
     }
     false
 }
-
 
 /// Account for possible writes of an escaping callback at its call site.
 /// A selected call lets capture stability judge a local's candidate facts;
@@ -252,7 +262,6 @@ pub fn invalidate_callback_writes<'db>(
     }
 }
 
-
 /// Record value-derived dataflow implications on a Kotlin local variable
 /// from its initializer (matching K2's `exitVariableInitialization` rules):
 /// - An untyped local initialized from a stable place (`val a = x`) aliases
@@ -274,7 +283,8 @@ pub fn record_local_implications<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         facts.retain(|(t, _)| *t != self_target);
     };
 
-    if let Some(target) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(ctx, init) {
+    if let Some(target) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(ctx, init)
+    {
         if target == self_target || ctx.refinements.is_alias(&self_target) {
             // An alias reads the representative's value implications directly.
             return;
@@ -297,7 +307,8 @@ pub fn record_local_implications<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         imp.on_not_null = crate::refinements_facts::non_null_facts::<Walk>(ctx, init);
         if has_explicit_type
             && let Expr::SafeCall { call, .. } = ctx.bwsm.body.exprs[init]
-            && let Some(selector) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(ctx, call)
+            && let Some(selector) =
+                vlie_infer_kt_call::narrow_places::resolve_fact_target::<Walk>(ctx, call)
         {
             imp.on_not_null.retain(|(place, _)| place != &selector);
         }
@@ -315,7 +326,6 @@ pub fn record_local_implications<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Record what data flow rules out for the subject of the Kotlin `when`
 /// `when_expr`, which needs no branch for it from the language version that
 /// has data-flow-based exhaustiveness.
@@ -332,7 +342,8 @@ pub fn record_ruled_out<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return;
     }
     let read = crate::refinements_facts::place_read(&ctx.bwsm.body, subject);
-    let Some(target) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, read) else {
+    let Some(target) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, read)
+    else {
         return;
     };
     let exclusions = ctx.refinements.exclusions(&target);
@@ -370,4 +381,3 @@ pub fn record_ruled_out<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx.ruled_out
         .insert(when_expr, exclusions.into_boxed_slice());
 }
-

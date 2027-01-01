@@ -12,9 +12,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::SourceFile;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::packages::{Plan, checked_package};
 use super::{PhysicalEdits, physical_file};

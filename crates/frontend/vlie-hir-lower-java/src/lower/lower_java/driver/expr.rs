@@ -5,9 +5,9 @@
 
 use rowan::TextRange;
 use smallvec::SmallVec;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{BinaryChainState, JavaLowerDriver, JavaLowerTask, TernaryLowerState, UnaryLowerKind};
 use crate::lower::left_spine;

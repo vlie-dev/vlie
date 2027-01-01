@@ -106,12 +106,18 @@ fn record_property_reads<'db>(
         .filter_map(|(expr, (owner, index))| {
             let (file, loc, index, property) =
                 vlie_infer_kt_lookup::extension_property::source_property(ctx, owner, index)?;
-            if vlie_infer_java_call::property::read_type_ref(ctx, Some(owner), file.file_id(ctx.db), property)
-                .is_some()
+            if vlie_infer_java_call::property::read_type_ref(
+                ctx,
+                Some(owner),
+                file.file_id(ctx.db),
+                property,
+            )
+            .is_some()
             {
                 return None;
             }
-            let function = vlie_infer_solve::property::declared_typing_body(ctx, file, &loc, index, property)?;
+            let function =
+                vlie_infer_solve::property::declared_typing_body(ctx, file, &loc, index, property)?;
             let site = safe_calls.get(&expr).copied().unwrap_or(expr);
             let smart_cast = ctx.smart_cast_reads.contains(&expr);
             Some((
@@ -315,11 +321,13 @@ fn local_uses<'db>(
                     if !local_names.contains(method_name.as_str()) {
                         return None;
                     }
-                    Use::Read(local(&vlie_infer_kt_plugins::callable_ref_mod::referenced_names(
-                        ctx,
-                        id,
-                        method_name,
-                    ))?)
+                    Use::Read(local(
+                        &vlie_infer_kt_plugins::callable_ref_mod::referenced_names(
+                            ctx,
+                            id,
+                            method_name,
+                        ),
+                    )?)
                 }
                 Expr::Call {
                     receiver: None,

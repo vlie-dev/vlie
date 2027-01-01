@@ -73,11 +73,7 @@ fn all_lints_toml() -> String {
 /// reports it under that option or the option with a value,
 /// `-Xdoclint:all/private`. A category is the one the javac of version
 /// `compiler` gives the diagnostic.
-fn lints_toml(
-    disabled: &[String],
-    options: &[String],
-    compiler: vlie_core::JavaVersion,
-) -> String {
+fn lints_toml(disabled: &[String], options: &[String], compiler: vlie_core::JavaVersion) -> String {
     let mut toml = String::from("[lint]\nenabled = true\n\n[lint.rules]\n");
     for kind in vlie_diagnostics::DiagnosticKind::ALL {
         let Some(category) = kind.javac_lint_at(compiler) else {
@@ -341,7 +337,7 @@ mod tests {
     #[test]
     fn a_disabled_lint_turns_off_what_its_javac_has_in_the_category() {
         use vlie_core::JavaVersion;
-use vlie_diagnostics::DiagnosticKind;
+        use vlie_diagnostics::DiagnosticKind;
         let missing_constant = DiagnosticKind::UnknownEnumConstantReason.code();
         let future_attribute = DiagnosticKind::ClassFileFutureAttribute.code();
         for (compiler, disabled, level) in [

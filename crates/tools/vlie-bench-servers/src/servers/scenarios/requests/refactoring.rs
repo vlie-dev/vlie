@@ -12,12 +12,12 @@ use serde_json::{Value, json};
 
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge::{self, failed, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::Session;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Location, Site};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge::{self, failed, satisfies};
+use vlie_bench_harness::outcome::Outcome;
 
 use super::text::{
     apply_edits, apply_workspace_edit, canonical, edits_for, lsp_range, offset, position,

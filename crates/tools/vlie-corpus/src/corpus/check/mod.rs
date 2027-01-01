@@ -473,7 +473,7 @@ fn write_stack_size_warning(warning: Option<&str>, stderr: &mut dyn std::io::Wri
 #[cfg(test)]
 mod tests {
     use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+    use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
     use super::report::{DiagnosticStage, diagnostic_records};
     use super::unit::tests::project_and_unit;

@@ -340,7 +340,8 @@ impl ServerState {
                 );
             self.workspace.watch.set_extension_trust(trusted);
             if !skipped.is_empty() {
-                let notice = vlie_workspace_ext::skipped_extensions_notice(&skipped, self.client_trust);
+                let notice =
+                    vlie_workspace_ext::skipped_extensions_notice(&skipped, self.client_trust);
                 window::show_once(self, &format!("extension-trust:{}", root.display()), notice);
             }
             for refused in refused {
@@ -404,7 +405,7 @@ mod tests {
     use parking_lot::Mutex;
     use smol_str::SmolStr;
     use vlie_core::{ContentHash, FileId, Language};
-use vlie_diagnostics::DiagnosticKind;
+    use vlie_diagnostics::DiagnosticKind;
     use vlie_salsa::{Db, SourceFile, VlieDatabase, check_enabled, rule_params_for_code};
     use vlie_vfs::Vfs;
 

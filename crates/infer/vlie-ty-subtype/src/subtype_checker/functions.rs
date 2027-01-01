@@ -7,10 +7,8 @@ use vlie_salsa::Db;
 use vlie_types::{Type, TypeArg, TypeKind};
 
 pub use vlie_ty_base::function_class::{
-    class_arguments, function_class,
-    is_kotlin_function_class, is_kotlin_function_type,
-    is_kotlin_reflection_callable_class, reflected_function_class,
-    reflected_property_class,
+    class_arguments, function_class, is_kotlin_function_class, is_kotlin_function_type,
+    is_kotlin_reflection_callable_class, reflected_function_class, reflected_property_class,
 };
 
 /// Extract `(params, ret, suspend)` from a function value type: either a
@@ -131,29 +129,31 @@ pub fn function_value_signature_in_view<'db>(
                         pending.push(component);
                     }
                 }
-                if let Some(signature) = vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, view, part)
-                    .iter()
-                    .find_map(|&supertype| {
-                        function_value_signature(db, supertype, include_receiver)
-                    })
+                if let Some(signature) =
+                    vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, view, part)
+                        .iter()
+                        .find_map(|&supertype| {
+                            function_value_signature(db, supertype, include_receiver)
+                        })
                 {
                     return Some(signature);
                 }
             }
             TypeKind::Applied { .. } => {
-                if let Some(signature) = vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, view, part)
-                    .iter()
-                    .find_map(|&supertype| {
-                        function_value_signature(db, supertype, include_receiver)
-                    })
+                if let Some(signature) =
+                    vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, view, part)
+                        .iter()
+                        .find_map(|&supertype| {
+                            function_value_signature(db, supertype, include_receiver)
+                        })
                 {
                     return Some(signature);
                 }
             }
             TypeKind::TypeParam { owner, index } => {
-                if let Some(bounds) =
-                    vlie_ty_hierarchy::declared_bounds::declared_bound_types(db, view, *owner, *index)
-                {
+                if let Some(bounds) = vlie_ty_hierarchy::declared_bounds::declared_bound_types(
+                    db, view, *owner, *index,
+                ) {
                     pending.extend(bounds);
                 }
             }
@@ -162,7 +162,6 @@ pub fn function_value_signature_in_view<'db>(
     }
     None
 }
-
 
 impl<'db> super::SubtypeChecker<'db> {
     /// Whether the function type `sub` is a subtype of the class type `sup`,
@@ -218,7 +217,6 @@ impl<'db> super::SubtypeChecker<'db> {
             && self.check_subtype(*sub_ret, *sup_ret)
     }
 }
-
 
 #[cfg(test)]
 mod tests {

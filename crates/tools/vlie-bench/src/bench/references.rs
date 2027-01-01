@@ -16,9 +16,9 @@ use serde_json::{Value, json};
 use vlie_bench_harness::lsp_client::Client;
 
 use vlie_bench_harness::budgets::Budget;
-use vlie_bench_servers::lsp::{file_uri, indexed_event, percentile, reply_to};
 use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 use vlie_bench_harness::summary;
+use vlie_bench_servers::lsp::{file_uri, indexed_event, percentile, reply_to};
 
 /// Allow cold indexing and semantic confirmation on heavily loaded hosts.
 const TIMEOUT: Duration = Duration::from_secs(600);

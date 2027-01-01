@@ -3,8 +3,8 @@
 
 //! What the syntax tree alone says a token is (SPC-0320).
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{TokenType, modifier};
 

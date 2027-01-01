@@ -3,7 +3,6 @@
 
 //! Slice of `assign_plugin` in `vlie-infer-java-func`.
 
-
 use vlie_infer_solve::assign_plugin::resolve_binary_type_in_view;
 
 /// Binary annotation matches in view.
@@ -24,4 +23,3 @@ pub fn binary_annotation_matches_in_view<'db>(
         None => binary_ann.replace('$', ".") == target,
     }
 }
-

@@ -30,9 +30,6 @@ use vlie_vfs::Vfs;
 
 pub use self::indexing::Index;
 use self::indexing::{ClasspathResult, Scanned};
-pub use vlie_lsp_proto::scan_hold::ScanHold;
-pub use vlie_lsp_proto::uri_mapper::{OpenDocument, UriMapper};
-pub use vlie_lsp_proto::working_set::{ModuleWorkingSets, WorkingSets};
 use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
@@ -44,6 +41,9 @@ use crate::router::Router;
 use crate::uri;
 use crate::window::{self, Progress, ProgressReady, Window};
 use crate::workspace::EditorSettings;
+pub use vlie_lsp_proto::scan_hold::ScanHold;
+pub use vlie_lsp_proto::uri_mapper::{OpenDocument, UriMapper};
+pub use vlie_lsp_proto::working_set::{ModuleWorkingSets, WorkingSets};
 
 mod indexing;
 mod membership;

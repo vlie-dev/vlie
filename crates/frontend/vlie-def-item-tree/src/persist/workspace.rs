@@ -50,8 +50,11 @@ pub(super) fn directory_for_model(
             .find(|parent| parent.join("release").is_file())
     });
     let release = home.map(vlie_project_model::jdk_identity);
-    let kotlin =
-        stdlib.and_then(|path| vlie_runtime::hash_classpath_entry_cached(path).ok().map(|h| *h.as_bytes()));
+    let kotlin = stdlib.and_then(|path| {
+        vlie_runtime::hash_classpath_entry_cached(path)
+            .ok()
+            .map(|h| *h.as_bytes())
+    });
     let salt = format!("{model:016x}:{release:?}:{kotlin:?}");
     let salt = xxhash_rust::xxh3::xxh3_64(salt.as_bytes());
     vlie_project_model::repo_group_id(project_root)

@@ -4,10 +4,10 @@
 //! Kotlin call-argument-to-parameter mapping for expected-type propagation,
 //! applicability, and check-phase typing.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use smol_str::SmolStr;
 use vlie_def::{ArgumentMappingError, KotlinValueParam, LastArgument, MappedParam};
 use vlie_hir::ExprId;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -158,8 +158,7 @@ fn merge_inherited_parameters<'db>(
         let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db) else {
             continue;
         };
-        for anc_index in crate::call::declared_methods_named(ctx, *base, method_name.as_str())
-        {
+        for anc_index in crate::call::declared_methods_named(ctx, *base, method_name.as_str()) {
             let anc_name = ResolvedName::Member {
                 owner: *base,
                 member_index: anc_index,
@@ -612,7 +611,8 @@ fn expand_kotlin_slots<'db>(
                 let element = if vararg_is_element {
                     formal
                 } else {
-                    vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, formal).unwrap_or(formal)
+                    vlie_ty_base::kotlin_view::array_element(ctx.db, ctx.view, formal)
+                        .unwrap_or(formal)
                 };
                 let named = arg_names.get(index).is_some_and(Option::is_some);
                 let spread = args.get(index).is_some_and(|&arg| {
@@ -639,7 +639,8 @@ fn expand_kotlin_slots<'db>(
         let declaration_params = ctx.record_lowering_facts.then(|| {
             let mut types = signature.params.clone();
             if vararg_is_element && let Some(index) = params.iter().position(|p| p.is_vararg) {
-                types[index] = vlie_ty_base::kotlin_view::vararg_parameter(ctx.db, ctx.view, types[index]);
+                types[index] =
+                    vlie_ty_base::kotlin_view::vararg_parameter(ctx.db, ctx.view, types[index]);
             }
             types.into_boxed_slice()
         });
@@ -657,10 +658,7 @@ fn expand_kotlin_slots<'db>(
 
 /// Whether `name` is declared in Java (source file or bytecode class without
 /// `@kotlin.Metadata`), where Kotlin forbids named arguments (`K11006`).
-pub fn candidate_is_java<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> bool {
+pub fn candidate_is_java<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
     match *name {
         ResolvedName::Member { owner, .. }
         | ResolvedName::Extension {
@@ -767,16 +765,13 @@ pub fn kt_candidate_params<'db>(
     candidate: &ResolvedName<'db>,
 ) -> Option<Vec<KotlinValueParam>> {
     if vlie_infer_resolve::call::is_local_function_declaration(ctx, candidate)
-        && let Some(InferTy::Resolved(ty)) =
-            crate::call::declared_value_callee_type(ctx, candidate)
+        && let Some(InferTy::Resolved(ty)) = crate::call::declared_value_callee_type(ctx, candidate)
         && let TypeKind::Function { params, .. } = ty.kind(ctx.db)
     {
         return match *candidate {
-            ResolvedName::Local(binding) => Some(vlie_infer_solve::call::local_function_parameters(
-                &ctx.bwsm,
-                binding,
-                params.len(),
-            )),
+            ResolvedName::Local(binding) => Some(
+                vlie_infer_solve::call::local_function_parameters(&ctx.bwsm, binding, params.len()),
+            ),
             ResolvedName::Captured { owner, binding } => {
                 Some(vlie_infer_solve::call::local_function_parameters(
                     &vlie_hir::function_body(ctx.db, owner),

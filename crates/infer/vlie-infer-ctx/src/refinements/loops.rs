@@ -92,11 +92,7 @@ impl<'db> InferenceFlow<'db> {
 
     /// The condition of a do-while is reached both by completing its body
     /// and by continuing to this loop. Join those paths before typing it.
-    pub fn finish_loop_body(
-        &mut self,
-        id: ExprId<'db>,
-        transparent: &FxHashSet<ExprId<'db>>,
-    ) {
+    pub fn finish_loop_body(&mut self, id: ExprId<'db>, transparent: &FxHashSet<ExprId<'db>>) {
         let mut joined = self.freeze_point();
         if let Some(frame) = self.graph.loop_regions.last_mut() {
             debug_assert_eq!(frame.id, id);
@@ -161,9 +157,7 @@ impl<'db> InferenceFlow<'db> {
     }
 
     /// Produce the resolved non-local exit facts for CFG construction.
-    pub fn into_nonlocal_loop_jumps(
-        self,
-    ) -> SparseMap<ExprId<'db>, Box<[NonLocalLoopJump<'db>]>> {
+    pub fn into_nonlocal_loop_jumps(self) -> SparseMap<ExprId<'db>, Box<[NonLocalLoopJump<'db>]>> {
         SparseMap::from_entries(
             self.graph
                 .nonlocal_loop_jumps

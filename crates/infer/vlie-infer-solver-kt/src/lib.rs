@@ -1158,10 +1158,12 @@ fn reduce_multi_bound_type_param<'db>(
         else {
             return Some(true);
         };
-        let ids =
-            vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(db, sess.view, cur_owner, cur_idx);
-        let vars =
-            vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(db, sess.view, cur_owner, cur_idx);
+        let ids = vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(
+            db, sess.view, cur_owner, cur_idx,
+        );
+        let vars = vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(
+            db, sess.view, cur_owner, cur_idx,
+        );
         if ids.len() + vars.len() < cur_declared {
             return Some(true);
         }
@@ -1171,9 +1173,11 @@ fn reduce_multi_bound_type_param<'db>(
             }
         }
         let typed_bounds: Vec<Type<'db>> =
-            vlie_ty_hierarchy::declared_bounds::declared_bound_types(db, sess.view, cur_owner, cur_idx)
-                .filter(|typed| typed.len() == ids.len())
-                .unwrap_or_else(|| ids.iter().map(|b| raw(db, *b)).collect());
+            vlie_ty_hierarchy::declared_bounds::declared_bound_types(
+                db, sess.view, cur_owner, cur_idx,
+            )
+            .filter(|typed| typed.len() == ids.len())
+            .unwrap_or_else(|| ids.iter().map(|b| raw(db, *b)).collect());
         for bound in typed_bounds {
             if seen_bounds.insert(bound) {
                 class_bounds.push(bound);

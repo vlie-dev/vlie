@@ -10,7 +10,10 @@ use vlie_test_support as _;
 #[path = "signature/mod.rs"]
 pub mod refactor_signature;
 
-use vlie_ide_core::{access, cursor_scope, expression_types, file_references, implementation, may_spell, references, symbol};
+use vlie_ide_core::{
+    access, cursor_scope, expression_types, file_references, implementation, may_spell, references,
+    symbol,
+};
 use vlie_ide_edit::{formatting, member_stub, transaction};
 
 /// Internal fixes bridge exposing `fix_api` plus test-only `compute_fix`,

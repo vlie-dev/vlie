@@ -7,11 +7,11 @@
 
 use rowan::TextSize;
 use smol_str::format_smolstr;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::Visibility;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::clash::ResolvedSignature;
 use super::declaration::effective_member_access;

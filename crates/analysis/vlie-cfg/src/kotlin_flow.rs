@@ -4,8 +4,8 @@
 //! The flow diagnostics of a Kotlin body, for `flow_diagnostics`.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_def::{Modifiers, TypeRef, queries::item_tree};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
     BindingId, Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, Pat, Stmt,
 };

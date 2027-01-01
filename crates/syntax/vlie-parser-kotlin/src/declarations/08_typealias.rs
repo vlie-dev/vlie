@@ -39,9 +39,7 @@ pub(crate) fn parse_typealias_decl(p: &mut Parser, m: vlie_syntax::parser::marke
 /// Skip the type after a missing `=`. The declaration on the next line is
 /// left alone.
 fn recover_unassigned_type(p: &mut Parser) {
-    if p.at(SyntaxKind::IDENT)
-        && crate::statements::declaration_on_new_line(p).is_some()
-    {
+    if p.at(SyntaxKind::IDENT) && crate::statements::declaration_on_new_line(p).is_some() {
         return;
     }
     skip_as_error(p, |p| {

@@ -7,8 +7,8 @@
 //! annotations, patterns, and declarations so alternating type/annotation/expr
 //! nesting uses O(1) native stack (`REQ-9889`).
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_runtime::depth::DepthGuard;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::annotation::AnnTask;
 use super::{JavaDriver, JavaTask};
@@ -17,8 +17,8 @@ use crate::lookahead;
 use crate::types::{
     expect_closing_angle, is_array_annotation_prefix, is_primitive_type, parse_primitive_type,
 };
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 pub(super) enum JavaTypeTask {
     /// Parse a Java type (with or without trailing array dimensions).

@@ -6,11 +6,11 @@ use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_analysis::body_classes::is_class_body;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassViewKey, MemberDecl, MemberDeclKind, Modifiers, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::implementation::all_supertypes;
 use crate::navigation::{file_package, is_type_declaration, source_type, type_decl, view_of};
@@ -27,12 +27,7 @@ pub struct Access<'db> {
 }
 
 impl<'db> Access<'db> {
-    pub fn at(
-        db: &'db dyn Db,
-        file: SourceFile,
-        root: &SyntaxNode,
-        offset: TextSize,
-    ) -> Self {
+    pub fn at(db: &'db dyn Db, file: SourceFile, root: &SyntaxNode, offset: TextSize) -> Self {
         let token = vlie_parser::positioning::token_at_offset(root, offset).left_biased();
         // The blanks after a class that isn't closed belong to a node around it.
         let last = vlie_parser::positioning::significant_token_before(root, offset);
@@ -57,12 +52,7 @@ impl<'db> Access<'db> {
         }
     }
 
-    pub fn member(
-        &self,
-        receiver: TypeId<'db>,
-        owner: TypeId<'db>,
-        member: &MemberDecl,
-    ) -> bool {
+    pub fn member(&self, receiver: TypeId<'db>, owner: TypeId<'db>, member: &MemberDecl) -> bool {
         if owner != receiver
             && (!vlie_resolve::is_inherited_by(self.db, receiver, owner, member)
                 || member.visibility == Visibility::Private
@@ -294,4 +284,3 @@ fn is_member_of_super(token: SyntaxToken) -> bool {
         .and_then(|node| node.last_token())
         .is_some_and(|end| end == last)
 }
-

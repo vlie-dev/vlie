@@ -27,8 +27,8 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_ast_kotlin::labels::{ReturnTarget, defined_label, return_target, used_label};
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::SyntaxNode;
 
 /// The name a `KT_LABEL` uses, and the label's range with its `@`.

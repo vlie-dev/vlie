@@ -11,11 +11,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_hir::DefKind;
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::FileEditsMap;
 use super::call_checks::{Receiver, check_caller_access, check_not_shadowed, receiver};

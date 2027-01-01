@@ -13,4 +13,3 @@ pub struct Steps<'db> {
     pub has_next: OperatorLookup<'db>,
     pub next: OperatorLookup<'db>,
 }
-

@@ -3,8 +3,8 @@
 
 //! Slice of `operator_selection` in `vlie-infer-flow`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use std::cell::RefCell;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 
 use rustc_hash::FxHashMap;
 use vlie_hir::{Expr, ExprId};
@@ -12,21 +12,21 @@ use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
+use vlie_infer_ctx::context::InferenceContext;
 pub use vlie_infer_kt_plugins::operator_selection::argument_types;
 pub use vlie_infer_resolve::operator_selection::is_unknown;
-use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_func::call::ReceiverCall;
-use vlie_infer_ctx::state::Candidate;
+use vlie_infer_ctx::state::Applicability;
 use vlie_infer_ctx::state::CallCandidates;
+use vlie_infer_ctx::state::Candidate;
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_kt_conventions::kotlin_call_diagnostics::KotlinChoice;
 use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
-use vlie_infer_ctx::state::Applicability;
 use vlie_infer_kt_lookup::receivers::Reached;
 
+use vlie_infer_kt_call::operator_selection::extension_cache_key;
 /// What an operator's call selects.
 use vlie_infer_kt_dispatch::operator_selection::is_operator;
-use vlie_infer_kt_call::operator_selection::extension_cache_key;
 use vlie_infer_resolve::operator_selection::Callable;
 use vlie_infer_resolve::operator_selection::ExtensionCacheKey;
 use vlie_infer_resolve::operator_selection::Inapplicable;
@@ -46,7 +46,6 @@ pub struct Search<'a, 'db> {
     pub any_function: bool,
     pub extension_cache: RefCell<FxHashMap<ExtensionCacheKey<'db>, Option<(Candidate<'db>, bool)>>>,
 }
-
 
 impl<'a, 'db> Search<'a, 'db> {
     fn new(
@@ -75,7 +74,10 @@ impl<'a, 'db> Search<'a, 'db> {
     }
 
     /// The selection on a value of type `receiver`.
-    fn select<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, receiver: &InferTy<'db>) -> Selection<'db> {
+    fn select<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        receiver: &InferTy<'db>,
+    ) -> Selection<'db> {
         let ctx = self.ctx;
         if is_unknown(ctx.db, receiver)
             || self
@@ -95,18 +97,23 @@ impl<'a, 'db> Search<'a, 'db> {
         if matches!(receiver.kind(ctx.db), TypeKind::Never) {
             return Selection::Unknown;
         }
-        vlie_infer_kt_conventions::unstable_smartcast::search(ctx, self.call.args, self.call.arg_tys, |arg_tys| {
-            let call = ReceiverCall {
-                arg_tys,
-                ..*self.call
-            };
-            let found = Search {
-                any_function: self.any_function,
-                ..Search::new(ctx, &call, self.operand)
-            }
-            .on_value::<Walk>(receiver);
-            matches!(found, Selection::Unique(_) | Selection::Ambiguous).then_some(found)
-        })
+        vlie_infer_kt_conventions::unstable_smartcast::search(
+            ctx,
+            self.call.args,
+            self.call.arg_tys,
+            |arg_tys| {
+                let call = ReceiverCall {
+                    arg_tys,
+                    ..*self.call
+                };
+                let found = Search {
+                    any_function: self.any_function,
+                    ..Search::new(ctx, &call, self.operand)
+                }
+                .on_value::<Walk>(receiver);
+                matches!(found, Selection::Unique(_) | Selection::Ambiguous).then_some(found)
+            },
+        )
         .unwrap_or_else(|| self.on_value::<Walk>(receiver))
     }
 
@@ -120,7 +127,9 @@ impl<'a, 'db> Search<'a, 'db> {
         // calls what it would on a value.
         match self.extension::<Walk>(receiver) {
             Some(found) => found,
-            None => self.on::<Walk>(vlie_ty_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, receiver)),
+            None => self.on::<Walk>(vlie_ty_hierarchy::kotlin_nullability::non_null(
+                ctx.db, ctx.view, receiver,
+            )),
         }
     }
 
@@ -138,8 +147,9 @@ impl<'a, 'db> Search<'a, 'db> {
         // class while the type arguments the two infer disagree, which
         // inference doesn't weigh as kotlinc does.
         if !missed.plain {
-            let takes =
-                |name: &Reached<'db>| self.takes(name) && self.extension_takes_arguments::<Walk>(name);
+            let takes = |name: &Reached<'db>| {
+                self.takes(name) && self.extension_takes_arguments::<Walk>(name)
+            };
             let taking = self.extensions(receiver, &takes);
             if !taking.is_empty() {
                 let applies = |name: &Reached<'db>| self.extension_applies::<Walk>(name, receiver);
@@ -205,8 +215,12 @@ impl<'a, 'db> Search<'a, 'db> {
     ) -> SiteMembers<'db> {
         let ctx = self.ctx;
         let classes = vlie_infer_java_func::receivers::member_classes(ctx, receiver);
-        let mut members =
-            vlie_infer_kt_dispatch::kotlin_call::members_of_classes(ctx, &classes, self.call.method_name, false);
+        let mut members = vlie_infer_kt_dispatch::kotlin_call::members_of_classes(
+            ctx,
+            &classes,
+            self.call.method_name,
+            false,
+        );
         let mut operators = Vec::new();
         let mut plain = Vec::new();
         for (site, member) in &mut members {
@@ -271,11 +285,19 @@ impl<'a, 'db> Search<'a, 'db> {
             receiver
         };
         let members = self.members_of::<Walk>(receiver, None);
-        if members.operators.iter().any(|c| self.takes_callbacks::<Walk>(c)) {
+        if members
+            .operators
+            .iter()
+            .any(|c| self.takes_callbacks::<Walk>(c))
+        {
             found.operators = Some(CallCandidates::Functions(members.operators));
             return found;
         }
-        if members.plain.iter().any(|c| self.takes_callbacks::<Walk>(c)) {
+        if members
+            .plain
+            .iter()
+            .any(|c| self.takes_callbacks::<Walk>(c))
+        {
             found.plain = Some(CallCandidates::Functions(members.plain));
         }
         let extensions = self.applicable_extensions::<Walk>(receiver, true);
@@ -292,7 +314,11 @@ impl<'a, 'db> Search<'a, 'db> {
     /// The extensions of the nearest scope with one that takes the call on a
     /// value of type `receiver`, operator functions or those without the
     /// modifier as `operator` says.
-    fn applicable_extensions<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, receiver: Type<'db>, operator: bool) -> Vec<Candidate<'db>> {
+    fn applicable_extensions<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        receiver: Type<'db>,
+        operator: bool,
+    ) -> Vec<Candidate<'db>> {
         self.extensions(receiver, &|name| {
             is_operator(self.ctx, name) == operator
                 && self.extension_applies::<Walk>(name, receiver)
@@ -314,7 +340,10 @@ impl<'a, 'db> Search<'a, 'db> {
 
     /// The selection among the extensions of the nearest scope with one that
     /// takes the call on a value of type `receiver`, `None` when none does.
-    fn extension<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, receiver: Type<'db>) -> Option<Selection<'db>> {
+    fn extension<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        receiver: Type<'db>,
+    ) -> Option<Selection<'db>> {
         let ctx = self.ctx;
         let names = self.extensions(receiver, &|name| {
             self.takes(name) && self.extension_applies::<Walk>(name, receiver)
@@ -325,8 +354,13 @@ impl<'a, 'db> Search<'a, 'db> {
         if let [name] = &names[..]
             && let ResolvedName::Local(binding) = name.name
         {
-            return vlie_infer_kt_conventions::call::local_extension::<Walk>(ctx, binding, self.call, Some(receiver))
-                .map(|function| Selection::Unique(Box::new(Selected::Local(function))));
+            return vlie_infer_kt_conventions::call::local_extension::<Walk>(
+                ctx,
+                binding,
+                self.call,
+                Some(receiver),
+            )
+            .map(|function| Selection::Unique(Box::new(Selected::Local(function))));
         }
         // Neither the overloads of a body's own functions nor those of the
         // body around a class are read as candidates.
@@ -392,13 +426,18 @@ impl<'a, 'db> Search<'a, 'db> {
 
     /// Why no function takes the call on a value of type `receiver`, where
     /// `missed` says it of the members.
-    fn miss<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, receiver: Type<'db>, missed: Missed<'db>) -> Miss<'db> {
+    fn miss<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        receiver: Type<'db>,
+        missed: Missed<'db>,
+    ) -> Miss<'db> {
         let ctx = self.ctx;
         if let Some(name) = missed.invisible {
             return Miss::Invisible(name);
         }
-        let plain =
-            |name: &Reached<'db>| !self.takes(name) && self.extension_applies::<Walk>(name, receiver);
+        let plain = |name: &Reached<'db>| {
+            !self.takes(name) && self.extension_applies::<Walk>(name, receiver)
+        };
         if missed.plain || !self.extensions(receiver, &plain).is_empty() {
             return Miss::NotOperator;
         }
@@ -439,7 +478,10 @@ impl<'a, 'db> Search<'a, 'db> {
         }
     }
 
-    fn among<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, candidates: Vec<Candidate<'db>>) -> KotlinSelection<'db> {
+    fn among<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        candidates: Vec<Candidate<'db>>,
+    ) -> KotlinSelection<'db> {
         KotlinSelection::among::<Walk>(self.ctx, candidates, &self.arg_types, self.call.args)
     }
 
@@ -453,14 +495,21 @@ impl<'a, 'db> Search<'a, 'db> {
     /// Whether `candidate` takes the call before its callback arguments are
     /// typed. An untyped lambda fits any type, so its shape rules out the
     /// parameters that take no such function, as for a call by name.
-    fn takes_callbacks<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, candidate: &Candidate<'db>) -> bool {
+    fn takes_callbacks<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        candidate: &Candidate<'db>,
+    ) -> bool {
         vlie_infer_kt_call::func::potentially_applicable(self.ctx, candidate, self.call.args)
             && self.applies::<Walk>(candidate)
     }
 
     /// Whether the extension `name` takes the call's arguments on a value of
     /// type `receiver`, which its type parameters are inferred from too.
-    fn extension_applies<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, name: &Reached<'db>, receiver: Type<'db>) -> bool {
+    fn extension_applies<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        name: &Reached<'db>,
+        receiver: Type<'db>,
+    ) -> bool {
         if !self.extension_takes_arguments::<Walk>(name) {
             return false;
         }
@@ -490,10 +539,16 @@ impl<'a, 'db> Search<'a, 'db> {
 
     /// Whether the extension `name` takes the call's arguments, whatever the
     /// value it is called on.
-    fn extension_takes_arguments<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, name: &Reached<'db>) -> bool {
+    fn extension_takes_arguments<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        name: &Reached<'db>,
+    ) -> bool {
         match &name.name {
             ResolvedName::Local(binding) => {
-                vlie_infer_kt_conventions::call::local_extension::<Walk>(self.ctx, *binding, self.call, None).is_some()
+                vlie_infer_kt_conventions::call::local_extension::<Walk>(
+                    self.ctx, *binding, self.call, None,
+                )
+                .is_some()
             }
             ResolvedName::Captured { .. } => true,
             _ => self
@@ -509,8 +564,8 @@ impl<'a, 'db> Search<'a, 'db> {
         {
             return cached.clone();
         }
-        let result =
-            vlie_infer_kt_call::extension::candidate(self.ctx, self.call.expr_id, name).map(|mut candidate| {
+        let result = vlie_infer_kt_call::extension::candidate(self.ctx, self.call.expr_id, name)
+            .map(|mut candidate| {
                 let mapped = self.map_arguments(&mut candidate);
                 (candidate, mapped)
             });
@@ -564,7 +619,6 @@ impl<'a, 'db> Search<'a, 'db> {
     }
 }
 
-
 /// The function an operator calls, as its receiver reaches it.
 pub enum Selected<'db> {
     /// A member of the class type `site`, declared in the enclosing type
@@ -583,7 +637,6 @@ pub enum Selected<'db> {
     Local(Candidate<'db>),
 }
 
-
 impl<'db> Selected<'db> {
     /// An update receiver does not need its narrowing when the same
     /// operator can be called on the declared type. Keep a demand when
@@ -601,7 +654,8 @@ impl<'db> Selected<'db> {
             .get(&operand)?
             .declared;
         let name = self.resolved_name()?;
-        let Selection::Unique(base) = select::<Walk>(ctx, call, operand, &InferTy::Resolved(declared))
+        let Selection::Unique(base) =
+            select::<Walk>(ctx, call, operand, &InferTy::Resolved(declared))
         else {
             return None;
         };
@@ -746,14 +800,24 @@ impl<'db> Selected<'db> {
     ) -> InferTy<'db> {
         vlie_infer_ctx::utils::begin_call(ctx, call.expr_id);
         match self {
-            Selected::Local(function) => vlie_infer_kt_conventions::call::type_value_call::<Walk>(ctx, call, &function),
+            Selected::Local(function) => {
+                vlie_infer_kt_conventions::call::type_value_call::<Walk>(ctx, call, &function)
+            }
             Selected::Member {
                 candidate,
                 site,
                 outer,
             } => {
-                vlie_infer_solve::overload::maybe_emit_platform_coercion(ctx, call.expr_id, receiver);
-                vlie_infer_java_func::call::check_self_recursion(ctx, call.expr_id, &candidate.name);
+                vlie_infer_solve::overload::maybe_emit_platform_coercion(
+                    ctx,
+                    call.expr_id,
+                    receiver,
+                );
+                vlie_infer_java_func::call::check_self_recursion(
+                    ctx,
+                    call.expr_id,
+                    &candidate.name,
+                );
                 let result = vlie_infer_kt_conventions::call::type_selected_member::<Walk>(
                     ctx,
                     call.expr_id,
@@ -764,9 +828,9 @@ impl<'db> Selected<'db> {
                     Some(site),
                 );
                 match result {
-                    Some(InferTy::Resolved(ty)) => {
-                        InferTy::Resolved(vlie_infer_ctx::context::substitute_enclosing(ctx.db, outer, ty))
-                    }
+                    Some(InferTy::Resolved(ty)) => InferTy::Resolved(
+                        vlie_infer_ctx::context::substitute_enclosing(ctx.db, outer, ty),
+                    ),
                     Some(ty) => ty,
                     None => ctx.error_ty(),
                 }
@@ -776,7 +840,11 @@ impl<'db> Selected<'db> {
                 receiver,
             } => {
                 vlie_infer_solve::call::record_call_resolution(ctx, call.expr_id, &candidate.name);
-                vlie_infer_java_func::call::check_self_recursion(ctx, call.expr_id, &candidate.name);
+                vlie_infer_java_func::call::check_self_recursion(
+                    ctx,
+                    call.expr_id,
+                    &candidate.name,
+                );
                 let name = candidate.name.clone();
                 vlie_infer_kt_conventions::call::infer_call_result::<Walk>(
                     ctx,
@@ -796,7 +864,6 @@ impl<'db> Selected<'db> {
     }
 }
 
-
 /// What an operator's call selects.
 pub enum Selection<'db> {
     /// The one function that takes it.
@@ -808,7 +875,6 @@ pub enum Selection<'db> {
     /// What inference can't tell, as an operand's type isn't known.
     Unknown,
 }
-
 
 /// The functions among which the operator call `expr_id` of `method_name` on
 /// `operand`, a value of type `receiver`, selects, before its callback
@@ -865,7 +931,6 @@ pub fn callback_candidates<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .unwrap_or_else(|| CallCandidates::Functions(Vec::new()))
 }
 
-
 /// Whether `function` is a Java method. A Java method whose signature a
 /// convention rejects is no operator to kotlinc, which reports the missing
 /// modifier beside the result type's error.
@@ -874,7 +939,6 @@ pub fn is_java_method<'db>(ctx: &InferenceContext<'db>, function: &Selected<'db>
         .member(ctx)
         .is_some_and(|(owner, member_index)| !is_kotlin_function(ctx, owner, member_index))
 }
-
 
 /// Select the function that the operator call `call` on `operand`, a value of
 /// type `receiver`, calls.
@@ -886,7 +950,6 @@ pub fn select<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) -> Selection<'db> {
     Search::new(ctx, call, operand).select::<Walk>(receiver)
 }
-
 
 /// Select the function that `call`, which a compiler plugin writes, calls on
 /// `operand`, a value of type `receiver`: as [`select`], but of the functions
@@ -903,4 +966,3 @@ pub fn select_function<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
     search.select::<Walk>(receiver)
 }
-

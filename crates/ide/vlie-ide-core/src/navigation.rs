@@ -17,10 +17,10 @@
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 pub use vlie_analysis::navigation::*;
 
@@ -137,4 +137,3 @@ pub fn declared_names<'db>(
 pub mod tests {
     pub use crate::test_fixtures::ELEMENT_VALUES;
 }
-

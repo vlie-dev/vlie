@@ -15,10 +15,10 @@ use vlie_def::Variance;
 use vlie_salsa::Db;
 use vlie_types::{InferVarId, Type};
 
-use vlie_infer_solver::bounds::{BoundKind, BoundSource};
-use vlie_infer_solver::{InferenceSession, KotlinCompletionMode};
 use crate::direction::walk_type_variances;
 use crate::readiness::{contains_integer_literal, is_nothing_type};
+use vlie_infer_solver::bounds::{BoundKind, BoundSource};
+use vlie_infer_solver::{InferenceSession, KotlinCompletionMode};
 
 /// Required constraint direction for a return-type-reachable variable before
 /// full completion is safe without seeing the enclosing call's expected type.
@@ -156,21 +156,18 @@ fn has_required_proper_constraint<'db>(
     proper_present && (!ilt_present || non_nothing_proper_present)
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ClassViewKey;
     use vlie_salsa::TestDb;
     use vlie_types::{InferVarFlavour, IntegerConstant, Nullability, Type, TypeArg, TypeKind};
 
+    use super::compute_completion_mode;
+    use crate::KotlinPolicy;
     use vlie_infer_solver::bounds::{Bound, BoundSource};
     use vlie_infer_solver::{
         CompletionMode, Constraint, InferenceSession, KotlinCompletionMode, Rel,
     };
-    use crate::KotlinPolicy;
-    use super::compute_completion_mode;
 
     fn applied<'db>(
         db: &'db dyn vlie_salsa::Db,

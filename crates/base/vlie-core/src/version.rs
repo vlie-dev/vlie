@@ -642,7 +642,7 @@ mod tests {
     /// their release and code.
     #[test]
     fn feature_table_keeps_the_existing_gates() {
-                for (feature, release, code) in [
+        for (feature, release, code) in [
             (
                 JavaFeature::SwitchExpressions,
                 14,
@@ -668,7 +668,7 @@ mod tests {
         ] {
             let row = feature.row();
             assert_eq!(row.release, JavaVersion(release), "{feature:?}");
-                        assert_eq!(feature.status(JavaVersion(release)), FeatureStatus::Final);
+            assert_eq!(feature.status(JavaVersion(release)), FeatureStatus::Final);
             assert_ne!(
                 feature.status(JavaVersion(release - 1)),
                 FeatureStatus::Final
@@ -859,7 +859,11 @@ mod tests {
             ("JAVA_VERSION_DATE=\"2024-10-15\"", None),
             ("", None),
         ] {
-            assert_eq!(parse_jdk_release_feature_version(&format!("{line}\n")), feature, "{line:?}");
+            assert_eq!(
+                parse_jdk_release_feature_version(&format!("{line}\n")),
+                feature,
+                "{line:?}"
+            );
         }
     }
 

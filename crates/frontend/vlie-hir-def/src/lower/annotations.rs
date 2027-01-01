@@ -6,10 +6,10 @@
 //! on a declaration a body makes are part of that body
 //! ([`crate::Body::annotation_values`]), whose scopes they resolve in.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::{self, modifier_annotations};
 use vlie_parser::ast::kotlin::KtExpr;
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 /// The annotations the header of the Kotlin declaration `decl` writes, in
 /// source order: its own, and those on its parameters, type parameters,
@@ -107,10 +107,7 @@ pub fn kotlin_args_on(decl: &SyntaxNode) -> Vec<(Option<SyntaxNode>, SyntaxNode)
 
 /// Collect Java element-value expression nodes from `annotations` and
 /// `defaults` in source order, iteratively expanding nested annotations.
-pub fn collect_java_exprs(
-    annotations: &[SyntaxNode],
-    defaults: &[SyntaxNode],
-) -> Vec<SyntaxNode> {
+pub fn collect_java_exprs(annotations: &[SyntaxNode], defaults: &[SyntaxNode]) -> Vec<SyntaxNode> {
     enum Work {
         Annotation(SyntaxNode),
         ElementValue(SyntaxNode),
@@ -159,9 +156,7 @@ pub fn collect_java_exprs(
 
 /// Collect Kotlin annotation value arguments as `(expr, arg_node)` pairs in
 /// source order, iteratively without recursion.
-pub fn collect_kotlin_args(
-    annotations: &[SyntaxNode],
-) -> Vec<(Option<SyntaxNode>, SyntaxNode)> {
+pub fn collect_kotlin_args(annotations: &[SyntaxNode]) -> Vec<(Option<SyntaxNode>, SyntaxNode)> {
     let mut args = Vec::new();
     let push_arg = |args: &mut Vec<(Option<SyntaxNode>, SyntaxNode)>, arg: SyntaxNode| {
         if let Some(expr) = super::kt_value_arg_expr(&arg) {

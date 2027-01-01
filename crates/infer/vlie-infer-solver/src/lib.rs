@@ -781,10 +781,7 @@ impl<'db> InferenceSession<'db> {
 
     /// Any still-queued bounds targeting `id` that incorporation has not yet
     /// drained.
-    pub fn queued_bounds_for(
-        &self,
-        id: InferVarId,
-    ) -> impl Iterator<Item = Bound<'db>> + '_ {
+    pub fn queued_bounds_for(&self, id: InferVarId) -> impl Iterator<Item = Bound<'db>> + '_ {
         self.queue
             .iter()
             .filter(move |(var_id, _)| *var_id == id)
@@ -1732,10 +1729,7 @@ impl<'db> InferenceSession<'db> {
     /// All open variables reachable from [`Self::return_type`] through
     /// undirected bound edges (including direct mentions in `return_type`),
     /// which K2's `Partial` completion mode leaves open for an enclosing call.
-    pub fn return_type_related_vars(
-        &self,
-        db: &'db dyn Db,
-    ) -> rustc_hash::FxHashSet<InferVarId> {
+    pub fn return_type_related_vars(&self, db: &'db dyn Db) -> rustc_hash::FxHashSet<InferVarId> {
         let Some(ret) = self.return_type else {
             return rustc_hash::FxHashSet::default();
         };
@@ -2154,8 +2148,6 @@ impl<'db> InferenceSession<'db> {
         Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull)
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

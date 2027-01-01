@@ -17,12 +17,12 @@
 //! a HIR check (`crate::hir`).
 
 use smol_str::SmolStr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{Name, TypeRef};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_infer::SuperAccess;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::resolution::is_type_node;
 use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
@@ -366,7 +366,7 @@ pub(super) fn direct_supertype_nodes(class: &SyntaxNode) -> Vec<SyntaxNode> {
 #[cfg(test)]
 mod tests {
     use vlie_core::Language;
-use vlie_diagnostics::DiagnosticKind;
+    use vlie_diagnostics::DiagnosticKind;
     use vlie_salsa::TestDb;
 
     #[test]

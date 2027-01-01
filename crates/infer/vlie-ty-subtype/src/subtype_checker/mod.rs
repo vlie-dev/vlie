@@ -27,8 +27,11 @@ pub mod lub;
 /// Primitives.
 pub mod primitives;
 
+pub use vlie_ty_base::function_class::{
+    function_class, is_kotlin_function_class, is_kotlin_function_type,
+    is_kotlin_reflection_callable_class, reflected_function_class, reflected_property_class,
+};
 pub use vlie_ty_base::provider::{SamRule, SamTarget};
-pub use vlie_ty_base::function_class::{function_class, is_kotlin_function_class, is_kotlin_function_type, is_kotlin_reflection_callable_class, reflected_function_class, reflected_property_class};
 
 pub use self::functions::{function_value_signature, function_value_signature_in_view};
 
@@ -369,8 +372,10 @@ impl<'db> SubtypeChecker<'db> {
         kotlin: Type<'db>,
         java: Type<'db>,
     ) -> bool {
-        let kotlin = vlie_ty_base::platform_reading::canonicalize_type_in_view(self.db, self.view, kotlin);
-        let java = vlie_ty_base::platform_reading::canonicalize_type_in_view(self.db, self.view, java);
+        let kotlin =
+            vlie_ty_base::platform_reading::canonicalize_type_in_view(self.db, self.view, kotlin);
+        let java =
+            vlie_ty_base::platform_reading::canonicalize_type_in_view(self.db, self.view, java);
         self.invariant_arg_compatible(kotlin, java)
     }
 
@@ -556,7 +561,9 @@ impl<'db> SubtypeChecker<'db> {
             return nullability_compatible
                 && (sub_null != Nullability::NotNull
                     || sup_null != Nullability::NotNull
-                    || !vlie_ty_hierarchy::kotlin_nullability::holds_null(self.db, self.view, sub));
+                    || !vlie_ty_hierarchy::kotlin_nullability::holds_null(
+                        self.db, self.view, sub,
+                    ));
         }
 
         // Rule 5: Nullability — check nullability compatibility
@@ -1256,8 +1263,9 @@ impl<'db> SubtypeChecker<'db> {
             && vlie_ty_base::kotlin_view::is_kotlin(self.view)
             && sup.nullability(self.db) != Nullability::Nullable
             && let Ok(idx) = u16::try_from(index)
-            && let Some(bound_types) =
-                vlie_ty_hierarchy::declared_bounds::declared_bound_types(self.db, self.view, base, idx)
+            && let Some(bound_types) = vlie_ty_hierarchy::declared_bounds::declared_bound_types(
+                self.db, self.view, base, idx,
+            )
             && !bound_types.is_empty()
         {
             return bound_types
@@ -1294,7 +1302,9 @@ impl<'db> SubtypeChecker<'db> {
         }
         if let Ok(idx) = u16::try_from(index)
             && let Some(bound_types) =
-                vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(self.db, self.view, base, idx)
+                vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                    self.db, self.view, base, idx,
+                )
             && !bound_types.is_empty()
         {
             return bound_types.iter().any(|&bound| {
@@ -1596,9 +1606,9 @@ impl<'db> SubtypeChecker<'db> {
                 bound
             }
         };
-        if let Some(written) =
-            vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(self.db, self.view, *owner, *index)
-        {
+        if let Some(written) = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+            self.db, self.view, *owner, *index,
+        ) {
             for bound in written {
                 let matched = match bound.kind(self.db) {
                     TypeKind::Error => false,
@@ -1683,8 +1693,9 @@ impl<'db> SubtypeChecker<'db> {
                 _ => false,
             };
         }
-        let bounds =
-            vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(self.db, self.view, *owner, *index);
+        let bounds = vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(
+            self.db, self.view, *owner, *index,
+        );
         bounds.iter().all(|&bound_id| {
             let bound_ty = Type::new(
                 self.db,
@@ -1728,7 +1739,8 @@ impl<'db> SubtypeChecker<'db> {
             }
             if non_null_kotlin && let TypeKind::Captured { upper, .. } = effective.kind(self.db) {
                 let upper = effective.captured_upper(self.db).unwrap_or(*upper);
-                let non_null_upper = vlie_ty_hierarchy::kotlin_nullability::non_null(self.db, self.view, upper);
+                let non_null_upper =
+                    vlie_ty_hierarchy::kotlin_nullability::non_null(self.db, self.view, upper);
                 if non_null_upper != upper && self.check_subtype(non_null_upper, sup) {
                     return true;
                 }
@@ -1756,12 +1768,13 @@ impl<'db> SubtypeChecker<'db> {
             if matches!(bound.kind(checker.db), TypeKind::Error) {
                 return false;
             }
-            let non_null_bound = vlie_ty_hierarchy::kotlin_nullability::non_null(checker.db, checker.view, bound);
+            let non_null_bound =
+                vlie_ty_hierarchy::kotlin_nullability::non_null(checker.db, checker.view, bound);
             non_null_bound != bound && checker.check_subtype(non_null_bound, sup)
         };
-        if let Some(written) =
-            vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(self.db, self.view, owner, index)
-        {
+        if let Some(written) = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+            self.db, self.view, owner, index,
+        ) {
             for bound in written {
                 let matched = match bound.kind(self.db) {
                     TypeKind::Intersection(bound_parts) => {
@@ -1775,8 +1788,9 @@ impl<'db> SubtypeChecker<'db> {
             }
             return false;
         }
-        let siblings =
-            vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(self.db, self.view, owner, index);
+        let siblings = vlie_ty_hierarchy::declared_bounds::type_param_bound_siblings(
+            self.db, self.view, owner, index,
+        );
         siblings.iter().any(|&var_index| {
             let bound_ty = Type::new(
                 self.db,
@@ -2115,23 +2129,27 @@ fn sam_type_param_bound_types<'db>(
     index: u16,
 ) -> Vec<Type<'db>> {
     if !matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
-        if let Some(types) = vlie_ty_hierarchy::declared_bounds::declared_bound_types(db, view, owner, index) {
+        if let Some(types) =
+            vlie_ty_hierarchy::declared_bounds::declared_bound_types(db, view, owner, index)
+        {
             return types;
         }
-        return vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(db, view, owner, index)
-            .iter()
-            .map(|&base| {
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::NotNull,
-                )
-            })
-            .collect();
+        return vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(
+            db, view, owner, index,
+        )
+        .iter()
+        .map(|&base| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            )
+        })
+        .collect();
     }
     Vec::new()
 }
@@ -2153,13 +2171,15 @@ fn erase_sam_descriptor_type<'db>(
             ty.nullability(db),
         ),
         TypeKind::TypeParam { owner, index } => {
-            let bound = vlie_ty_hierarchy::declared_bounds::leftmost_declared_bound(db, view, *owner, *index)
-                .or_else(|| {
-                    sam_type_param_bound_types(db, view, *owner, *index)
-                        .first()
-                        .copied()
-                })
-                .filter(|_| depth < MAX_BOUND_CHAIN);
+            let bound = vlie_ty_hierarchy::declared_bounds::leftmost_declared_bound(
+                db, view, *owner, *index,
+            )
+            .or_else(|| {
+                sam_type_param_bound_types(db, view, *owner, *index)
+                    .first()
+                    .copied()
+            })
+            .filter(|_| depth < MAX_BOUND_CHAIN);
             let erased = match bound {
                 Some(bound) => erase_sam_descriptor_type(db, view, bound, depth + 1),
                 None => vlie_ty_base::kotlin_view::top_class(db, view),
@@ -2171,7 +2191,8 @@ fn erase_sam_descriptor_type<'db>(
                 let upper = ty.captured_upper(db).unwrap_or(*upper);
                 erase_sam_descriptor_type(db, view, upper, depth + 1)
             } else {
-                vlie_ty_base::kotlin_view::top_class(db, view).with_top_nullability(db, ty.nullability(db))
+                vlie_ty_base::kotlin_view::top_class(db, view)
+                    .with_top_nullability(db, ty.nullability(db))
             }
         }
         TypeKind::Intersection(parts) => {
@@ -2181,7 +2202,8 @@ fn erase_sam_descriptor_type<'db>(
                     None => vlie_ty_base::kotlin_view::top_class(db, view),
                 }
             } else {
-                vlie_ty_base::kotlin_view::top_class(db, view).with_top_nullability(db, ty.nullability(db))
+                vlie_ty_base::kotlin_view::top_class(db, view)
+                    .with_top_nullability(db, ty.nullability(db))
             }
         }
         TypeKind::Flexible { lower, .. } => {

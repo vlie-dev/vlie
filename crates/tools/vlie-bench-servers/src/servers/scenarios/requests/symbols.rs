@@ -6,14 +6,14 @@
 
 use serde_json::json;
 
-use vlie_bench_harness::record::Unit;
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
-use vlie_bench_harness::judge::{self, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use crate::servers::session::Session;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::judge::{self, satisfies};
+use vlie_bench_harness::outcome::Outcome;
+use vlie_bench_harness::record::Unit;
 
 use super::text::{abbreviation, count};
 use super::{document, offered, per_document, to_last_byte};

@@ -8,7 +8,6 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_infer_java_call::resolve::local_or_anon_member_type;
@@ -56,14 +55,17 @@ pub fn member_type_from_index<'db>(
                         &type_ref,
                         Some(owner),
                     );
-                    let canonical =
-                        vlie_infer_ctx::context::canonicalize_type_in_view(ctx.db, ctx.view, resolved);
-                    InferTy::Resolved(vlie_ty_overrides::java_nullability::enhance_java_field_type(
-                        ctx.nullability_scope(),
-                        owner,
-                        member_index,
-                        canonical,
-                    ))
+                    let canonical = vlie_infer_ctx::context::canonicalize_type_in_view(
+                        ctx.db, ctx.view, resolved,
+                    );
+                    InferTy::Resolved(
+                        vlie_ty_overrides::java_nullability::enhance_java_field_type(
+                            ctx.nullability_scope(),
+                            owner,
+                            member_index,
+                            canonical,
+                        ),
+                    )
                 }
                 None => ctx.error_ty(),
             };
@@ -131,23 +133,34 @@ pub fn member_type_from_index<'db>(
     let member = &cls.members[member_index as usize];
     match member {
         MemberItem::Field(f) => {
-            let resolved =
-                vlie_infer_resolve::property::omitted_member_type(ctx, owner, member_index, &f.type_ref)
-                    .unwrap_or_else(|| {
-                        resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref)
-                    });
-            InferTy::Resolved(vlie_ty_overrides::java_nullability::enhance_java_field_type(
-                ctx.nullability_scope(),
+            let resolved = vlie_infer_resolve::property::omitted_member_type(
+                ctx,
                 owner,
                 member_index,
-                resolved,
-            ))
+                &f.type_ref,
+            )
+            .unwrap_or_else(|| resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref));
+            InferTy::Resolved(
+                vlie_ty_overrides::java_nullability::enhance_java_field_type(
+                    ctx.nullability_scope(),
+                    owner,
+                    member_index,
+                    resolved,
+                ),
+            )
         }
         MemberItem::Property(p) => {
-            let ty = match vlie_infer_java_call::property::read_type_ref(ctx, Some(owner), file_id, p) {
-                Some(tr) => Some(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
-                None => vlie_infer_java_func::property::inferred_property_type(ctx, sf, &loc, member_index, p),
-            };
+            let ty =
+                match vlie_infer_java_call::property::read_type_ref(ctx, Some(owner), file_id, p) {
+                    Some(tr) => Some(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
+                    None => vlie_infer_java_func::property::inferred_property_type(
+                        ctx,
+                        sf,
+                        &loc,
+                        member_index,
+                        p,
+                    ),
+                };
             InferTy::Resolved(ty.unwrap_or_else(|| Type::new_error(ctx.db)))
         }
         // An enum constant is a `public static final` field of its enum's own
@@ -164,4 +177,3 @@ pub fn member_type_from_index<'db>(
         _ => ctx.error_ty(),
     }
 }
-

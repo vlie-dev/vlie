@@ -286,19 +286,16 @@ fn mentions_other_open_var<'db>(
         .any(|other| other != self_id && sess.var(other).is_some_and(|v| v.instantiation.is_none()))
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::ClassViewKey;
     use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
     use vlie_types::{InferVarFlavour, IntegerConstant, TypeArg};
 
+    use super::*;
+    use crate::KotlinPolicy;
     use vlie_infer_solver::bounds::{Bound, BoundSource};
     use vlie_infer_solver::{InferencePolicy, InferenceSession};
-    use crate::KotlinPolicy;
-    use super::*;
 
     fn named<'db>(db: &'db dyn Db, name: &str, nullability: Nullability) -> Type<'db> {
         let base = TypeId::new(db, DeclOrigin::Error, FqName::from_segments("p", &[name]));

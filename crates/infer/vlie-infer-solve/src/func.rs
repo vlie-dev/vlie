@@ -8,10 +8,12 @@ use vlie_hir::{Expr, ExprId};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_infer_ctx::context::{Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params};
+use vlie_infer_ctx::context::{
+    Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
+};
 
-use vlie_infer_resolve::call::type_arg_inner;
 use vlie_infer_ctx::state::{Candidate, CandidateResult};
+use vlie_infer_resolve::call::type_arg_inner;
 use vlie_infer_resolve::candidate::expression_body_result;
 
 /// The codes a lambda body that misses its target's result is reported under.
@@ -32,14 +34,12 @@ use vlie_infer_resolve::func::vararg_slot_takes_element;
 
 pub use vlie_infer_ctx::state::ExactMethod;
 
-
 /// Solved candidate types and the callback input fixations they establish.
 pub struct PartialInstantiation<'db> {
     pub types: Vec<Option<Type<'db>>>,
     pub input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
     pub input_aliases: Vec<CallbackInputAlias<'db>>,
 }
-
 
 /// The argument targets and the body variables that become fixed when the
 /// corresponding callback's input types are committed.
@@ -48,7 +48,6 @@ pub struct TargetInstantiation<'db> {
     pub input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
     pub input_views: Vec<CallbackInputView<'db>>,
 }
-
 
 /// The parameter type each argument of a call to `candidate` meets, a Java
 /// variable-arity parameter expanded to the arguments
@@ -90,7 +89,6 @@ pub fn expected_per_argument<'db>(
         last_takes_element,
     )
 }
-
 
 /// A callback whose body cannot return has the result of its completed
 /// contextual function type. Its body continues to record `Nothing`, and
@@ -135,7 +133,6 @@ pub fn finish_bottom_lambda_target<'db>(
         .record_expr(lambda, InferTy::Resolved(updated));
 }
 
-
 /// What a Kotlin `return` expects of its value: the declared result of the
 /// function under inference, or the one of the function literal it returns
 /// from.
@@ -148,7 +145,6 @@ pub fn kotlin_return_target<'db>(
         None => Expected::of_argument(ctx.return_targets.first().cloned().flatten()),
     }
 }
-
 
 /// The functional interface the Kotlin lambda `lambda`, with `arity` written
 /// parameters, converts to, with its function type's result: the expected
@@ -172,10 +168,10 @@ pub fn kotlin_sam_target<'db>(
         return None;
     }
     let (params, ret) = extract_sam_signature(expected, ctx)?;
-    let implicit_it = params.len() == 1 && vlie_infer_resolve::implicit_it::takes_implicit_param(ctx, lambda);
+    let implicit_it =
+        params.len() == 1 && vlie_infer_resolve::implicit_it::takes_implicit_param(ctx, lambda);
     (params.len() == arity || implicit_it).then_some((expected, ret))
 }
-
 
 /// The return type of a Java block lambda whose body has no result expression
 /// at all, or `None` when the block's own `Unit` is already the right answer.
@@ -216,7 +212,6 @@ pub fn lambda_block_divergent_type<'db>(
         .then(|| InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)))
 }
 
-
 /// The result expressions of a Java lambda whose body is `body` (JLS
 /// 15.27.2): an expression body itself, or the value of each `return` of a
 /// value-compatible block body. `None` for a block with no `return` value or
@@ -233,7 +228,6 @@ pub fn lambda_result_expressions<'db>(
     collect_reachable_return_values(ctx, body, &mut values, &mut saw_valueless_return);
     (!values.is_empty() && !saw_valueless_return).then_some(values)
 }
-
 
 /// Whether the Kotlin function literal `literal`, which declares `count`
 /// parameters, can be a value of the function type or functional interface
@@ -258,7 +252,8 @@ pub fn literal_meets_function_type<'db>(
             (receiver.is_some(), params.len())
         }
     };
-    let implicit_param = taken == 1 && vlie_infer_resolve::implicit_it::takes_implicit_param(ctx, literal);
+    let implicit_param =
+        taken == 1 && vlie_infer_resolve::implicit_it::takes_implicit_param(ctx, literal);
     let is_anonymous_fun = matches!(
         ctx.bwsm.body.exprs[literal],
         Expr::Lambda {
@@ -268,7 +263,6 @@ pub fn literal_meets_function_type<'db>(
     );
     Some(count == taken || implicit_param || (receiver && is_anonymous_fun && count == taken + 1))
 }
-
 
 /// [`member_signature`]'s single-owner search, with no supertype walk — see
 /// [`member_signature`] for the inherited-member fallback built on top of
@@ -333,8 +327,13 @@ pub fn member_signature_direct<'db>(
                     .params
                     .iter()
                     .map(|p| {
-                        vlie_infer_resolve::property::omitted_member_type(ctx, tid, idx as u32, &p.type_ref)
-                            .unwrap_or_else(|| resolve_ref(&p.type_ref))
+                        vlie_infer_resolve::property::omitted_member_type(
+                            ctx,
+                            tid,
+                            idx as u32,
+                            &p.type_ref,
+                        )
+                        .unwrap_or_else(|| resolve_ref(&p.type_ref))
                     })
                     .collect();
                 let ret = match &m.return_type {
@@ -413,7 +412,6 @@ pub fn member_signature_direct<'db>(
     Some((params, result, is_static, Some(m.member_index)))
 }
 
-
 /// Whether all open variables in a type belong to enclosing calls.
 pub fn only_enclosing_variables<'db>(
     ctx: &InferenceContext<'db>,
@@ -471,7 +469,6 @@ pub fn only_enclosing_variables<'db>(
     }
 }
 
-
 /// Whether the instance method `candidate` is overridden by another of `found`,
 /// declared by a subtype of its owner, whose parameters have the same
 /// erasures as members of `tid`: an overridden method is no member of `tid`
@@ -517,7 +514,6 @@ pub fn overridden_in<'db>(
     false
 }
 
-
 /// Record a `return` expression against the innermost matching active lambda
 /// or anonymous-function frame, if any. Returns `Some(lambda)` with the
 /// owning callable when the return targets an active callable frame, or `None`
@@ -541,16 +537,17 @@ pub fn record_local_lambda_return<'db>(
     let frame = &mut ctx.lambda_return_frames[matched_idx];
     let owner = frame.lambda;
     if let Some(snapshot) = snapshot {
-        frame.return_exits.push(vlie_infer_ctx::context::LambdaReturnExit {
-            try_depth,
-            node: snapshot,
-            through_finally: false,
-        });
+        frame
+            .return_exits
+            .push(vlie_infer_ctx::context::LambdaReturnExit {
+                try_depth,
+                node: snapshot,
+                through_finally: false,
+            });
     }
     frame.returns.push((value, ret_ty));
     Some(owner)
 }
-
 
 /// The function type that the SAM constructor of the functional interface
 /// `class` takes, `(Box) -> Int` for `Sizer { it.size() }`: its method's, at
@@ -591,7 +588,6 @@ pub fn sam_constructor_parameter<'db>(
     ))
 }
 
-
 /// Same candidate type arg.
 pub fn same_candidate_type_arg<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -611,7 +607,6 @@ pub fn same_candidate_type_arg<'db>(
         _ => false,
     }
 }
-
 
 /// Same candidate type within.
 pub fn same_candidate_type_within<'db>(
@@ -717,7 +712,6 @@ pub fn same_candidate_type_within<'db>(
     }
 }
 
-
 /// The type a lambda's result has where it informs a variable of the
 /// function type's result: a numeric literal's standalone type, `int` for
 /// Java's `p -> 1` (JLS 15.28) and `Int` for Kotlin's `{ p: Int -> 1 }`,
@@ -726,16 +720,14 @@ pub fn same_candidate_type_within<'db>(
 /// a postponed or unknown variable holds is refined from it; a proper
 /// result still checks the literal against itself, constant narrowing
 /// included.
-pub fn standalone_result<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: InferTy<'db>,
-) -> InferTy<'db> {
+pub fn standalone_result<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> InferTy<'db> {
     match ty {
         InferTy::IntLiteral
         | InferTy::LongLiteral
         | InferTy::FloatLiteral
-        | InferTy::DoubleLiteral => InferTy::Resolved(vlie_infer_resolve::overload::arg_type(ctx, &ty)),
+        | InferTy::DoubleLiteral => {
+            InferTy::Resolved(vlie_infer_resolve::overload::arg_type(ctx, &ty))
+        }
         other => other,
     }
 }
-

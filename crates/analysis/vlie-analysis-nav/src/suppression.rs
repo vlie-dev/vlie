@@ -15,8 +15,8 @@ use std::sync::Arc;
 use rowan::{NodeOrToken, TextRange, TextSize, WalkEvent};
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity, SuppressionTool};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 mod annotations;
 mod comments;

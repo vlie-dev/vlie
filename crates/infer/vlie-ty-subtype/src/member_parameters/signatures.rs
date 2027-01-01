@@ -91,7 +91,8 @@ fn contain_each_other<'db>(
     a: Type<'db>,
     b: Type<'db>,
 ) -> bool {
-    let raw = |t: Type<'db>| vlie_ty_hierarchy::supertypes::is_raw_class_type(db, checker.view(), t);
+    let raw =
+        |t: Type<'db>| vlie_ty_hierarchy::supertypes::is_raw_class_type(db, checker.view(), t);
     if raw(a) || raw(b) || mentions_error(db, a) || mentions_error(db, b) {
         return false;
     }

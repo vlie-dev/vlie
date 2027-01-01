@@ -114,7 +114,9 @@ pub fn pattern_subtype_applicable<'db>(
     selector: Type<'db>,
     subtype: TypeId<'db>,
 ) -> Option<bool> {
-    if selector.has_error(db) || !vlie_ty_hierarchy::supertypes::supertypes_resolved(db, view, subtype) {
+    if selector.has_error(db)
+        || !vlie_ty_hierarchy::supertypes::supertypes_resolved(db, view, subtype)
+    {
         return None;
     }
     let TypeKind::Applied {
@@ -441,8 +443,9 @@ fn class_cast<'db>(
         return Castability::Unknown;
     };
     let (tb, sb) = (*tb, *sb);
-    let erased =
-        |c: TypeId<'db>| vlie_ty_hierarchy::supertypes::erased_class_type(db, view, c, Nullability::NotNull);
+    let erased = |c: TypeId<'db>| {
+        vlie_ty_hierarchy::supertypes::erased_class_type(db, view, c, Nullability::NotNull)
+    };
     let upcast = tb == sb || subtype(db, view, erased(tb), erased(sb));
     let downcast = !upcast && subtype(db, view, erased(sb), erased(tb));
     if upcast || downcast {
@@ -570,8 +573,12 @@ fn super_closure<'db>(
         let Some(seen) = as_super(db, view, ty, interface) else {
             continue;
         };
-        let erased =
-            vlie_ty_hierarchy::supertypes::erased_class_type(db, view, interface, Nullability::NotNull);
+        let erased = vlie_ty_hierarchy::supertypes::erased_class_type(
+            db,
+            view,
+            interface,
+            Nullability::NotNull,
+        );
         let found = if subtype(db, view, class, erased) {
             vec![seen]
         } else if depth < MAX_DEPTH {
@@ -1138,8 +1145,9 @@ fn upper_bounds<'db>(
 ) -> Option<Vec<Type<'db>>> {
     let declared: Vec<Type<'db>> = match ty.kind(db) {
         TypeKind::TypeParam { owner, index } => {
-            let bounds =
-                vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)?;
+            let bounds = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                db, view, *owner, *index,
+            )?;
             if bounds.is_empty() {
                 return Some(vec![vlie_ty_hierarchy::supertypes::object_type(db, view)]);
             }
@@ -1271,7 +1279,8 @@ fn declared_bound_within<'db>(
     let Ok(index) = u16::try_from(index) else {
         return false;
     };
-    let Some(declared) = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(db, view, class, index)
+    let Some(declared) =
+        vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(db, view, class, index)
     else {
         return false;
     };
@@ -1491,8 +1500,6 @@ fn judgeable_depth<'db>(db: &'db dyn Db, ty: Type<'db>, depth: u8) -> bool {
         _ => false,
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

@@ -3,17 +3,17 @@
 
 //! Slice of `func` in `vlie-infer-flow`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::{Expected, InferenceContext, LambdaFrame};
 
-use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_ctx::drive::{PostStep, Step, push_post};
+use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_kt_plugins::flow::infer_pat;
 
 /// The codes a lambda body that misses its target's result is reported under.
@@ -28,12 +28,12 @@ use vlie_infer_kt_conventions::func::infer_lambda_body;
 use vlie_infer_kt_conventions::func::resolve_call_targets;
 use vlie_infer_kt_dispatch::func::begin_lambda_body;
 use vlie_infer_kt_dispatch::func::map_kotlin_candidate;
+use vlie_infer_kt_lookup::functional::function_type;
 use vlie_infer_kt_plugins::func::bind_lambda_context_params;
 use vlie_infer_kt_plugins::func::filter_signature_candidates;
 use vlie_infer_resolve::func::anonymous_context_params;
 use vlie_infer_resolve::func::coerces_to_unit;
 use vlie_infer_resolve::func::extract_function_type;
-use vlie_infer_kt_lookup::functional::function_type;
 use vlie_infer_resolve::func::extract_sam_signature;
 use vlie_infer_resolve::func::is_function_n;
 use vlie_infer_resolve::func::kotlin_literal_result;
@@ -55,7 +55,8 @@ pub fn finish_constructor_signature<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
 ) -> Option<vlie_infer_kt_conventions::kotlin_call_postponed::Targets<'db>> {
-    let mut expected = expected_from_overloads::<Walk>(ctx, expr_id, args, known_arg_tys, candidates)?;
+    let mut expected =
+        expected_from_overloads::<Walk>(ctx, expr_id, args, known_arg_tys, candidates)?;
     let params: Vec<Option<Type<'db>>> = expected
         .types
         .iter()
@@ -92,9 +93,11 @@ pub fn finish_constructor_signature<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Some(expected)
 }
 
-
 /// Infer lambda deferred.
-pub fn infer_lambda_deferred<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+pub fn infer_lambda_deferred<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) {
     // Phase 2: if the lambda's type was unified with a concrete target since
     // deferral, bind its implicit receiver/`it` and params once and re-analyze
     // the body so sub-expressions get correct types.
@@ -203,7 +206,9 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut
     // unsolved at this point — the fixup phase re-substitutes it
     // afterward (see `InferenceContext::fixup`).
     if let InferTy::Resolved(actual_ret) = body_ty {
-        vlie_infer_kt_conventions::call::record_lambda_return_postponed_bindings::<Walk>(ctx, expr_id, fn_ret, actual_ret);
+        vlie_infer_kt_conventions::call::record_lambda_return_postponed_bindings::<Walk>(
+            ctx, expr_id, fn_ret, actual_ret,
+        );
     }
 
     // Update the lambda's recorded type with the resolved return, receiver,
@@ -238,7 +243,6 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut
         .expr_tys
         .insert(expr_id, InferTy::Resolved(new_ty));
 }
-
 
 /// A lambda's step once its body is typed: leave the lambda and record its
 /// type from the frame [`schedule_lambda`] pushed for it.
@@ -320,7 +324,9 @@ pub fn post_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             suspend,
         } => {
             if let InferTy::Resolved(actual_ret) = body_ty {
-                vlie_infer_kt_conventions::call::record_lambda_return_postponed_bindings::<Walk>(ctx, expr_id, ret, actual_ret);
+                vlie_infer_kt_conventions::call::record_lambda_return_postponed_bindings::<Walk>(
+                    ctx, expr_id, ret, actual_ret,
+                );
             }
             let ret_ty = match body_ty {
                 InferTy::Resolved(t)
@@ -345,7 +351,9 @@ pub fn post_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         LambdaFrame::Sam { target, ret } => {
             let body_ty = standalone_result(ctx, body_ty);
             if let InferTy::Resolved(actual_ret) = body_ty {
-                vlie_infer_kt_conventions::call::record_lambda_return_postponed_bindings::<Walk>(ctx, expr_id, ret, actual_ret);
+                vlie_infer_kt_conventions::call::record_lambda_return_postponed_bindings::<Walk>(
+                    ctx, expr_id, ret, actual_ret,
+                );
             }
             // Return the SAM interface type (not a function type), but
             // let the body's own concretely-inferred return type refine
@@ -358,7 +366,6 @@ pub fn post_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     };
     ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
 }
-
 
 /// The expected type at each argument of the Kotlin call `expr_id` to
 /// `method_name`, pushed into the arguments so a lambda gets its parameter
@@ -377,7 +384,6 @@ pub fn resolve_call_signature<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     resolve_call_targets::<Walk>(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys)
         .map(|target| target.types)
 }
-
 
 /// Schedule a lambda in the non-recursive walk.
 ///
@@ -501,7 +507,9 @@ pub fn schedule_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         for (pat_id, type_ref_opt) in params.iter().zip(param_types.iter()) {
             let ty = type_ref_opt
                 .as_ref()
-                .map(|tr| vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
+                .map(|tr| {
+                    vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, at)
+                })
                 .map(|written| parameter_type(ctx, signature, *pat_id, written))
                 .unwrap_or_else(|| Type::new_error(ctx.db));
             param_tys.push(ty);
@@ -514,7 +522,9 @@ pub fn schedule_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         }
         param_tys.extend(implicit_param);
         let ret_expected = return_type.map(|tr| {
-            InferTy::Resolved(vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
+            InferTy::Resolved(
+                vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, tr, at),
+            )
         });
         if let Some(target) = expected_ret_for_postponed {
             ctx.lambda_targets.insert(expr_id, target);
@@ -695,15 +705,15 @@ pub fn schedule_lambda<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     for (pat_id, var) in params.iter().zip(param_vars.iter()) {
         infer_pat::<Walk>(ctx, *pat_id, var.clone());
     }
-    ctx.deferred_lambdas.push(vlie_infer_ctx::context::DeferredLambda {
-        expr_id,
-        visit_count: 0,
-        entry,
-    });
+    ctx.deferred_lambdas
+        .push(vlie_infer_ctx::context::DeferredLambda {
+            expr_id,
+            visit_count: 0,
+            entry,
+        });
     let var = ctx.table.fresh_var();
     ctx.in_progress.record_expr(expr_id, var);
 }
-
 
 /// The expected type at each argument a Kotlin object expression gives the
 /// constructor of its superclass `class`, as [`resolve_call_signature`] gives
@@ -756,4 +766,3 @@ pub fn superclass_constructor_signature<'db, Walk: vlie_infer_ctx::ExprWalk<'db>
     finish_constructor_signature::<Walk>(ctx, expr_id, *base, &written, args, &known, &candidates)
         .map(|target| target.types)
 }
-

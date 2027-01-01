@@ -11,8 +11,8 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_ast_kotlin::{HasBlock, KtFunDecl};
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 
 /// Returns true if `node` (`KT_FUN_DECL`) has a body (KT_BLOCK or expression body EQ).

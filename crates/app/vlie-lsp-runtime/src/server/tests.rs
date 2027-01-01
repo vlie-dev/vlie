@@ -519,7 +519,8 @@ impl Warming {
 /// named with `tag` so two roots' classpaths can be told apart.
 fn root_with_dependencies(tag: &str) -> (tempfile::TempDir, Vec<PathBuf>) {
     let root = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let jars: Vec<PathBuf> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
         .into_iter()
         .map(|name| {
@@ -784,7 +785,7 @@ async fn background_usage_collection_runs_no_full_parses() {
 #[tokio::test]
 async fn an_interrupted_first_scan_preserves_workspace_config_order() {
     use vlie_core::JavaVersion;
-use vlie_diagnostics::{DiagnosticKind, Severity};
+    use vlie_diagnostics::{DiagnosticKind, Severity};
     use vlie_vfs::ChangeKind;
 
     for failed in [false, true] {

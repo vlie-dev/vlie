@@ -16,8 +16,8 @@ use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use vlie_ty_subtype::subtype_checker::integer_literal::{accepts_constant, default_type};
 
-use vlie_infer_solver::{Constraint, InferVar, InferencePolicy, InferenceSession, Reduced, Rel};
 use crate::{KotlinPolicy, kotlin_nullable, readiness};
+use vlie_infer_solver::{Constraint, InferVar, InferencePolicy, InferenceSession, Reduced, Rel};
 
 /// Reduces a constraint with a [`TypeKind::IntegerLiteral`] on either side
 /// without settling the literal to its default type early.

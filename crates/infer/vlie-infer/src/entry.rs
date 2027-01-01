@@ -18,12 +18,14 @@ use vlie_salsa::{Db, TypeId};
 use vlie_types::{InferTy, Nullability, Type};
 
 use vlie_infer_ctx::ChangedSignatures;
-use vlie_infer_ctx::context::{Expected, InferenceContext, ReturnExpectation, resolve_type_ref_with_owner};
+use vlie_infer_ctx::context::{
+    Expected, InferenceContext, ReturnExpectation, resolve_type_ref_with_owner,
+};
 use vlie_infer_ctx::refinements::InferenceFlow;
 
 use crate::expr::infer_expr;
-use vlie_infer_kt_plugins::flow::infer_pat;
 use vlie_infer_flow::func::infer_lambda_deferred;
+use vlie_infer_kt_plugins::flow::infer_pat;
 
 /// Infer the types of `detached`, a Kotlin body lowered as one of the
 /// declared function `func`, whose value parameters start with those that
@@ -50,7 +52,6 @@ pub fn detached_kotlin_inference<'db>(
     vlie_infer_checks::dsl_scope::check_dsl_scopes(&mut ctx);
     Some(crate::fixup_result(ctx))
 }
-
 
 /// Resolve the enclosing method/constructor's declared return expectation for
 /// the `return`-value checks (J20004/J20005). Java only; Kotlin functions
@@ -108,7 +109,9 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                     }
                 } else if method_tp_names.is_empty() {
                     resolve_type_ref_with_owner(ctx.db, ctx.fim(), tr, owner)
-                } else if let Some(method_owner) = vlie_infer_java_func::resolve::own_type_param_owner(ctx) {
+                } else if let Some(method_owner) =
+                    vlie_infer_java_func::resolve::own_type_param_owner(ctx)
+                {
                     let cls_tp = owner
                         .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
                         .unwrap_or_default();
@@ -138,7 +141,6 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
         _ => ReturnExpectation::Unknown,
     }
 }
-
 
 /// The declared type of the Java field whose initializer is the body under
 /// inference, or `None` for any other body.
@@ -171,14 +173,13 @@ pub fn java_field_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     ))
 }
 
-
 /// Look up the declared parameter types for the function being inferred.
 ///
 /// Returns one `InferTy` per parameter in signature order. Falls back to fresh
 /// Vars for any params that can't be resolved (e.g., missing source).
 fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
-    use vlie_infer_ctx::context::resolve_type_ref_with_type_params;
     use vlie_def::{Item, MemberItem, TypeParam, navigate_class_item};
+    use vlie_infer_ctx::context::resolve_type_ref_with_type_params;
     let file_id = ctx.func.file(ctx.db);
     let Some(sf) = ctx.db.lookup_file(file_id) else {
         return Vec::new();
@@ -342,7 +343,6 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
     params.unwrap_or_default()
 }
 
-
 /// The type the body reads the parameter `param` as, whose written type is
 /// `written`: a Kotlin `vararg` parameter writes the type of one argument and
 /// is an array of them. Java's variable-arity parameter is an array as
@@ -352,12 +352,12 @@ fn parameter_type_in_body<'db>(
     param: &vlie_def::ParamItem,
     written: Type<'db>,
 ) -> Type<'db> {
-    if vlie_infer_ctx::utils::is_java(ctx) || !param.modifiers.contains(vlie_def::Modifiers::VARARG) {
+    if vlie_infer_ctx::utils::is_java(ctx) || !param.modifiers.contains(vlie_def::Modifiers::VARARG)
+    {
         return written;
     }
     vlie_ty_base::kotlin_view::vararg_parameter(ctx.db, ctx.view, written)
 }
-
 
 /// Resolve a parameter's declared `TypeRef`, preferring a nested type of the
 /// enclosing class `owner` (JLS §6.5.5) — including one used as a *type
@@ -372,7 +372,6 @@ fn resolve_param_type_ref<'db>(
     resolve_type_ref_with_owner(ctx.db, ctx.fim(), type_ref, owner)
 }
 
-
 /// Whether `body` is a Kotlin block body (`{ ... }`), whose final expression
 /// is discarded rather than returned.
 fn is_kotlin_block_body<'db>(ctx: &InferenceContext<'db>, body: vlie_hir::ExprId<'db>) -> bool {
@@ -382,7 +381,6 @@ fn is_kotlin_block_body<'db>(ctx: &InferenceContext<'db>, body: vlie_hir::ExprId
         .and_then(|ptr| ptr.as_ref())
         .is_some_and(|ptr| ptr.kind() == vlie_syntax_kind::SyntaxKind::KT_BLOCK)
 }
-
 
 /// [`lookup_param_types`] with the types that a signature change gives the
 /// parameters.
@@ -395,7 +393,6 @@ fn changed_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
     }
     types
 }
-
 
 /// The type the Kotlin function or getter under inference declares for its
 /// result, which its expression body and each `return` meet. A Unit-valued
@@ -410,7 +407,11 @@ fn kotlin_result_target<'db>(
     }
     let declared = match property {
         Some(property) if vlie_infer_solve::property::is_getter(ctx) => {
-            vlie_infer_java_func::property::signature_type(ctx, property, property.type_ref.as_ref()?)
+            vlie_infer_java_func::property::signature_type(
+                ctx,
+                property,
+                property.type_ref.as_ref()?,
+            )
         }
         Some(_) => return None,
         None => match ChangedSignatures::body_result(ctx) {
@@ -431,7 +432,6 @@ fn kotlin_result_target<'db>(
     .then_some(declared)
 }
 
-
 /// The type the walked body gives its Kotlin function or property, which
 /// writes none. `None` for a body that decides no type.
 pub fn omitted_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
@@ -449,7 +449,6 @@ pub fn omitted_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>
     }
 }
 
-
 /// The result type the Kotlin function under inference writes.
 fn written_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<vlie_def::TypeRef> {
     if ctx.func.inner_class(ctx.db).is_some() {
@@ -462,7 +461,6 @@ fn written_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<vlie_def::Typ
     let function = ctx.func.function_item(ctx.db, ctx.declarations(file))?;
     function.return_type.clone()
 }
-
 
 /// Whether the Kotlin function, or the `property` whose value or accessor the
 /// body under inference is, writes the type of its result, so the body
@@ -481,7 +479,6 @@ fn kotlin_result_is_written<'db>(
     }
 }
 
-
 /// The written return type of the Kotlin function under inference, resolved in
 /// the body's scope, including `Unit`. `None` when omitted, Java, or
 /// unresolved/erroneous.
@@ -496,37 +493,34 @@ pub fn kotlin_written_return_ty<'db>(ctx: &InferenceContext<'db>) -> Option<Type
             vlie_infer_java_call::resolve::resolve_type_ref_in_body_scope(ctx, &tr, None)
         }
     };
-    if !vlie_ty_base::kotlin_view::type_is_known_for_comparison(ctx.db, ty) || ty.has_infer_var(ctx.db) {
+    if !vlie_ty_base::kotlin_view::type_is_known_for_comparison(ctx.db, ty)
+        || ty.has_infer_var(ctx.db)
+    {
         return None;
     }
     Some(ty)
 }
-
 
 /// The declared return type of the Kotlin function under inference, resolved
 /// in the body's scope. `None` when there is no explicit return type (Kotlin
 /// infers it), the function is Java, or the resolved type is `Unit` or
 /// unresolved/erroneous. Used for return-position checks (`K12002`/`K46001`).
 pub fn kotlin_declared_return_ty<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
-    kotlin_written_return_ty(ctx).filter(|&ty| !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, ty))
+    kotlin_written_return_ty(ctx)
+        .filter(|&ty| !vlie_ty_base::kotlin_view::is_unit(ctx.db, ctx.view, ty))
 }
-
 
 /// Emit `K12002` `NullForNonNullType` when `value` is a `null` **literal**
 /// returned (via `return null` or a `= null` expression body) where the Kotlin
 /// function declares a non-null return type. Shares the literal-null soundness
 /// argument with the `let_binding_type` initializer check: a literal `null` is
 /// unconditionally null and can never be narrowed, so there is no false positive.
-pub fn maybe_emit_null_return<'db>(
-    ctx: &mut InferenceContext<'db>,
-    value: vlie_hir::ExprId<'db>,
-) {
+pub fn maybe_emit_null_return<'db>(ctx: &mut InferenceContext<'db>, value: vlie_hir::ExprId<'db>) {
     let Some(expected) = kotlin_declared_return_ty(ctx) else {
         return;
     };
     vlie_infer_resolve::flow::report_null_for_non_null(ctx, value, expected);
 }
-
 
 /// How a Kotlin function gives its result.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -537,7 +531,6 @@ pub enum ReturnForm {
     /// `= value`, which every compiler checks.
     ExpressionBody,
 }
-
 
 /// Emit `K46001` `KPlatformTypeCoercion` when `value`'s inferred type is a
 /// Java platform type (`Unknown` nullability) returned where the Kotlin
@@ -558,7 +551,9 @@ pub fn maybe_emit_return_platform_coercion<'db>(
     if form == ReturnForm::ExpressionBody
         || ctx.kotlinc_has(vlie_core::KotlincChange::JavaNullabilityOfReturnedValue)
     {
-        vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(ctx, value, *actual, expected);
+        vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_type_mismatch(
+            ctx, value, *actual, expected,
+        );
     }
     if expected.nullability(ctx.db) != Nullability::NotNull
         || vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, expected)
@@ -586,7 +581,6 @@ pub fn maybe_emit_return_platform_coercion<'db>(
         ));
 }
 
-
 /// Establish the types of lexical context parameter bindings.
 pub fn bind_context_params<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -599,13 +593,14 @@ pub fn bind_context_params<'db>(
     }
 }
 
-
 /// Walk the entire function body, filling `ctx.in_progress` with inferred types.
 pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let property = vlie_infer_resolve::property::property_under_inference(ctx);
-    let accessor = property
-        .as_ref()
-        .is_some_and(|property| vlie_infer_kt_plugins::property::bind_accessor_params::<crate::drive::WorklistWalk>(ctx, property));
+    let accessor = property.as_ref().is_some_and(|property| {
+        vlie_infer_kt_plugins::property::bind_accessor_params::<crate::drive::WorklistWalk>(
+            ctx, property,
+        )
+    });
     let hir = ctx.bwsm.clone();
     bind_context_params(ctx, &hir.body.context_params, None);
     // Initialize param types from the function signature in the item tree.
@@ -638,7 +633,9 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let field_ty = java_field_type(ctx);
     let property_ty = property.as_ref().and_then(|property| {
         let ty = property.stored_type_ref().or(property.type_ref.as_ref())?;
-        Some(vlie_infer_java_func::property::signature_type(ctx, property, ty))
+        Some(vlie_infer_java_func::property::signature_type(
+            ctx, property, ty,
+        ))
     });
     let property_value = property_ty.filter(|_| {
         !accessor
@@ -650,7 +647,9 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let target = field_ty.or(property_value).or(kotlin_target);
     ctx.push_expected(match target {
         Some(target) => Expected::Type(vlie_types::InferTy::Resolved(target)),
-        None if !vlie_infer_ctx::utils::is_java(ctx) && !kotlin_result_is_written(ctx, property.as_ref()) => {
+        None if !vlie_infer_ctx::utils::is_java(ctx)
+            && !kotlin_result_is_written(ctx, property.as_ref()) =>
+        {
             Expected::Inferred(return_ty.clone())
         }
         None => Expected::Type(return_ty.clone()),
@@ -691,7 +690,9 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
                     .flatten()
             })
         {
-            vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(ctx, body_expr, expected);
+            vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(
+                ctx, body_expr, expected,
+            );
             if ctx.record_lowering_facts {
                 ctx.in_progress
                     .assignment_targets
@@ -791,7 +792,6 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     ctx.return_ty = saved_return_ty;
 }
 
-
 /// Settle pending unstable smart-cast diagnostics (`K17001`–`K17005`) on each
 /// Kotlin lambda or anonymous function's owned value-producing exits (explicit
 /// returns resolved to that callable and normal-exit tails, including `try`
@@ -799,7 +799,9 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
 /// A `Unit` lambda ignores its normal-exit tail value, while explicit returns
 /// and non-`Unit` targets settle only when the declared type fits the target.
 fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
-    if ctx.lambda_value_exits.is_empty() || vlie_infer_kt_conventions::unstable_smartcast::is_settled(ctx) {
+    if ctx.lambda_value_exits.is_empty()
+        || vlie_infer_kt_conventions::unstable_smartcast::is_settled(ctx)
+    {
         return;
     }
     let mut lambdas: Vec<vlie_hir::ExprId<'db>> = ctx.lambda_value_exits.keys().copied().collect();
@@ -837,12 +839,13 @@ fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
             if is_unit {
                 vlie_infer_kt_conventions::unstable_smartcast::settle_in_any_value(ctx, tail_expr);
             } else {
-                vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(ctx, tail_expr, target);
+                vlie_infer_kt_conventions::unstable_smartcast::settle_for_target(
+                    ctx, tail_expr, target,
+                );
             }
         }
     }
 }
-
 
 /// Type the default value `default` of the parameter `pat` against the
 /// parameter's type, as a local's initializer is typed against the local's.
@@ -862,7 +865,6 @@ pub fn infer_param_default<'db>(
         vlie_infer_flow::property::check_value(ctx, declared, default, value_ty);
     }
 }
-
 
 /// K10006 `CannotInferParameterType`: report every parameter of a deferred
 /// lambda whose inference variable is still wholly unconstrained after both
@@ -944,7 +946,6 @@ fn report_unresolved_deferred_params<'db>(
         }
     }
 }
-
 
 /// The call each call argument of the body belongs to, an annotated argument
 /// with the expression it annotates. HIR bodies carry no parent pointers.

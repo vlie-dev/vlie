@@ -8,10 +8,10 @@ use vlie_types::{Nullability, Type};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_java_call::call::SelectionLookup;
-use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_ctx::state::Candidate;
 use vlie_infer_ctx::state::JavaProperty;
+use vlie_infer_java_call::call::SelectionLookup;
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_resolve::java_property::Getters;
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
@@ -35,7 +35,6 @@ pub fn accessible_property<'db>(
         Getters::Accessible,
     )
 }
-
 
 /// The extension property that answers the call `expr` of `name`, of the
 /// first of `receivers` that has one. Its value must pass `takes`, which
@@ -110,7 +109,6 @@ pub fn competing_extension_property<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .find_map(|receiver| search(ctx, expr, name, receiver, &accepts))
 }
 
-
 /// The `invoke` operators the class of `value` has, each with whether the body
 /// can access it.
 pub fn member_invokes<'db>(
@@ -132,14 +130,16 @@ pub fn member_invokes<'db>(
             )
             .into_iter()
             .map(move |member| {
-                let accessible =
-                    vlie_infer_java_call::resolve::reaches_candidate(ctx, lookup.tid, &member.candidate);
+                let accessible = vlie_infer_java_call::resolve::reaches_candidate(
+                    ctx,
+                    lookup.tid,
+                    &member.candidate,
+                );
                 (member.candidate, accessible)
             })
         })
         .collect()
 }
-
 
 /// The property `name`, with a value `applies` accepts, of an implicit
 /// receiver asked before the one that has `competing` as a member, and before
@@ -169,12 +169,12 @@ pub fn member_value_before<'db>(
         .take_while(|&holder| {
             Some(holder) != dispatch
                 && owner.is_none_or(|owner| {
-                    vlie_infer_java_func::receivers::class_with_members_of(ctx, holder, owner).is_none()
+                    vlie_infer_java_func::receivers::class_with_members_of(ctx, holder, owner)
+                        .is_none()
                 })
         })
         .find_map(|holder| own_property(ctx, name, holder, applies))
 }
-
 
 /// The instance property `name` of `holder` that the body can access and
 /// whose type `applies` accepts. A hidden one is no candidate, and its type
@@ -199,7 +199,6 @@ pub fn own_property<'db>(
     })
 }
 
-
 /// Receiver-function properties across the unsuccessful implicit-receiver
 /// tower, in resolution order. K2 reduces the failed `invoke` declarations
 /// after every level has been visited.
@@ -214,7 +213,6 @@ pub fn refused_receiver_function_properties<'db>(
         .collect()
 }
 
-
 /// Whether the parameters of `candidate` can take the lambdas and references
 /// among the arguments of `call`, which hold before their types are known.
 pub fn takes_callback_shapes<'db>(
@@ -222,7 +220,7 @@ pub fn takes_callback_shapes<'db>(
     call: &ReceiverCall<'_, 'db>,
     candidate: Candidate<'db>,
 ) -> bool {
-    crate::func::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate)
-        .is_some_and(|candidate| vlie_infer_kt_call::func::potentially_applicable(ctx, &candidate, call.args))
+    crate::func::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate).is_some_and(
+        |candidate| vlie_infer_kt_call::func::potentially_applicable(ctx, &candidate, call.args),
+    )
 }
-

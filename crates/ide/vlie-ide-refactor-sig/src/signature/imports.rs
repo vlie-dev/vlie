@@ -7,11 +7,11 @@ use std::borrow::Cow;
 
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_def::MemberDecl;
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::clash::ResolvedSignature;
 use super::family::FamilyMember;

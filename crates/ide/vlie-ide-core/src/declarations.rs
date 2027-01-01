@@ -15,13 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
 use vlie_def::{SymbolUnit, symbol_units, unit_files};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::{DeclarationPart, walk_declarations};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
+use vlie_syntax_kind::SyntaxKind;
 use xxhash_rust::xxh3::Xxh3;
 
 use crate::portable::portable;
@@ -267,8 +267,8 @@ mod tests {
     use std::cell::RefCell;
 
     use smol_str::SmolStr;
-    use vlie_salsa::TestDb;
     use vlie_ext_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+    use vlie_salsa::TestDb;
 
     use super::*;
 

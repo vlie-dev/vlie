@@ -10,8 +10,8 @@ use vlie_infer_solver::{Bound, BoundKind};
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId, WellKnownType};
 use vlie_types::{
-    CaptureBounds, CaptureSite, InferTy, InferVarId, Nullability, PrimitiveType, Type,
-    TypeArg, TypeKind,
+    CaptureBounds, CaptureSite, InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeArg,
+    TypeKind,
 };
 
 use crate::context::InferenceContext;
@@ -72,11 +72,7 @@ pub fn well_known_type_id<'db>(
 }
 
 /// The non-null, non-generic class `java.lang.<name>`.
-pub fn java_lang_type<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    name: &str,
-) -> Type<'db> {
+pub fn java_lang_type<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, name: &str) -> Type<'db> {
     Type::new(
         db,
         TypeKind::Applied {
@@ -93,8 +89,7 @@ pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -
     let type_param_count =
         u16::try_from(vlie_hir::class_type_params(ctx.db, ctx.view, tid).len()).unwrap_or(u16::MAX);
     let nullability = if !is_java(ctx)
-        && vlie_def::declaring_language(ctx.db, ctx.view, tid)
-            == Some(vlie_core::Language::Kotlin)
+        && vlie_def::declaring_language(ctx.db, ctx.view, tid) == Some(vlie_core::Language::Kotlin)
     {
         Nullability::NotNull
     } else {
@@ -134,9 +129,7 @@ pub fn enclosing_owner_type_id<'db>(ctx: &InferenceContext<'db>) -> Option<TypeI
 }
 
 /// Owner of type parameters declared directly on the enclosing function/constructor/property.
-pub fn declaring_method_type_param_owner<'db>(
-    ctx: &InferenceContext<'db>,
-) -> Option<TypeId<'db>> {
+pub fn declaring_method_type_param_owner<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
     let file = ctx.func.file(ctx.db);
     let sf = ctx.db.lookup_file(file)?;
     let tree = ctx.declarations(sf);
@@ -281,13 +274,10 @@ pub fn inner_signature_type_name<'db>(
 }
 
 /// Collect rigid type-parameter owners in scope for `ctx.func`.
-pub fn collect_rigid_type_param_owners<'db>(
-    ctx: &InferenceContext<'db>,
-) -> FxHashSet<TypeId<'db>> {
-    let mut out: FxHashSet<TypeId<'db>> =
-        vlie_resolve::enclosing_type_ids(ctx.db, ctx.func)
-            .into_iter()
-            .collect();
+pub fn collect_rigid_type_param_owners<'db>(ctx: &InferenceContext<'db>) -> FxHashSet<TypeId<'db>> {
+    let mut out: FxHashSet<TypeId<'db>> = vlie_resolve::enclosing_type_ids(ctx.db, ctx.func)
+        .into_iter()
+        .collect();
     for body_func in std::iter::successors(Some(ctx.func), |f| {
         f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
     }) {
@@ -496,10 +486,7 @@ pub fn binary_annotation_matches_in_view<'db>(
 }
 
 /// Whether `receiver_t`'s supertypes all resolve.
-pub fn supertypes_fully_resolved<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver_t: Type<'db>,
-) -> bool {
+pub fn supertypes_fully_resolved<'db>(ctx: &InferenceContext<'db>, receiver_t: Type<'db>) -> bool {
     let resolved = |ty: Type<'db>| match ty.kind(ctx.db) {
         TypeKind::Applied { base, .. } => {
             vlie_ty_hierarchy::supertypes::supertypes_resolved(ctx.db, ctx.view, *base)
@@ -567,15 +554,12 @@ const MAX_DEPTH: usize = 64;
 
 /// `functions`, each once, sorted by interned id, so two sets compare equal
 /// exactly when they hold the same functions.
-pub fn sorted_functions<'db>(
-    mut functions: Vec<FunctionLoc<'db>>,
-) -> Box<[FunctionLoc<'db>]> {
+pub fn sorted_functions<'db>(mut functions: Vec<FunctionLoc<'db>>) -> Box<[FunctionLoc<'db>]> {
     use salsa::plumbing::AsId;
     functions.sort_unstable_by_key(|f| f.as_id());
     functions.dedup();
     functions.into_boxed_slice()
 }
-
 
 /// The body of `member`, a method or constructor that `view` lists: of a
 /// class the workspace declares, a local or an anonymous one. `None` for a
@@ -603,12 +587,10 @@ pub fn member_function<'db>(
     ))
 }
 
-
 /// Whether the file under inference is Java (vs. Kotlin).
 pub fn is_java(ctx: &InferenceContext<'_>) -> bool {
     matches!(ctx.file_import_map.language, vlie_core::Language::Java)
 }
-
 
 /// Only non-null `Nothing` diverges: `Never`, or the class `kotlin.Nothing`
 /// returned by a diverging Kotlin call. Kotlin and Java null literals also use
@@ -616,7 +598,6 @@ pub fn is_java(ctx: &InferenceContext<'_>) -> bool {
 pub fn is_never<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
     matches!(ty, InferTy::Resolved(t) if t.is_nothing(ctx.db))
 }
-
 
 /// Whether `expr` was made by lowering with no source of its own, as the `!`
 /// of a loop's `if (!cond) break` test is.
@@ -627,14 +608,10 @@ pub fn is_synthetic(ctx: &InferenceContext<'_>, expr: ExprId<'_>) -> bool {
         .is_none_or(|ptr| ptr.is_none())
 }
 
-
 /// The primitive `ty` denotes directly, or unboxes to — `int` for both `int`
 /// and `java.lang.Integer` (JLS §5.1.8). `None` for anything else, including a
 /// non-wrapper reference type and `Error`.
-pub fn unboxed_primitive<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    ty: Type<'db>,
-) -> Option<PrimitiveType> {
+pub fn unboxed_primitive<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<PrimitiveType> {
     if let Some(p) = as_primitive(ty, db) {
         return Some(p);
     }
@@ -644,7 +621,6 @@ pub fn unboxed_primitive<'db>(
     };
     vlie_ty_subtype::castability::boxed_primitive_of(db, *base)
 }
-
 
 /// Primitive type denoted by `ty`, including numeric literals and Java boxed
 /// wrappers (`java.lang.Integer` -> `Int`, `InferTy::IntLiteral` -> `Int`).
@@ -661,7 +637,6 @@ pub fn unboxed_primitive_infer<'db>(
         InferTy::Var(_) => None,
     }
 }
-
 
 /// The function a source file declares as `name`, with that file.
 pub fn source_function<'a, 'db>(
@@ -704,7 +679,6 @@ pub fn source_function<'a, 'db>(
     }
 }
 
-
 /// The class member that a call of `function` is recorded as: a top-level
 /// function is a member of its file's facade class. `None` for a name that
 /// is no class's member, such as a local function.
@@ -730,7 +704,6 @@ pub fn called_member<'db>(
     }
 }
 
-
 /// The non-null class of a string in `view`'s language, `java.lang.String`
 /// or `kotlin.String`.
 pub fn string_type<'db>(
@@ -743,7 +716,6 @@ pub fn string_type<'db>(
     java_lang_type(db, view, "String")
 }
 
-
 /// The non-null top class of `view`'s language, `java.lang.Object` or
 /// `kotlin.Any`.
 pub fn object_type<'db>(
@@ -752,7 +724,6 @@ pub fn object_type<'db>(
 ) -> Type<'db> {
     vlie_ty_base::kotlin_view::top_class(db, view)
 }
-
 
 /// Build `java.lang.Class<T>` for a Java `.class` literal.
 pub fn java_class_type<'db>(
@@ -771,7 +742,6 @@ pub fn java_class_type<'db>(
         Nullability::NotNull,
     )
 }
-
 
 /// Build `java.lang.Class<? extends T>`, the type of a `getClass()` call on
 /// an expression whose erased type is `erased` (JLS 4.3.2).
@@ -792,7 +762,6 @@ pub fn java_get_class_type<'db>(
     )
 }
 
-
 /// Whether `ty` contains `TypeKind::Error` or `TypeKind::InferVar`, which
 /// [`vlie_ty_base::TypePrinter`] would render as `<error>` or `<postponed>`.
 ///
@@ -809,7 +778,6 @@ pub fn has_unprintable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> 
         !matches!(cur.kind(db), TypeKind::Error | TypeKind::InferVar { .. })
     })
 }
-
 
 /// The set of type-parameter names in scope for the function under inference —
 /// the method's own type parameters plus those of the enclosing class. Used to
@@ -867,7 +835,6 @@ pub fn in_scope_type_param_names<'db>(
     }
     names
 }
-
 
 /// A type in the signature of `ctx.func`, a member of an anonymous or local
 /// class, as its scopes name it (JLS 6.3): a method's own type parameters
@@ -940,10 +907,12 @@ pub fn resolve_inner_signature_type<'db>(
         crate::utils::inner_signature_type_name(ctx, name).or_else(|| {
             let decl_owner = declaring_owner?;
             declaring_names.iter().find_map(|&(n, index)| {
-                (n == name).then_some(vlie_ty_hierarchy::type_resolve::BodyTypeName::TypeVariable {
-                    owner: decl_owner,
-                    index,
-                })
+                (n == name).then_some(
+                    vlie_ty_hierarchy::type_resolve::BodyTypeName::TypeVariable {
+                        owner: decl_owner,
+                        index,
+                    },
+                )
             })
         })
     };
@@ -958,7 +927,6 @@ pub fn resolve_inner_signature_type<'db>(
         Some(&class_scope),
     )
 }
-
 
 /// The argument operand of a Kotlin operator expression that desugars to a
 /// convention call (`a[i]` -> `a.get(i)`, `a + b` -> `a.plus(b)`,
@@ -975,7 +943,6 @@ pub fn convention_argument<'db>(expr: &Expr<'db>) -> Option<ExprId<'db>> {
     }
 }
 
-
 /// Whether `ty` is `kotlin.String` or `java.lang.String`.
 pub fn is_string<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
     let TypeKind::Applied { base, .. } = ty.kind(db) else {
@@ -985,7 +952,6 @@ pub fn is_string<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
         || vlie_def::kotlin_builtin_type_id(db, "String") == Some(*base)
 }
 
-
 /// The primitive that the number, `Char` or `Boolean` type `ty` stands for,
 /// as a Kotlin class, a Java type or a literal.
 pub fn number<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> Option<PrimitiveType> {
@@ -994,7 +960,6 @@ pub fn number<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> Option<Pri
         _ => None,
     })
 }
-
 
 /// Whether a class-file annotation binary name (`p.Outer$Inner` or `p.Ann$V1`)
 /// matches a configured dotted FQN string (`p.Outer.Inner` or `p.Ann$V1`).
@@ -1010,7 +975,6 @@ pub fn binary_annotation_matches(
 ) -> bool {
     binary_annotation_matches_in_view(ctx.db, ctx.view, binary_ann, target)
 }
-
 
 /// Replace inference variables throughout `ty` with their solved bindings.
 /// An id absent from `solved` becomes `TypeKind::Error`, so no inference
@@ -1049,12 +1013,10 @@ pub fn substitute_solved_infer_vars<'db>(
     })
 }
 
-
 /// The type parameter index encoded in a postponed variable's identity.
 pub fn postponed_var_index(id: InferVarId) -> usize {
     (id.0 & 255) as usize
 }
-
 
 /// Commit the attributed expression's bounds to the body's constraint
 /// system. An equality to a proper type also informs implicit receivers.
@@ -1073,7 +1035,6 @@ pub fn record_postponed_bindings<'db>(
         }
     }
 }
-
 
 /// `ty` with each inference variable replaced by what `of` gives for the
 /// variable and its type there.
@@ -1148,7 +1109,6 @@ pub fn replace_infer_vars<'db>(
     Type::new_with_warning(db, kind, ty.nullability(db), warning)
 }
 
-
 /// Forget what an earlier typing of the call `expr_id` inferred, and note
 /// that a Kotlin one is typed against a target.
 pub fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
@@ -1169,13 +1129,11 @@ pub fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
     }
 }
 
-
 /// Whether `ty` structurally contains *any* [`TypeKind::InferVar`] variable
 /// (unlike `type_contains_postponed`, which checks for one specific id).
 pub fn type_contains_any_postponed<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     ty.has_infer_var(ctx.db)
 }
-
 
 /// Substitute solved type-param values back into a `Type` that may contain
 /// `TypeKind::TypeParam { owner, .. }` placeholders for `owner`.
@@ -1198,12 +1156,10 @@ pub fn substitute_type_params<'db>(
     )
 }
 
-
 /// Whether `owner` is declared in Java, in source or on the classpath.
 pub fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
     vlie_def::declaring_language(ctx.db, ctx.view, owner) == Some(vlie_salsa::Language::Java)
 }
-
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
@@ -1212,9 +1168,9 @@ fn resolve_type_param_bounds<'db>(
     owner: TypeId<'db>,
     index: u16,
 ) -> Vec<TypeId<'db>> {
-    vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(ctx.db, ctx.view, owner, index).to_vec()
+    vlie_ty_hierarchy::declared_bounds::type_param_bound_classes(ctx.db, ctx.view, owner, index)
+        .to_vec()
 }
-
 
 /// Whether the `index`-th type parameter of `owner` is F-bounded on `owner`
 /// itself — `SELF extends AbstractAssert<SELF, ACTUAL>` (AssertJ's own
@@ -1233,7 +1189,6 @@ pub fn is_self_bounded_type_param<'db>(
         .into_iter()
         .any(|bound| bound == owner)
 }
-
 
 /// Like `resolve_type_param_bounds`, but keeps each bound's own type
 /// arguments instead of
@@ -1283,7 +1238,6 @@ pub fn resolve_type_param_bound_types<'db>(
     Vec::new()
 }
 
-
 /// Language rules for top-level projection/wildcard capture conversion.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CaptureMode {
@@ -1295,7 +1249,6 @@ pub enum CaptureMode {
     /// declarations.
     Kotlin,
 }
-
 
 /// JLS 5.1.10 capture conversion of a Java type's own top-level wildcard
 /// arguments: `? extends B` becomes a captured variable bounded above by `B`
@@ -1313,7 +1266,6 @@ pub fn capture_java_type<'db>(
     capture_type(ctx, receiver, site, CaptureMode::Java)
 }
 
-
 /// K2 top-level projection capture conversion for a Kotlin argument or
 /// extension receiver carrying `*`, `out`, or `in` projections: captures each
 /// non-error, non-variable projection into a fresh [`TypeKind::Captured`] with
@@ -1326,7 +1278,6 @@ pub fn capture_kotlin_type<'db>(
 ) -> Type<'db> {
     capture_type(ctx, ty, site, CaptureMode::Kotlin)
 }
-
 
 fn capture_type<'db>(
     ctx: &InferenceContext<'db>,
@@ -1437,7 +1388,6 @@ fn capture_type<'db>(
     )
 }
 
-
 /// Star capture bound in mode.
 pub fn star_capture_bound_in_mode<'db>(
     ctx: &InferenceContext<'db>,
@@ -1454,8 +1404,9 @@ pub fn star_capture_bound_in_mode<'db>(
     // of `?` for `<T extends Collection>` converts to a `Collection<String>`
     // unchecked (spring's `Jaxb2CollectionHttpMessageConverter<?>`); one known
     // only by its class keeps `?` for each argument.
-    let written =
-        vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index);
+    let written = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+        ctx.db, ctx.view, owner, index,
+    );
     let known_raw = written.is_some();
     let applied: Vec<Type<'db>> = written
         .unwrap_or_else(|| resolve_type_param_bound_types(ctx, owner, index))
@@ -1466,7 +1417,10 @@ pub fn star_capture_bound_in_mode<'db>(
         })
         .filter_map(|bound| match bound.kind(ctx.db) {
             TypeKind::Applied { .. }
-                if known_raw && vlie_ty_hierarchy::supertypes::is_raw_class_type(ctx.db, ctx.view, bound) =>
+                if known_raw
+                    && vlie_ty_hierarchy::supertypes::is_raw_class_type(
+                        ctx.db, ctx.view, bound,
+                    ) =>
             {
                 Some(bound)
             }
@@ -1504,9 +1458,9 @@ pub fn star_capture_bound_in_mode<'db>(
         _ => {
             let nullability = match mode {
                 CaptureMode::Kotlin
-                    if applied
-                        .iter()
-                        .all(|t| vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, *t)) =>
+                    if applied.iter().all(|t| {
+                        vlie_ty_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, *t)
+                    }) =>
                 {
                     Nullability::Nullable
                 }
@@ -1521,7 +1475,6 @@ pub fn star_capture_bound_in_mode<'db>(
     }
 }
 
-
 /// `ty` with each placeholder of `owner`'s type parameters replaced by the
 /// receiver's argument at that index. A wildcard argument takes a type
 /// argument position as itself (`? extends ?` being `?`), and a top-level
@@ -1535,7 +1488,6 @@ fn substitute_capture_args<'db>(
 ) -> Type<'db> {
     substitute_capture_args_depth(ctx, ty, owner, args, 0)
 }
-
 
 fn substitute_capture_args_depth<'db>(
     ctx: &InferenceContext<'db>,
@@ -1631,7 +1583,6 @@ fn substitute_capture_args_depth<'db>(
     }
 }
 
-
 /// One type argument of a bound under [`substitute_capture_args`].
 fn substitute_capture_arg<'db>(
     ctx: &InferenceContext<'db>,
@@ -1675,9 +1626,5 @@ pub fn capture_at_expression<'db>(
     id: ExprId<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    capture_java_type(
-        ctx,
-        ty,
-        CaptureSite::Expression(id.into_raw().into_u32()),
-    )
+    capture_java_type(ctx, ty, CaptureSite::Expression(id.into_raw().into_u32()))
 }

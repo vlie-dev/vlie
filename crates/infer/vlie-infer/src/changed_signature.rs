@@ -16,9 +16,9 @@ use vlie_hir::{ExprId, FunctionLoc, InferenceResult, MemberId, function_body};
 use vlie_salsa::{Db, DeclOrigin};
 use vlie_types::Type;
 
+use crate::InferenceStage;
 use vlie_infer_ctx::context::{InferenceContext, LexicalEnvironment};
 use vlie_infer_ctx::refinements;
-use crate::InferenceStage;
 
 /// The types a method has in place of its declared ones.
 
@@ -34,7 +34,6 @@ pub struct ChangedCall<'db> {
     pub arguments: Vec<ChangedArgument<'db>>,
 }
 
-
 /// An argument of a [`ChangedCall`].
 #[derive(Copy, Clone, Debug)]
 pub enum ChangedArgument<'db> {
@@ -43,7 +42,6 @@ pub enum ChangedArgument<'db> {
     /// A new one of this type.
     Added(Type<'db>),
 }
-
 
 /// A body inferred with changed signatures.
 #[derive(Clone)]
@@ -62,7 +60,6 @@ pub struct BodyWithChanges<'db> {
     pub declares: Option<Type<'db>>,
     environment: LexicalEnvironment<'db>,
 }
-
 
 /// The body of `func` with the types and resolutions that `changes` leaves,
 /// where `known` keeps each body inferred with the same `changes`. The bodies
@@ -98,7 +95,6 @@ pub fn inference_with_changes<'db>(
     known.get(&func).cloned()
 }
 
-
 /// Those of `calls`, calls in the body of `func` that `changes` rewrites, that
 /// would mean another method than the changed one or be ambiguous. `known` is
 /// that of [`inference_with_changes`].
@@ -114,7 +110,6 @@ pub fn moved_calls<'db>(
     let mut ctx = walked(db, func, changes, captured, known)?;
     Some(crate::moved_calls::moved_calls(&mut ctx, changes, calls))
 }
-
 
 fn infer<'db>(
     db: &'db dyn Db,
@@ -144,7 +139,6 @@ fn infer<'db>(
     })
 }
 
-
 /// The inference of a body whose statements are walked, and nothing else.
 fn walked<'db>(
     db: &'db dyn Db,
@@ -173,7 +167,6 @@ fn walked<'db>(
     crate::entry::walk_body(&mut ctx);
     Some(ctx)
 }
-
 
 /// The body of `member`, a method or constructor that `view` lists: of a
 /// class the workspace declares, a local or an anonymous one. `None` for a

@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
-use vlie_fixtures::inferred_types::CompilerTypeRow;
 use vlie_core::Language;
+use vlie_fixtures::inferred_types::CompilerTypeRow;
 use vlie_fixtures::{FixtureFile, VerdictDiagnostic};
 
 use super::{Tool, module_dir};

@@ -9,8 +9,6 @@ use vlie_resolve::ConventionName;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
-
 /// The convention the Kotlin binary operator `op` calls, and whether its
 /// left operand receives the call: `a + b` calls `a.plus(b)`, `a in b`
 /// calls `b.contains(a)`. `None` for an operator with no convention call
@@ -63,4 +61,3 @@ pub fn operator_range<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Te
     };
     token_range(ctx, expr, before, symbol).unwrap_or_else(|| ctx.expr_diagnostic_range(expr))
 }
-

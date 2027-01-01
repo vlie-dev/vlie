@@ -10,10 +10,10 @@
 use std::sync::Arc;
 
 use vlie_core::{FileId, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::diet_cst;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::{ClassKind, Item, ItemTree, Modifiers, Name, extract_item_tree};
 

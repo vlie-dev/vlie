@@ -189,11 +189,7 @@ impl<'db> Delegate<'db> {
 
 /// Each delegate of `class`, with the methods it gives the class, a method
 /// an earlier delegate gives already left out.
-pub fn delegates<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    class: TypeId<'db>,
-) -> Vec<Delegate<'db>> {
+pub fn delegates<'db>(db: &'db dyn Db, from: FileId, class: TypeId<'db>) -> Vec<Delegate<'db>> {
     let Some(location) = vlie_def::type_decl(db, class).source_location(db) else {
         return Vec::new();
     };
@@ -223,7 +219,8 @@ pub fn delegates<'db>(
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let fim = vlie_resolve::file_import_map(db, file);
     let resolve = |tr: &vlie_def::TypeRef| {
-        let ty = vlie_ty_hierarchy::type_resolve::resolve_type_ref_with_owner(db, &fim, tr, Some(class));
+        let ty =
+            vlie_ty_hierarchy::type_resolve::resolve_type_ref_with_owner(db, &fim, tr, Some(class));
         vlie_ty_base::platform_reading::canonicalize_type_in_view(db, view, ty)
     };
     let mut given: FxHashMap<Name, FxHashSet<Box<[String]>>> = FxHashMap::default();
@@ -268,8 +265,6 @@ pub fn delegates<'db>(
     }
     out
 }
-
-
 
 #[cfg(test)]
 mod tests {

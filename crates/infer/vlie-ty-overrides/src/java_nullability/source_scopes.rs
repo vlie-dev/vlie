@@ -6,7 +6,11 @@
 //! resolution for Kotlin callers.
 
 use smol_str::SmolStr;
-use vlie_core::{JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness, JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePositions, java_nullness_annotation};
+use vlie_core::{
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness,
+    JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePositions,
+    java_nullness_annotation,
+};
 use vlie_def::{Annotation, ClassViewKey, TypeRef};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};

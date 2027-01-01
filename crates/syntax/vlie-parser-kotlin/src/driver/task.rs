@@ -3,8 +3,8 @@
 
 //! Task and state definitions for the explicit Kotlin parser stack.
 
-use vlie_runtime::depth::DepthGuard;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_runtime::depth::DepthGuard;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::decl::KtDeclTask;

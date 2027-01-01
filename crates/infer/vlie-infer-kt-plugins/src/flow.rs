@@ -3,12 +3,11 @@
 
 //! Slice of `flow` in `vlie-infer-kt-plugins`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::{Expr, ExprId, Pat, PatId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
-
 
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
@@ -39,7 +38,6 @@ pub fn can_call<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>, value: Type
     member() || extension_function_takes(ctx, expr, invoke, value)
 }
 
-
 /// Whether an extension function named `name` takes `receiver`.
 pub fn extension_function_takes<'db>(
     ctx: &InferenceContext<'db>,
@@ -50,13 +48,16 @@ pub fn extension_function_takes<'db>(
     crate::call::extensions_in_scope(ctx, expr, name, receiver)
         .iter()
         .any(|extension| {
-            vlie_infer_ctx::state::Candidate::extension_function(ctx, extension, extension.site(ctx))
-                .is_some_and(|function| {
-                    vlie_infer_kt_call::delegate::extension_probe(ctx, &function, receiver).is_some()
-                })
+            vlie_infer_ctx::state::Candidate::extension_function(
+                ctx,
+                extension,
+                extension.site(ctx),
+            )
+            .is_some_and(|function| {
+                vlie_infer_kt_call::delegate::extension_probe(ctx, &function, receiver).is_some()
+            })
         })
 }
-
 
 /// Infer pat.
 pub fn infer_pat<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -76,7 +77,8 @@ pub fn infer_pat<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                 }
             }
             Pat::Literal(e) => {
-                if let Some(shorthand) = crate::resolve::resolve_when_shorthand::<Walk>(ctx, e, &ty) {
+                if let Some(shorthand) = crate::resolve::resolve_when_shorthand::<Walk>(ctx, e, &ty)
+                {
                     ctx.in_progress.record_expr(e, shorthand);
                     continue;
                 }
@@ -96,7 +98,11 @@ pub fn infer_pat<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     && let [name] = path.segments.as_ref()
                     && let InferTy::Resolved(scrutinee_ty) = &ty
                     && let TypeKind::Applied { base: tid, .. } = scrutinee_ty.kind(ctx.db)
-                    && vlie_infer_java_func::resolve::type_declares_enum_constant(ctx, *tid, name.as_str())
+                    && vlie_infer_java_func::resolve::type_declares_enum_constant(
+                        ctx,
+                        *tid,
+                        name.as_str(),
+                    )
                 {
                     ctx.in_progress.record_expr(e, ty);
                     continue;
@@ -117,8 +123,9 @@ pub fn infer_pat<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     ty.clone()
                 } else {
                     let at = ctx.pat_position(pat_id);
-                    let resolved =
-                        vlie_infer_java_call::resolve::resolve_tested_type(ctx, &type_ref, at, &ty, None);
+                    let resolved = vlie_infer_java_call::resolve::resolve_tested_type(
+                        ctx, &type_ref, at, &ty, None,
+                    );
                     ctx.in_progress
                         .type_ref_resolutions
                         .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);
@@ -194,4 +201,3 @@ pub fn infer_pat<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         }
     }
 }
-

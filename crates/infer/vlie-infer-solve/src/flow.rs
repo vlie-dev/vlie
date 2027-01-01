@@ -10,7 +10,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::refinements::{NarrowTarget, Narrowing};
 use vlie_ty_subtype::SubtypeChecker;
 
-
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
@@ -57,13 +56,14 @@ pub fn box_for_java_reference_lub<'db>(
             view,
         )),
         InferTy::Resolved(t) => match as_primitive(*t, db) {
-            Some(p) => Some(vlie_ty_subtype::subtype_checker::primitives::boxed_type(p, db, view)),
+            Some(p) => Some(vlie_ty_subtype::subtype_checker::primitives::boxed_type(
+                p, db, view,
+            )),
             None => Some(*t),
         },
         InferTy::Var(_) => None,
     }
 }
-
 
 /// J08005: flag `==`/`!=` between two reference types that can never share a
 /// value. Sound-but-conservative: fires only when **both** operands are
@@ -112,7 +112,6 @@ pub fn check_incomparable<'db>(
             [smol_str::SmolStr::new(&la), smol_str::SmolStr::new(&lb)],
         ));
 }
-
 
 /// K14030: flag `==`/`!=` between two unrelated `enum class` types. Kotlin's
 /// `==` desugars to `.equals`, which is defined on every type, so the general
@@ -163,7 +162,6 @@ pub fn check_incompatible_enum_comparison<'db>(
             [smol_str::SmolStr::new(&la), smol_str::SmolStr::new(&lb)],
         ));
 }
-
 
 /// The errors of a Java record pattern's own form (JLS 14.30.1): its type
 /// written `var`, its type a class that isn't a record, a number of nested
@@ -277,7 +275,6 @@ pub fn check_record_pattern<'db>(
     }
 }
 
-
 /// K12004 on a selected member extension property whose implicit dispatch
 /// receiver may be null. The receiver has no expression at the use site,
 /// so the diagnostic marks the access itself.
@@ -293,7 +290,6 @@ pub fn check_unsafe_dispatch<'db>(
         }
     }
 }
-
 
 /// True when `ty` is an integral primitive (byte/short/char/int/long) or an
 /// unresolved integer literal — the operand shapes for which Java's `&`/`|`
@@ -315,13 +311,11 @@ pub fn is_integral_operand<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) 
     }
 }
 
-
 /// Whether the body under inference belongs to a class, and not to a
 /// top-level declaration.
 pub fn is_member_body(ctx: &InferenceContext<'_>) -> bool {
     ctx.func.inner_class(ctx.db).is_some() || crate::resolve::enclosing_owner_type_id(ctx).is_some()
 }
-
 
 /// True when assigning `actual` into `expected` is a narrowing primitive
 /// conversion — both are numeric primitives and `actual` cannot widen to
@@ -341,7 +335,6 @@ pub fn is_primitive_narrowing<'db>(
     }
     a != e && !vlie_ty_subtype::subtype_checker::primitives::can_widen_primitive(a, e)
 }
-
 
 /// How Java's operator table sees an operand type, after unboxing (JLS 5.1.8),
 /// or `None` when the type didn't resolve or is a type variable, which may
@@ -374,7 +367,6 @@ pub fn java_operand<'db>(
     }
 }
 
-
 /// The primitive a Kotlin operand of a number's operator function is, a
 /// literal's being its default type.
 pub fn kotlin_number_operand<'db>(
@@ -387,7 +379,6 @@ pub fn kotlin_number_operand<'db>(
     }
 }
 
-
 /// The type of an arithmetic operation on two numeric literals, the wider
 /// of their kinds: `64L * 1024` is a `long`, not an `int`, while `1 + 2`
 /// stays a literal, so constant narrowing in `byte b = 1 + 2;` keeps
@@ -396,7 +387,6 @@ pub fn literal_arithmetic<'db>(a: &InferTy<'db>, b: &InferTy<'db>) -> Option<Inf
     let (rank_a, rank_b) = (literal_rank(a)?, literal_rank(b)?);
     Some(if rank_a >= rank_b { a } else { b }.clone())
 }
-
 
 /// Read the in-progress checked type resolution recorded for a `TypeCheck`
 /// expression in `ctx`.
@@ -416,7 +406,6 @@ pub fn narrowings_of<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     Walk::narrowings_of(ctx, condition)
 }
 
-
 /// Classify how a Kotlin safe-call or direct member expression accesses a
 /// nullable receiver (`Read` for field access, `Call` for direct calls, or
 /// `Convention` for infix/operator conventions).
@@ -432,7 +421,6 @@ pub fn nullable_access<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> N
         _ => NullableAccess::Function,
     }
 }
-
 
 /// The step of an `assert` once its message is typed, which needs a value
 /// (JLS 14.10): what follows runs only when the condition held, by the
@@ -454,7 +442,6 @@ pub fn post_assert<'db>(
     ctx.in_progress
         .record_expr(expr_id, InferTy::Resolved(ctx.unit_type()));
 }
-
 
 /// Pushes the finding that `found` doesn't convert to `want`, `lossy` when
 /// the conversion is a primitive narrowing, under the code `conversion`
@@ -490,4 +477,3 @@ pub fn report_not_convertible<'db>(
     };
     ctx.in_progress.diagnostics.push(diagnostic);
 }
-

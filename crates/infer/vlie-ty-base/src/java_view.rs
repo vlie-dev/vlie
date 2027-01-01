@@ -101,11 +101,7 @@ fn push_children<'db>(
 /// The outermost type of `ty`, a type argument or array element when
 /// `reference` is set, as Java reads it. Its parts stay as they are, for a
 /// caller that walks them under its own depth bound.
-pub fn kotlin_node_for_java<'db>(
-    db: &'db dyn Db,
-    ty: Type<'db>,
-    reference: bool,
-) -> Type<'db> {
+pub fn kotlin_node_for_java<'db>(db: &'db dyn Db, ty: Type<'db>, reference: bool) -> Type<'db> {
     let position = if reference {
         Position::Reference
     } else {
@@ -417,8 +413,6 @@ fn primitive_wrapper(primitive: PrimitiveType) -> &'static str {
     let boxed = primitive.boxed_class_name();
     boxed.rsplit('.').next().unwrap_or(boxed)
 }
-
-
 
 #[cfg(test)]
 mod tests {

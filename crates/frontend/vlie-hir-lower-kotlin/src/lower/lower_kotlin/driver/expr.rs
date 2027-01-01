@@ -4,9 +4,9 @@
 //! Expression lowering steps for [`KtLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{KtBinaryChainState, KtLowerDriver, KtLowerTask, KtPostfixKind, KtUnaryKind};
 use crate::lower::left_spine;

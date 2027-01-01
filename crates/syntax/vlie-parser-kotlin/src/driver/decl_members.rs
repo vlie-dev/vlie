@@ -9,10 +9,10 @@ use vlie_syntax_kind::SyntaxKind;
 
 use super::decl::KtDeclTask;
 use super::{KtDriver, KtTask};
-use vlie_syntax::parser::core::MemberBodies;
 use crate::declarations::{self, ConsumedModifiers, FunHeader, PropertyPart};
 use crate::statements::{self, EntryKeyword};
 use crate::types;
+use vlie_syntax::parser::core::MemberBodies;
 use vlie_syntax::parser::marker::Marker;
 
 impl KtDriver<'_, '_> {

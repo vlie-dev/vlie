@@ -11,8 +11,8 @@ use super::pattern::JavaPatternTask;
 use super::types::JavaTypeTask;
 use super::{ExprStmtState, JavaDriver, JavaTask, LocalVarState, TryState};
 use crate::{declarations, lookahead, recovery, statements, types};
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 impl JavaDriver<'_, '_> {
     pub(super) fn step_switch_stmt(&mut self) {

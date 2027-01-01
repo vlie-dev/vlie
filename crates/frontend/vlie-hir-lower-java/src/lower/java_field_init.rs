@@ -6,11 +6,11 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::queries::item_tree;
 use vlie_def::{DeclarationNodeTable, Item, MemberItem};
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::{BodyWithSourceMap, FunctionLoc};
 

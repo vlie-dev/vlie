@@ -7,11 +7,11 @@
 //! `super::driver`.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 use vlie_parser::lexer::float_literal::{double_literal_value, float_literal_value};
 use vlie_parser::lexer::java_literal::{java_char_value, java_string_value};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;
 use super::binary_op_from_kind;

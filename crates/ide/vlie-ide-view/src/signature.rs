@@ -7,13 +7,13 @@
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{KotlinValueParam, MemberDeclKind, TypeRef};
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{
     AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase, WellKnownType,
 };
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::access::Access;
@@ -270,10 +270,7 @@ fn declared_parameters<'db>(
 
 /// Gives `params` the names that arguments in Kotlin can use, those of
 /// `declared`. A Java method has them from the Kotlin function it overrides.
-pub fn take_kotlin_names(
-    params: &mut [(Option<String>, TypeRef)],
-    declared: &[KotlinValueParam],
-) {
+pub fn take_kotlin_names(params: &mut [(Option<String>, TypeRef)], declared: &[KotlinValueParam]) {
     for ((name, _), param) in params.iter_mut().zip(declared) {
         if !param.name.is_empty() {
             *name = Some(param.name.to_string());

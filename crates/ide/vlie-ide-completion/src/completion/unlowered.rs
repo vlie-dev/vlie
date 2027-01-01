@@ -22,10 +22,10 @@ mod test_support;
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::FunctionLoc;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use super::receiver::{Receiver, named_type};
 use crate::implementation::all_supertypes;

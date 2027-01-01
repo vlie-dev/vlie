@@ -50,7 +50,6 @@ pub fn concrete<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
     }
 }
 
-
 /// A block-bodied Java lambda's own actual return type, when its raw
 /// `Expr::Block` type (its tail expression's type, or `Unit` when it has
 /// none) says nothing about what it returns: Java lambda syntax carries no
@@ -82,7 +81,9 @@ pub fn lambda_block_return_value_type<'db>(
     // from the enclosing function (needs a label otherwise), not the
     // lambda's own value — Kotlin's own last-expression-is-the-value rule
     // already gives `Expr::Block`'s tail the right answer.
-    if !vlie_infer_ctx::utils::is_java(ctx) || !matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. }) {
+    if !vlie_infer_ctx::utils::is_java(ctx)
+        || !matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. })
+    {
         return None;
     }
     let mut values: Vec<ExprId<'db>> = Vec::new();
@@ -160,7 +161,6 @@ pub fn lambda_block_return_value_type<'db>(
     })
 }
 
-
 /// Member signature.
 pub fn member_signature<'db>(
     ctx: &InferenceContext<'db>,
@@ -187,7 +187,6 @@ pub fn member_signature<'db>(
     }
     None
 }
-
 
 /// Every member a reference qualified by `tid` could denote: the methods
 /// named `method_name` on `tid` and those it inherits from its supertypes,
@@ -295,7 +294,6 @@ pub fn method_ref_candidates<'db>(
         .collect()
 }
 
-
 /// The result the method `owner` declares as `declared` has at a reference
 /// `Q::method_name` or `q::method_name` whose qualifier's class is
 /// `site_tid`: `declared` itself, except that `Object.getClass()` is
@@ -315,11 +313,14 @@ pub fn method_ref_declared_result<'db>(
     if method_name != "getClass" || !is_object || !vlie_infer_ctx::utils::is_java(ctx) {
         return declared;
     }
-    let site =
-        vlie_ty_hierarchy::supertypes::erased_class_type(ctx.db, ctx.view, site_tid, Nullability::NotNull);
+    let site = vlie_ty_hierarchy::supertypes::erased_class_type(
+        ctx.db,
+        ctx.view,
+        site_tid,
+        Nullability::NotNull,
+    );
     crate::call::get_class_at(ctx, declared, site)
 }
-
 
 /// A sole nominal lower or equal bound supplies a callback's member shape
 /// even when its arguments belong to the enclosing builder. Fixing those
@@ -347,7 +348,6 @@ pub fn open_compound_input<'db>(
     }
     only_enclosing_variables(ctx, call, ty).then_some(ty)
 }
-
 
 /// Whether `first`, a function type parameter that the compile-time
 /// declaration search of a reference reads, may be a subtype of the class
@@ -413,7 +413,6 @@ pub fn proper_may_be_subclass_of<'db>(
     }
     false
 }
-
 
 /// Keep each bound's type arguments together with its owner. Only bounds
 /// contributing methods participate in substitution. The combined candidate
@@ -484,7 +483,6 @@ pub fn reference_members<'db>(
         candidates,
     })
 }
-
 
 /// When the SAM interface's declared return type is a bare occurrence of one
 /// of the interface's own type parameters (the common shape for every
@@ -593,7 +591,6 @@ pub fn refine_sam_return_type_arg<'db>(
     )
 }
 
-
 /// Whether two projected candidate parameter types agree for overload
 /// expected-type suppression. Each candidate's own method type parameters
 /// are matched by index rather than by declaration owner, and two function
@@ -613,7 +610,6 @@ pub fn same_candidate_param<'db>(
     }
 }
 
-
 /// Same candidate type.
 pub fn same_candidate_type<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -624,7 +620,6 @@ pub fn same_candidate_type<'db>(
 ) -> bool {
     same_candidate_type_within(db, a, a_owner, b, b_owner, 0)
 }
-
 
 /// Whether `t` still carries an unresolved marker anywhere in its structure
 /// — an error or a class that didn't resolve, a non-enclosing type
@@ -637,4 +632,3 @@ pub fn type_is_unsolved<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool 
         || t.has_infer_var(ctx.db)
         || t.mentions_type_param_where(ctx.db, &|owner, _| !rigid.contains(&owner))
 }
-

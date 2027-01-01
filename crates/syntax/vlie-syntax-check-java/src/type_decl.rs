@@ -14,8 +14,8 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct};
 use vlie_ast_java::{HasBody, MethodDecl};
+use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 use vlie_syntax::positioning::{clause_keyword, clause_range};
 

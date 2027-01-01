@@ -13,11 +13,11 @@ use std::cell::OnceCell;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
-use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_hir::{BinaryOp, BindingId, DefKind, Expr, ExprId, FunctionLoc, Stmt};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::constant::body_constants;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_types::constant::Constant;
 use vlie_types::{PrimitiveType, Type, TypeKind};
 

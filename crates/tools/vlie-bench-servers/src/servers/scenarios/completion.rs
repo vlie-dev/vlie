@@ -17,13 +17,13 @@ use serde_json::{Value, json};
 
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
-use vlie_bench_harness::judge;
-use vlie_bench_harness::outcome::Outcome;
 use super::super::session::Session;
-use vlie_bench_harness::record::Unit;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::judge;
+use vlie_bench_harness::outcome::Outcome;
+use vlie_bench_harness::record::Unit;
 
 const COMPLETION: &str = "textDocument/completion";
 const RESOLVE: &str = "completionItem/resolve";

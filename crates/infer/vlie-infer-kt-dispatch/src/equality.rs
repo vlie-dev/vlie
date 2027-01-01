@@ -13,14 +13,14 @@ use vlie_hir::ExprId;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_infer_java_func::receivers::member_classes;
-use vlie_infer_java_func::resolve::is_final_class;
+use crate::refinements_conditions::is_non_null_equality_literal;
+use crate::refinements_facts::type_facts;
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::refinements::{
     NarrowingVec, checker_for, collect_assigned_targets, excludes_null,
 };
-use crate::refinements_conditions::is_non_null_equality_literal;
-use crate::refinements_facts::type_facts;
+use vlie_infer_java_func::receivers::member_classes;
+use vlie_infer_java_func::resolve::is_final_class;
 use vlie_ty_members::functional::redeclares_object_method;
 
 /// Which comparison Kotlin code writes.
@@ -51,7 +51,8 @@ pub fn equal_type_facts<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         ctx.table
             .peek_resolved(&ctx.expr_ty(operand), ctx.db)
             .filter(|ty| {
-                !vlie_infer_solver::contains_unresolved_type(ctx.db, *ty) && !ty.has_infer_var(ctx.db)
+                !vlie_infer_solver::contains_unresolved_type(ctx.db, *ty)
+                    && !ty.has_infer_var(ctx.db)
             })
     };
     let (Some(left), Some(right)) = (known(lhs), known(rhs)) else {
@@ -177,4 +178,3 @@ fn declares_equality<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bo
                 && redeclares_object_method(db, ctx.view, class, "equals", member.member_index)
         })
 }
-

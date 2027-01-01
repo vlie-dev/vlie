@@ -49,11 +49,7 @@ pub fn in_working_set_with(
 
 /// The files of `files` whose module is in the project model's working set
 /// (`REQ-9907`).
-pub fn in_working_set(
-    db: &VlieDatabase,
-    project_dir: &Path,
-    files: &[FileId],
-) -> Vec<FileId> {
+pub fn in_working_set(db: &VlieDatabase, project_dir: &Path, files: &[FileId]) -> Vec<FileId> {
     in_working_set_with(db, &working_set_of(project_dir), files)
 }
 

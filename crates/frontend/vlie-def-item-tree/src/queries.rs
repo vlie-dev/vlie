@@ -112,15 +112,18 @@ pub fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
     {
         Arc::new(tree)
     } else {
-        vlie_runtime::alloc_stats::measure_allocs(vlie_runtime::alloc_stats::Phase::ItemTree, || {
-            vlie_runtime::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
-                let tree = compact_unit::path_free_item_tree(db, file);
-                crate::counters::ITEM_TREES.incr();
-                crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
-                crate::counters::IMPORTS.add(tree.imports.len() as u64);
-                Arc::new(tree)
-            })
-        })
+        vlie_runtime::alloc_stats::measure_allocs(
+            vlie_runtime::alloc_stats::Phase::ItemTree,
+            || {
+                vlie_runtime::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
+                    let tree = compact_unit::path_free_item_tree(db, file);
+                    crate::counters::ITEM_TREES.incr();
+                    crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
+                    crate::counters::IMPORTS.add(tree.imports.len() as u64);
+                    Arc::new(tree)
+                })
+            },
+        )
     };
     // Both stores hold a compact compilation unit before naming its class;
     // synthesized permits must use the stem of the file that reads the tree.
@@ -143,8 +146,8 @@ fn shared_item_tree_slot(
     let shared = file
         .shared(db)
         .and_then(|shared| shared.matching(hash, language).cloned())?;
-    let module_info = language == vlie_core::Language::Java
-        && vlie_core::is_java_module_info_path(file.path(db));
+    let module_info =
+        language == vlie_core::Language::Java && vlie_core::is_java_module_info_path(file.path(db));
     Some((shared, module_info))
 }
 

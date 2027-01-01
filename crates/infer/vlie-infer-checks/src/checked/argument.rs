@@ -14,9 +14,7 @@ use vlie_infer_ctx::context::InferenceContext;
 /// can throw, or `None` where some call in it doesn't say. Whoever evaluates
 /// it handles them, so only what a lambda or method reference in it throws
 /// against its function type is reported.
-pub fn argument_exceptions<'db>(
-    ctx: &mut InferenceContext<'db>,
-) -> Option<Vec<Type<'db>>> {
+pub fn argument_exceptions<'db>(ctx: &mut InferenceContext<'db>) -> Option<Vec<Type<'db>>> {
     let root = ctx.bwsm.body.body_expr?;
     let Some(anchors) = Anchors::resolve(ctx) else {
         // Without `Throwable` no declaration can be read, and an expression

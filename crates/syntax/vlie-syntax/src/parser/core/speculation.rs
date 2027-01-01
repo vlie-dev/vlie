@@ -79,9 +79,7 @@ impl Parser<'_> {
     }
 
     /// Begin a trivia-separated type annotation's speculative argument list.
-    pub fn begin_type_annotation_arguments(
-        &mut self,
-    ) -> Option<(At, super::Checkpoint, u32)> {
+    pub fn begin_type_annotation_arguments(&mut self) -> Option<(At, super::Checkpoint, u32)> {
         let at = self.here();
         (!self
             .speculations

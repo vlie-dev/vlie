@@ -5,17 +5,17 @@
 //! (REQ-3933), each reached only when its notifications have arrived and a
 //! probe has passed its check (REQ-3934). Groups A and B of the catalog.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use serde_json::{Value, json};
 
-use vlie_bench_harness::judge::{failure, satisfies};
-use vlie_bench_harness::outcome::Outcome;
 use super::session::{Session, milestone_timeout, seconds};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::judge::{failure, satisfies};
+use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::servers::Milestone;
 
 /// How often a probe is sent again while a milestone isn't reached.
@@ -110,7 +110,8 @@ pub(crate) fn first_symbols(session: &mut Session<'_>, site: &Site) -> Result<In
     if reached.is_err() && !missing.is_empty() {
         // Name what the last answer lacked, so a wrong expectation in the
         // facts can be told from a server that never answers fully.
-        let _ = writeln!(std::io::stderr(), 
+        let _ = writeln!(
+            std::io::stderr(),
             "  {}: document symbols never held {} expected names, such as {:?}",
             session.desc.id,
             missing.len(),
@@ -244,7 +245,8 @@ fn signals_and_probe(session: &mut Session<'_>, milestone: Milestone) -> Result<
                 .iter()
                 .filter_map(|n| n.value["method"].as_str().map(str::to_string))
                 .collect();
-            let _ = writeln!(std::io::stderr(), 
+            let _ = writeln!(
+                std::io::stderr(),
                 "  {}: {milestone:?} never signalled; missing {unmet:?}; received {methods:?}",
                 session.desc.id
             );
@@ -279,12 +281,22 @@ fn record(
     spawned: Instant,
 ) {
     match &reached {
-        Ok(at) => { let _ = writeln!(std::io::stderr(), 
-            "  {} {id} {figure}: {:.2} s",
-            session.desc.id,
-            seconds(*at, spawned)
-        ); },
-        Err(outcome) => { let _ = writeln!(std::io::stderr(), "  {} {id} {figure}: {}", session.desc.id, outcome.name()); },
+        Ok(at) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "  {} {id} {figure}: {:.2} s",
+                session.desc.id,
+                seconds(*at, spawned)
+            );
+        }
+        Err(outcome) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "  {} {id} {figure}: {}",
+                session.desc.id,
+                outcome.name()
+            );
+        }
     }
     match reached {
         Ok(at) => {

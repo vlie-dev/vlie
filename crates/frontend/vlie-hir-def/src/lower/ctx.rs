@@ -357,8 +357,8 @@ impl<'db> LoweringCtx<'db> {
     /// every identifier, and every name a Kotlin `$name` template reference
     /// reads.
     pub fn record_unlowered_capture_names(&mut self, node: &SyntaxNode) {
-        use vlie_syntax_kind::SyntaxKind;
         use vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name;
+        use vlie_syntax_kind::SyntaxKind;
 
         let names = node
             .descendants_with_tokens()
@@ -433,11 +433,7 @@ impl<'db> LoweringCtx<'db> {
     /// A synthetic expression lowering adds for source text another
     /// expression owns: a diagnostic on it reports at `node`, which keeps
     /// naming that other expression (see `BodySourceMap::report_sites`).
-    pub fn alloc_expr_reported_at(
-        &mut self,
-        expr: Expr<'db>,
-        node: &SyntaxNode,
-    ) -> ExprId<'db> {
+    pub fn alloc_expr_reported_at(&mut self, expr: Expr<'db>, node: &SyntaxNode) -> ExprId<'db> {
         let id = self.alloc_expr(expr, None);
         self.source_map
             .report_sites
@@ -445,11 +441,7 @@ impl<'db> LoweringCtx<'db> {
         id
     }
 
-    pub fn alloc_expr_with_ptr(
-        &mut self,
-        expr: Expr<'db>,
-        node: &SyntaxNode,
-    ) -> ExprId<'db> {
+    pub fn alloc_expr_with_ptr(&mut self, expr: Expr<'db>, node: &SyntaxNode) -> ExprId<'db> {
         let ptr = CstPtr::new(node.text_range(), node.kind());
         self.alloc_expr(expr, Some(ptr))
     }
@@ -511,11 +503,7 @@ impl<'db> LoweringCtx<'db> {
         id
     }
 
-    pub fn alloc_stmt_with_ptr(
-        &mut self,
-        stmt: Stmt<'db>,
-        node: &SyntaxNode,
-    ) -> StmtId<'db> {
+    pub fn alloc_stmt_with_ptr(&mut self, stmt: Stmt<'db>, node: &SyntaxNode) -> StmtId<'db> {
         let ptr = CstPtr::new(node.text_range(), node.kind());
         self.alloc_stmt(stmt, Some(ptr))
     }

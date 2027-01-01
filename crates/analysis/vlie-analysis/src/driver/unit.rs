@@ -318,7 +318,10 @@ mod tests {
         let mut db = TestDb::new();
         let unit = db.add_kotlin("class A\nclass B\n").0;
         let diagnostic = internal_error(db.db(), unit, "analysis");
-        assert_eq!(diagnostic.kind, vlie_diagnostics::DiagnosticKind::KInternalError);
+        assert_eq!(
+            diagnostic.kind,
+            vlie_diagnostics::DiagnosticKind::KInternalError
+        );
         assert_eq!(diagnostic.range, rowan::TextRange::up_to(7.into()));
         assert_eq!(
             &*diagnostic.args,
@@ -501,7 +504,10 @@ mod tests {
         let java = db.add_java("class A {}\n").0;
         let script = internal_error(db.db(), script, "analysis");
         let java = internal_error(db.db(), java, "analysis");
-        assert_eq!(script.kind, vlie_diagnostics::DiagnosticKind::KInternalError);
+        assert_eq!(
+            script.kind,
+            vlie_diagnostics::DiagnosticKind::KInternalError
+        );
         assert_eq!(java.kind, vlie_diagnostics::DiagnosticKind::JInternalError);
     }
 }

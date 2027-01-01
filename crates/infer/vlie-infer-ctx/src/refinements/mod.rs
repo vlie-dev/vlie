@@ -485,10 +485,7 @@ impl<'db> InferenceFlow<'db> {
 
     /// Active implications for `binding` in the current layer, if any.
     #[cfg(any(test, feature = "test-utils"))]
-    pub fn implications(
-        &self,
-        binding: BindingId<'db>,
-    ) -> Option<&VariableImplications<'db>> {
+    pub fn implications(&self, binding: BindingId<'db>) -> Option<&VariableImplications<'db>> {
         self.implications_for(&NarrowTarget::Local(binding))
     }
 
@@ -1197,9 +1194,6 @@ fn apply_narrowing<'db>(
         }
     }
 }
-
-
-
 
 #[cfg(test)]
 mod regression_tests {

@@ -10,8 +10,8 @@ use vlie_types::{InferTy, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-use vlie_infer_ctx::state::Candidate;
 use vlie_infer_ctx::state::CallCandidates;
+use vlie_infer_ctx::state::Candidate;
 
 /// What an operator's call selects.
 
@@ -24,7 +24,6 @@ pub struct Callable<'db> {
     pub plain: Option<CallCandidates<'db>>,
 }
 
-
 /// Hashable key for caching [`Search::extension_candidate`] per [`Reached`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExtensionCacheKey<'db> {
@@ -34,7 +33,6 @@ pub enum ExtensionCacheKey<'db> {
     Extension(TypeId<'db>, u32, Option<Type<'db>>),
     TopLevelFn(vlie_core::FileId, u32),
 }
-
 
 /// The operator functions of a receiver that don't take a call's arguments.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -47,7 +45,6 @@ pub enum Inapplicable {
     Several,
 }
 
-
 /// What the members of a receiver's type say of a call none of them takes.
 #[derive(Default)]
 pub struct Missed<'db> {
@@ -58,7 +55,6 @@ pub struct Missed<'db> {
     /// The visible operator functions paired with whether argument mapping succeeded.
     pub members: Vec<(Candidate<'db>, bool)>,
 }
-
 
 /// Whether Kotlin code declares the method `member_index` of `owner`. A
 /// Kotlin class file tells it by its metadata.
@@ -78,7 +74,6 @@ pub fn is_kotlin_function<'db>(
     }
 }
 
-
 /// Whether nothing is known of the type `ty`.
 pub fn is_unknown<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
     match ty {
@@ -87,7 +82,6 @@ pub fn is_unknown<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
         _ => false,
     }
 }
-
 
 /// The name of the method `member_index` of `owner` and the number of its
 /// parameters.
@@ -110,4 +104,3 @@ pub fn method_shape<'db>(
         _ => None,
     }
 }
-

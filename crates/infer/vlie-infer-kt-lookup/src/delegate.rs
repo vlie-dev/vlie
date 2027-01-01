@@ -34,12 +34,13 @@ pub fn receiver_constraint<'db>(
             return_target: None,
             recorded: Vec::new(),
             exact: Vec::new(),
-            mode: vlie_infer_solver::CompletionMode::Kotlin(vlie_infer_solver::KotlinCompletionMode::Full),
+            mode: vlie_infer_solver::CompletionMode::Kotlin(
+                vlie_infer_solver::KotlinCompletionMode::Full,
+            ),
             exceptions: Default::default(),
         },
     )
 }
-
 
 /// What a receiver of type `receiver` gives the type parameters of the
 /// extension function `extension`, whose first parameter is its receiver.
@@ -53,7 +54,6 @@ pub fn receiver_solution<'db>(
     let solved = solve_receiver(ctx, formal, extension.type_params.as_ref(), receiver)?;
     Some(solved.into_iter().map(|(ty, _)| ty).collect())
 }
-
 
 /// What a receiver of type `receiver` gives each of the type parameters
 /// `own` of an extension on `formal`, and whether the receiver says anything
@@ -114,4 +114,3 @@ pub fn solve_receiver<'db>(
     });
     fits.then(|| solved.into_iter().zip(solution.informed).collect())
 }
-

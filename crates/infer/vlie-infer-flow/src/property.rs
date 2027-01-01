@@ -23,4 +23,3 @@ pub fn check_value<'db>(
     let declared = Some(InferTy::Resolved(declared));
     let_binding_type(ctx, None, Some(value), declared, Some(value_ty));
 }
-

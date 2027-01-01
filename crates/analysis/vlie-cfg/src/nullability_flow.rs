@@ -21,12 +21,12 @@ use vlie_hir::{
 use vlie_salsa::Db;
 use vlie_types::{Nullability, Type, TypeKind};
 
+use crate::flow::unannotated;
+use crate::single_write::{SingleWriteResult, single_write_analysis};
 use vlie_cfg_core::bitset::BitSet;
 use vlie_cfg_core::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, Terminator};
 use vlie_cfg_core::dataflow::{Analysis, Direction, solve};
 use vlie_cfg_core::definite_assignment::graphs_with_lambdas;
-use crate::flow::unannotated;
-use crate::single_write::{SingleWriteResult, single_write_analysis};
 
 /// Nullability state of a local variable at a program point.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

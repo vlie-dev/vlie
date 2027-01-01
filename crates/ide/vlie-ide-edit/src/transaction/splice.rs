@@ -8,12 +8,12 @@ use std::path::Path;
 
 use rowan::{GreenNode, GreenToken, NodeOrToken, TextRange, TextSize};
 use vlie_core::{FileId, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_formatter::FormatOptions;
 use vlie_formatter::range::is_statement_or_decl;
 use vlie_formatter::splice::{SplicedRegion, format_splices, glues};
 use vlie_parser::{SyntaxElement, SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::{RefactoringTransaction, TransactionError};
 

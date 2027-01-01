@@ -6,9 +6,9 @@
 //! chains of any length or nesting.
 
 use rowan::GreenNodeBuilder;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TestDb;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;
 use crate::{Expr, FunctionLoc, ItemLoc};
@@ -103,10 +103,7 @@ pub fn right_chain(binary: SyntaxKind, literal: SyntaxKind, operands: usize) -> 
 /// An outer `binary` node with a recognized `+` operator whose left child is
 /// an operator-less `binary` node carrying two literal children and whose
 /// right child is one literal.
-pub fn outer_binary_with_operator_less_lhs(
-    binary: SyntaxKind,
-    literal: SyntaxKind,
-) -> SyntaxNode {
+pub fn outer_binary_with_operator_less_lhs(binary: SyntaxKind, literal: SyntaxKind) -> SyntaxNode {
     let mut builder = GreenNodeBuilder::new();
     let emit_lit = |builder: &mut GreenNodeBuilder<'_>, text: &str| {
         builder.start_node(raw(literal));

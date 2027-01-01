@@ -14,10 +14,10 @@ pub use vlie_analysis::navigation::declaration_range;
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{Annotation, ClassItem, ClassKind, Item, MemberItem, declaration_nodes};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::document::SyntaxDocument;
 use crate::navigation::identifier_at;

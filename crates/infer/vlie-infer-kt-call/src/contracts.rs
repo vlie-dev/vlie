@@ -11,8 +11,8 @@
 //! trailing-lambda attachment ([`vlie_def::map_kotlin_call_args`]), then
 //! intersects unconditional `callsInPlace` kinds across applicable candidates.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use std::sync::Arc;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
@@ -136,8 +136,10 @@ fn preclassify_receiver_ty<'db>(
                 .local_named(recv, path.segments[0].as_str())?;
             ctx.binding_types.get(&binding).cloned()
         }
-        Expr::This { qualifier } => vlie_infer_java_call::receivers::kotlin_this(ctx, recv, qualifier.as_deref())
-            .map(|(_, ty)| InferTy::Resolved(ty)),
+        Expr::This { qualifier } => {
+            vlie_infer_java_call::receivers::kotlin_this(ctx, recv, qualifier.as_deref())
+                .map(|(_, ty)| InferTy::Resolved(ty))
+        }
         _ => None,
     }
 }
@@ -176,8 +178,8 @@ pub fn record_in_place_lambda_args<'db>(
 
     let last_argument = vlie_infer_resolve::call::last_argument_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
-    let has_implicit_this =
-        !has_explicit_receiver && vlie_infer_java_call::receivers::kotlin_this(ctx, expr_id, None).is_some();
+    let has_implicit_this = !has_explicit_receiver
+        && vlie_infer_java_call::receivers::kotlin_this(ctx, expr_id, None).is_some();
     let shape = CallShape {
         method_name: method_name.as_str(),
         arg_count: args.len(),
@@ -266,10 +268,7 @@ pub fn record_in_place_lambda_args<'db>(
 /// Once a call is visited, lambda arguments without a known in-place contract
 /// count as escaping. Receiverless calls can also complete this classification
 /// during the prepass, even when no contract candidate exists.
-pub fn complete_lambda_classification<'db>(
-    ctx: &mut InferenceContext<'db>,
-    args: &[ExprId<'db>],
-) {
+pub fn complete_lambda_classification<'db>(ctx: &mut InferenceContext<'db>, args: &[ExprId<'db>]) {
     for &arg in args {
         if let Some(lambda) = unwrap_annotated_lambda(&ctx.bwsm.body, arg) {
             ctx.unclassified_closures.remove(&lambda);
@@ -323,8 +322,8 @@ pub fn refine_selected_in_place_lambda_args<'db>(
     };
     let last_argument = vlie_infer_resolve::call::last_argument_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
-    let has_implicit_this =
-        !has_explicit_receiver && vlie_infer_java_call::receivers::kotlin_this(ctx, expr_id, None).is_some();
+    let has_implicit_this = !has_explicit_receiver
+        && vlie_infer_java_call::receivers::kotlin_this(ctx, expr_id, None).is_some();
     let shape = CallShape {
         method_name: method_name.as_str(),
         arg_count: args.len(),
@@ -610,7 +609,8 @@ fn receiver_member_candidates<'db>(
             });
         }
         for supertype in
-            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, bound_ty).iter()
+            vlie_ty_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, bound_ty)
+                .iter()
         {
             if let TypeKind::Applied { base: s_base, .. } = supertype.kind(ctx.db)
                 && seen.insert(*s_base)
@@ -936,4 +936,3 @@ fn combined_invocation_kind<'db>(
     }
     combined
 }
-

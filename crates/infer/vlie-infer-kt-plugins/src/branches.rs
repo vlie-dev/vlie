@@ -7,8 +7,8 @@
 use vlie_hir::{Expr, ExprId};
 use vlie_types::{InferTy, Type};
 
-use vlie_ty_subtype::SubtypeChecker;
 use vlie_infer_ctx::context::InferenceContext;
+use vlie_ty_subtype::SubtypeChecker;
 
 /// The expressions whose value `expr` can have: `expr` itself unless it
 /// branches. A branch that ends in a jump is among them, with the type
@@ -57,4 +57,3 @@ pub fn each_result_fits<'db>(
         )
     })
 }
-

@@ -441,7 +441,8 @@ mod tests {
         let jar = write_manifest_only_jar(plain.path(), "Manifest-Version: 1.0\n");
         assert_eq!(declared_module(&jar), None);
         assert!(declared_module(&plain.path().join("missing.jar")).is_none());
-        let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules");
+        let modules = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules");
         assert_eq!(
             declared_module(&modules.join("api")).map(|m| m.name),
             Some(SmolStr::new("api"))
@@ -458,7 +459,8 @@ mod tests {
         // `tests/fixtures/modules/api` is javac 25's output for `module api {}`
         // with one class of package `api`; `classes-only` holds the class
         // alone.
-        let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules");
+        let modules = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules");
         let exploded = jar_module(&modules.join("api")).unwrap();
         assert_eq!(exploded.name, "api");
         let descriptor = exploded.descriptor.unwrap();

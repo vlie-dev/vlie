@@ -9,7 +9,6 @@ use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-
 /// Declarations of one name in one layer.
 
 /// The implicit receivers at `expr` that a bare name asks before it reaches
@@ -26,4 +25,3 @@ pub fn receivers_before<'db>(
         .map(|receiver| receiver.ty)
         .collect()
 }
-

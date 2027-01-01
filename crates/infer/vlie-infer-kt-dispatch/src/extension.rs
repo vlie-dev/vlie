@@ -3,15 +3,15 @@
 
 //! Slice of `extension` in `vlie-infer-kt-dispatch`.
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_hir::{FunctionLoc, MemberId};
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin};
 use vlie_types::{Nullability, Type, TypeKind};
 
+use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_kt_lookup::receivers::Reached;
-use vlie_infer_ctx::context::InferenceContext;
 
 /// The function a source file declares as `name`, with that file.
 use vlie_infer_kt_call::extension::declared_candidate;
@@ -26,7 +26,6 @@ pub struct ExtensionOverload<'db> {
     /// The argument the receiver decides for each of its type parameters.
     pub receiver_type_args: Box<[Option<Type<'db>>]>,
 }
-
 
 /// Which of the top-level `extensions` a value of type `receiver` can call
 /// from the body of `func`, one answer for each, in their order: each by its
@@ -58,12 +57,12 @@ pub fn extensions_accepting<'db>(
                 ExtensionKind::Property => Candidate::extension_property(&ctx, &name, None),
             };
             candidate.is_some_and(|candidate| {
-                vlie_infer_kt_lookup::delegate::receiver_solution(&ctx, &candidate, receiver).is_some()
+                vlie_infer_kt_lookup::delegate::receiver_solution(&ctx, &candidate, receiver)
+                    .is_some()
             })
         })
         .collect()
 }
-
 
 /// `member` as an overload of a call on `receiver`, `None` when it is no
 /// extension that takes the receiver.
@@ -91,7 +90,6 @@ pub fn overload<'db>(
     })
 }
 
-
 /// The argument a receiver of type `receiver` decides for each type parameter
 /// of the extension `name`, `None` when it is no extension that takes the
 /// receiver. One whose receiver type can't be told takes any.
@@ -116,7 +114,6 @@ pub fn receiver_type_args<'db>(
     Some(type_args)
 }
 
-
 /// Whether the extension function `name`, found for the class of `receiver`,
 /// takes a value of that type: null where the value may be null, and a value
 /// of no class type, which name lookup finds every extension for.
@@ -131,8 +128,9 @@ pub fn takes_value<'db>(
         return true;
     }
     match Candidate::extension_function(ctx, name, name.site(ctx)) {
-        Some(function) => vlie_infer_kt_lookup::delegate::receiver_solution(ctx, &function, receiver).is_some(),
+        Some(function) => {
+            vlie_infer_kt_lookup::delegate::receiver_solution(ctx, &function, receiver).is_some()
+        }
         None => receiver_type_args(ctx, name, receiver).is_some(),
     }
 }
-

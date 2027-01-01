@@ -20,15 +20,15 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_runtime::counters::AnalysisPhase;
 use vlie_core::Language;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::TypeRef;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir::FunctionLoc;
 use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
+use vlie_runtime::counters::AnalysisPhase;
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 pub mod common;
 
@@ -665,11 +665,7 @@ impl<'db> SemanticContext<'db> {
     }
 
     /// The innermost named class around `node`.
-    pub fn class_at(
-        &self,
-        imports: &FileImportMap<'db>,
-        node: &SyntaxNode,
-    ) -> Option<TypeId<'db>> {
+    pub fn class_at(&self, imports: &FileImportMap<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
         let path = enclosing_class_path(self.db, self.file.file_id(self.db), node);
         (!path.is_empty()).then(|| vlie_resolve::class_on_path(self.db, imports, &path))
     }
@@ -980,10 +976,7 @@ fn declares_member_type(class: &SyntaxNode, name: &str) -> bool {
 /// primitive as its keyword, a type variable as the erasure of its leftmost
 /// bound (or `Object`), and an array as the erasure of its element with `[]`
 /// per dimension. `None` when a type cannot be resolved.
-pub fn declared_erasure(
-    cx: &SemanticContext<'_>,
-    declaration: &SyntaxNode,
-) -> Option<String> {
+pub fn declared_erasure(cx: &SemanticContext<'_>, declaration: &SyntaxNode) -> Option<String> {
     let mut node = declaration.children().find(|c| {
         matches!(
             c.kind(),

@@ -15,10 +15,10 @@
 use rowan::NodeOrToken;
 use text_size::TextRange;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::{ParamList, modifier_annotations};
 use vlie_parser::ast::kotlin::{HasParams, KtParamList, KtPrimaryConstructor};
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ClassParameterRole;
 

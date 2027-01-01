@@ -4,15 +4,15 @@
 //! Postfix, infix, ternary, variable-initializer, and switch-expression steps
 //! for [`JavaDriver`].
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_runtime::depth::DepthGuard;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::annotation::AnnTask;
 use super::pattern::JavaPatternTask;
 use super::{JavaDriver, JavaTask, Missing, TernaryState};
 use crate::{declarations, expressions, lookahead, recovery, types};
-use vlie_syntax::parser::marker::Marker;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::marker::Marker;
 
 use vlie_syntax::parser::core::Parser;
 

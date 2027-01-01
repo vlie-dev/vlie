@@ -129,8 +129,8 @@ pub use composition::{
 };
 pub use configuration::configuration_diagnostics;
 pub use driver::{
-    BatchResult, COST_FORMAT_VERSION, CostKey, CostLedger, DriverError, DriverEvent,
-    ForcingTotals, Jobs, JobsSource, PHASE_TARGET, Resumed, Schedule, UnitReport, diagnostics_for,
+    BatchResult, COST_FORMAT_VERSION, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals,
+    Jobs, JobsSource, PHASE_TARGET, Resumed, Schedule, UnitReport, diagnostics_for,
     diagnostics_for_costed, diagnostics_for_streaming, diagnostics_for_streaming_at,
     diagnostics_resuming, forcing_totals, order_by_cost, resolve_jobs, warm_shared_queries,
 };

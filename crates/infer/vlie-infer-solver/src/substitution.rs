@@ -548,8 +548,6 @@ impl<'db> InferenceSession<'db> {
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
@@ -730,7 +728,13 @@ mod tests {
                 .zip(compounds(db, owner, fixed.or_null(db)))
         {
             assert_eq!(
-                vlie_ty_base::owner_subst::substitute_owner_type_params(db, owner, ty, &[fixed], None),
+                vlie_ty_base::owner_subst::substitute_owner_type_params(
+                    db,
+                    owner,
+                    ty,
+                    &[fixed],
+                    None
+                ),
                 expected,
                 "{:?}",
                 ty.kind(db)
@@ -820,7 +824,9 @@ mod tests {
                 .zip(compounds(db, from_owner, to_leaf))
             {
                 assert_eq!(
-                    vlie_ty_base::owner_subst::rename_owner_type_params(db, from_owner, to_owner, 1, ty, None),
+                    vlie_ty_base::owner_subst::rename_owner_type_params(
+                        db, from_owner, to_owner, 1, ty, None
+                    ),
                     expected,
                     "{nullability:?} in {:?}",
                     ty.kind(db)
@@ -988,7 +994,9 @@ mod tests {
             Nullability::NotNull,
         );
         assert_eq!(
-            vlie_ty_base::owner_subst::rename_owner_type_params(db, from_owner, to_owner, 1, capture, None),
+            vlie_ty_base::owner_subst::rename_owner_type_params(
+                db, from_owner, to_owner, 1, capture, None
+            ),
             expected_capture
         );
     }

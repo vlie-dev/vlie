@@ -10,8 +10,8 @@
 //! local.
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_salsa::WellKnownType;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::HirFileCheck;
 use crate::semantic::SemanticContext;

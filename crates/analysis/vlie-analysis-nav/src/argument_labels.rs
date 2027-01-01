@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::ClassViewKey;
 use vlie_hir::{DefKind, Expr, ExprId, InferenceResult, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::navigation::{
     annotation_name, declaration_symbol, def_target, enclosing_class_path, header_name, names,

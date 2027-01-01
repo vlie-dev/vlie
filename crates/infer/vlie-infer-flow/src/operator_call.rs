@@ -14,9 +14,9 @@ use vlie_infer_ctx::context::{Expected, InferenceContext};
 
 use vlie_infer_ctx::drive::{Step, sched_child_with_expected};
 
-use vlie_infer_java_func::call::ReceiverCall;
 use crate::operator_report::{self, Reported};
 use crate::operator_selection::{self, Selected, Selection};
+use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_resolve::operator_selection::is_unknown;
 
 /// The convention the Kotlin binary operator `op` calls, and whether its
@@ -48,7 +48,6 @@ pub struct IndexedWrite<'db> {
     pub args: Vec<ExprId<'db>>,
     pub arg_tys: Vec<InferTy<'db>>,
 }
-
 
 impl<'db> IndexedWrite<'db> {
     /// The write of `value`, of type `stored`, through `target`. `None` when
@@ -92,7 +91,10 @@ impl<'db> IndexedWrite<'db> {
     }
 
     /// The function the write calls.
-    pub fn select<Walk: vlie_infer_ctx::ExprWalk<'db>>(&self, ctx: &InferenceContext<'db>) -> Selection<'db> {
+    pub fn select<Walk: vlie_infer_ctx::ExprWalk<'db>>(
+        &self,
+        ctx: &InferenceContext<'db>,
+    ) -> Selection<'db> {
         operator_selection::select::<Walk>(ctx, &self.call(), self.base, &self.receiver)
     }
 
@@ -109,7 +111,8 @@ impl<'db> IndexedWrite<'db> {
     ) {
         match selection {
             Selection::Unique(function) => {
-                if let Some(range) = vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, self.base) {
+                if let Some(range) = vlie_infer_ctx::pcla::unfixed_explicit_receiver(ctx, self.base)
+                {
                     vlie_infer_ctx::pcla::report_stub_receiver(ctx, range);
                 }
                 if let Some(resolved) = function.resolved_name() {
@@ -145,7 +148,6 @@ impl<'db> IndexedWrite<'db> {
         }
     }
 }
-
 
 /// K18003 at the comparison `expr_id` whose `compareTo` returns `result`,
 /// a known type other than `Int`. kotlinc reads the sign of the result, so
@@ -185,7 +187,6 @@ pub fn check_comparison_result<'db>(
     }
 }
 
-
 /// The type of the Kotlin operator expression `expr_id` as the call
 /// `receiver.convention(args)` it stands for, its resolution recorded at
 /// `expr_id`: an error type when the call selects no one function, which is
@@ -203,7 +204,6 @@ pub fn infer_operator_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     infer_with_types::<Walk>(ctx, expr_id, receiver, convention, args, &arg_tys)
 }
 
-
 /// Type the condition `in container` or `!in container` of a `when` as the
 /// call of `contains` with `subject`, which the entries before this one can
 /// have smart cast: past `null ->` the subject isn't null.
@@ -215,14 +215,14 @@ pub fn infer_when_in<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 ) {
     let mut subject_ty = operator_selection::argument_types(ctx, &[subject]);
     if let [InferTy::Resolved(ty)] = &mut subject_ty[..]
-        && let Some(target) = vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, subject)
+        && let Some(target) =
+            vlie_infer_kt_call::narrow_places::resolve_narrow_target::<Walk>(ctx, subject)
     {
         *ty = ctx.refinements.narrowed_type_target(&target, *ty, ctx.db);
     }
     let contains = ConventionName::Contains;
     infer_with_types::<Walk>(ctx, expr_id, container, contains, &[subject], &subject_ty);
 }
-
 
 /// [`infer_operator_call`] with arguments of the types `arg_tys`.
 pub fn infer_with_types<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -335,7 +335,6 @@ pub fn infer_with_types<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// The step of the Kotlin operator `operator` once the operand that receives
 /// its call is typed: schedule the callback operand with the type the called
 /// function's parameter gives it, as a named call schedules an argument.
@@ -389,7 +388,8 @@ pub fn post_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .filter(|expected| !matches!(expected, Expected::Unknown))
             .filter(|_| !disagrees)
             .or_else(|| {
-                if !disagrees || !vlie_infer_resolve::func::takes_inputs_from_target(ctx, callback) {
+                if !disagrees || !vlie_infer_resolve::func::takes_inputs_from_target(ctx, callback)
+                {
                     return None;
                 }
                 vlie_infer_kt_conventions::func::chosen_expected_types::<Walk>(
@@ -408,7 +408,6 @@ pub fn post_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     sched_child_with_expected(stack, callback, expected);
 }
 
-
 /// Record `function` as the one the Kotlin operator `expr_id` calls.
 pub fn record<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -419,7 +418,6 @@ pub fn record<'db>(
         ctx.operator_resolutions.insert(expr_id, member);
     }
 }
-
 
 /// Record the function the Kotlin operator `expr_id` calls as
 /// `receiver.convention(args)`, for an operator whose expression doesn't take
@@ -488,7 +486,6 @@ pub fn record_function<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
 }
 
-
 /// Resolve the `inc` or `dec`, `convention`, that the Kotlin operator
 /// `expr_id` calls on `target`, and the `set` that stores its result when
 /// `target` is an index expression. Returns the type of that result, `None`
@@ -534,7 +531,9 @@ pub fn record_increment<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
                     .settle_update_receiver::<Walk>(ctx, &call, target)
                     .unwrap_or(function);
                 let target_ty = ctx.expr_ty(target);
-                crate::flow::check_unsafe_operator::<Walk>(ctx, expr_id, convention, target, &target_ty);
+                crate::flow::check_unsafe_operator::<Walk>(
+                    ctx, expr_id, convention, target, &target_ty,
+                );
                 if let Some(resolved) = function.resolved_name() {
                     vlie_infer_kt_conventions::java_nullability_checks::check_enhanced_dispatch_receiver(
                         ctx,
@@ -565,7 +564,6 @@ pub fn record_increment<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     Some(stored)
 }
-
 
 /// Resolve the `set` that a Kotlin assignment `target = value` calls when
 /// `target` is an index expression. Returns whether it calls one, whose
@@ -602,7 +600,6 @@ pub fn record_indexed_assignment<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     true
 }
 
-
 /// Report that the operator `call` stands for selects no one function, where
 /// kotlinc does.
 pub fn report_at_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -614,7 +611,6 @@ pub fn report_at_operator<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let at = reported(ctx, call.expr_id);
     operator_report::report::<Walk>(ctx, call, receiver, selection, at);
 }
-
 
 /// Where kotlinc reports what the operator `expr` calls: a missing `get` or
 /// `set` at the brackets of the index expression, an assignment operator
@@ -634,7 +630,6 @@ pub fn reported<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Reported
     at
 }
 
-
 /// The type `function` gives `call` on a value of type `receiver`, for an
 /// operator that stores its result: nothing is recorded or reported for it.
 pub fn result_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -646,7 +641,6 @@ pub fn result_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     type_selected_preserving_target::<Walk>(ctx, call, receiver, function, None, false, None)
 }
 
-
 /// Like [`result_type`], with an expected `return_target` so result-dependent
 /// generic value operators (`a += b` desugared to `a = a.plus(b)`) infer
 /// against the same target type they were probed with.
@@ -657,9 +651,16 @@ pub fn result_type_with_target<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     function: Selected<'db>,
     return_target: Option<Type<'db>>,
 ) -> InferTy<'db> {
-    type_selected_preserving_target::<Walk>(ctx, call, receiver, function, return_target, false, None)
+    type_selected_preserving_target::<Walk>(
+        ctx,
+        call,
+        receiver,
+        function,
+        return_target,
+        false,
+        None,
+    )
 }
-
 
 /// A Kotlin indexed write is a `set` call. Its receiver and indices have
 /// already been attributed, and the selected parameter supplies the value
@@ -683,7 +684,12 @@ pub fn schedule_indexed_value<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     }
     let mut known = args
         .iter()
-        .map(|&arg| Some(vlie_infer_resolve::overload::arg_type(ctx, &ctx.expr_ty(arg))))
+        .map(|&arg| {
+            Some(vlie_infer_resolve::overload::arg_type(
+                ctx,
+                &ctx.expr_ty(arg),
+            ))
+        })
         .collect::<Vec<_>>();
     known.push(None);
     args.push(value);
@@ -699,7 +705,6 @@ pub fn schedule_indexed_value<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     .unwrap_or(Expected::Unknown);
     sched_child_with_expected(stack, value, expected);
 }
-
 
 /// Settle the unstable smart casts of `args`, the operands of a built-in
 /// operator ([`is_built_in`]) on `receiver`: a concatenation takes any value,
@@ -721,7 +726,6 @@ pub fn settle_built_in_operands<'db>(
     }
 }
 
-
 /// Settle an unstable smart cast of `receiver`, which the operator `expr_id`
 /// needs only where no extension takes the declared type.
 pub fn settle_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
@@ -732,22 +736,26 @@ pub fn settle_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
 ) {
-    vlie_infer_kt_conventions::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
-        vlie_infer_kt_conventions::unstable_smartcast::search(ctx, args, arg_tys, |arg_tys| {
-            let call = ReceiverCall {
-                expr_id,
-                method_name: convention.as_str(),
-                args,
-                arg_tys,
-                type_args: &[],
-                pass: vlie_infer_solve::call::Pass::Final,
-            };
-            vlie_infer_kt_conventions::extension::takes_receiver::<Walk>(ctx, &call, declared).then_some(())
-        })
-        .is_some()
-    });
+    vlie_infer_kt_conventions::unstable_smartcast::settle_receiver(
+        ctx,
+        receiver,
+        |ctx, declared| {
+            vlie_infer_kt_conventions::unstable_smartcast::search(ctx, args, arg_tys, |arg_tys| {
+                let call = ReceiverCall {
+                    expr_id,
+                    method_name: convention.as_str(),
+                    args,
+                    arg_tys,
+                    type_args: &[],
+                    pass: vlie_infer_solve::call::Pass::Final,
+                };
+                vlie_infer_kt_conventions::extension::takes_receiver::<Walk>(ctx, &call, declared)
+                    .then_some(())
+            })
+            .is_some()
+        },
+    );
 }
-
 
 /// Type `call` as a call of `function` on `receiver` under `return_target`
 /// (or `Expected::Nothing` when `None`) without overwriting the target
@@ -804,4 +812,3 @@ pub fn type_selected_preserving_target<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>
     }
     ty
 }
-

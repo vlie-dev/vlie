@@ -6,12 +6,11 @@
 use vlie_hir::{Expr, ExprId, HirNode, flow::FlowPoint};
 use vlie_infer_ctx::context::{Expected, InferenceContext};
 pub use vlie_infer_ctx::drive::{
-    PostStep, Step, push_post, sched_body, sched_child, sched_child_with_expected,
-    sched_operand, sched_safe_chain, sched_stmt,
+    PostStep, Step, push_post, sched_body, sched_child, sched_child_with_expected, sched_operand,
+    sched_safe_chain, sched_stmt,
 };
 use vlie_infer_ctx::refinements::{Narrowing, collect_assigned_targets};
 use vlie_types::InferTy;
-
 
 /// Zero-sized worklist driver implementing [`vlie_infer_ctx::ExprWalk`] with
 /// static monomorphization (zero `dyn`).
@@ -46,7 +45,9 @@ impl<'db> vlie_infer_ctx::ExprWalk<'db> for WorklistWalk {
         convention: vlie_resolve::ConventionName,
         args: &[ExprId<'db>],
     ) -> Option<InferTy<'db>> {
-        vlie_infer_flow::operator_call::infer_operator_call::<crate::drive::WorklistWalk>(ctx, expr_id, receiver, convention, args)
+        vlie_infer_flow::operator_call::infer_operator_call::<crate::drive::WorklistWalk>(
+            ctx, expr_id, receiver, convention, args,
+        )
     }
 
     fn infer_kotlin_callable_ref(
@@ -56,7 +57,9 @@ impl<'db> vlie_infer_ctx::ExprWalk<'db> for WorklistWalk {
         type_ref: Option<&vlie_def::TypeRef>,
         method_name: &str,
     ) -> InferTy<'db> {
-        vlie_infer_kt_plugins::callable_ref_mod::infer_kotlin_callable_ref::<crate::drive::WorklistWalk>(ctx, expr_id, receiver, type_ref, method_name)
+        vlie_infer_kt_plugins::callable_ref_mod::infer_kotlin_callable_ref::<
+            crate::drive::WorklistWalk,
+        >(ctx, expr_id, receiver, type_ref, method_name)
     }
 
     fn record_implicit_it_at_class(
@@ -72,7 +75,9 @@ impl<'db> vlie_infer_ctx::ExprWalk<'db> for WorklistWalk {
         dispatch: Option<vlie_types::Type<'db>>,
         receiver: vlie_types::Type<'db>,
     ) -> Option<vlie_resolve::ResolvedName<'db>> {
-        vlie_infer_flow::extension_property::most_specific::<crate::drive::WorklistWalk>(ctx, names, dispatch, receiver)
+        vlie_infer_flow::extension_property::most_specific::<crate::drive::WorklistWalk>(
+            ctx, names, dispatch, receiver,
+        )
     }
 
     fn operator_callback_candidates(
@@ -83,7 +88,14 @@ impl<'db> vlie_infer_ctx::ExprWalk<'db> for WorklistWalk {
         operand: ExprId<'db>,
         receiver: &InferTy<'db>,
     ) -> vlie_infer_ctx::state::CallCandidates<'db> {
-        vlie_infer_flow::operator_selection::callback_candidates::<crate::drive::WorklistWalk>(ctx, expr_id, method_name, args, operand, receiver)
+        vlie_infer_flow::operator_selection::callback_candidates::<crate::drive::WorklistWalk>(
+            ctx,
+            expr_id,
+            method_name,
+            args,
+            operand,
+            receiver,
+        )
     }
 
     fn narrowings_of(
@@ -113,7 +125,9 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::PopReturnTarget => ctx.pop_return_target(),
             Step::PushYieldTarget(t) => ctx.push_yield_target(t),
             Step::PopYieldTarget => ctx.pop_yield_target(),
-            Step::DeclareClass(class) => vlie_infer_solve::class_facts::record::<crate::drive::WorklistWalk>(ctx, class),
+            Step::DeclareClass(class) => {
+                vlie_infer_solve::class_facts::record::<crate::drive::WorklistWalk>(ctx, class)
+            }
             Step::SaveRefinements => ctx.refinements.defer_continuation(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
             Step::SettleSafeCallReceiver(expr) => {
@@ -122,12 +136,13 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
             Step::ForkElvis(expr) => {
                 let entry = ctx.refinements.freeze_point();
-                let null_only = vlie_infer_kt_dispatch::refinements_conditions::is_null_value(ctx, expr)
-                    && !vlie_infer_ctx::context::branch_result_is_postponed(
-                        &ctx.bwsm.body,
-                        &ctx.postponed_branch_results,
-                        expr,
-                    );
+                let null_only =
+                    vlie_infer_kt_dispatch::refinements_conditions::is_null_value(ctx, expr)
+                        && !vlie_infer_ctx::context::branch_result_is_postponed(
+                            &ctx.bwsm.body,
+                            &ctx.postponed_branch_results,
+                            expr,
+                        );
                 assume_expr_non_null(ctx, expr);
                 if null_only {
                     ctx.refinements.end_normal_flow();
@@ -183,7 +198,9 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
                 ctx.refinements
                     .record_point(FlowPoint::Enter(HirNode::Stmt(id)));
                 stack.push(Step::FinishStmt(id));
-                vlie_infer_flow::flow::eval_stmt_one::<crate::drive::WorklistWalk>(ctx, id, &mut stack);
+                vlie_infer_flow::flow::eval_stmt_one::<crate::drive::WorklistWalk>(
+                    ctx, id, &mut stack,
+                );
             }
             Step::FinishStmt(id) => ctx
                 .refinements
@@ -299,7 +316,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
                     _ => None,
                 }
             } else {
-                match vlie_infer_kt_dispatch::property::assigned_type::<crate::drive::WorklistWalk>(ctx, target) {
+                match vlie_infer_kt_dispatch::property::assigned_type::<crate::drive::WorklistWalk>(
+                    ctx, target,
+                ) {
                     InferTy::Resolved(t) if !t.has_error(ctx.db) => Some(InferTy::Resolved(t)),
                     _ => match ctx.expr_ty(target) {
                         InferTy::Resolved(t) if !t.has_error(ctx.db) => Some(InferTy::Resolved(t)),
@@ -325,7 +344,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             rhs,
             op,
             lhs_ty,
-        } => vlie_infer_flow::flow::post_narrowing_rhs::<crate::drive::WorklistWalk>(ctx, expr, rhs, op, lhs_ty),
+        } => vlie_infer_flow::flow::post_narrowing_rhs::<crate::drive::WorklistWalk>(
+            ctx, expr, rhs, op, lhs_ty,
+        ),
         PostStep::EqualityOperand { lhs, rhs } => {
             let lhs_ty = ctx.expr_ty(lhs);
             let lhs_ty = ctx.table.shallow_resolve(lhs_ty);
@@ -346,7 +367,14 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             then_branch,
             else_branch,
             neg_narrowings,
-        } => vlie_infer_flow::flow::post_if_then(ctx, stack, expr, then_branch, else_branch, &neg_narrowings),
+        } => vlie_infer_flow::flow::post_if_then(
+            ctx,
+            stack,
+            expr,
+            then_branch,
+            else_branch,
+            &neg_narrowings,
+        ),
         PostStep::IfAfterElse {
             expr,
             then_branch,
@@ -365,26 +393,44 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             arm,
             result,
             lub_from_first,
-        } => vlie_infer_flow::flow::post_match_arm::<crate::drive::WorklistWalk>(ctx, stack, expr, arm, result, lub_from_first),
+        } => vlie_infer_flow::flow::post_match_arm::<crate::drive::WorklistWalk>(
+            ctx,
+            stack,
+            expr,
+            arm,
+            result,
+            lub_from_first,
+        ),
         PostStep::CompleteKotlinCall { expr, resumed } => {
-            vlie_infer_kt_conventions::kotlin_call_postponed::complete_kotlin_call::<crate::drive::WorklistWalk>(ctx, stack, expr, resumed);
+            vlie_infer_kt_conventions::kotlin_call_postponed::complete_kotlin_call::<
+                crate::drive::WorklistWalk,
+            >(ctx, stack, expr, resumed);
         }
         PostStep::EndCallbackInputView => ctx.pcla.pop_input_view(),
         PostStep::CallAfterArgs(expr) => crate::call_entry::post_call_args(ctx, expr),
         PostStep::OperatorCallback(expr) => {
-            vlie_infer_flow::operator_call::post_receiver::<crate::drive::WorklistWalk>(ctx, stack, expr);
+            vlie_infer_flow::operator_call::post_receiver::<crate::drive::WorklistWalk>(
+                ctx, stack, expr,
+            );
         }
         PostStep::IndexedAssignmentValue { target, value } => {
-            vlie_infer_flow::operator_call::schedule_indexed_value::<crate::drive::WorklistWalk>(ctx, stack, target, value);
+            vlie_infer_flow::operator_call::schedule_indexed_value::<crate::drive::WorklistWalk>(
+                ctx, stack, target, value,
+            );
         }
-        PostStep::Let { stmt, declared } => vlie_infer_flow::flow::post_let::<crate::drive::WorklistWalk>(ctx, stmt, declared),
+        PostStep::Let { stmt, declared } => {
+            vlie_infer_flow::flow::post_let::<crate::drive::WorklistWalk>(ctx, stmt, declared)
+        }
     }
 }
 
 /// Record that `expr` evaluated to a non-null value, with every fact this
 /// proves ([`vlie_infer_kt_dispatch::refinements_facts::non_null_facts`]).
 pub fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    for (target, fact) in vlie_infer_kt_dispatch::refinements_facts::non_null_facts::<crate::drive::WorklistWalk>(ctx, expr) {
+    for (target, fact) in vlie_infer_kt_dispatch::refinements_facts::non_null_facts::<
+        crate::drive::WorklistWalk,
+    >(ctx, expr)
+    {
         ctx.refinements.narrow_target(&target, fact);
     }
 }
@@ -393,7 +439,10 @@ pub fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'
 /// `x ?: y`): narrow the place `expr` names to `Null` and apply any
 /// `returns(null) implies` contract facts recorded for `expr`.
 fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    if let Some(target) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<crate::drive::WorklistWalk>(ctx, expr) {
+    if let Some(target) = vlie_infer_kt_call::narrow_places::resolve_fact_target::<
+        crate::drive::WorklistWalk,
+    >(ctx, expr)
+    {
         if let Some(imp) = ctx.refinements.implications_for(&target) {
             let on_null = imp.on_null.clone();
             for (t, narrowing) in on_null {

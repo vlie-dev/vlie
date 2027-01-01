@@ -19,8 +19,8 @@ use std::process::Command;
 use anyhow::{Context, Result, anyhow, bail};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_fixtures::inferred_types::TypeRecord;
 use vlie_core::KotlinVersion;
+use vlie_fixtures::inferred_types::TypeRecord;
 use vlie_fixtures::{FixtureCompiler, ReferencePins, fixture_header_line};
 use vlie_project::sync::{
     CompilerConfig, DependencyConfig, ModuleConfig, PROJECT_CONFIG_VERSION, ProjectConfig,

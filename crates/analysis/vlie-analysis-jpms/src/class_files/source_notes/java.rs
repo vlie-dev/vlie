@@ -5,8 +5,8 @@
 //! elements `ANNOTATION_ELEM` nodes and a nested annotation `@Inner(...)`.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use super::AnnotationSyntax;
 

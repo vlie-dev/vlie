@@ -366,8 +366,7 @@ pub fn jdk_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
 /// The content identity of a JDK runtime image or archive, shared with the
 /// classpath scan. Returns the unknown identity when hashing fails.
 pub fn archive_version_fingerprint(path: &Path) -> [u8; 16] {
-    vlie_runtime::hash_classpath_entry_cached(path)
-        .map_or([0; 16], |hash| *hash.as_bytes())
+    vlie_runtime::hash_classpath_entry_cached(path).map_or([0; 16], |hash| *hash.as_bytes())
 }
 
 /// Error type for JDK access failures.

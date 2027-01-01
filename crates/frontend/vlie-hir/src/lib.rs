@@ -23,7 +23,7 @@ mod local_anon_lookup;
 mod lower;
 
 pub use vlie_hir_def::{
-    Annotated, AnonMethodInfo, AnnotationRef, AnonymousClassInfo, BinaryOp, Binding, BindingId,
+    Annotated, AnnotationRef, AnonMethodInfo, AnonymousClassInfo, BinaryOp, Binding, BindingId,
     Body, BodyOwner, BodyScopes, BodySites, BodySourceMap, BodyWithSourceMap, CaseLabelRange,
     CaseLabelSite, CatchClause, CatchSite, ClassRefTarget, ConventionSite, ConventionSiteKind,
     CreationSite, CstPtr, DefId, DefKind, DetachedBody, ExplicitTypeArgument, Expr, ExprId,

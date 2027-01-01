@@ -12,8 +12,8 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::common::named_ref;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

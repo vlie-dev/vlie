@@ -3,7 +3,6 @@
 
 //! Pure resolution of written and classfile `TypeRef`s to interned `Type`s.
 
-
 use vlie_resolve::FileImportMap;
 use vlie_salsa::Db;
 use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
@@ -338,10 +337,7 @@ fn enclosing_args_seen_from<'db>(
 /// The type of a primitive keyword, as Java declares it. Kotlin source has
 /// none, so a Kotlin reader of one reads a Java declaration, whose types
 /// [`canonicalize_type_in_view`] gives it.
-pub fn primitive_type<'db>(
-    db: &'db dyn Db,
-    primitive: vlie_def::PrimitiveType,
-) -> Type<'db> {
+pub fn primitive_type<'db>(db: &'db dyn Db, primitive: vlie_def::PrimitiveType) -> Type<'db> {
     use vlie_def::PrimitiveType as DefPrim;
     let p = match primitive {
         DefPrim::Boolean => PrimitiveType::Boolean,
@@ -530,7 +526,11 @@ fn resolve_type_ref_impl_bounded<'db>(
         }
         TypeRef::DefinitelyNonNull(inner) => {
             let ty = resolve_type_ref_impl_bounded(db, file_import_map, inner, guard);
-            crate::kotlin_nullability::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
+            crate::kotlin_nullability::definitely_non_null(
+                db,
+                view_of_import_map(db, file_import_map),
+                ty,
+            )
         }
         TypeRef::Function {
             context,
@@ -755,7 +755,11 @@ fn resolve_type_ref_with_owner_bounded<'db>(
         }
         TypeRef::DefinitelyNonNull(inner) => {
             let ty = resolve_type_ref_with_owner_bounded(db, file_import_map, inner, owner, guard);
-            crate::kotlin_nullability::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
+            crate::kotlin_nullability::definitely_non_null(
+                db,
+                view_of_import_map(db, file_import_map),
+                ty,
+            )
         }
         TypeRef::Function {
             context,
@@ -854,8 +858,7 @@ fn resolve_type_arg_with_owner_bounded<'db>(
 /// publishEvent(EventTranslatorTwoArg<E, A, B> translator, ...)`) resolves
 /// each name to the right placeholder instead of the class-level one falling
 /// through to `Error`.
-pub type EnclosingTypeParams<'a, 'db> =
-    Option<(&'a [(&'a str, u16)], vlie_salsa::TypeId<'db>)>;
+pub type EnclosingTypeParams<'a, 'db> = Option<(&'a [(&'a str, u16)], vlie_salsa::TypeId<'db>)>;
 
 /// An extra, innermost naming scope consulted before imports and enclosing
 /// classes: a bare simple name that a function body declares.
@@ -1452,4 +1455,3 @@ pub fn resolve_signature_type_arg<'db>(
         other => TypeArg::Invariant(resolve(other)),
     }
 }
-

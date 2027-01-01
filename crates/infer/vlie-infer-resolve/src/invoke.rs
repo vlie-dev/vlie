@@ -5,18 +5,13 @@
 
 use vlie_types::{Nullability, Type, TypeKind};
 
-
-
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
 /// call's arguments. `on` says which receiver of the call that is. `None` when the receiver has no such property that the
 /// call can access, or its value doesn't take them.
 
 /// Read flexible lower bounds while preserving outer nullability.
-pub fn unwrap_callable_type<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    mut ty: Type<'db>,
-) -> Type<'db> {
+pub fn unwrap_callable_type<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
     let nullable = ty.nullability(db) == Nullability::Nullable;
     let mut depth = 0;
     while depth < 16 {
@@ -34,4 +29,3 @@ pub fn unwrap_callable_type<'db>(
         ty
     }
 }
-

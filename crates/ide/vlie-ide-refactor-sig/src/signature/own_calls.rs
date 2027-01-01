@@ -6,12 +6,12 @@
 
 use rustc_hash::FxHashMap;
 use salsa::Database as _;
-use vlie_syntax_kind::SyntaxKind::ENUM_CONSTANT;
 use vlie_def::Modifiers;
 use vlie_hir::{ExprId, FunctionLoc};
 use vlie_infer::{ChangedArgument, ChangedCall};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
+use vlie_syntax_kind::SyntaxKind::ENUM_CONSTANT;
 use vlie_types::{PrimitiveType, Type};
 
 use super::call_checks::{Receiver, receiver};

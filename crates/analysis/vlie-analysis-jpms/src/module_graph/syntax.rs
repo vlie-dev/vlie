@@ -4,8 +4,8 @@
 //! Owned names and source ranges of Java module directives.
 
 use smol_str::SmolStr;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 /// The dot-separated source package declared by the root, if present.
 pub fn file_package(root: &SyntaxNode) -> Option<SmolStr> {

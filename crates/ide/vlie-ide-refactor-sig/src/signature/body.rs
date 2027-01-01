@@ -9,10 +9,10 @@ use std::borrow::Cow;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_syntax_kind::SyntaxKind::*;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind::*;
 
 use super::clash::{ParamSource, ResolvedSignature};
 use super::family::{FamilyMember, param_node_name, value_parameter_nodes};

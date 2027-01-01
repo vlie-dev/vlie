@@ -9,15 +9,15 @@
 //! in.
 
 use smol_str::format_smolstr;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::Deprecation;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::DeclOrigin;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::HirFileCheck;
 use crate::semantic::SemanticContext;
-use vlie_analysis_java_meta::deprecation::{ident, is_type_declaration, qualified_name};
 use vlie_analysis_java_decl::inheritance::anonymous_classes;
+use vlie_analysis_java_meta::deprecation::{ident, is_type_declaration, qualified_name};
 
 /// See the module documentation.
 pub struct AnonymousConstructorDeprecationCheck;

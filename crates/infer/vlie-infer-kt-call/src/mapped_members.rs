@@ -8,13 +8,13 @@
 //! type on the JVM. Which Java members a Kotlin type shows is a fixed list
 //! ([`vlie_def::shown_java_members`]).
 
-use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 use std::borrow::Cow;
+use vlie_infer_kt_lookup::candidate::CandidateOps as _;
 
 use vlie_types::{Nullability, Type, TypeKind};
 
-use vlie_infer_ctx::state::{Candidate, Receiver, Site};
 use vlie_infer_ctx::context::InferenceContext;
+use vlie_infer_ctx::state::{Candidate, Receiver, Site};
 
 /// `receiver` as the Java class whose member `name` a mapped type it is or
 /// inherits from shows to Kotlin, with the arguments that type has.
@@ -51,7 +51,8 @@ fn java_receiver_where<'db>(
     vlie_infer_java_func::receivers::member_classes(ctx, receiver)
         .into_iter()
         .find_map(|class| {
-            let supertypes = vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, class);
+            let supertypes =
+                vlie_ty_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, class);
             std::iter::once(class)
                 .chain(supertypes.iter().copied())
                 .find_map(|class| java_class_showing(ctx, class, nullability, shows))
@@ -105,15 +106,21 @@ pub fn takes_shape<'db>(
         .iter()
         .filter_map(|name| {
             let mut candidate = if vlie_infer_solve::call::is_extension_function(ctx, name) {
-                let reached = vlie_infer_kt_lookup::receivers::Reached::on_value(ctx, expr, name, receiver);
+                let reached =
+                    vlie_infer_kt_lookup::receivers::Reached::on_value(ctx, expr, name, receiver);
                 let mut candidate = crate::extension::candidate(ctx, expr, &reached)?;
                 candidate.called_on = Some(receiver);
                 candidate
             } else {
                 Candidate::of(ctx, name, site)?
             };
-            crate::kotlin_call_mapping::apply_expected_argument_mapping(ctx, &mut candidate, expr, args)
-                .then_some(candidate)
+            crate::kotlin_call_mapping::apply_expected_argument_mapping(
+                ctx,
+                &mut candidate,
+                expr,
+                args,
+            )
+            .then_some(candidate)
         })
         .any(|c| crate::func::potentially_applicable(ctx, &c, args))
 }

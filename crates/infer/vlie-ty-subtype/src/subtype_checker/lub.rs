@@ -448,7 +448,8 @@ impl<'db> super::SubtypeChecker<'db> {
         let is_kotlin = vlie_ty_base::kotlin_view::is_kotlin(self.view);
         let nullability = if operands.iter().any(|t| {
             t.nullability(db) == Nullability::Nullable
-                || (is_kotlin && vlie_ty_hierarchy::kotlin_nullability::holds_null(db, self.view, *t))
+                || (is_kotlin
+                    && vlie_ty_hierarchy::kotlin_nullability::holds_null(db, self.view, *t))
         }) {
             Nullability::Nullable
         } else {
@@ -633,7 +634,8 @@ impl<'db> super::SubtypeChecker<'db> {
             return None;
         }
         let base = vlie_def::resolve_type_id_in_view(db, view, "java.io", "Serializable")?;
-        let ty = vlie_ty_hierarchy::supertypes::erased_class_type(db, view, base, Nullability::NotNull);
+        let ty =
+            vlie_ty_hierarchy::supertypes::erased_class_type(db, view, base, Nullability::NotNull);
         Some((base, ty))
     }
 
@@ -1053,10 +1055,11 @@ impl<'db> super::SubtypeChecker<'db> {
             current = match current.kind(db) {
                 TypeKind::Captured { .. } => current.capture_upper_bound(db),
                 TypeKind::TypeParam { owner, index } => {
-                    let mut bounds = vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
-                        db, self.view, *owner, *index,
-                    )
-                    .unwrap_or_default();
+                    let mut bounds =
+                        vlie_ty_hierarchy::declared_bounds::declared_bounds_as_written(
+                            db, self.view, *owner, *index,
+                        )
+                        .unwrap_or_default();
                     match bounds.len() {
                         0 => {
                             let nullability =

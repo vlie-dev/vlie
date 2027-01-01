@@ -5,13 +5,13 @@
 //! what diagnostics, navigation and the module graph enumerate.
 
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{
     ClassItem, ClassWalkEvent, FileAstId, Item, ItemLoc, MemberItem, PropertyItem,
     queries::item_tree, walk_class,
 };
 use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::lower::annotations::{kotlin_gives_values, on_kotlin};
 use crate::lower::class_init::class_init_parts;
@@ -929,10 +929,10 @@ fn member_field_initializers<'db>(
 
 #[cfg(test)]
 mod tests {
-    use vlie_syntax_kind::SyntaxKind;
     use vlie_def::queries::item_tree;
     use vlie_parser::SyntaxNode;
     use vlie_salsa::TestDb;
+    use vlie_syntax_kind::SyntaxKind;
 
     use super::{
         DECLARATION_PTRS_BUILDS, DECLARATION_PTRS_VISITS, body_syntax, declaration_node_in_file,

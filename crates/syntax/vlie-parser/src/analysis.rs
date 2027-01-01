@@ -28,12 +28,12 @@ mod tests {
     use proptest::test_runner::RngSeed;
     use vlie_core::{JavaVersion, KotlinVersion};
 
+    use super::*;
+    use crate::SyntaxNode;
+    use crate::{AstNode, ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
     use vlie_core::{FileId, TargetVersions};
     use vlie_diagnostics::{Diagnostic, DiagnosticKind};
     use vlie_syntax_kind::SyntaxKind;
-    use crate::SyntaxNode;
-    use super::*;
-    use crate::{AstNode, ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
 
     const JAVA_SOURCE: &str = "class C { abstract native void f() {} void g() { break; continue; while (true) { Runnable r = () -> { break; }; } } }";
     const KOTLIN_SOURCE: &str = "class C { const val x = 1; abstract fun f() {} fun g() { break; continue; while (true) { fun nested() { break } } } }";

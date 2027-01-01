@@ -159,7 +159,8 @@ fn compute_supertypes<'db>(
                 } else {
                     Type::new(db, part.kind(db).clone(), vlie_types::Nullability::NotNull)
                 };
-                let part = vlie_ty_base::platform_reading::canonicalize_type_in_view(db, view, part);
+                let part =
+                    vlie_ty_base::platform_reading::canonicalize_type_in_view(db, view, part);
                 let ancestors = closure_in_view(db, part, view);
                 result.extend(
                     std::iter::once(part)
@@ -204,11 +205,7 @@ pub fn direct_supertypes<'db>(
 /// Whether the class of `ty` and each of its supertypes resolve every
 /// supertype they declare, so a member none of them has is absent rather
 /// than inherited from a class that isn't found.
-pub fn hierarchy_resolved<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> bool {
+pub fn hierarchy_resolved<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
     let mut roots = Vec::new();
     match ty.kind(db) {
         TypeKind::Applied { .. } => roots.push(ty),
@@ -595,7 +592,10 @@ pub fn declared_nested_type_in<'db>(
 }
 
 /// The anonymous or local class whose member `func` is, as a type.
-pub(super) fn inner_class_of<'db>(db: &'db dyn Db, func: vlie_hir::FunctionLoc<'db>) -> Option<TypeId<'db>> {
+pub(super) fn inner_class_of<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+) -> Option<TypeId<'db>> {
     let class = func.inner_class(db)?;
     let declaring = vlie_hir::declaring_function(db, func);
     match class {
@@ -714,8 +714,14 @@ fn resolve_written_args_for_base<'db>(
         .map(|arg| crate::type_resolve::resolve_signature_type_arg(arg, &resolve))
         .collect();
     let lexical = enclosing.map(|(_, o)| o).unwrap_or(owner);
-    let outer =
-        crate::type_resolve::enclosing_type_of_ref(db, view, target, clause, Some(lexical), &resolve);
+    let outer = crate::type_resolve::enclosing_type_of_ref(
+        db,
+        view,
+        target,
+        clause,
+        Some(lexical),
+        &resolve,
+    );
     Type::new(
         db,
         TypeKind::Applied {
@@ -1512,10 +1518,7 @@ fn local_class_in_body<'db>(
 /// `None` when the creation names an interface, whose anonymous class takes
 /// no arguments, or names nothing that resolved. A creation naming `Object`
 /// itself reads as one that resolved to nothing, so it is `None` too.
-pub fn anonymous_class_superclass<'db>(
-    db: &'db dyn Db,
-    tid: TypeId<'db>,
-) -> Option<Type<'db>> {
+pub fn anonymous_class_superclass<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<Type<'db>> {
     // The creation reads its clause as written: the diamond's arguments are
     // what its own inference is about to infer.
     let BodySupertypes {
@@ -1533,10 +1536,7 @@ pub fn anonymous_class_superclass<'db>(
 
 /// The interface an anonymous class's creation names and implements, as
 /// written, or `None` when the creation names a class.
-pub fn anonymous_class_interface<'db>(
-    db: &'db dyn Db,
-    tid: TypeId<'db>,
-) -> Option<Type<'db>> {
+pub fn anonymous_class_interface<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<Type<'db>> {
     match anonymous_clause_supertypes(db, tid, false)?
         .interfaces
         .as_slice()
@@ -1566,7 +1566,10 @@ pub fn anonymous_declaration_supertype<'db>(
 }
 
 /// [`anonymous_clause_supertypes`] with a diamond's inferred arguments.
-pub(super) fn anonymous_supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<BodySupertypes<'db>> {
+pub(super) fn anonymous_supertypes<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Option<BodySupertypes<'db>> {
     anonymous_clause_supertypes(db, tid, true)
 }
 
@@ -1819,7 +1822,6 @@ fn local_or_anonymous_clauses<'db>(
             .collect(),
     )
 }
-
 
 pub mod raw;
 pub use raw::*;

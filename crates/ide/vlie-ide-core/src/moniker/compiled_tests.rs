@@ -10,7 +10,10 @@ use vlie_salsa::{Language, TestDb};
 
 use super::*;
 
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+const FIXTURES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../tests/crates/vlie-stubs-tests/tests/fixtures"
+);
 
 /// A database with the types of these functions that no archive of the
 /// fixtures holds.
@@ -66,7 +69,9 @@ fn declared(path: &str, text: &str, name: &str) -> Vec<String> {
 /// that takes a continuation, or context parameters before its receiver.
 #[test]
 fn a_member_function_has_the_moniker_of_its_class_file() {
-    let source = include_str!("../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-overrides/Overrides.kt");
+    let source = include_str!(
+        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-overrides/Overrides.kt"
+    );
     for (name, own) in [
         (
             "load",

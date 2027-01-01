@@ -293,8 +293,6 @@ fn replace<'db>(
     Type::new_with_warning(db, kind, ty.nullability(db), warning)
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use vlie_def::resolve_type_id_in_view;
