@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 129 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 37 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 131 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 44 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -251,7 +251,8 @@ Key structural properties of the workspace graph:
 - `vlie-extension-abi` depends only on `vlie-core` among workspace crates, and
   its dependency tree holds no `starlark`, `wasmtime`, `salsa`, or
   `rowan`. `vlie-extension-starlark` and `vlie-extension-wasm` sit behind
-  `ExtensionHost`, so `vlie-declaration*` and `vlie-inference-bodies*` depend on neither
+  `ExtensionHost`, so `vlie-declaration-index`, `vlie-declarations-kotlin`,
+  `vlie-extension-declarations`, and `vlie-inference-bodies` depend on neither
   runtime.
 - `vlie-formatter` and all syntax implementation crates (`vlie-syntax*`,
   `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-ast-*`,
@@ -285,8 +286,8 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 129 member crates grouped in ten
-directories under `crates/<group>/`, and 37 test crates under
+The workspace comprises root `vlie`, 131 member crates grouped in ten
+directories under `crates/<group>/`, and 44 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -383,14 +384,14 @@ together (`default-members`).
 | `vlie-inference-nullability-kotlin` | Kotlin diagnostic checks for Java type annotations and nullability. |
 | `vlie-inference-overload-applicability` | Shared overload applicability, receiver compatibility, and constraint assembly. |
 | `vlie-inference-receiver-lookup` | Member and receiver scope lookup and expression resolution helpers. |
-| `vlie-inference-references-kotlin` | Kotlin contracts, DataFrame schema refinement, and Java nullability checks. |
-| `vlie-inference-refinement-kotlin` | Kotlin bare calls, extension resolution, `invoke` dispatch, and member resolution. |
+| `vlie-inference-references-kotlin` | Kotlin callable-reference candidate and declaration lookup, matching and adaptation, shape-based call and member lookup, and literal, pattern, and path attribution. |
+| `vlie-inference-refinement-kotlin` | Kotlin contracts and when facts, smart-cast application and invalidation, alias and loop-control facts, and receiver and member candidate mapping. |
 | `vlie-inference-refinements` | Pure flow facts, narrowing, aliases, loops, and graph joins. |
 | `vlie-inference-type-attribution` | Context-sensitive type projections and target attribution. |
 | `vlie-type-display` | Human-readable type rendering and structured type text. |
 | `vlie-type-hierarchy` | Type-reference resolution, parameterized supertypes, declared bounds, `known_subtypes`, and body class signatures. |
 | `vlie-type-nullability-java` | Java declaration nullability enhancement. |
-| `vlie-type-overrides` | Override tables, abstract member closures, super-member lookup, Kotlin delegation, and Java nullability enhancement. |
+| `vlie-type-overrides` | Override tables, abstract inherited member closures, super-member lookup, and Kotlin interface delegation. |
 | `vlie-type-relations` | Subtype, cast, member, and SAM relations. |
 | `vlie-type-views` | Java and Kotlin type projections and platform type reads. |
 
@@ -428,7 +429,9 @@ together (`default-members`).
 | `vlie-ide-parameter-edits` | Parameter removal, reordering, and default parameter edits. |
 | `vlie-ide-quick-fixes` | Built-in quick-fix and code-action registry, resolution, and fixpoints. |
 | `vlie-ide-rename` | Symbol rename and file-move refactorings (`SPC-0360`). |
-| `vlie-ide-view` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, signature help, inlay hints, lenses, colors, symbols, and text search. |
+| `vlie-ide-symbol-search` | Per-file declaration indexes, per-module FSTs, symbol match ranking, and library symbol search. |
+| `vlie-ide-text-search` | Trigram indexes, regular expression filtering, and attached library source search. |
+| `vlie-ide-view` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, signature help, inlay hints, lenses, colors, and navigation targets. |
 | `vlie-service` | Protocol-agnostic IDE service facade and semantic tokens (`SPC-0220`, `SPC-0320`). |
 
 #### `crates/ext/`
@@ -490,7 +493,7 @@ suites, and per-crate integration test crates live under `tests/crates/`
   `crate_size`, `requirements`, `workspace_lints`, `config_isolation`,
   `crate_testing_docs`, `fixpoint_queries_never_evict`,
   `semantic_tier_reads_no_inference`).
-- Per-crate test crates (`vlie-tests`, `vlied-tests`, and 31
+- Per-crate test crates (`vlie-tests`, `vlied-tests`, and 38
   `vlie-*-tests` crates): Hold every integration test binary, public-API
   unit test crate, and fixture tree decoupled from production crate
   manifests.
@@ -775,8 +778,8 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 103 crates grouped
-under `crates/`, and all 35 test crates under `tests/crates/`) inherits
+Every workspace crate (the root `vlie` package, all 131 crates grouped
+under `crates/`, and all 44 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

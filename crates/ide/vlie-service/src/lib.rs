@@ -97,8 +97,8 @@
 //! | A file move looks up each destination once however many files move. | a pure data structure or algorithm | REQ-9866 | `crates/ide/vlie-ide-rename/src/file_moves/joined_tests.rs::a_cycle_of_moves_reads_each_move_once` |
 //! | A file move is refused where Java code would lose access to a declaration. | a pure data structure or algorithm | REQ-9866 | `crates/ide/vlie-ide-rename/src/file_moves/effects_tests.rs::a_move_that_ends_package_access_is_refused` |
 //! | Idle memo flushes evict per-file usages and confirmed reference queries. | incremental recomputation | REQ-8305 | `tests/crates/vlie-service-tests/tests/core/usages_tests.rs::memo_flush_evicts_file_usages_and_confirmed_references` |
-//! | Camel-case matching runs linearly on long repeated humps and folds expanding Unicode humps consistently. | a pure data structure or algorithm | REQ-1344 | `crates/ide/vlie-ide-view/src/workspace_symbols.rs::camel_case_handles_adversarial_humps_without_backtracking` |
-//! | Shared source-set files appear once across multi-compilation workspace symbol queries. | a pure data structure or algorithm | REQ-8600 | `crates/ide/vlie-ide-view/src/workspace_symbols.rs::shared_file_across_compilations_appears_once_in_workspace_symbols` |
+//! | Camel-case matching runs linearly on long repeated humps and folds expanding Unicode humps consistently. | a pure data structure or algorithm | REQ-1344 | `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs::camel_case_handles_adversarial_humps_without_backtracking` |
+//! | Shared source-set files appear once across multi-compilation workspace symbol queries. | a pure data structure or algorithm | REQ-8600 | `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs::shared_file_across_compilations_appears_once_in_workspace_symbols` |
 //! | Declaration-part ranges align Java field declarators, enum constants and record components. | a pure data structure or algorithm | REQ-0724 | `crates/ide/vlie-ide-core/src/declaration_parts.rs::java_declarator_and_record_component_parts_align_with_declaration_nodes` |
 //! | Kotlin header property and parameter annotations retain distinct declaration-part roles. | a pure data structure or algorithm | REQ-0724 | `crates/ide/vlie-ide-core/src/declaration_parts.rs::declaration_part_splits_kotlin_class_parameter_annotation_roles` |
 //! | Kotlin JVM monikers expand typealiases, arrays, named function types, and high-arity FunctionN descriptors. | a pure data structure or algorithm | REQ-9852 | `crates/ide/vlie-ide-core/src/moniker.rs::kotlin_arrays_typealiases_and_function_arity_match_jvm_descriptors` |
@@ -109,7 +109,7 @@
 //! | A match in a library source names the document that shows the matched file, or none. | a pure data structure or algorithm | REQ-9874 | `crates/ide/vlie-ide-view/src/library/source_tests.rs::a_search_names_the_document_that_shows_the_matched_file` |
 //! | A cancelled request stops between the entries of an archive. | concurrency or cancellation | REQ-9874 | `crates/ide/vlie-ide-view/src/library/source_tests.rs::a_cancelled_search_for_nested_classes_stops` |
 //! | A rendered name is one its language can write, and leads back to its class. | bytecode decoding | REQ-9874 | `crates/ide/vlie-ide-view/src/library/name_tests.rs::a_nested_class_named_by_a_keyword_is_rendered_and_located` |
-//! | Library source text search preserves release suffixes across shared source archives with disjoint class views. | a pure data structure or algorithm | REQ-8609 | `crates/ide/vlie-ide-view/src/text_search/tests.rs::shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes` |
+//! | Library source text search preserves release suffixes across shared source archives with disjoint class views. | a pure data structure or algorithm | REQ-8609 | `crates/ide/vlie-ide-text-search/src/text_search/tests.rs::shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes` |
 //! | Outer SAM type-parameter widening respects lexical shadowing and chained enclosing bounds. | a pure data structure or algorithm | REQ-0734 | `crates/ide/vlie-ide-core/src/dependents/tests/widening.rs::widening_respects_shadowed_and_chained_enclosing_sam_bounds` |
 //! | Typealias usage freshness resolves alias targets in the declaring scope rather than the using file's imports. | incremental recomputation | REQ-8305 | `tests/it/usage_freshness.rs::type_alias_dependency_resolves_in_declaring_scope_not_using_scope` |
 //! | Kotlin generic extension-property rename conflicts compare erased receiver bounds. | a pure data structure or algorithm | REQ-1452 | `crates/ide/vlie-ide-rename/src/rename/kotlin_spelling_tests.rs::kotlin_generic_extension_property_conflicts_by_erased_receiver` |
@@ -154,8 +154,9 @@ pub mod refactor {
 pub use vlie_ide_rename::{file_moves, rename};
 pub use vlie_ide_view::{
     colors, hover, inlay_hints, inline_values, lenses, library, render, signature, target,
-    text_search, workspace_symbols,
 };
+pub use vlie_ide_symbol_search::workspace_symbols;
+pub use vlie_ide_text_search::text_search;
 
 /// Implementation and type-definition resolution.
 pub mod implementation {
@@ -215,6 +216,9 @@ pub fn workspace_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex
 pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_core::MemoBudget) {
     vlie_ide_core::set_memo_capacity(db, budget);
     vlie_ide_view::set_memo_capacity(db, budget);
+    if let Some(cap) = budget.capacity(32, 2) {
+        workspace_symbols::set_memo_capacity(db, cap);
+    }
 }
 
 /// The per-file indexes that depend on no other file, which any

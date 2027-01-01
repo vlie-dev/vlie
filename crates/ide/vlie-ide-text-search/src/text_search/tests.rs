@@ -180,7 +180,7 @@ fn the_dependency_scope_searches_attached_sources() {
         }]
     );
     let hit = &found.library_matches[0];
-    let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
+    let doc = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
     assert_eq!(&doc.text[hit.range], "Clock");
     let workspace = text_search(db.db(), "Clock", 10, &SearchScope::Workspace).unwrap();
     assert!(workspace.library_matches.is_empty());
@@ -246,7 +246,7 @@ fn release_scoped_library_source_match_keeps_release_in_document_path() {
         "expected release suffix in document path: {}",
         hit.document
     );
-    let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
+    let doc = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
     assert_eq!(&doc.text[hit.range], "Clock");
 }
 
@@ -282,7 +282,7 @@ fn a_library_source_in_another_encoding_is_searched() {
     assert_eq!(found.library_matches.len(), 1);
     // The match lies in the document the library serves.
     let hit = &found.library_matches[0];
-    let document = crate::library::library_document_at(db.db(), &hit.document).unwrap();
+    let document = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
     assert_eq!(&document.text[hit.range], "Clock");
 }
 
@@ -351,7 +351,7 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     assert!(docs.contains(&early.as_str()), "{docs:?}");
     assert!(docs.contains(&late.as_str()), "{docs:?}");
     for hit in &found.library_matches {
-        let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
+        let doc = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
         assert_eq!(&doc.text[hit.range], "Needle");
     }
 }

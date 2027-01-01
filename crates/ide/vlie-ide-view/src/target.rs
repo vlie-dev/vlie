@@ -626,13 +626,13 @@ fn matching<'db>(
         // selects constructors from every declared class.
         if simple && base == vlie_item_tree::CONSTRUCTOR_NAME {
             candidate_files
-                .extend(crate::workspace_symbols::workspace_types(db).map(|symbol| symbol.file));
+                .extend(vlie_ide_symbol_search::workspace_symbols::workspace_types(db).map(|symbol| symbol.file));
         }
         for part in base.rsplit('#').take(2) {
             let name = part.rsplit('.').next().unwrap_or(part);
-            candidate_files.extend(crate::workspace_symbols::declaring_files(db, name));
+            candidate_files.extend(vlie_ide_symbol_search::workspace_symbols::declaring_files(db, name));
             if let Some((_, nested)) = name.rsplit_once('$') {
-                candidate_files.extend(crate::workspace_symbols::declaring_files(db, nested));
+                candidate_files.extend(vlie_ide_symbol_search::workspace_symbols::declaring_files(db, nested));
             }
         }
         for file in candidate_files

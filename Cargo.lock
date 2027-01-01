@@ -6037,6 +6037,7 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-ide-core",
  "vlie-ide-edit",
+ "vlie-ide-symbol-search",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -6123,6 +6124,7 @@ dependencies = [
  "vlie-formatter",
  "vlie-hir-queries",
  "vlie-ide-core",
+ "vlie-ide-symbol-search",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -6227,6 +6229,7 @@ dependencies = [
  "vlie-ide-extract-local",
  "vlie-ide-parameter-edits",
  "vlie-ide-rename",
+ "vlie-ide-symbol-search",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-name-resolution",
@@ -6263,6 +6266,8 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-ide-core",
  "vlie-ide-edit",
+ "vlie-ide-symbol-search",
+ "vlie-ide-text-search",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -6275,6 +6280,55 @@ dependencies = [
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-ide-symbol-search"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "fst",
+ "rkyv",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "smol_str",
+ "tempfile",
+ "vlie-core",
+ "vlie-fixtures",
+ "vlie-ide-core",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-store",
+ "vlie-test-support",
+ "zip",
+]
+
+[[package]]
+name = "vlie-ide-text-search"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "regex",
+ "regex-syntax",
+ "rkyv",
+ "roaring",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "vlie-core",
+ "vlie-ide-core",
+ "vlie-ide-view",
+ "vlie-item-tree",
+ "vlie-salsa",
+ "vlie-service-tests",
+ "vlie-store",
+ "vlie-test-support",
+ "zip",
 ]
 
 [[package]]
@@ -6313,6 +6367,8 @@ dependencies = [
  "vlie-fixtures",
  "vlie-hir-queries",
  "vlie-ide-core",
+ "vlie-ide-symbol-search",
+ "vlie-ide-text-search",
  "vlie-inference-bodies",
  "vlie-item-tree",
  "vlie-library-index",
@@ -6575,7 +6631,7 @@ dependencies = [
  "vlie-hir-model",
  "vlie-hir-queries",
  "vlie-inference-context",
- "vlie-inference-functional",
+ "vlie-inference-receiver-lookup",
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-salsa",
@@ -7983,6 +8039,8 @@ dependencies = [
  "vlie-ide-parameter-edits",
  "vlie-ide-quick-fixes",
  "vlie-ide-rename",
+ "vlie-ide-symbol-search",
+ "vlie-ide-text-search",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -8306,6 +8364,14 @@ dependencies = [
 name = "vlie-syntax-kind"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "vlie-test-support",
+]
+
+[[package]]
+name = "vlie-syntax-kind-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-syntax-kind",
  "vlie-test-support",
 ]
 
@@ -9057,6 +9123,7 @@ dependencies = [
  "vlie-workspace-git",
  "vlie-workspace-writes",
  "vlied-output",
+ "vlied-tests",
  "windows-sys 0.61.2",
  "xxhash-rust",
  "zip",
@@ -9135,6 +9202,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp",
+ "vlie-lsp-protocol",
  "vlie-mcp",
  "vlie-parse-queries",
  "vlie-release-check",

@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 tracing = { workspace = true }
 vlie-ide-core = { path = "../vlie-ide-core" }

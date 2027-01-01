@@ -11,7 +11,7 @@ use vlie_salsa::{JarEntry, TestDb};
 
 use super::tests::{archive_db, class_file, jar_of};
 use super::*;
-use crate::text_search::text_search;
+use vlie_ide_text_search::text_search::text_search;
 use vlie_ide_core::SearchScope;
 use vlie_service_tests::library_jar::abstract_class;
 

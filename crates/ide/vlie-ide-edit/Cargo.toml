@@ -16,6 +16,7 @@ workspace = true
 test-utils = []
 
 [dependencies]
+vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-ide-core = { path = "../vlie-ide-core" }
 vlie-ide-view = { path = "../vlie-ide-view" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }

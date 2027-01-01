@@ -32,7 +32,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning modules | `crates/ide/vlie-ide-core/src/{callables,scope,declarations,portable,dependencies,dependents,symbol,usages}.rs`, `crates/ide/vlie-ide-view/src/{workspace_symbols,text_search}.rs`, `crates/frontend/vlie-source-index/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-library-index/src/{library_symbols,library_callables,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`, `crates/frontend/vlie-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-declaration-index/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
+| Owning modules | `crates/ide/vlie-ide-core/src/{callables,scope,declarations,portable,dependencies,dependents,symbol,usages}.rs`, `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs`, `crates/ide/vlie-ide-text-search/src/text_search.rs`, `crates/frontend/vlie-source-index/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-library-index/src/{library_symbols,library_callables,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`, `crates/frontend/vlie-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-declaration-index/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
@@ -80,7 +80,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ### Public API surface
 
 ```rust
-// crates/ide/vlie-ide-view/src/workspace_symbols.rs
+// crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs
 #[salsa::tracked(returns(clone))]
 pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols>;
 
@@ -179,7 +179,7 @@ impl WordFilter {
  pub fn may_contain(&self, word: &str) -> bool;
 }
 
-// crates/ide/vlie-ide-view/src/text_search.rs
+// crates/ide/vlie-ide-text-search/src/text_search.rs
 #[salsa::tracked(returns(clone))]
 pub fn file_trigrams(db: &dyn Db, file: SourceFile) -> Arc<TrigramSet>;
 
@@ -793,7 +793,7 @@ on them and not on what the store last persisted.
   convention names of a Kotlin operator and of a destructuring
   declaration.
 
-### Trigram text search (`crates/ide/vlie-ide-view/src/text_search.rs`)
+### Trigram text search (`crates/ide/vlie-ide-text-search/src/text_search.rs`)
 
 The LSP adapter resolves each matched archive document once per request,
 sharing its text and location conversion across all matches.

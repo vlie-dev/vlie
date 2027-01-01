@@ -76,7 +76,7 @@ pub(super) fn source_help(
             // The class around the call is in this file.
             Callee::This(_) => return None,
         };
-        for id in crate::workspace_symbols::declaring_files(db, &declared) {
+        for id in vlie_ide_symbol_search::workspace_symbols::declaring_files(db, &declared) {
             if id == file.file_id(db) {
                 continue;
             }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Read-only IDE views: library documents, rendering, hover, signature help,
-//! inlay hints, inline values, code lenses, colors, workspace symbols,
-//! targets, and full-text search.
+//! inlay hints, inline values, code lenses, colors,
+//! and navigation targets.
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -21,12 +21,10 @@ pub mod sig_helpers;
 pub mod signature;
 pub mod structure_links;
 pub mod target;
-pub mod text_search;
-pub mod workspace_symbols;
 
 use vlie_ide_core::{
     access, callables, cursor_scope, declarations, document, expression_types, implementation,
-    range_tree, references, scope, semantic, spelling, symbol, type_text,
+    range_tree, references, semantic, spelling, symbol, type_text,
 };
 
 /// Internal structure bridge combining `vlie_ide_core::structure` with
@@ -61,13 +59,8 @@ pub use navigation_ext::{
     outgoing_calls, type_definition, type_item,
 };
 pub use signature::{Signature, SignatureHelp, signature_help};
-pub use text_search::{TextMatch, TextSearch, TextSearchError, text_search};
 pub use vlie_ide_core::navigation::Destination;
 pub use vlie_ide_core::structure::SymbolKind;
-pub use workspace_symbols::{
-    FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, all_symbol_matches,
-    file_symbols, symbol_matches, workspace_symbols,
-};
 
 /// Size this crate's memo capacities for `budget`.
 pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_core::MemoBudget) {
@@ -79,8 +72,5 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_core::MemoBud
     }
     if let Some(cap) = budget.capacity(512, 32) {
         library::set_parameter_memo_capacity(db, cap);
-    }
-    if let Some(cap) = budget.capacity(32, 2) {
-        workspace_symbols::set_memo_capacity(db, cap);
     }
 }

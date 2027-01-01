@@ -16,7 +16,9 @@ use vlie_ide_core::{
     references, semantic, spelling, structure, symbol,
 };
 use vlie_ide_edit::{formatting, imports, member_stub, transaction};
-use vlie_ide_view::{hover, target, text_search, workspace_symbols};
+use vlie_ide_view::{hover, target};
+use vlie_ide_symbol_search::workspace_symbols;
+use vlie_ide_text_search::text_search;
 
 /// Internal navigation bridge combining core and library-aware destinations.
 pub(crate) mod navigation {

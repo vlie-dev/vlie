@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Read-only IDE views — library documents, rendering, hover, signature help, inlay hints, inline values, code lenses, colors, workspace symbols, targets, and text search for the Vlie platform"
+description = "Read-only IDE views — library documents, rendering, hover, signature help, inlay hints, inline values, code lenses, colors, navigation targets for the Vlie platform"
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
@@ -15,13 +15,10 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-ide-core = { path = "../vlie-ide-core" }
 pulldown-cmark = { workspace = true }
-rkyv.workspace = true
 fst = { version = "0.4.7", features = ["levenshtein"] }
-regex = "1.13"
-regex-syntax = "0.8"
-roaring = "0.12"
 rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
@@ -54,6 +51,7 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 zip = { workspace = true }
 
 [dev-dependencies]
+vlie-ide-text-search = { path = "../vlie-ide-text-search" }
 vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
 vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
 vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }

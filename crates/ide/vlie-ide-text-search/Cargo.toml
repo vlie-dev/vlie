@@ -1,0 +1,39 @@
+[package]
+name = "vlie-ide-text-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Workspace text trigrams, regex filtering, and attached source search"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-ide-core = { path = "../vlie-ide-core" }
+rkyv.workspace = true
+regex = "1.13"
+regex-syntax = "0.8"
+roaring = "0.12"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+vlie-core = { path = "../../base/vlie-core" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-ide-view = { path = "../vlie-ide-view" }
+
+[dev-dependencies]
+vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+tempfile = "3"
+zip = { workspace = true }
