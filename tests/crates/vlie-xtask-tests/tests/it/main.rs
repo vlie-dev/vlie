@@ -27,6 +27,8 @@ mod stub_checks;
 mod support;
 mod test_jobs_workflow;
 mod workflow_rules;
+mod slots_api;
+mod workspace_api;
 mod verification_scope;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner
