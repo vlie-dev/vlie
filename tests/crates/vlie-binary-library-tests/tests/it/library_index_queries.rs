@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use vlie_binary_archives::JarClassIndex;
 use vlie_core::ContentHash;
 use vlie_runtime::archive_memo::ArchiveMemo;
-use vlie_salsa::{ClasspathInput, Db, InternedPath, JarEntry, VlieDatabase};
+use vlie_salsa::{ClasspathInput, InternedPath, JarEntry, VlieDatabase};
 use vlie_library_index::{classpath_class_index, classpath_jar_indexes, index_builds, jar_class_index, jar_class_references, jar_module, jar_services, lookup_class_stub, prefetch_archives};
 
 // Observe the decoder and archive-reader events across the worker threads
