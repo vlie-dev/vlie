@@ -8,6 +8,11 @@
 
 use vlie_test_support as _;
 
+mod cli_public;
+mod daemon_public;
+mod handoff_public;
+mod terminal_public;
+mod usage_public;
 mod agent_cli;
 mod agent_daemon;
 mod agent_daemon_status;
