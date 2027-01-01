@@ -353,8 +353,9 @@
 //!   invocation parsing checks their dependency on `--listen`. The
 //!   parser tests pin the usage failure; a second validation is redundant.
 //! - The counting allocator forwards layouts to mimalloc. Feature-enabled
-//!   allocation counters and span attribution are tested in `vlie-common`;
-//!   the engine's report test covers the opt-in boundary and finite output.
+//!   allocation counters and span attribution are tested in
+//!   `vlie-runtime-tests`. The engine's report test covers the opt-in
+//!   boundary and finite output.
 //!   The feature-enabled failure test uses an impossible layout on 64-bit
 //!   targets to avoid relying on available physical memory.
 //! - `phase_spans` supplies the phase and counter totals. Their arithmetic

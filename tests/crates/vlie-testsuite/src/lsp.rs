@@ -334,7 +334,10 @@ pub(crate) fn reap_after_eof(child: &mut Child) {
     }
 }
 
-fn poll_exit(child: &mut Child, bound: Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
+fn poll_exit(
+    child: &mut Child,
+    bound: Duration,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
     let deadline = Instant::now() + bound;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -365,7 +368,10 @@ mod tests {
             } else {
                 drop(crate::McpClient::launch(stub));
             }
-            assert_eq!(std::fs::read(&finished).expect("server finished after EOF"), b"done");
+            assert_eq!(
+                std::fs::read(&finished).expect("server finished after EOF"),
+                b"done"
+            );
         }
     }
 

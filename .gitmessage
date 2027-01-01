@@ -2,10 +2,8 @@
 #
 # Types: feat fix perf docs refactor test chore build ci
 #
-# Scopes, a crate without its vlie- prefix:
-#         common parser vfs project workspace salsa stubs def store hir
-#         resolve types infer cfg analysis starlark service lsp gold
-#         testsuite xtask corpus bench oracle
+# Scopes, the folder containing the crate under crates/:
+#         analysis app base ext frontend ide infer syntax tools workspace
 # a part outside crates/: grammars editors vscode
 # or a shared scope: diagnostics cli testing docs ci deps
 #

@@ -403,22 +403,41 @@ fi
     for damage in ["none", "one", "all"] {
         let parts = path(damage);
         let verdict = path("verdict");
-        let output = run(&[
-            "measure", "--plan", &plan, "--job", "Tiny crate", "--out", &parts,
-            "--verdict", &verdict,
-        ], damage)?;
+        let output = run(
+            &[
+                "measure",
+                "--plan",
+                &plan,
+                "--job",
+                "Tiny crate",
+                "--out",
+                &parts,
+                "--verdict",
+                &verdict,
+            ],
+            damage,
+        )?;
         if damage != "all" {
             succeeded(&output).with_context(|| format!("profiles damaged: {damage}"))?;
         }
         assert_eq!(fs::read_to_string(&verdict)?, "passed\n");
         let warnings = String::from_utf8_lossy(&output.stdout);
         if damage != "none" {
-            assert!(warnings.lines().any(|line| line.starts_with("::warning::") && line.contains("bad-header.profraw")), "{warnings}\n{}", String::from_utf8_lossy(&output.stderr));
+            assert!(
+                warnings
+                    .lines()
+                    .any(|line| line.starts_with("::warning::")
+                        && line.contains("bad-header.profraw")),
+                "{warnings}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
         let files = fs::read_dir(&parts)?.collect::<std::io::Result<Vec<_>>>()?;
         if damage == "all" {
             assert!(!output.status.success());
-            assert!(String::from_utf8_lossy(&output.stderr).contains("cargo llvm-cov report failed"));
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("cargo llvm-cov report failed")
+            );
             assert!(files.is_empty());
             continue;
         }
@@ -543,15 +562,21 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     succeeded(&coverage(&root, fake, &combine)?)?;
 
     let report: Value = serde_json::from_slice(&fs::read(fake.join("out/report.json"))?)?;
-    assert_eq!(report["damaged_profiles"], json!({
-        "Product contracts": 1,
-        "Gold diagnostics / Java: Lexical": 1,
-        "Gold layers / Kotlin": 1,
-        "Gold pipeline / Java": 1,
-    }));
+    assert_eq!(
+        report["damaged_profiles"],
+        json!({
+            "Product contracts": 1,
+            "Gold diagnostics / Java: Lexical": 1,
+            "Gold layers / Kotlin": 1,
+            "Gold pipeline / Java": 1,
+        })
+    );
     let brief = fs::read_to_string(fake.join("out/brief.md"))?;
     for name in &names {
-        assert!(brief.contains(&format!("{name}: measured with 1 damaged profile")), "{brief}");
+        assert!(
+            brief.contains(&format!("{name}: measured with 1 damaged profile")),
+            "{brief}"
+        );
     }
     let lines = |pointer: &str| report.pointer(pointer).cloned().context(pointer.to_owned());
     // Each crate has what its own tests reach, and the test file isn't counted.
@@ -579,7 +604,17 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     let compare = coverage(
         &root,
         fake,
-        &["combine", "--plan", &plan, "--parts", &parts, "--out", &out, "--baseline", &out],
+        &[
+            "combine",
+            "--plan",
+            &plan,
+            "--parts",
+            &parts,
+            "--out",
+            &out,
+            "--baseline",
+            &out,
+        ],
     )?;
     succeeded(&compare)?;
     assert!(String::from_utf8_lossy(&compare.stdout).contains("coverage_status=same"));

@@ -220,11 +220,12 @@ workflow and local action to these rules:
 Follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 Use the scoped form `fix(scope): imperative subject`, with a scope from
-the crate or component. Keep the final squash subject within 72
-characters, including the GitHub PR suffix. Use one short paragraph in
-the body explaining the effect and the reason. Put detailed
-verification, failures, and the reasons for skipped checks in PR
-comments or linked check output.
+the crate's parent folder under `crates/`, a component outside
+`crates/`, or a shared scope listed in `.gitmessage`. Keep the final
+squash subject within 72 characters, including the GitHub PR suffix. Use
+one short paragraph in the body explaining the effect and the reason.
+Put detailed verification, failures, and the reasons for skipped checks
+in PR comments or linked check output.
 
 For each authored commit, use `git commit -S -s` to sign the commit and
 add the [DCO sign-off](https://developercertificate.org/). The signature
@@ -238,7 +239,7 @@ description and final commit when the PR meets the issue's acceptance
 criteria. Use `Refs: #N` by itself for partial work.
 
 ```text
-fix(resolve): accept qualified interface defaults
+fix(frontend): accept qualified interface defaults
 
 Apply the override check to direct superinterfaces.
 

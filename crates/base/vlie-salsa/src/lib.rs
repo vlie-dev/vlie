@@ -95,7 +95,8 @@
 //! | Every `#[salsa::input]` handle is asserted `Send` and `Sync`. | pure data structure or algorithm | REQ-1044 | `tests/it/input_handle_guard.rs::every_input_handle_is_asserted_send_and_sync` |
 //! | A hand-written `PartialEq` is found however its header is written, and a bound or another type's comparison is not. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::a_hand_written_partial_eq_is_found_however_its_header_is_written` |
 //! | Every hand-written `impl PartialEq` across the workspace is listed in `REVIEWED` with no stale entries. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::hand_written_partial_eq_impls_are_reviewed` |
-//! | Every `SalsaValue` opt-out carries a standalone `// SAFETY:` blocker comment and `vlie-common` stays free of `salsa`. | pure data structure or algorithm | REQ-1040 | `tests/it/salsa_value_guard.rs::every_salsa_value_opt_out_names_its_blocker` |
+//! | Every `SalsaValue` opt-out carries a standalone `// SAFETY:` blocker comment. | pure data structure or algorithm | REQ-1040 | `tests/crates/vlie-salsa-tests/tests/it/salsa_value_guard.rs::every_salsa_value_opt_out_names_its_blocker` |
+//! | `vlie-core` and `vlie-diagnostics` stay free of `salsa`. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/salsa_value_guard.rs::vlie_core_and_diagnostics_do_not_depend_on_salsa` |
 
 use std::path::Path;
 

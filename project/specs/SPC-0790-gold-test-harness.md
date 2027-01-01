@@ -369,16 +369,16 @@ tests produce the required test verdict and the coverage figures.
   file's name. Each part records the job's damaged profile count, and
   the report lists these jobs once while retaining their figures for
   totals and comparisons. A job with no readable raw profile fails its
-  measurement. A job whose coverage
-  export fails warns; an incomplete report names the subjects without
-  figures and publishes no comparable totals. CI shows one informational
-  coverage check with the figure and signed difference from main (fell,
-  rose, the same, or not comparable). Comparison uses matching crates
-  and exact test sets. New and unmatched crates are named, and a fall
-  never fails CI. The nightly comparison uses the preceding nightly
-  baseline. A push to main takes its merge group's full report by tree,
-  and release preparation also reuses a complete report when available.
-  A missing report can be measured by a standalone run.
+  measurement. A job whose coverage export fails warns; an incomplete
+  report names the subjects without figures and publishes no comparable
+  totals. CI shows one informational coverage check with the figure and
+  signed difference from main (fell, rose, the same, or not comparable).
+  Comparison uses matching crates and exact test sets. New and unmatched
+  crates are named, and a fall never fails CI. The nightly comparison
+  uses the preceding nightly baseline. A push to main takes its merge
+  group's full report by tree, and release preparation also reuses a
+  complete report when available. A missing report can be measured by a
+  standalone run.
 - **Form** — `coverage-report` contains `report.json`, Markdown,
   `unit.lcov`, `tools.lcov`, `gold.lcov` and browsable module pages. The
   CI and nightly run reports include the figures. Nothing is sent to

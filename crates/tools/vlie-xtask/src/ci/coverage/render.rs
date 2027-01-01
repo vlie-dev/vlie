@@ -337,7 +337,10 @@ pub fn brief(report: &Report, before: Option<&Report>, changed: Option<&Changed>
         let _ = writeln!(out, "\n### Jobs with damaged coverage profiles\n");
         for (job, count) in &report.damaged_profiles {
             let suffix = if *count == 1 { "" } else { "s" };
-            let _ = writeln!(out, "- {job}: measured with {count} damaged profile{suffix}");
+            let _ = writeln!(
+                out,
+                "- {job}: measured with {count} damaged profile{suffix}"
+            );
         }
     }
     if !matched.comparable.is_empty() {

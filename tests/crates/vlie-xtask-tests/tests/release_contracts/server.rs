@@ -40,7 +40,8 @@ mod cases {
         let folder = tempfile::tempdir()?;
         let finished = folder.path().join("finished");
         let mut command = std::process::Command::new("sh");
-        command.args(["-c", "cat >/dev/null; printf done > \"$1\"", "--"])
+        command
+            .args(["-c", "cat >/dev/null; printf done > \"$1\"", "--"])
             .arg(&finished);
         let server = JsonRpcServer::spawn_command(
             &mut command,

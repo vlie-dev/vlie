@@ -201,10 +201,10 @@ pub enum DeclOrigin {
     Bytecode,
     /// An anonymous class or Kotlin object-literal expression.
     ///
-    /// Stored as flattened primitives rather than a `vlie-hir-queries` `FunctionLoc`/
-    /// `ItemLoc` — `vlie-salsa` sits below `vlie-hir-queries`/`vlie-def` in the
-    /// architecture and must not depend on either. The owning crate
-    /// reconstructs its own location type from these fields.
+    /// Stored as flattened primitives because `vlie-salsa` sits below the
+    /// crates that define `FunctionLoc` (`vlie-hir-model`) and `ItemLoc`
+    /// (`vlie-declaration-types`) and cannot depend on them. The owning
+    /// crate reconstructs its location type from these fields.
     ///
     /// `anon_index` is the occurrence index among anonymous classes declared
     /// within the one body identified by `(file, top_level, nesting, owner)`,

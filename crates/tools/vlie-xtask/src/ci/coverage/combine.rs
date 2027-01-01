@@ -350,8 +350,14 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
             part.job
         );
         check_part(plan, part, counted)?;
-        let damaged = damaged_profiles.entry(part.job.clone()).or_insert(part.damaged_profiles);
-        ensure!(*damaged == part.damaged_profiles, "parts of {} disagree about damaged profiles", part.job);
+        let damaged = damaged_profiles
+            .entry(part.job.clone())
+            .or_insert(part.damaged_profiles);
+        ensure!(
+            *damaged == part.damaged_profiles,
+            "parts of {} disagree about damaged profiles",
+            part.job
+        );
         match &part.measured {
             Measured::Unit {
                 krate,

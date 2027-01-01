@@ -309,11 +309,17 @@ fn report(
 ) -> Result<(Files, u64)> {
     // cargo-llvm-cov can reuse an existing merged profile when no raw
     // profile exists. A measurement must instead be of this test run.
-    let profile = environment.get("LLVM_PROFILE_FILE").context("no profile path")?;
+    let profile = environment
+        .get("LLVM_PROFILE_FILE")
+        .context("no profile path")?;
     let folder = root.join(Path::new(profile).parent().context("no profile folder")?);
     let mut has_raw = false;
     for entry in std::fs::read_dir(&folder)? {
-        if entry?.path().extension().is_some_and(|ext| ext == "profraw") {
+        if entry?
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "profraw")
+        {
             has_raw = true;
             break;
         }
@@ -338,16 +344,23 @@ fn report(
         for object in objects {
             command.arg("--object").arg(object);
         }
-        let output = command.stdout(Stdio::inherit()).output().context("running cargo llvm-cov report")?;
+        let output = command
+            .stdout(Stdio::inherit())
+            .output()
+            .context("running cargo llvm-cov report")?;
         std::io::stderr().write_all(&output.stderr)?;
         // llvm-profdata reports each rejected input by path on stderr,
         // even on a successful merge. Both exports merge the same inputs.
         for line in String::from_utf8_lossy(&output.stderr).lines() {
-            if let Some((path, reason)) = line.strip_prefix("warning: ")
+            if let Some((path, reason)) = line
+                .strip_prefix("warning: ")
                 .and_then(|line| line.split_once(".profraw: "))
                 && damaged.insert(path.to_owned())
             {
-                writeln!(std::io::stdout(), "::warning::Damaged coverage profile {path}.profraw: {reason}")?;
+                writeln!(
+                    std::io::stdout(),
+                    "::warning::Damaged coverage profile {path}.profraw: {reason}"
+                )?;
             }
         }
         ensure!(output.status.success(), "cargo llvm-cov report failed");
@@ -710,7 +723,8 @@ fn gold(
     if let Some(path) = verdict {
         std::fs::write(path, "passed\n")?;
     }
-    let (mut files, damaged_profiles) = report(root, counted, scratch.path(), &[runner], &environment)?;
+    let (mut files, damaged_profiles) =
+        report(root, counted, scratch.path(), &[runner], &environment)?;
     files.retain(|path, _| {
         crate_of(plan, path)
             .and_then(|krate| plan.crates.get(krate))
