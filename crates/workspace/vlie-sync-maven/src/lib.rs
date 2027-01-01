@@ -39,8 +39,6 @@ mod unpacked;
 mod version;
 
 use std::path::{Path, PathBuf};
-#[cfg(test)]
-use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -104,49 +102,6 @@ fn sync_maven(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncE
         .clone()
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     vlie_sync_core::sync_alone(root, &options, || extract(root, &options))
-}
-
-#[cfg(test)]
-pub(crate) struct MavenOnlyBackend;
-
-#[cfg(test)]
-impl vlie_sync_core::SyncBackend for MavenOnlyBackend {
-    fn extract(
-        &self,
-        root: &Path,
-        options: &SyncOptions,
-        build_system: vlie_project_model::BuildSystem,
-        _scope: vlie_project_model::ExtractionScope,
-        _input_hashes: &std::collections::BTreeMap<String, String>,
-    ) -> Result<Extracted, SyncError> {
-        match build_system {
-            vlie_project_model::BuildSystem::Maven => extract(root, options),
-            _ => Err(SyncError::NoBuild),
-        }
-    }
-
-    fn package_maven_modules(
-        &self,
-        root: &Path,
-        modules: &[String],
-        nested_rel: &str,
-        options: &SyncOptions,
-    ) -> Result<(), SyncError> {
-        package_modules(root, modules, nested_rel, options)
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn sync_maven_full(
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<ProjectConfig, SyncError> {
-    vlie_sync_core::sync_locked(
-        root,
-        options,
-        Some(vlie_project_model::BuildSystem::Maven),
-        &MavenOnlyBackend,
-    )
 }
 
 /// The model of the Maven build at `root` alone, which the caller writes.

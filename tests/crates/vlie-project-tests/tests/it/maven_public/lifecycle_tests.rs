@@ -5,6 +5,8 @@
 
 use std::path::Path;
 #[cfg(unix)]
+use std::process::Command;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 #[cfg(unix)]
@@ -13,6 +15,8 @@ use super::fixture::{
 };
 use super::sync_maven;
 use vlie_sync_core::SyncOptions;
+#[cfg(unix)]
+use vlie_sync_core::SyncError;
 use vlie_sync_core::config::ClasspathItem;
 
 /// REQ-9504: a single-module project built since it last changed gets no
@@ -929,3 +933,297 @@ fn maven_sync_assigns_groovy_test_stubs_to_test_compilation() {
         }
     }
 }
+
+/// The daemon and stock launcher share model, recovery, capture and failure
+/// handling. Use a child process to isolate PATH and the local repository.
+#[cfg(unix)]
+#[test]
+fn maven_daemon_selection_and_model_parity() {
+    use std::os::unix::fs::symlink;
+
+    const PROBE: &str = "VLIE_TEST_MAVEN_DAEMON_PATH";
+    if std::env::var_os(PROBE).is_none() {
+        let bin = tempfile::TempDir::new().unwrap();
+        for name in ["mkdir", "cp"] {
+            symlink(which::which(name).unwrap(), bin.path().join(name)).unwrap();
+        }
+        let home = bin.path().join("home");
+        std::fs::create_dir_all(home.join(".m2")).unwrap();
+        // A file where the default repository should be forces the same
+        // writable repository fallback for every launcher.
+        std::fs::write(home.join(".m2/repository"), "blocked").unwrap();
+        let name = std::thread::current().name().unwrap().to_string();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name])
+            .env(PROBE, bin.path())
+            .env("PATH", bin.path())
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", bin.path().join("cache"))
+            .env_remove("MAVEN_OPTS")
+            .env_remove("MAVEN_ARGS")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(bin.path().join("parity-complete").is_file());
+        return;
+    }
+
+    let bin = PathBuf::from(std::env::var_os(PROBE).unwrap());
+    let dir = fake_project(false);
+    let root = dir.path().canonicalize().unwrap();
+    let wrapper = root.join("mvnw");
+    let jar = archive(&root, false);
+    std::fs::write(
+        root.join("deps.fixture"),
+        format!(
+            "The following files have been resolved:\n   example:library:jar:1:compile:{}\n",
+            jar.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("tree.fixture"),
+        "example:app:jar:1\n\\- example:library:jar:1:compile\n",
+    )
+    .unwrap();
+    for launcher in [&wrapper, &bin.join("mvn"), &bin.join("mvnd")] {
+        vlie_test_support::write_executable(launcher, DAEMON_PARITY_SCRIPT).unwrap();
+    }
+    let options = SyncOptions::new(root.clone()).offline_if(true);
+    let run = |options: &SyncOptions, mode: &str, daemon: Option<bool>, expected: &str| {
+        if let Some(daemon) = daemon {
+            std::fs::write(
+                root.join(".vlie.toml"),
+                format!("[sync.maven]\ndaemon = {daemon}\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(root.join("mode"), format!("{mode}\n")).unwrap();
+        let options = options.configured(&root).unwrap();
+        let launcher = vlie_sync_core::inspect_launcher(&root, None)
+            .launcher
+            .unwrap()
+            .unwrap();
+        let path = match launcher {
+            vlie_sync_core::Launcher::Wrapper { path, .. }
+            | vlie_sync_core::Launcher::System(path) => path,
+        };
+        assert_eq!(path.file_name().unwrap(), expected);
+        std::fs::write(root.join("launcher.log"), "").unwrap();
+        std::fs::write(root.join("calls.log"), "").unwrap();
+        let result = vlie_sync_maven::extract(&root, &options).map(|extracted| extracted.config);
+        let log = calls(&dir);
+        assert!(!log.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(root.join("launcher.log")).unwrap(),
+            format!("{expected}\n").repeat(log.lines().count())
+        );
+        for line in log.lines() {
+            assert!(line.contains(" -B"), "{line}");
+            assert_eq!(line.contains(" -o"), options.offline, "{line}");
+            assert!(line.contains("-Dmaven.repo.local="), "{line}");
+            assert!(line.contains("-Dmaven.build.cache.enabled=false"), "{line}");
+            assert_eq!(line.contains("--serial --raw-streams"), expected == "mvnd");
+        }
+        (result, log.replace(" --serial --raw-streams", ""))
+    };
+    let successful = |options: &SyncOptions, mode, daemon, expected| {
+        let (model, log) = run(options, mode, daemon, expected);
+        let model = model.unwrap();
+        assert_eq!(model.jar_pool.len(), 1, "{model:?}");
+        assert_eq!(model.jar_pool[0].path, jar.to_string_lossy());
+        (serde_json::to_value(model).unwrap(), log)
+    };
+    let stock = successful(&options, "success", None, "mvnw");
+    assert_eq!(successful(&options, "success", Some(true), "mvnd"), stock);
+    assert_eq!(successful(&options, "success", Some(false), "mvnw"), stock);
+    let saved_wrapper = root.join("saved-wrapper");
+    std::fs::rename(&wrapper, &saved_wrapper).unwrap();
+    assert_eq!(successful(&options, "success", Some(false), "mvn"), stock);
+    assert_eq!(successful(&options, "success", Some(true), "mvnd"), stock);
+
+    for mode in ["recovery", "failure"] {
+        let (stock_model, stock_log) = successful(&options, mode, Some(false), "mvn");
+        assert_eq!(
+            successful(&options, mode, Some(true), "mvnd"),
+            (stock_model.clone(), stock_log.clone())
+        );
+        if mode == "recovery" {
+            assert_eq!(stock_log.lines().count(), 2, "{stock_log}");
+            assert!(
+                stock_log.contains("fallback-reactor/pom.xml"),
+                "{stock_log}"
+            );
+        } else {
+            assert!(
+                stock_model["failed_builds"][0]["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Failed to execute goal")
+            );
+        }
+    }
+    for mode in ["network", "online-network", "no-jvm", "fatal"] {
+        let options = options.clone().offline_if(mode != "online-network");
+        let (stock_error, stock_log) = run(&options, mode, Some(false), "mvn");
+        let (daemon_error, daemon_log) = run(&options, mode, Some(true), "mvnd");
+        let stock_error = stock_error.unwrap_err();
+        let daemon_error = daemon_error.unwrap_err();
+        assert_eq!(stock_log, daemon_log);
+        assert_eq!(stock_error.to_string(), daemon_error.to_string());
+        for error in [stock_error, daemon_error] {
+            match mode {
+                "network" => assert!(matches!(
+                    error,
+                    SyncError::Download(ref failures)
+                        if matches!(failures.as_slice(), [failure] if failure.offline)
+                )),
+                "online-network" => assert!(matches!(
+                    error,
+                    SyncError::Download(ref failures)
+                        if matches!(failures.as_slice(), [failure] if !failure.offline)
+                )),
+                "no-jvm" => assert!(matches!(error, SyncError::NoJvm)),
+                _ => assert!(matches!(error, SyncError::MavenFailed(_))),
+            }
+        }
+    }
+
+    std::fs::rename(saved_wrapper, &wrapper).unwrap();
+    std::fs::remove_file(bin.join("mvnd")).unwrap();
+    assert_eq!(successful(&options, "success", Some(true), "mvnw"), stock);
+    std::fs::remove_file(wrapper).unwrap();
+    assert_eq!(successful(&options, "success", Some(true), "mvn"), stock);
+    assert_eq!(successful(&options, "success", Some(false), "mvn"), stock);
+    std::fs::copy(bin.join("mvn"), bin.join("mvnd")).unwrap();
+
+    // A daemon starts before the compile and may fork javac with no capture
+    // environment. Run real javac through both fake launchers and compare
+    // the diagnostics written by the per-sync compiler launcher.
+    if let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) {
+        super::compilation_tests::write_processor_project(
+            &root,
+            &java_home,
+            super::compilation_tests::GeneratedClass::Valid,
+        );
+        let captured = |daemon, launcher| {
+            let kit = vlie_sync_core::capture::CaptureKit::prepare(&java_home, &options)
+                .expect("capture plugin builds");
+            let mut options = options.clone().build();
+            options.capture = Some(kit.clone());
+            let (model, log) = run(&options, "capture", Some(daemon), launcher);
+            let model = model.unwrap();
+            assert!(log.contains("test-compile"), "{log}");
+            assert!(log.contains("-Dmaven.compiler.fork=true"), "{log}");
+            let capture = vlie_sync_core::capture::collect(&root, &model, &kit)
+                .expect("the capture is readable")
+                .expect("javac capture was written");
+            assert!(capture.off.is_empty(), "{capture:?}");
+            assert!(
+                capture
+                    .compilations
+                    .iter()
+                    .flat_map(|compile| &compile.diagnostics)
+                    .any(|diagnostic| diagnostic.key == "compiler.warn.proc.messager"),
+                "{capture:?}"
+            );
+            assert!(
+                capture
+                    .compilations
+                    .iter()
+                    .flat_map(|compile| &compile.generated)
+                    .any(|class| class.name == "Gen"),
+                "{capture:?}"
+            );
+            assert!(!kit.dir.exists());
+            let normalized_log = log
+                .lines()
+                .map(|line| {
+                    line.split_whitespace()
+                        .map(|arg| {
+                            if arg.starts_with("-Dmaven.compiler.executable=") {
+                                "-Dmaven.compiler.executable=<per-sync>"
+                            } else {
+                                arg
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect::<Vec<_>>();
+            (
+                capture,
+                serde_json::to_value(model).unwrap(),
+                normalized_log,
+            )
+        };
+        assert_eq!(captured(false, "mvn"), captured(true, "mvnd"));
+    } else {
+        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+    }
+    std::fs::write(bin.join("parity-complete"), "done").unwrap();
+}
+
+/// The daemon emits serial/raw Maven messages, but may place errors on
+/// stderr and use different launcher diagnostics and boilerplate.
+#[cfg(unix)]
+const DAEMON_PARITY_SCRIPT: &str = r#"#!/bin/sh
+launcher=${0##*/}
+printf '%s\n' "$launcher" >> launcher.log
+printf '%s\n' "$*" >> calls.log
+read -r mode < mode
+error() {
+    if [ "$launcher" = mvnd ]; then printf '%s\n' "$1" >&2; else printf '%s\n' "$1"; fi
+}
+case "$mode" in
+    no-jvm)
+        if [ "$launcher" = mvnd ]; then
+            printf '%s\n' 'java.lang.IllegalStateException: Could not get value for Environment.JAVA_HOME' >&2
+        else
+            printf '%s\n' 'The JAVA_HOME environment variable is not defined correctly' >&2
+        fi
+        exit 1;;
+    network)
+        error '[ERROR] Cannot access central in offline mode and the artifact example:library:jar:1 has not been downloaded'
+        exit 1;;
+    online-network)
+        error '[ERROR] Failed to transfer artifact example:library:jar:1: java.net.UnknownHostException: repo.example.test'
+        exit 1;;
+    fatal)
+        error '[ERROR] Non-parseable POM -> [Help 1]'
+        exit 1;;
+esac
+case "$1" in
+    help:effective-pom)
+        if [ "$launcher" = mvnd ]; then
+            printf '%s\n' 'WARNING: A restricted method in java.lang.foreign.MemorySegment has been called' >&2
+        fi
+        mkdir -p .vlie
+        cp effective-pom.fixture .vlie/effective-pom.xml
+        if [ "$mode" = recovery ]; then
+            cp tree.fixture .vlie/dependencies.txt
+        else
+            cp deps.fixture .vlie/dependencies.txt
+        fi
+        if [ "$mode" = failure ]; then
+            error '[ERROR] Failed to execute goal on project app: generation failed -> [Help 1]'
+            if [ "$launcher" = mvnd ]; then
+                error '[ERROR]   mvn <args> -r'
+            else
+                error '[ERROR]   mvn <args> -rf :app'
+            fi
+        fi;;
+    -f)
+        cp deps.fixture .vlie/fallback-reactor/m0/deps.txt
+        printf '%s\n' "$PWD/repository" > .vlie/local-repository.txt
+        printf '%s\n' '[INFO] BUILD SUCCESS';;
+    test-compile)
+        if [ "$launcher" = mvnd ]; then unset VLIE_CAPTURE_DIR; fi
+        for arg in "$@"; do
+            case "$arg" in -Dmaven.compiler.executable=*) javac=${arg#*=};; esac
+        done
+        mkdir -p target/classes
+        "$javac" -proc:full -processorpath "$PWD/proc-classes" -processor proc.Gen -d "$PWD/target/classes" "$PWD/src/main/java/A.java" || exit 1;;
+esac
+exit 0
+"#;
