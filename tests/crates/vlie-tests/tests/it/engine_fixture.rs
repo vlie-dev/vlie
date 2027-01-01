@@ -10,7 +10,13 @@ use std::sync::OnceLock;
 
 pub(super) fn prepare(client: &str, engine: &Path) {
     static READY: OnceLock<()> = OnceLock::new();
-    READY.get_or_init(|| ensure_matching_engine(engine, || rebuild(client, engine)));
+    READY.get_or_init(|| {
+        if std::env::var_os("VLIE_TEST_EXACT_ARCHIVE").is_some() {
+            assert_archived_engine(engine);
+        } else {
+            ensure_matching_engine(engine, || rebuild(client, engine));
+        }
+    });
 }
 
 fn matches_build(engine: &Path) -> bool {
@@ -21,6 +27,16 @@ fn matches_build(engine: &Path) -> bool {
             output.status.success()
                 && String::from_utf8_lossy(&output.stdout).trim() == vlie::BUILD_ID
         })
+}
+
+/// Replay must use the exact sibling engine shipped in the archive.
+pub(super) fn assert_archived_engine(engine: &Path) {
+    assert!(
+        matches_build(engine),
+        "archived engine {} does not match test build {}",
+        engine.display(),
+        vlie::BUILD_ID
+    );
 }
 
 /// The lock is shared by the separate nextest processes. Recheck after

@@ -225,7 +225,7 @@ displayed at its resolved severity.
   tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
-  crates/syntax/vlie-formatter/src/imports.rs,
+  tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,
   crates/app/vlied-engine/src/script/analysis.rs]
 
@@ -241,8 +241,7 @@ MUST resolve each file's settings, per property, from the built-in
 defaults, the editor's request options, `.editorconfig`, `[format]`, and
 the file's language table, each layer overriding the previous one, with
 `.kts` scripts using `[format.kotlin]`. A project without the tables
-MUST keep the default layout. Text that code actions generate (quick
-fixes, add-import, organize imports, Fix all, and completion imports)
+MUST keep the default layout. Text that code actions generate (`quickfix` code actions, add-import, organize imports, Fix All, and completion imports)
 MUST be laid out with the same resolved settings of the file it edits,
 and organize imports, add-import, Fix all, completion imports, and
 file-move import rewrites MUST order a file's imports by its resolved

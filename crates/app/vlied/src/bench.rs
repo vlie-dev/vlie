@@ -30,7 +30,7 @@ use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
 
-use crate::streams::report;
+use vlied_output::streams::report;
 
 // REQ-3903 and REQ-3904 define the strict startup thresholds at this size.
 const STARTUP_TARGET_FILES: usize = 50_000;
@@ -39,67 +39,68 @@ const WARM_START_TARGET_SECS: u64 = 2;
 
 /// Startup, memory, edit-reanalysis, and library-symbol measurements of one timing run.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct WorkspaceRun {
+pub struct WorkspaceRun {
     /// Physical source files indexed, excluding additional compilation views.
-    pub(crate) files: usize,
+    pub files: usize,
     /// Time from an empty database until the workspace type index is built.
     /// A persisted type entry leaves its file's item tree unloaded.
-    pub(crate) fully_parsed: Duration,
+    pub fully_parsed: Duration,
     /// Peak resident memory once the workspace is indexed, in bytes.
-    pub(crate) peak_rss_after_indexing: Option<u64>,
+    pub peak_rss_after_indexing: Option<u64>,
     /// Resident memory once the workspace is indexed, with every file closed,
     /// in bytes.
-    pub(crate) rss_after_indexing: Option<u64>,
+    pub rss_after_indexing: Option<u64>,
     /// Peak resident memory once the cold run's content indexes are written
     /// to the store too, in bytes: the high-water mark of a first start.
-    pub(crate) peak_rss_after_persisting: Option<u64>,
+    pub peak_rss_after_persisting: Option<u64>,
     /// Resident memory once the content indexes are written, in bytes; it
     /// counts the store's mapped pages the run touched.
-    pub(crate) rss_after_persisting: Option<u64>,
+    pub rss_after_persisting: Option<u64>,
     /// Private memory after persistence, excluding reclaimable mapped pages.
-    pub(crate) private_after_persisting: Option<u64>,
+    pub private_after_persisting: Option<u64>,
     /// Time to re-analyze one file after an edit inside one method body, or
     /// `None` when no file has a method body to edit.
-    pub(crate) edit_reanalysis: Option<Duration>,
+    pub edit_reanalysis: Option<Duration>,
     /// What searching the classpath's types and members cost, or `None` when
     /// the workspace has no classpath archive.
     #[serde(default)]
-    pub(crate) library_symbols: Option<LibrarySymbolRun>,
+    pub library_symbols: Option<LibrarySymbolRun>,
 }
 
 /// The `workspace/symbol` search of the classpath's archives in one timing
 /// run: the cold run builds each archive's symbol index and stores it, and
 /// every later run reads them from the library cache (SPC-0270).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct LibrarySymbolRun {
+pub struct LibrarySymbolRun {
     /// Archives on the classpath.
-    pub(crate) archives: usize,
+    pub archives: usize,
     /// Time of the first search with dependencies, which brings every
     /// archive's symbol index in.
-    pub(crate) first_search: Duration,
+    pub first_search: Duration,
     /// The fastest of the following searches, each for a new query.
-    pub(crate) repeat_search: Duration,
+    pub repeat_search: Duration,
     /// Class indexes this run built from archives rather than the cache.
-    pub(crate) class_indexes_built: usize,
+    pub class_indexes_built: usize,
     /// Symbol indexes this run built from archives rather than the cache.
-    pub(crate) symbol_indexes_built: usize,
+    pub symbol_indexes_built: usize,
 }
 
 /// Bytes one never-evicted query retains per file, over a sample.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct QueryRetained {
+pub struct QueryRetained {
     /// The query's name.
-    pub(crate) query: String,
+    pub query: String,
     /// Files sampled.
-    pub(crate) files: usize,
+    pub files: usize,
     /// Mean bytes retained per file.
-    pub(crate) mean_bytes: f64,
+    pub mean_bytes: f64,
     /// Bytes retained per KiB of source text, absent for a zero-byte sample.
-    pub(crate) bytes_per_source_kib: Option<f64>,
+    pub bytes_per_source_kib: Option<f64>,
 }
 
 impl QueryRetained {
-    fn from_sample(query: &str, files: usize, source_bytes: usize, bytes: i64) -> Self {
+    /// Derive per-file and per-source-byte statistics from one sample.
+    pub fn from_sample(query: &str, files: usize, source_bytes: usize, bytes: i64) -> Self {
         Self {
             query: query.to_owned(),
             files,
@@ -124,7 +125,7 @@ enum ChildReport {
 /// # Errors
 ///
 /// Returns `Err` when cache setup, re-execution, or a child fails.
-pub(crate) fn run_workspace(
+pub fn run_workspace(
     project_dir: &Path,
     runs: usize,
     sample: usize,
@@ -164,7 +165,7 @@ pub(crate) fn run_workspace(
         .open(cache_dir.join("workspace-bench.lock"))?;
     lock.lock()?;
     let library_cache = cache_dir.join("workspace-bench");
-    reset_caches(&library_cache)?;
+    reset_caches(&project_dir)?;
     // The parent has already reported an invalid filter or stack setting.
     // Children inherit valid directives and the parent's verbosity.
     let (filter, notice) = vlie::logging::filter("warn", verbose);
@@ -204,9 +205,14 @@ pub(crate) fn run_workspace(
     std::io::stderr().write_all(report.as_bytes())
 }
 
-fn reset_caches(cache: &Path) -> std::io::Result<()> {
+/// Clear only the workspace benchmark's isolated caches beneath its project.
+///
+/// # Errors
+/// Returns a filesystem error when the old benchmark cache cannot be cleared.
+pub fn reset_caches(project_dir: &Path) -> std::io::Result<()> {
+    let cache = project_dir.join(".vlie/cache/workspace-bench");
     // Both stores are isolated in the timing children's XDG cache base.
-    match std::fs::remove_dir_all(cache) {
+    match std::fs::remove_dir_all(&cache) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(std::io::Error::new(
@@ -222,7 +228,7 @@ fn reset_caches(cache: &Path) -> std::io::Result<()> {
 /// # Errors
 ///
 /// Returns `Err` for an unknown mode or a failed measurement or report.
-pub(crate) fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
+pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
     let report = match mode {
         "timings" => ChildReport::Timings(Box::new(measure_timings(project_dir)?)),
         "retained" => ChildReport::Retained {
@@ -366,7 +372,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
 
 /// Search the classpath's archives for types and members: once to bring
 /// every archive's symbol index in, then for four more queries.
-fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
+pub fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
     use {
         vlie_ide_symbol_queries::SearchScope,
         vlie_ide_symbol_search::workspace_symbols::workspace_symbols,
@@ -407,7 +413,10 @@ fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
 
 /// Analyze the first file with a method body, insert a space inside that
 /// body as an editor would, and time the second analysis.
-fn measure_edit(
+///
+/// # Errors
+/// Returns the failure of either analysis pass.
+pub fn measure_edit(
     db: &mut VlieDatabase,
     files: &[SourceFile],
 ) -> Result<Option<Duration>, vlie_analysis::DriverError> {
@@ -515,7 +524,7 @@ fn sources(db: &VlieDatabase, ids: &[FileId]) -> Vec<SourceFile> {
 }
 
 /// The minimum and spread of each workspace number, then the retained bytes.
-fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> String {
+pub fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let files = runs.first().map_or(0, |r| r.files);
@@ -672,7 +681,8 @@ fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> S
 }
 
 /// The minimum of `values` and the spread above it, or `None` for no values.
-fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+/// Minimum and the spread above it from a series of measurement samples.
+pub fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
     let (min, max) = values.fold(None, |acc: Option<(f64, f64)>, v| match acc {
         None => Some((v, v)),
         Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
@@ -680,5 +690,3 @@ fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
     Some((min, max - min))
 }
 
-#[cfg(test)]
-mod tests;

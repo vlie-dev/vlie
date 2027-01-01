@@ -1069,7 +1069,7 @@ cascade ratio, completeness, and error classification.
 - tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
   crates/app/vlied-engine/src/strict.rs,
   crates/app/vlied/src/main.rs,
-  crates/syntax/vlie-syntax/src/structural.rs,
+  tests/crates/vlie-parser-tests/tests/it/structural_validation.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 A `--strict` mode of `vlie check` MUST fail on structural errors, such

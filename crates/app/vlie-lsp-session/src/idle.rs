@@ -17,8 +17,6 @@ mod flush;
 mod mapped_pages;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_utils;
-#[cfg(test)]
-pub mod tests;
 
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -81,9 +79,7 @@ pub struct Idle {
     pressure_floor: Option<u64>,
     /// Whether the ticker waits for activity, because every action of this
     /// quiet period ran.
-    parked: Arc<AtomicBool>,
-    /// Wakes a parked ticker.
-    wake: Arc<Notify>,
+    wake: IdleWake,
     /// Idle ticking on the current leader's connection.
     ticker: Option<Ticker>,
 }
@@ -100,9 +96,37 @@ impl Default for Idle {
             memory_limit: MEMORY_LIMIT_MIB,
             failed_page_release: None,
             pressure_floor: None,
-            parked: Arc::new(AtomicBool::new(false)),
-            wake: Arc::new(Notify::new()),
+            wake: IdleWake::default(),
             ticker: None,
+        }
+    }
+}
+
+/// The idle timer's activity signal, shared between its writer and timer.
+#[derive(Clone, Default)]
+pub struct IdleWake {
+    parked: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+}
+
+impl IdleWake {
+    /// Whether all reclamation actions have run in the current quiet period.
+    pub fn is_parked(&self) -> bool {
+        self.parked.load(Ordering::Acquire)
+    }
+
+    /// Wait for writer activity after a parked ticker stops emitting ticks.
+    pub async fn wait(&self) {
+        self.notify.notified().await;
+    }
+
+    fn park(&self) {
+        self.parked.store(true, Ordering::Release);
+    }
+
+    fn resume(&self) {
+        if self.parked.swap(false, Ordering::AcqRel) {
+            self.notify.notify_one();
         }
     }
 }
@@ -129,13 +153,57 @@ pub enum Action {
 }
 
 impl Idle {
+    /// The instant when the current quiet period began.
+    pub fn quiet_since(&self) -> Instant {
+        self.quiet_since
+    }
+
+    /// The memo capacity budget of the current analysis configuration.
+    pub fn memo_budget(&self) -> MemoBudget {
+        self.budget
+    }
+
+    /// The process's resident memory limit in MiB, zero when disabled.
+    pub fn memory_limit(&self) -> usize {
+        self.memory_limit
+    }
+
+    /// Update the memory limit and discard any prior pressure verdicts.
+    pub fn set_memory_limit(&mut self, limit: usize) {
+        if limit != self.memory_limit {
+            self.memory_limit = limit;
+            self.failed_page_release = None;
+            self.pressure_floor = None;
+        }
+    }
+
+    /// Record a completed quiet-period action.
+    pub fn complete(&mut self, action: Action) {
+        self.done.insert(action);
+    }
+
+    /// Whether an action has already run in the current quiet period.
+    pub fn has_completed(&self, action: Action) -> bool {
+        self.done.contains(&action)
+    }
+
+    /// Take the deferred allocator purge, if an edit sweep scheduled one.
+    pub fn take_purge(&mut self) -> bool {
+        std::mem::take(&mut self.purge_due)
+    }
+
+    /// Signal used by the transport's idle timer.
+    pub fn wake_handle(&self) -> IdleWake {
+        self.wake.clone()
+    }
+
     /// Stop ticking on a departed workspace leader's connection.
     pub fn stop_ticker(&mut self) {
         self.ticker = None;
     }
 
     /// The limit in bytes, or `None` when it is off.
-    fn limit_bytes(&self) -> Option<u64> {
+    pub fn limit_bytes(&self) -> Option<u64> {
         (self.memory_limit != 0).then(|| (self.memory_limit as u64).saturating_mul(1 << 20))
     }
 
@@ -143,7 +211,7 @@ impl Idle {
     /// rebuild that left the server over its limit, holding what only its
     /// inputs keep, another rebuild waits until an eighth of the limit has
     /// grown on top, because rebuilding again would drop nothing.
-    fn memory_pressure(&mut self, rss: u64) -> bool {
+    pub fn memory_pressure(&mut self, rss: u64) -> bool {
         let Some(limit) = self.limit_bytes().filter(|&limit| rss > limit) else {
             self.pressure_floor = None;
             return false;
@@ -153,39 +221,35 @@ impl Idle {
     }
 
     /// Record the resident memory a rebuild left.
-    fn rebuilt(&mut self, rss: Option<u64>) {
+    pub fn rebuilt(&mut self, rss: Option<u64>) {
         self.pressure_floor = rss.filter(|&p| self.limit_bytes().is_some_and(|l| p > l));
     }
 
     /// The client acted at `now`, which starts a new quiet period and wakes
     /// a parked ticker.
-    fn active(&mut self, now: Instant) {
+    pub fn active(&mut self, now: Instant) {
         self.quiet_since = now;
         self.done.clear();
-        if self.parked.swap(false, Ordering::AcqRel) {
-            self.wake.notify_one();
-        }
+        self.wake.resume();
     }
 
     /// Count one edit, and say whether it is the one that sweeps.
-    fn edited(&mut self) -> bool {
+    pub fn edited(&mut self) -> bool {
         self.edits += 1;
         if self.edits < EDITS_PER_SWEEP {
             return false;
         }
         self.edits = 0;
         self.purge_due = true;
-        if self.parked.swap(false, Ordering::AcqRel) {
-            self.wake.notify_one();
-        }
+        self.wake.resume();
         true
     }
 
     /// The idle action due at `now` that this quiet period hasn't run yet,
     /// the earliest tier first: a period that reached `Measure` before any
     /// tick was free still flushes or sweeps, on the tick before it measures.
-    fn due(&self, now: Instant, documents_open: bool) -> Option<Action> {
-        let quiet = now.saturating_duration_since(self.quiet_since);
+    pub fn due(&self, now: Instant, documents_open: bool) -> Option<Action> {
+        let quiet = now.saturating_duration_since(self.quiet_since());
         let (first, after) = if documents_open {
             (Action::Sweep, SWEEP_AFTER)
         } else {
@@ -193,14 +257,14 @@ impl Idle {
         };
         [(first, after), (Action::Measure, MEASURE_AFTER)]
             .into_iter()
-            .find(|(action, after)| quiet >= *after && !self.done.contains(action))
+            .find(|(action, after)| quiet >= *after && !self.has_completed(*action))
             .map(|(action, _)| action)
     }
 
     /// Whether no action can come due before the client acts again:
     /// `Measure` is the last tier, and it runs after the tier below it.
-    fn finished(&self) -> bool {
-        self.done.contains(&Action::Measure)
+    pub fn finished(&self) -> bool {
+        self.has_completed(Action::Measure)
     }
 }
 
@@ -212,14 +276,14 @@ impl Idle {
 /// notification is; a workspace diagnostic pull too, because its answer
 /// reads the analysis of every file, and a flush between two pulls makes
 /// the next one compute the workspace again.
-fn is_activity(method: &str) -> bool {
+pub fn is_activity(method: &str) -> bool {
     !(method.starts_with("$/")
         || method == "window/workDoneProgress/cancel"
         || method == "workspace/didChangeWatchedFiles")
 }
 
 /// The router's hook: the client sent a request or a notification.
-fn activity(state: &mut ServerState, method: &str) {
+pub fn activity(state: &mut ServerState, method: &str) {
     if is_activity(method) {
         let now = Instant::now();
         state.workspace.idle.active(now);
@@ -281,7 +345,7 @@ pub fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
         let purged = if let Some((scheduler, _)) = vlie_runtime::scheduler::Scheduler::current() {
             let (pool, _) = scheduler.background();
             let Ok(permit) = pool.try_acquire_owned() else {
-                if std::mem::take(&mut state.workspace.idle.purge_due) {
+                if state.workspace.idle.take_purge() {
                     purge_allocator();
                 }
                 return None;
@@ -300,14 +364,14 @@ pub fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
         }
         return Some(action);
     }
-    if std::mem::take(&mut state.workspace.idle.purge_due) {
+    if state.workspace.idle.take_purge() {
         purge_allocator();
     }
     None
 }
 
 fn run_action(state: &mut ServerState, action: Action) -> bool {
-    state.workspace.idle.done.insert(action);
+    state.workspace.idle.complete(action);
     let oversized = match action {
         Action::Flush => {
             flush(state);
@@ -356,9 +420,9 @@ fn run_action(state: &mut ServerState, action: Action) -> bool {
         crate::window::trace(state, "idle memory flushed", String::new);
     }
     if state.workspace.idle.finished() {
-        state.workspace.idle.parked.store(true, Ordering::Release);
+        state.workspace.idle.wake.park();
     }
-    let had_purge_due = std::mem::take(&mut state.workspace.idle.purge_due);
+    let had_purge_due = state.workspace.idle.take_purge();
     matches!(action, Action::Flush | Action::Sweep) || oversized || pressure || had_purge_due
 }
 
@@ -379,7 +443,7 @@ fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
     state.workspace.rebuilds.storage_rebuilt();
     set_capacities(
         &mut state.workspace.db,
-        state.workspace.idle.budget,
+        state.workspace.idle.memo_budget(),
         state.workspace.idle.diet_trees,
     );
 }
@@ -394,15 +458,14 @@ struct IdleTick;
 pub fn start(state: &mut ServerState) {
     state.workspace.idle.stop_ticker();
     let client = state.client.clone();
-    let parked = state.workspace.idle.parked.clone();
-    let wake = state.workspace.idle.wake.clone();
+    let wake = state.workspace.idle.wake_handle();
     let ticker = vlie_runtime::context::spawn(async move {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             ticks.tick().await;
-            if parked.load(Ordering::Acquire) {
-                wake.notified().await;
+            if wake.is_parked() {
+                wake.wait().await;
                 ticks.reset();
                 continue;
             }

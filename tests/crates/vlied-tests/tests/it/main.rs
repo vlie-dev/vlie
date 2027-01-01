@@ -14,6 +14,7 @@ mod check_engine;
 mod check_fix_engine;
 mod cst_dump_engine;
 mod diagnostics_engine;
+mod doctor_public;
 mod editor_script;
 mod fmt_engine;
 mod gitlab_output;
@@ -45,6 +46,7 @@ mod watch_session_engine;
 mod worker_client_engine;
 mod working_set_engine;
 mod workspace_session_engine;
+mod workspace_bench;
 mod worktrees;
 
 use std::path::{Path, PathBuf};

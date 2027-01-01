@@ -26,7 +26,3 @@ vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

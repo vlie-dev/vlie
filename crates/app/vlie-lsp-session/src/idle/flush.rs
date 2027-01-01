@@ -28,15 +28,11 @@ pub fn size_memos(state: &mut ServerState) {
     let limit = analysis
         .and_then(|a| a.memory_limit)
         .unwrap_or(MEMORY_LIMIT_MIB);
-    if limit != state.workspace.idle.memory_limit {
-        state.workspace.idle.memory_limit = limit;
-        state.workspace.idle.failed_page_release = None;
-        state.workspace.idle.pressure_floor = None;
-    }
+    state.workspace.idle.set_memory_limit(limit);
     state.workspace.idle.diet_trees = analysis.and_then(|a| a.diet_trees);
     set_capacities(
         &mut state.workspace.db,
-        state.workspace.idle.budget,
+        state.workspace.idle.memo_budget(),
         state.workspace.idle.diet_trees,
     );
 }
@@ -65,7 +61,7 @@ pub fn flush(state: &mut ServerState) {
     state.workspace.diagnostics.lock().clear();
     flush_memos(
         &mut state.workspace.db,
-        state.workspace.idle.budget,
+        state.workspace.idle.memo_budget(),
         state.workspace.idle.diet_trees,
     );
 }

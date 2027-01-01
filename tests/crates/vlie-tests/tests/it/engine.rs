@@ -119,6 +119,17 @@ fn a_stale_test_engine_is_refreshed_once() {
 }
 
 #[test]
+#[should_panic(expected = "archived engine")]
+fn a_stale_archived_engine_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = dir
+        .path()
+        .join(format!("vlie{}", std::env::consts::EXE_SUFFIX));
+    let engine = fake_engine(&client, "old-build");
+    crate::engine_fixture::assert_archived_engine(&engine);
+}
+
+#[test]
 fn the_pair_shares_a_build_id_and_editor_protocol() {
     let build_id = build_id();
 

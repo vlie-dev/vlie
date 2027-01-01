@@ -85,6 +85,12 @@ pub struct SnapshotGuard {
 }
 
 impl SnapshotGuard {
+    /// Unclaimed slots, allocated capacity and next purge threshold.
+    #[cfg(feature = "test-utils")]
+    pub fn slot_load(&self) -> (usize, usize, usize) {
+        (self.unclaimed.len(), self.unclaimed.capacity(), self.purge_at)
+    }
+
     /// Hold `snapshot` for the run an analysis thread starts, so a breach
     /// can drop it while the run waits for a thread.
     pub fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
@@ -148,55 +154,5 @@ impl SnapshotGuard {
 impl Drop for SnapshotGuard {
     fn drop(&mut self) {
         self.release_unclaimed();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Handing off a burst of live snapshots scans at most a geometric
-    /// series of slots, and a later purge discards dropped claims.
-    #[test]
-    fn handoff_purges_only_when_the_slots_double() {
-        let db = VlieDatabase::new();
-        let mut guard = SnapshotGuard::default();
-        let mut live = Vec::new();
-        let mut purges = 0;
-        for _ in 0..256 {
-            let before = guard.purge_at;
-            live.push(guard.hand_off(db.clone()));
-            if before != guard.purge_at {
-                purges += 1;
-            }
-        }
-        assert_eq!(purges, 5);
-        drop(live);
-        let queued = guard.hand_off(db.clone());
-        assert_eq!(guard.unclaimed.len(), 1);
-        assert!(guard.unclaimed.capacity() <= 64);
-        assert_eq!(guard.purge_at, MAX_OUTSTANDING_SNAPSHOTS);
-        assert_eq!(db.outstanding_snapshots(), 1);
-        drop(queued);
-        assert_eq!(db.outstanding_snapshots(), 0);
-    }
-
-    #[test]
-    fn handoff_reuses_the_small_slot_allocation_after_purging() {
-        let db = VlieDatabase::new();
-        let mut guard = SnapshotGuard::default();
-        for _ in 0..MAX_OUTSTANDING_SNAPSHOTS {
-            drop(guard.hand_off(db.clone()));
-        }
-        let capacity = guard.unclaimed.capacity();
-        assert!(capacity >= MAX_OUTSTANDING_SNAPSHOTS);
-        for cycle in 0..4 {
-            drop(guard.hand_off(db.clone()));
-            assert_eq!(guard.unclaimed.len(), 1, "purge {cycle}");
-            assert_eq!(guard.unclaimed.capacity(), capacity, "purge {cycle}");
-            for _ in 1..MAX_OUTSTANDING_SNAPSHOTS {
-                drop(guard.hand_off(db.clone()));
-            }
-        }
     }
 }

@@ -43,7 +43,8 @@ pub fn markdown_message(diagnostic: &Diagnostic) -> String {
 
 /// `text` as a Markdown code span, with a fence longer than any backtick run
 /// inside it.
-fn code_span(text: &str) -> String {
+/// Enclose source text in a Markdown code span, preserving literal backticks.
+pub fn code_span(text: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest + 1);
     let pad = if text.starts_with('`') || text.ends_with('`') {
@@ -63,16 +64,4 @@ fn escape_markdown(text: &str) -> String {
         out.push(c);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_code_span_survives_backticks_inside() {
-        assert_eq!(code_span("List<T>"), "`List<T>`");
-        assert_eq!(code_span("a`b"), "``a`b``");
-        assert_eq!(code_span("`x"), "`` `x ``");
-    }
 }

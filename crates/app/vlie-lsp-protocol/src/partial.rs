@@ -76,6 +76,13 @@ struct Active {
 pub struct Streams(Arc<Mutex<FxHashMap<ProgressToken, Arc<Active>>>>);
 
 impl Streams {
+    /// Number and capacity of the retained stream registrations.
+    #[cfg(feature = "test-utils")]
+    pub fn registration_load(&self) -> (usize, usize) {
+        let active = self.0.lock();
+        (active.len(), active.capacity())
+    }
+
     /// Reserve a token until this request's response, or refuse a token that
     /// already belongs to an in-flight request.
     pub fn register(&self, token: ProgressToken, method: &str) -> Option<StreamGuard> {
@@ -251,32 +258,5 @@ where
 
     fn emit(&mut self, event: AnyEvent) -> ControlFlow<async_lsp::Result<()>> {
         self.inner.emit(event)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finished_streams_reuse_small_allocations_and_reclaim_bursts() {
-        let streams = Streams::default();
-        let register = |id| {
-            streams
-                .register(ProgressToken::Int(id), "textDocument/references")
-                .unwrap()
-        };
-        drop(register(0));
-        let capacity = streams.0.lock().capacity();
-        assert!(capacity > 0);
-        for id in 1..16 {
-            drop(register(id));
-            assert_eq!(streams.0.lock().capacity(), capacity, "stream {id}");
-        }
-        let burst: Vec<_> = (0..1000).map(register).collect();
-        drop(burst);
-        let active = streams.0.lock();
-        assert!(active.is_empty());
-        assert!((1..=64).contains(&active.capacity()));
     }
 }

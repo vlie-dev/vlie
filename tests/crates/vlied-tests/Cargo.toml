@@ -46,6 +46,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
 vlie = { path = "../../.." }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-config = { path = "../../../crates/base/vlie-config" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }

@@ -5,7 +5,6 @@
 use vlie_test_support as _;
 
 mod allocator;
-mod bench;
 mod command;
 mod daemon;
 mod fix_cli;

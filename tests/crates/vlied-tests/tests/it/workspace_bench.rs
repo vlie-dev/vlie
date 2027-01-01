@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::sync::Arc;
+use std::time::Duration;
+
+use vlie_salsa::VlieDatabase;
+use vlie_vfs::Vfs;
+use vlied::bench::{
+    LibrarySymbolRun, QueryRetained, WorkspaceRun, measure_edit, measure_library_symbols,
+    min_spread, render_report, reset_caches, run_child, run_workspace,
+};
 
 // A real cancellation in either diagnostic pass must abort the measurement.
 #[test]
@@ -34,7 +42,7 @@ fn edit_measurement_propagates_either_analysis_failure() {
             let project = tempfile::tempdir().unwrap();
             std::fs::write(project.path().join(name), source).unwrap();
             let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
-            let files = sources(&db, &report.files_indexed);
+            let files: Vec<_> = report.files_indexed.iter().filter_map(|&id| db.lookup_file(id)).collect();
             assert_eq!(
                 executions.load(Ordering::Acquire),
                 0,
@@ -70,7 +78,7 @@ fn edit_measurement_without_a_body_has_no_duration() {
     let project = tempfile::tempdir().unwrap();
     std::fs::write(project.path().join("A.java"), "interface A { void f(); }").unwrap();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
-    let files = sources(&db, &report.files_indexed);
+    let files: Vec<_> = report.files_indexed.iter().filter_map(|&id| db.lookup_file(id)).collect();
     assert_eq!(files.len(), 1);
     assert_eq!(measure_edit(&mut db, &files), Ok(None));
 }
@@ -128,12 +136,12 @@ fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_dat
         std::fs::write(directory.join("prior-run"), "").unwrap();
     }
 
-    reset_caches(&library_cache).unwrap();
+    reset_caches(project.path()).unwrap();
     assert!(!store.exists());
     assert!(!library_cache.exists());
     assert!(!other_format.exists());
     assert!(other_cache.join("prior-run").is_file());
-    reset_caches(&library_cache).unwrap();
+    reset_caches(project.path()).unwrap();
 }
 
 #[test]

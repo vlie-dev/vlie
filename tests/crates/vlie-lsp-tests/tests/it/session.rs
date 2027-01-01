@@ -2889,7 +2889,7 @@ async fn static_requests_degrade_before_the_workspace_is_indexed() {
             &vlie_core::ContentHash::of(text),
             ResolveItem::Action {
                 title: title.to_owned(),
-                fix: CodeActionData::AddImport {
+                code_action: CodeActionData::AddImport {
                     fqn: "p.Helper".into(),
                 },
                 anchor: None,

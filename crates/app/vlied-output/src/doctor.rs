@@ -16,16 +16,21 @@ use vlie_sync_dispatch::{BuildSystem, ProjectConfig};
 
 use crate::project_cli::{format_error_chain, plain, report_failure};
 
+/// Status of one independent doctor inspection.
 #[derive(Copy, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Status {
+pub enum Status {
+    /// The inspected prerequisite is available.
     Ok,
+    /// A recoverable issue needs attention.
     Warning,
+    /// The inspected prerequisite is unavailable.
     Error,
 }
 
 impl Status {
-    fn label(self) -> &'static str {
+    /// The status as it appears in text output.
+    pub fn label(self) -> &'static str {
         match self {
             Self::Ok => "ok",
             Self::Warning => "warning",
@@ -34,13 +39,18 @@ impl Status {
     }
 }
 
+/// One doctor inspection, with its display status and structured details.
 #[derive(Serialize)]
-struct Section {
-    status: Status,
-    summary: &'static str,
-    hint: Option<&'static str>,
+pub struct Section {
+    /// Outcome of the inspection.
+    pub status: Status,
+    /// Human-readable summary.
+    pub summary: &'static str,
+    /// Remedy, when the inspection provides one.
+    pub hint: Option<&'static str>,
+    /// Structured details specific to this inspection.
     #[serde(flatten)]
-    details: Value,
+    pub details: Value,
 }
 
 impl Section {
@@ -81,8 +91,9 @@ impl Section {
     }
 }
 
+/// A complete read-only workspace and tool discovery report.
 #[derive(Serialize)]
-struct Report {
+pub struct Report {
     workspace: String,
     analysis_jdk: Section,
     sync_jdk: Section,
@@ -98,7 +109,8 @@ struct Report {
 }
 
 impl Report {
-    fn inspect(root: &Path, config: Option<&Path>, discovery: &JdkDiscovery) -> Self {
+    /// Inspect the workspace with the embedding's JDK discovery providers.
+    pub fn inspect(root: &Path, config: Option<&Path>, discovery: &JdkDiscovery) -> Self {
         let model = vlie_sync_dispatch::sync::inspect_model(root);
         let published = model.model.as_ref().ok().and_then(Option::as_ref);
         let launcher = vlie_sync_dispatch::sync::inspect_launcher(root, published);
@@ -134,7 +146,11 @@ impl Report {
         }
     }
 
-    fn write_text(&self, mut out: impl Write) -> io::Result<()> {
+    /// Write the report as a human-readable sequence of sections.
+    ///
+    /// # Errors
+    /// Returns an output write error.
+    pub fn write_text(&self, mut out: impl Write) -> io::Result<()> {
         writeln!(out, "Workspace: {}", plain(&self.workspace))?;
         for (title, section) in [
             ("Analysis JDK", &self.analysis_jdk),
@@ -156,9 +172,12 @@ impl Report {
     }
 }
 
-struct JdkDiscovery {
-    analysis: fn(&Path) -> (JdkSource, Option<&'static str>),
-    launcher: fn(&Path, BuildSystem) -> LauncherJvm,
+/// JDK discovery providers used by a doctor report.
+pub struct JdkDiscovery {
+    /// Discover the Java analysis platform and its source.
+    pub analysis: fn(&Path) -> (JdkSource, Option<&'static str>),
+    /// Discover the JVM that launches a selected build system.
+    pub launcher: fn(&Path, BuildSystem) -> LauncherJvm,
 }
 
 /// Print a report for an existing workspace. The exit status describes
@@ -181,7 +200,11 @@ pub fn run(project: &Path, config: Option<&Path>, format: OutputFormat) -> i32 {
     }
 }
 
-fn write_report(
+/// Produce a formatted report for an inspected workspace.
+///
+/// # Errors
+/// Returns output encoding and write errors.
+pub fn write_report(
     root: &Path,
     config: Option<&Path>,
     format: OutputFormat,
@@ -206,7 +229,8 @@ fn platform_default_unconfirmed(origin: Option<&str>) -> bool {
     cfg!(target_os = "macos") && origin != Some("JAVA_HOME")
 }
 
-fn analysis_platform(jdk: &JdkSource, origin: Option<&str>) -> Section {
+/// Render the analysis JDK inspection, checking that its index is readable.
+pub fn analysis_platform(jdk: &JdkSource, origin: Option<&str>) -> Section {
     let path = jdk.path().map(path_text);
     let platform_default_unconfirmed = platform_default_unconfirmed(origin);
     let details = json!({
@@ -329,7 +353,8 @@ fn kotlin_stdlib(model: Option<&ProjectConfig>, fallback: Option<&Path>) -> Sect
 }
 
 /// Which settings file and proxy apply to the build tool's downloads.
-fn network(root: &Path, system: BuildSystem) -> Section {
+/// Inspect download configuration for the selected build system.
+pub fn network(root: &Path, system: BuildSystem) -> Section {
     let tool = match system {
         BuildSystem::Gradle => vlie_sync_dispatch::BuildTool::Gradle,
         BuildSystem::Maven => vlie_sync_dispatch::BuildTool::Maven,
@@ -366,7 +391,8 @@ fn network(root: &Path, system: BuildSystem) -> Section {
     }
 }
 
-fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Section {
+/// Render the discovered build launcher and its readiness.
+pub fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Section {
     let name = match system {
         BuildSystem::Gradle => Some("gradle"),
         BuildSystem::Maven => Some("maven"),
@@ -483,7 +509,8 @@ fn trust(root: &Path) -> Section {
     }
 }
 
-fn model_section(inspection: &ModelInspection) -> Section {
+/// Render the published model and its current freshness verdict.
+pub fn model_section(inspection: &ModelInspection) -> Section {
     let (status, summary, freshness, hint, error) = match (&inspection.model, &inspection.freshness)
     {
         (Err(error), _) => (
@@ -548,7 +575,8 @@ fn model_section(inspection: &ModelInspection) -> Section {
     )
 }
 
-fn workspace_store(base: &Path, unconfirmed: bool) -> Section {
+/// Inspect the workspace store without creating its contents.
+pub fn workspace_store(base: &Path, unconfirmed: bool) -> Section {
     let mut section = store(base);
     if let Some(map) = section.details.as_object_mut() {
         map.insert("platform_default_unconfirmed".into(), json!(unconfirmed));
@@ -581,7 +609,11 @@ fn store(base: &Path) -> Section {
     }
 }
 
-fn store_size(path: &Path) -> io::Result<Option<u64>> {
+/// Sum regular files under an existing store, or return `None` if absent.
+///
+/// # Errors
+/// Returns an error when the store cannot be read.
+pub fn store_size(path: &Path) -> io::Result<Option<u64>> {
     match path.metadata() {
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -620,7 +652,8 @@ fn store_size(path: &Path) -> io::Result<Option<u64>> {
     Ok(Some(size))
 }
 
-fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
+/// Inspect the applicable workspace configuration and its validity.
+pub fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
     let discovered;
     let path = match explicit {
         Some(path) => path,
@@ -684,5 +717,3 @@ fn daemon_configuration() -> Section {
     )
 }
 
-#[cfg(test)]
-mod tests;

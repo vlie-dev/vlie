@@ -277,7 +277,8 @@ lock MUST be treated as stale.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-session/src/executor/reruns/tests.rs]
+  crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs]
 
 When the server or `vlie check` starts on a workspace it has indexed
 before, it MUST NOT parse or lower again any source file whose content

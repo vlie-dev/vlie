@@ -75,6 +75,26 @@ pub enum WatchScope {
     File(PathBuf),
 }
 
+impl WatchScope {
+    /// Resolve file and path selection to the VFS's physical identities.
+    pub fn canonicalized(self) -> Self {
+        match self {
+            Self::Changed => Self::Changed,
+            Self::All => Self::All,
+            Self::Paths(paths) => Self::Paths(paths.iter().map(|p| canonical_target(p)).collect()),
+            Self::File(only) => Self::File(canonical_target(&only)),
+        }
+    }
+}
+
+/// `path` as the VFS keys the file: absolute, with its longest existing
+/// ancestor canonicalized, so a target that is created after the watch starts,
+/// or named relative to the current directory, still matches.
+fn canonical_target(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    Vfs::canonical_path(&absolute)
+}
+
 /// Summary of a scoped check's target selection for stderr reporting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckScopeReport {

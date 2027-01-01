@@ -487,7 +487,7 @@ diagnostics for the document until the next edit.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/app/vlie-lsp-protocol/src/logging.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs]
 
 When a query panics inside a Salsa cycle, the server MUST log the

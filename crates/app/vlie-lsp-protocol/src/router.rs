@@ -26,7 +26,7 @@ use tower::Service;
 
 use crate::capabilities::CapabilityFilter;
 
-mod uinteger;
+pub mod uinteger;
 
 type BoxResponse = Pin<Box<dyn Future<Output = Result<Value, ResponseError>> + Send>>;
 type RequestHandler<St> =

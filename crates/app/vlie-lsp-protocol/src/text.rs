@@ -37,7 +37,13 @@ impl Text {
         }
     }
 
-    /// The hash of the exact text that the ranges are converted against.
+    /// The content hash already cached, if a reader requested it.
+    #[cfg(feature = "test-utils")]
+    pub fn cached_hash(&self) -> Option<vlie_core::ContentHash> {
+        self.hash.get().copied()
+    }
+
+    /// The content hash, computed lazily once for all converted places.
     pub fn content_hash(&self) -> vlie_core::ContentHash {
         *self
             .hash
@@ -108,19 +114,4 @@ impl Text {
 fn span(from: usize, to: usize) -> rowan::TextRange {
     let size = |n: usize| rowan::TextSize::from(u32::try_from(n).unwrap_or(u32::MAX));
     rowan::TextRange::new(size(from), size(to))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn document_hash_is_lazy_and_shared_by_converted_places() {
-        let text = Text::new("class A {}".into(), Encoding::Utf16);
-        assert!(text.hash.get().is_none());
-        let hash = text.content_hash();
-        assert_eq!(text.hash.get(), Some(&hash));
-        assert_eq!(hash, vlie_core::ContentHash::of("class A {}"));
-        assert_eq!(text.content_hash(), hash);
-    }
 }

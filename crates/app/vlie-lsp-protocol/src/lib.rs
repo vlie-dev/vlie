@@ -4,9 +4,6 @@
 //! LSP 3.18 protocol types, transport, middleware, URI/encoding codecs,
 //! and stateless converters (SPC-0260).
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod bridge;
 pub mod cancellation;
 pub mod capabilities;

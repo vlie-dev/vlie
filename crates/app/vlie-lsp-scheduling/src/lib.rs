@@ -4,13 +4,11 @@
 //! LSP admission priority, cancellation, snapshot leases, and
 //! scheduling policy.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod execution;
 pub mod gates;
 pub mod jobs;
 pub mod priority;
 pub mod revisions;
+pub mod retry;
 pub mod snapshots;
 pub mod superseding;

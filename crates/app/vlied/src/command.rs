@@ -15,8 +15,9 @@ use vlie::handoff::Handoff;
 use vlie::terminal::ColorChoice;
 
 use crate::streams::{emit, report};
+use vlied::bench;
 use crate::{
-    EXIT_ON_PANIC, allocator, bench, check_failure_exit, doctor, fix_cli, invocation, list_groups,
+    EXIT_ON_PANIC, allocator, check_failure_exit, doctor, fix_cli, invocation, list_groups,
     mcp, project_cli, query_cli, rename_cli, run_watch_command, script_cli, terminal_state,
     timings,
 };

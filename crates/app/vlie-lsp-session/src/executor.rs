@@ -75,7 +75,8 @@ pub fn register(router: &mut crate::router::Router<ServerState>) {
     jobs::register(router);
 }
 pub use self::reruns::{
-    PendingTurn, Rebuilds, indexed, indexing_failed, resume_waiting, workspace_turn,
+    PendingTurn, Rebuilds, SnapshotRoute, SnapshotWanted, indexed, indexing_failed,
+    rerun_on_state, resume_waiting, runs, wanted_run, workspace_turn,
 };
 use self::resuming::Resume;
 pub use self::resuming::{Resuming, Snapshots};
@@ -101,7 +102,7 @@ pub struct Lease {
 impl Lease {
     /// A lease for a run cancelled through `cancel`, if any, that holds
     /// `permit`, if any.
-    fn new(cancel: Option<CancelHandle>, permit: Option<Arc<OwnedSemaphorePermit>>) -> Self {
+    pub fn new(cancel: Option<CancelHandle>, permit: Option<Arc<OwnedSemaphorePermit>>) -> Self {
         Self {
             cancel,
             permit,
@@ -195,7 +196,7 @@ where
 
 /// The preparation of work that reads nothing but its snapshot, which
 /// hands every run `work` itself.
-fn reused<T, F>(
+pub fn reused<T, F>(
     work: F,
 ) -> impl Fn(&ServerState) -> Box<dyn FnOnce(&VlieDatabase) -> T + Send> + Send + Sync + 'static
 where
@@ -234,7 +235,7 @@ where
 /// waits until every snapshot drops, and a task the main loop spawned
 /// waits in the queue of the thread the edit then holds, which no other
 /// thread takes it from, so the two would wait on each other.
-fn start<T, W>(
+pub fn start<T, W>(
     snapshot: VlieDatabase,
     work: W,
     guard: &mut SnapshotGuard,

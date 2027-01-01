@@ -21,23 +21,43 @@ use crate::bridge::Client;
 pub struct WorkspaceFormats {
     configs: FormatConfigs,
     client: Client,
-    warned: Arc<Mutex<FxHashMap<PathBuf, Notice>>>,
+    warned: Arc<Mutex<NoticeRegistry>>,
 }
 
+/// One observed daemon table notice and its captured read order.
 #[derive(Clone, Copy)]
-struct Notice {
-    order: u64,
-    ignored: bool,
+pub struct Notice {
+    /// Observation serial, allocated before reading the configuration.
+    pub order: u64,
+    /// Whether a workspace daemon table was ignored.
+    pub ignored: bool,
 }
 
-fn record_notice(warned: &mut FxHashMap<PathBuf, Notice>, path: &Path, notice: Notice) -> bool {
-    let previous = warned.get(path);
-    if previous.is_some_and(|previous| previous.order > notice.order) {
-        return false;
+/// The latest daemon-table observations, ordered against delayed reads.
+#[derive(Default)]
+pub struct NoticeRegistry(FxHashMap<PathBuf, Notice>);
+
+impl NoticeRegistry {
+    /// Record the observation and return whether a warning is due.
+    pub fn observe(&mut self, path: &Path, notice: Notice) -> bool {
+        let previous = self.0.get(path);
+        if previous.is_some_and(|previous| previous.order > notice.order) {
+            return false;
+        }
+        let announce = notice.ignored && !previous.is_some_and(|previous| previous.ignored);
+        self.0.insert(path.to_path_buf(), notice);
+        announce
     }
-    let announce = notice.ignored && !previous.is_some_and(|previous| previous.ignored);
-    warned.insert(path.to_path_buf(), notice);
-    announce
+
+    /// Most recent accepted notice for the configuration path.
+    pub fn latest(&self, path: &Path) -> Option<Notice> {
+        self.0.get(path).copied()
+    }
+
+    /// Paths of the configurations whose daemon tables were ignored.
+    pub fn ignored_paths(&self) -> impl Iterator<Item = &PathBuf> + '_ {
+        self.0.iter().filter_map(|(path, notice)| notice.ignored.then_some(path))
+    }
 }
 
 impl WorkspaceFormats {
@@ -55,9 +75,8 @@ impl WorkspaceFormats {
         let paths: Vec<_> = self
             .warned
             .lock()
-            .iter()
-            .filter(|(_, notice)| notice.ignored)
-            .map(|(path, _)| path.clone())
+            .ignored_paths()
+            .cloned()
             .collect();
         for path in paths {
             let order = self.configs.observation_order();
@@ -78,7 +97,7 @@ impl WorkspaceFormats {
     }
 
     fn observe_daemon_ordered(&self, path: &Path, ignored: bool, order: u64) {
-        let announce = record_notice(&mut self.warned.lock(), path, Notice { order, ignored });
+        let announce = self.warned.lock().observe(path, Notice { order, ignored });
         if announce {
             let message = format!(
                 "{}: {}",
@@ -130,99 +149,4 @@ pub fn import_layout(configs: &WorkspaceFormats, path: &Path, language: Language
         overrides.on_demand_threshold,
         overrides.static_on_demand_threshold,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn daemon_notice_registry_rejects_late_observations() {
-        let mut warned = FxHashMap::default();
-        let path = Path::new(".vlie.toml");
-        assert!(!record_notice(
-            &mut warned,
-            path,
-            Notice {
-                order: 2,
-                ignored: false
-            }
-        ));
-        assert!(!record_notice(
-            &mut warned,
-            path,
-            Notice {
-                order: 1,
-                ignored: true
-            }
-        ));
-        assert!(!warned[path].ignored);
-        assert!(record_notice(
-            &mut warned,
-            path,
-            Notice {
-                order: 3,
-                ignored: true
-            }
-        ));
-        assert!(!record_notice(
-            &mut warned,
-            path,
-            Notice {
-                order: 4,
-                ignored: true
-            }
-        ));
-        assert!(!record_notice(
-            &mut warned,
-            path,
-            Notice {
-                order: 2,
-                ignored: false
-            }
-        ));
-        assert!(warned[path].ignored);
-    }
-
-    #[test]
-    fn a_missing_config_check_preserves_a_replacement_notice() {
-        let replaced = PathBuf::from("/w/.vlie.toml");
-        let gone = PathBuf::from("/w/sub/.vlie.toml");
-        let mut warned = FxHashMap::default();
-        assert!(record_notice(
-            &mut warned,
-            &replaced,
-            Notice {
-                order: 2,
-                ignored: true
-            }
-        ));
-        assert!(record_notice(
-            &mut warned,
-            &gone,
-            Notice {
-                order: 3,
-                ignored: true
-            }
-        ));
-        assert!(!record_notice(
-            &mut warned,
-            &replaced,
-            Notice {
-                order: 1,
-                ignored: false
-            }
-        ));
-        assert!(!record_notice(
-            &mut warned,
-            &gone,
-            Notice {
-                order: 4,
-                ignored: false
-            }
-        ));
-        assert_eq!(warned[&replaced].order, 2);
-        assert!(warned[&replaced].ignored);
-        assert!(!warned[&gone].ignored);
-    }
 }

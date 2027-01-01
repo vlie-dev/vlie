@@ -518,7 +518,8 @@ impl CapabilityFilter {
     }
 
     /// The numeric values of a `{ valueSet: [...] }` capability at `path`.
-    fn value_set(&self, path: &[&str]) -> Option<&[Value]> {
+    /// Negotiated distinct values of the specified capability choice.
+    pub fn value_set(&self, path: &[&str]) -> Option<&[Value]> {
         Some(self.lookup(path)?.get("valueSet")?.as_array()?.as_slice())
     }
 }
@@ -586,5 +587,3 @@ fn is_empty_object(value: &Value) -> bool {
     value.as_object().is_some_and(Map::is_empty)
 }
 
-#[cfg(test)]
-mod tests;

@@ -19,7 +19,7 @@ use vlie::cli::OutputFormat;
 use vlie_diagnostics::Severity;
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
-use self::session::WatchSession;
+pub use self::session::{Batch, WatchSession};
 use crate::{Loaded, WatchScope, load_with_baseline, output, stale_model_diagnostic};
 
 /// Options for [`run_check_watch`].
@@ -216,11 +216,11 @@ pub fn run_check_watch(
 
     // Arm both change sources before announcing readiness, so an edit right
     // afterward is never missed.
-    let reader = session.pipeline.vfs().disk_reader();
+    let reader = session.pipeline().vfs().disk_reader();
     let watcher = start_watcher(&source_roots, senders.disk.clone(), reader.clone());
-    let discover = vlie_workspace::discover_sources(vec![session.project_dir.clone()], reader);
+    let discover = vlie_workspace::discover_sources(vec![session.project_dir().to_path_buf()], reader);
     let scanner = BackgroundScanner::new(discover, senders.disk, senders.snapshot_request_tx)
-        .with_roots(vec![session.project_dir.clone()])
+        .with_roots(vec![session.project_dir().to_path_buf()])
         .spawn();
     let (watcher, scanner) = change_sources(watcher, scanner, stderr)?;
     if interrupted() {
@@ -263,7 +263,7 @@ pub fn run_check_watch(
     }
 
     while !interrupted() {
-        let changes = session.pipeline.process();
+        let changes = session.process();
         if interrupted() {
             break;
         }
@@ -314,7 +314,7 @@ pub fn run_check_watch(
         if options.quiet {
             continue;
         }
-        let vfs = session.pipeline.vfs();
+        let vfs = session.pipeline().vfs();
         for file in batch
             .removed
             .into_iter()
@@ -401,18 +401,10 @@ pub fn start_watcher(
     if source_roots.is_empty() {
         return Err("the workspace has no source roots to watch".into());
     }
-    let mut watcher =
-        NativeWatcher::forwarding(disk, passed_on(reader)).map_err(|e| e.to_string())?;
+    let mut watcher = NativeWatcher::forwarding(disk, move |path| reader.concerns(path))
+        .map_err(|e| e.to_string())?;
     watch_roots(source_roots, |root| watcher.watch(root))?;
     Ok(watcher)
-}
-
-/// Which paths' events the native watcher passes on: those `reader`, the
-/// workspace's own, admits, so an edit under a root the synced build names
-/// as source reaches validation whatever exclusion covers the root, with or
-/// without the background scanner (REQ-8259).
-fn passed_on(reader: DiskReader) -> impl Fn(&Path) -> bool + Send + Sync + 'static {
-    move |path| reader.concerns(path)
 }
 
 /// Register each of `roots` with `watch`, naming each that fails on stderr,

@@ -46,14 +46,18 @@ impl Recency {
         self.ranked.len()
     }
 
+    /// Accepted symbols in most-recent-first order.
+    pub fn ranked(&self) -> impl DoubleEndedIterator<Item = &SymbolId> + '_ {
+        self.ranked.iter()
+    }
+
     /// The score each remembered symbol gains, `25 * (1 - rank / 200)`
     /// rounded up, so every remembered symbol gains at least one, where the most recent has rank 0. An owned copy a
     /// request carries to its snapshot thread.
     pub fn boosts(&self) -> Boosts {
         let capacity = i32::try_from(CAPACITY).unwrap_or(i32::MAX);
         let by_symbol = self
-            .ranked
-            .iter()
+            .ranked()
             .enumerate()
             .map(|(rank, symbol)| {
                 let rank = i32::try_from(rank).unwrap_or(capacity);
@@ -75,7 +79,7 @@ pub struct Boosts {
 
 impl Boosts {
     /// The boost of a symbol, zero when it was not accepted.
-    fn of(&self, symbol: Option<&SymbolId>) -> i32 {
+    pub fn of(&self, symbol: Option<&SymbolId>) -> i32 {
         symbol
             .and_then(|symbol| self.by_symbol.get(symbol))
             .copied()
@@ -91,33 +95,5 @@ impl Boosts {
             item.score += self.of(item.symbol.as_ref());
         }
         items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn symbol(name: &str) -> SymbolId {
-        SymbolId {
-            key: name.into(),
-            archive: None,
-            usage: None,
-        }
-    }
-
-    #[test]
-    fn the_oldest_is_evicted_beyond_capacity() {
-        let mut recency = Recency::default();
-        for n in 0..=CAPACITY {
-            recency.accept(symbol(&format!("p/S{n}")));
-        }
-        assert_eq!(recency.remembered_count(), CAPACITY);
-        let boosts = recency.boosts();
-        assert!(!recency.ranked.contains(&symbol("p/S0")));
-        assert_eq!(recency.ranked.back(), Some(&symbol("p/S1")));
-        assert_eq!(boosts.of(Some(&symbol("p/S0"))), 0);
-        assert_eq!(boosts.of(Some(&symbol("p/S1"))), 1);
-        assert_eq!(boosts.of(Some(&symbol(&format!("p/S{CAPACITY}")))), 25);
     }
 }

@@ -174,6 +174,12 @@ impl Served {
         self.texts.contains_key(path)
     }
 
+    /// Number of retained LRU order entries, for allocation bound tests.
+    #[cfg(feature = "test-utils")]
+    pub fn order_len(&self) -> usize {
+        self.order.len()
+    }
+
     /// Snapshot of `(path, hash)` entries for all currently served documents.
     pub fn snapshot(&self) -> Vec<(String, u64)> {
         self.texts
@@ -186,32 +192,4 @@ impl Served {
 /// Content hash used to detect changes in served library documents.
 pub fn text_hash(text: &str) -> u64 {
     xxhash_rust::xxh3::xxh3_64(text.as_bytes())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn served_cache_evicts_oldest_beyond_cap() {
-        let mut served = Served::default();
-        for index in 0..MAX_SERVED {
-            served.serve(format!("doc/{index}.java"), index as u64);
-        }
-        assert_eq!(served.len(), MAX_SERVED);
-
-        served.serve("doc/0.java".to_owned(), 999);
-        assert_eq!(served.len(), MAX_SERVED);
-
-        served.serve(format!("doc/{MAX_SERVED}.java"), MAX_SERVED as u64);
-        assert_eq!(served.len(), MAX_SERVED);
-        assert_eq!(served.order.len(), MAX_SERVED);
-        assert_eq!(served.texts.get("doc/0.java"), Some(&999));
-        assert!(!served.texts.contains_key("doc/1.java"));
-        assert!(served.texts.contains_key(&format!("doc/{MAX_SERVED}.java")));
-
-        served.forget("doc/0.java");
-        assert_eq!(served.len(), MAX_SERVED - 1);
-        assert_eq!(served.order.len(), MAX_SERVED - 1);
-    }
 }

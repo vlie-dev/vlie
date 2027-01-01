@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use serde_json::json;
+use serde_json::{Value, json};
+use vlie_lsp_protocol::capabilities::CapabilityFilter;
 
 #[test]
 fn large_numeric_capability_sets_keep_distinct_supported_choices() {

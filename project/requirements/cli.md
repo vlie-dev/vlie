@@ -329,8 +329,7 @@ include every result unless the caller explicitly sets a limit.
 Bounding default output prevents cascading diagnostics from a single
 root cause from flooding terminal or agent context, while keeping
 code-scanning uploads complete so scanning platforms do not auto-close
-omitted alerts. Applying a result limit must not omit available quick
-fixes from any diagnostic included in JSON output and must not alter the
+omitted alerts. Applying a result limit must not omit available `quickfix` code actions from any diagnostic included in JSON output and must not alter the
 command's exit code.
 
 ## REQ-0728
@@ -1560,7 +1559,7 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs,
-  crates/app/vlie-lsp-protocol/src/logging.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,

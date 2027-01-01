@@ -418,7 +418,7 @@ Two independent parses of the same source text MUST produce equal
   tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
-  crates/syntax/vlie-parser-kotlin/src/stubs.rs]
+  tests/crates/vlie-parser-tests/tests/it/kotlin_stub_expansion.rs]
 
 Background indexing MUST NOT trigger a full parse; it reads `diet_cst`
 and never `full_cst`.

@@ -292,7 +292,7 @@ async fn a_result_an_internal_change_outdated_is_collected_again() {
 #[tokio::test]
 async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
     use crate::idle::test_utils::log_queries;
-    use crate::idle::tests::full_parses;
+    use vlie_lsp_tests::state::full_parses;
     use crate::server::OpenDocument;
 
     for (callee, expected_parses) in [

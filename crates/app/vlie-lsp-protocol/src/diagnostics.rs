@@ -14,7 +14,7 @@ mod message;
 
 pub use descriptors::descriptor_reports_in;
 pub use descriptors::{Descriptors, compilation_reports, descriptor_reports};
-pub use message::markdown_message;
+pub use message::{code_span, markdown_message};
 
 use gen_lsp_types::{
     Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,

@@ -955,7 +955,7 @@ on-type indentation handled by the server).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-protocol/src/logging.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -1343,7 +1343,7 @@ can.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ext/vlie-extension-abi/src/version.rs,
+- tests: [tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs,
   tests/crates/vlie-extension-abi-tests/tests/it/wit.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,

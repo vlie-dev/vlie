@@ -329,7 +329,7 @@ ranked, whatever order they were found in.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/completion.rs,
-  crates/app/vlie-lsp-protocol/src/recency.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_recency_capacity.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_recency.rs]
 
 Accepting a completion MUST NOT invalidate any Salsa query.

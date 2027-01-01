@@ -26,6 +26,7 @@ use crate::bridge::Client;
 use crate::router::Router;
 use crate::server::ServerState;
 use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
+use vlie_lsp_scheduling::retry::{Rerun, with_reruns};
 
 /// What the main loop does with the server state when a run's turn comes.
 type Hand = Box<dyn FnOnce(&mut ServerState) + Send>;
@@ -47,10 +48,10 @@ impl Drop for PendingTurn {
 
 /// A deferred start or retry sent to the main loop. Only an admitted run
 /// clones a snapshot and hands it straight to the analysis thread.
-pub(super) struct SnapshotWanted {
+pub struct SnapshotWanted {
     /// Whether the run prepares its work from the file table, and so waits
     /// while the workspace index is built.
-    pub(super) waits_for_index: bool,
+    waits_for_index: bool,
     /// Whether the run also needs the latest membership discovery applied.
     waits_for_membership: bool,
     hand: Arc<HandSlot>,
@@ -60,7 +61,8 @@ pub(super) struct SnapshotWanted {
 }
 
 impl SnapshotWanted {
-    pub(super) fn new(
+    /// Create a deferred turn with explicit scan prerequisites.
+    pub fn new(
         waits_for_index: bool,
         waits_for_membership: bool,
         hand: impl FnOnce(&mut ServerState) + Send + 'static,
@@ -74,7 +76,7 @@ impl SnapshotWanted {
     }
 
     /// Keep a drop guard until the caller has received the turn's reply.
-    fn pending(&self) -> PendingTurn {
+    pub fn pending(&self) -> PendingTurn {
         PendingTurn(Arc::downgrade(&self.hand))
     }
 
@@ -82,8 +84,13 @@ impl SnapshotWanted {
         self.hand.lock().is_some()
     }
 
+    /// Whether this turn requires the current workspace index to be ready.
+    pub fn waits_for_index(&self) -> bool {
+        self.waits_for_index
+    }
+
     fn waits(&self, state: &ServerState) -> bool {
-        (self.waits_for_index && matches!(state.workspace.rebuilds.index, IndexState::Building))
+        (self.waits_for_index() && matches!(state.workspace.rebuilds.index, IndexState::Building))
             || (self.waits_for_membership && state.workspace.membership.discovery_pending())
     }
 
@@ -91,6 +98,29 @@ impl SnapshotWanted {
         let hand = self.hand.lock().take();
         if let Some(hand) = hand {
             hand(state);
+        }
+    }
+
+    /// Give this run its turn now, or park it until required workspace or
+    /// membership scans settle.
+    pub fn deliver(mut self, state: &mut ServerState) {
+        if !self.is_pending()
+            || self
+                .workspace
+                .as_ref()
+                .is_some_and(|identity| !Arc::ptr_eq(identity, &state.workspace.rebuilds.identity))
+        {
+            return;
+        }
+        if self.waits(state) {
+            self.workspace = Some(state.workspace.rebuilds.identity.clone());
+            state.workspace.rebuilds.park(Parked {
+                owner: state.connection_id,
+                client: state.client.clone(),
+                wanted: self,
+            });
+        } else {
+            self.run(state);
         }
     }
 }
@@ -148,6 +178,15 @@ impl Rebuilds {
         self.waiting.push(parked);
     }
 
+    /// Number of parked turns and those whose callers still wait.
+    #[cfg(feature = "test-utils")]
+    pub fn parked_counts(&self) -> (usize, usize) {
+        (
+            self.waiting.len(),
+            self.waiting.iter().filter(|entry| entry.wanted.is_pending()).count(),
+        )
+    }
+
     /// Idle reclamation replaced the Salsa storage, keeping the file table.
     pub fn storage_rebuilt(&mut self) {
         self.storage_rebuilds += 1;
@@ -202,7 +241,7 @@ pub fn resume_waiting(state: &mut ServerState) {
         if parked.wanted.waits(state) {
             state.workspace.rebuilds.park(parked);
         } else if parked.owner == state.connection_id {
-            take_turn(state, parked.wanted);
+            parked.wanted.deliver(state);
         } else {
             // Execute through the original router, not the peer that
             // happened to install the index or finish discovery.
@@ -235,22 +274,32 @@ impl ServerState {
 /// Routes a run's snapshot asks to its connection and original workspace.
 /// Revision counters alone cannot distinguish two workspace actors.
 #[derive(Clone)]
-pub(super) struct SnapshotRoute {
+pub struct SnapshotRoute {
     client: Client,
     workspace: Arc<()>,
 }
 
 impl SnapshotRoute {
-    fn new(state: &ServerState) -> Self {
+    /// Capture the connection and workspace identity of a deferred run.
+    pub fn new(state: &ServerState) -> Self {
         Self {
             client: state.client.clone(),
             workspace: state.workspace.rebuilds.identity.clone(),
         }
     }
 
-    pub(super) fn emit(&self, mut wanted: SnapshotWanted) -> async_lsp::Result<()> {
+    /// Bind a deferred turn to the workspace that originated it.
+    pub fn bind(&self, mut wanted: SnapshotWanted) -> SnapshotWanted {
         wanted.workspace = Some(self.workspace.clone());
-        self.client.emit(wanted)
+        wanted
+    }
+
+    /// Queue the turn on the connection that owns its request context.
+    ///
+    /// # Errors
+    /// Returns an error when that connection has stopped.
+    pub fn emit(&self, wanted: SnapshotWanted) -> async_lsp::Result<()> {
+        self.client.emit(self.bind(wanted))
     }
 }
 
@@ -301,7 +350,7 @@ impl Snapshots {
 /// The ask for a run's turn, which parks while a required scan is pending,
 /// unless the run holds a background permit: that one gives the permit
 /// back at its turn instead (`Rerun::Unindexed`).
-fn wanted_run<T, P, W>(
+pub fn wanted_run<T, P, W>(
     sender: oneshot::Sender<Rerun<T>>,
     started: SnapshotVersion,
     reruns: Reruns,
@@ -327,28 +376,10 @@ where
     )
 }
 
-/// What a cancelled or deferred run goes on with.
-enum Rerun<T> {
-    /// A run on the newer revision, with that revision's version.
-    Started {
-        run: Started<T>,
-        version: SnapshotVersion,
-    },
-    /// The change that cancelled the run is one `reruns` doesn't run again
-    /// after.
-    Refused,
-    /// Rebuilding the workspace index failed or was cancelled, so a run that
-    /// depends on the full index fails explicitly.
-    Failed(ResponseError),
-    /// The run held a background permit while a required scan was pending,
-    /// so it gave the permit back to wait without one.
-    Unindexed,
-}
-
 /// Start the work `prepare` gives on `state`'s current revision when
 /// `reruns` lets a run of revision `started` go on at it, and clone
 /// nothing otherwise.
-fn rerun_on_state<T, P, W>(
+pub fn rerun_on_state<T, P, W>(
     state: &mut ServerState,
     started: SnapshotVersion,
     reruns: Reruns,
@@ -408,7 +439,7 @@ impl Drop for CancelOnDrop {
 /// The request and its worker share a permit across reruns. Cancellation
 /// cannot free the slot before the worker exits. Waiting for required scans
 /// gives it back so that other jobs can make progress.
-pub(super) fn runs<T, P, W>(
+pub fn runs<T, P, W>(
     state: &mut ServerState,
     prepare: P,
     reruns: Reruns,
@@ -472,7 +503,7 @@ where
                 }
             }
         };
-        let ended = with_reruns(first, version, reruns, permit, Some(resume), fresh).await;
+        let ended = with_reruns(first, version, reruns, permit, || Some(resume.latest()), fresh).await;
         // Every run has exited; there is no queued or active work to cancel.
         cancelled.0 = None;
         match ended {
@@ -482,82 +513,6 @@ where
             }
             ended => ended,
         }
-    }
-}
-
-/// Await the first run and each allowed retry. Pass the permit back to
-/// `fresh` so it can release it if the workspace index needs rebuilding.
-/// A panic ends the request because the same revision would fail again.
-/// A cancelled run of resuming work asks from the revision of the last
-/// snapshot `resume` handed it.
-async fn with_reruns<T, Fresh, Wait>(
-    first: Option<Started<T>>,
-    mut version: SnapshotVersion,
-    reruns: Reruns,
-    mut permit: Option<Arc<OwnedSemaphorePermit>>,
-    resume: Option<&Resume>,
-    fresh: Fresh,
-) -> Result<T, Run<T>>
-where
-    Fresh: Fn(SnapshotVersion, StartKind, Option<Arc<OwnedSemaphorePermit>>) -> Wait,
-    Wait: Future<Output = Option<(Rerun<T>, Option<Arc<OwnedSemaphorePermit>>)>>,
-{
-    let mut kind = StartKind::Initial;
-    let mut next = first;
-    loop {
-        let run = match next.take() {
-            Some(run) => run,
-            None => match fresh(version, kind, permit).await {
-                Some((
-                    Rerun::Started {
-                        run,
-                        version: newer,
-                    },
-                    acquired,
-                )) => {
-                    permit = acquired;
-                    version = newer;
-                    run
-                }
-                Some((Rerun::Failed(error), _)) => return Err(Run::Failed(error)),
-                Some((Rerun::Refused | Rerun::Unindexed, _)) | None => {
-                    return Err(Run::Cancelled);
-                }
-            },
-        };
-        match run.await {
-            Run::Done(value) => return Ok(value),
-            Run::Cancelled if reruns != Reruns::NEVER => {
-                kind = StartKind::Rerun;
-                if let Some(resume) = resume {
-                    version = resume.latest();
-                }
-            }
-            ended => return Err(ended),
-        }
-    }
-}
-
-/// Give the run that asked for `wanted` its turn now, or park it until the
-/// required workspace or membership scans settle.
-fn take_turn(state: &mut ServerState, mut wanted: SnapshotWanted) {
-    if !wanted.is_pending()
-        || wanted
-            .workspace
-            .as_ref()
-            .is_some_and(|identity| !Arc::ptr_eq(identity, &state.workspace.rebuilds.identity))
-    {
-        return;
-    }
-    if wanted.waits(state) {
-        wanted.workspace = Some(state.workspace.rebuilds.identity.clone());
-        state.workspace.rebuilds.park(Parked {
-            owner: state.connection_id,
-            client: state.client.clone(),
-            wanted,
-        });
-    } else {
-        wanted.run(state);
     }
 }
 
@@ -575,7 +530,7 @@ pub fn workspace_turn(
 /// Register the loopback event that hands a rerun its fresh snapshot.
 pub fn register(router: &mut Router<ServerState>) {
     router.event::<SnapshotWanted>(|state, wanted| {
-        take_turn(state, wanted);
+        wanted.deliver(state);
         ControlFlow::Continue(())
     });
 }
