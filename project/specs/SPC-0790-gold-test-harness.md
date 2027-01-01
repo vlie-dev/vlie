@@ -421,12 +421,12 @@ stable compiler can't measure them.
   and module. It lists the modules of the analysis crates, those that
   the gold runners render fixtures with, that no fixture reaches.
 - **Jobs** — `plan` derives them from the workspace and the gold trees:
-  one job for the unit tests of the crates whose tests run no build, one
-  for each other crate, and a job for each kind and language of
-  fixtures, split at 150 fixtures into at most eight (`layers` isn't
-  split). Each `measure` job writes parts that hold every instrumented
-  line, region and function and which of them ran, and `combine` merges
-  them as the union.
+  one job for each crate whose tests run builds, the other crates dealt
+  out to a job for every four of them and at most eight, and a job for
+  each kind and language of fixtures, split at 150 fixtures into at most
+  eight (`layers` isn't split). Each `measure` job writes parts that
+  hold every instrumented line, region and function and which of them
+  ran, and `combine` merges them as the union.
 - **Failures** — `combine` fails when the plan isn't of the checkout,
   when a planned part is missing, as it names, even when no part
   arrived, there twice, of another commit or unreadable, when a part
@@ -446,10 +446,11 @@ stable compiler can't measure them.
   merge group and every manual run. A push to `main` takes the reports
   of its merge group, found by an artifact named after the Git tree,
   from a run of the same commit that the exact build would trust too.
-  When there is none, because the group was cancelled or is still
-  running, or its reports aren't whole, the push measures itself. The
-  release preparation does the same, and the nightly run always
-  measures.
+  While such a run of `ci.yml` is unfinished, the push waits for its
+  reports, for at most 150 minutes. It measures itself when the run
+  ended without them, as a cancelled group does, or when they aren't
+  whole. The release preparation does the same, and the nightly run
+  always measures.
 - **No waiting** — the required check `CI` doesn't need the coverage
   jobs.
 - **Form** — the figures are on the summary page of the run, and the

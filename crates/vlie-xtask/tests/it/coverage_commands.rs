@@ -193,7 +193,7 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     assert_eq!(
         jobs,
         [
-            "unit",
+            "unit-1-of-1",
             "gold-diagnostics-java-1-of-1",
             "gold-layers-kotlin-1-of-1",
             "gold-pipeline-java-1-of-1"
@@ -232,7 +232,15 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
 
     // A plan of another commit measures and merges nothing.
     git(&root, &["commit", "--quiet", "--allow-empty", "-m", "two"])?;
-    let args = ["measure", "--plan", &plan, "--job", "unit", "--out", &parts];
+    let args = [
+        "measure",
+        "--plan",
+        &plan,
+        "--job",
+        "unit-1-of-1",
+        "--out",
+        &parts,
+    ];
     assert!(!coverage(&root, fake, &args)?.status.success());
     assert!(!coverage(&root, fake, &combine)?.status.success());
     Ok(())
