@@ -506,11 +506,11 @@ replacing descriptor facts.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  [tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
-  crates/frontend/vlie-metadata-kotlin/src/kotlin_proto.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_proto_limits.rs]
 
 The stub layer MUST decode the `@kotlin.Metadata` annotation of a Kotlin
 library class and attach its nullability, suspend markers, extension

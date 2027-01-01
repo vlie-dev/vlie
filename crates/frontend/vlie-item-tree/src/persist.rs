@@ -48,11 +48,11 @@ mod handles;
 mod workspace;
 
 pub use batch::{BATCH_FILES, Batch, Fresh, persist};
-pub use checkout::{CheckoutStore, StoreEntry};
+pub use checkout::{CheckoutStore, StoreEntry, relative_path_below};
 use checkout::{canonical, entry_key, reading};
 pub use handles::{Presence, attach, detach, load, present_masks, probe, probe_paths};
 pub use workspace::{
-    workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in,
+    workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in, directory_for_model,
 };
 
 /// One index computed from one file and stored under its content hash, with
@@ -166,7 +166,7 @@ pub fn with_archived<I: PerFileIndex, R>(
 
 /// The compilation `file` belongs to, which the values that depend on what
 /// compiles it are stored under.
-fn file_compilation(db: &dyn Db, file: SourceFile) -> Option<vlie_salsa::CompilationId> {
+pub fn file_compilation(db: &dyn Db, file: SourceFile) -> Option<vlie_salsa::CompilationId> {
     db.file_compilations()?.compilation_of(db, file.file_id(db))
 }
 
@@ -577,6 +577,3 @@ pub fn carry_item_trees(db: &mut dyn Db, store: Option<&Arc<CheckoutStore>>, fil
         file.set_persisted(db).to(Some(persisted));
     }
 }
-
-#[cfg(test)]
-mod tests;

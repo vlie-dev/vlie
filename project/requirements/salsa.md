@@ -168,7 +168,7 @@ a `// SAFETY:` comment naming the specific blocker that makes the
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The Salsa query graph MUST NOT be serialized to disk.
@@ -268,7 +268,7 @@ type with the same name to bypass `PartialEq` backdating review.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
-  crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs]
@@ -382,7 +382,7 @@ rather than `Snapshot<T>`.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -397,7 +397,7 @@ once per session.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
@@ -412,7 +412,7 @@ persisted index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/usage_freshness.rs,
@@ -434,7 +434,7 @@ changed supertype.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,

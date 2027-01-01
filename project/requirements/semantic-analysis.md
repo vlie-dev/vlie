@@ -404,7 +404,7 @@ A syntax analysis check MUST read only the CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-verify/src/check_jobs.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs]
 
@@ -535,7 +535,7 @@ one file and across files) MUST produce byte-identical diagnostics at
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-xtask-verify/src/check_jobs.rs]
+- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs]
 
 CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and
 `--jobs N` and fail when any two of the three outputs differ.
@@ -1182,7 +1182,7 @@ check narrows regardless of unrelated assignments in the loop.
 - tests:
   [crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs,
-  crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,

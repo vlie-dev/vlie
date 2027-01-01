@@ -45,24 +45,27 @@ use vlie_binary_declarations::kotlin_model::{
 
 /// One `QualifiedNameTable.QualifiedName`.
 #[derive(Clone, Copy, Debug)]
-struct QualifiedName {
-    parent: i32,
-    short_name: u32,
+pub struct QualifiedName {
+    /// Index of the parent name, or -1.
+    pub parent: i32,
+    /// Index of the short name in the string table.
+    pub short_name: u32,
     /// `CLASS = 0`, `PACKAGE = 1` (the default), `LOCAL = 2`.
-    kind: u64,
+    pub kind: u64,
 }
 
 /// A fragment's `StringTable` and `QualifiedNameTable`.
-#[derive(Default)]
-struct FragmentNames {
+pub struct FragmentNames {
     strings: Vec<SmolStr>,
     qnames: Vec<QualifiedName>,
     // The table belongs to a single fragment decode. NameTable only
     // exposes shared borrows, so cache resolved prefixes locally.
     resolved: RefCell<ResolvedNames>,
+    byte_limit: usize,
 }
 
-const MAX_QUALIFIED_NAME_BYTES: usize = 64 << 20;
+/// Default limit on resolved qualified-name bytes.
+pub const MAX_QUALIFIED_NAME_BYTES: usize = 64 << 20;
 
 #[derive(Default)]
 struct ResolvedNames {
@@ -76,7 +79,21 @@ struct ResolvedName {
     raw: Option<SmolStr>,
 }
 
+impl Default for FragmentNames {
+    fn default() -> Self {
+        Self::with_budget(Vec::new(), Vec::new(), MAX_QUALIFIED_NAME_BYTES)
+    }
+}
+
 impl FragmentNames {
+    /// Resolve decoded string and qualified-name tables within the supplied byte limit.
+    pub fn with_budget(strings: Vec<SmolStr>, qnames: Vec<QualifiedName>, bytes: usize) -> Self {
+        Self { strings, qnames, resolved: RefCell::default(), byte_limit: bytes.min(MAX_QUALIFIED_NAME_BYTES) }
+    }
+
+    /// Bytes charged to successful prefix resolutions.
+    pub fn resolved_bytes(&self) -> usize { self.resolved.borrow().bytes }
+
     /// Reconstruct the `ClassId` of a validated chain. Only names with a
     /// literal dollar need this second spelling. Its length equals the
     /// binary name's, so the caller can charge it before allocating.
@@ -198,7 +215,7 @@ impl NameTable for FragmentNames {
             } else {
                 total
             };
-            if total > MAX_QUALIFIED_NAME_BYTES {
+            if total > self.byte_limit {
                 return None;
             }
             resolved.bytes = total;
@@ -676,107 +693,5 @@ fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
             ..KotlinClassInfo::default()
         }),
         ..ClassStub::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn metadata_shared_qualified_names_resolve_once() {
-        let mut names = FragmentNames::default();
-        names.strings.push("a".repeat(256).into());
-        names.qnames.push(QualifiedName {
-            parent: -1,
-            short_name: 0,
-            kind: 1,
-        });
-        names.qnames.push(QualifiedName {
-            parent: 0,
-            short_name: 0,
-            kind: 0,
-        });
-        let first = names.class_name(1).unwrap();
-        let second = names.class_name(1).unwrap();
-        assert_eq!(first.as_ptr(), second.as_ptr());
-        let mut cache = names.resolved.borrow_mut();
-        assert_eq!(cache.bytes, 256 + 513);
-        cache.bytes = MAX_QUALIFIED_NAME_BYTES;
-        drop(cache);
-        names.qnames.push(QualifiedName {
-            parent: 1,
-            short_name: 0,
-            kind: 0,
-        });
-        assert_eq!(names.class_name(2), None);
-        assert_eq!(names.class_name(1), Some(first));
-    }
-
-    #[test]
-    fn fragment_names_preserve_raw_class_id_for_literal_dollar() {
-        let names = FragmentNames {
-            strings: vec![
-                SmolStr::new("p"),
-                SmolStr::new("q"),
-                SmolStr::new("Outer"),
-                SmolStr::new("Inner"),
-                SmolStr::new("Outer$1"),
-                SmolStr::new("Inner$2"),
-            ],
-            qnames: vec![
-                QualifiedName {
-                    parent: -1,
-                    short_name: 0,
-                    kind: 1,
-                }, // 0: p
-                QualifiedName {
-                    parent: 0,
-                    short_name: 1,
-                    kind: 1,
-                }, // 1: p/q
-                QualifiedName {
-                    parent: 1,
-                    short_name: 2,
-                    kind: 0,
-                }, // 2: p/q/Outer
-                QualifiedName {
-                    parent: 2,
-                    short_name: 3,
-                    kind: 0,
-                }, // 3: p/q/Outer.Inner
-                QualifiedName {
-                    parent: 1,
-                    short_name: 4,
-                    kind: 0,
-                }, // 4: p/q/Outer$1
-                QualifiedName {
-                    parent: 4,
-                    short_name: 5,
-                    kind: 0,
-                }, // 5: p/q/Outer$1.Inner$2
-            ],
-            ..Default::default()
-        };
-        assert_eq!(names.class_name(3).as_deref(), Some("p.q.Outer$Inner"));
-        assert_eq!(names.raw_class_name(3), None);
-        assert_eq!(names.class_name(4).as_deref(), Some("p.q.Outer$1"));
-        assert_eq!(names.raw_class_name(4).as_deref(), Some("p/q/Outer$1"));
-        let bytes = names.resolved.borrow().bytes;
-        assert_eq!(names.raw_class_name(4).as_deref(), Some("p/q/Outer$1"));
-        assert_eq!(names.resolved.borrow().bytes, bytes);
-        assert_eq!(names.class_name(5).as_deref(), Some("p.q.Outer$1$Inner$2"));
-        assert_eq!(
-            names.raw_class_name(5).as_deref(),
-            Some("p/q/Outer$1.Inner$2")
-        );
-
-        // A binary spelling alone fits, but the raw ID must fit too.
-        let mut cache = names.resolved.borrow_mut();
-        cache.names.remove(&5);
-        cache.bytes = MAX_QUALIFIED_NAME_BYTES - "p.q.Outer$1$Inner$2".len();
-        drop(cache);
-        assert_eq!(names.class_name(5), None);
-        assert_eq!(names.raw_class_name(5), None);
     }
 }

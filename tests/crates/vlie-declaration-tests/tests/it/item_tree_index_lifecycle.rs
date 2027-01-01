@@ -3,7 +3,12 @@
 
 //! Tests of the per-file index lifecycle against a real store.
 
-use super::*;
+use std::path::Path;
+use std::sync::Arc;
+use salsa::Setter;
+use vlie_salsa::{Db, SourceFile};
+use vlie_store::{Store, StoreError, Table, CheckoutId};
+use vlie_item_tree::persist::{CheckoutStore, StoreEntry, Batch, ItemTreeIndex, PerFileIndex, erased, persist, stored, load, file_compilation, relative_path_below};
 use vlie_core::{ContentHash, FileId};
 use vlie_salsa::{AvailabilityLevel, CompilationId, FileCompilations, Language, VlieDatabase};
 
@@ -217,15 +222,10 @@ fn batch_write_excludes_modified_entries_from_references() {
 
 #[test]
 fn checkout_below_handles_filesystem_root() {
-    let dir = tempfile::tempdir().unwrap();
-    let shared = Store::shared(dir.path()).unwrap();
-    let root = CheckoutStore::with_worktree(Arc::clone(&shared), "/");
-    assert_eq!(root.below("/src/A.java"), "src/A.java");
-    assert_eq!(root.below("/A.java"), "A.java");
-    assert_eq!(root.below("/"), "");
-
-    let trailing = CheckoutStore::with_worktree(shared, "/repo/");
-    assert_eq!(trailing.below("/repo/src/A.java"), "src/A.java");
-    assert_eq!(trailing.below("/repo"), "");
-    assert_eq!(trailing.below("/repo2/A.java"), "/repo2/A.java");
+    assert_eq!(relative_path_below("/", "/src/A.java"), "src/A.java");
+    assert_eq!(relative_path_below("/", "/A.java"), "A.java");
+    assert_eq!(relative_path_below("/", "/"), "");
+    assert_eq!(relative_path_below("/repo/", "/repo/src/A.java"), "src/A.java");
+    assert_eq!(relative_path_below("/repo/", "/repo"), "");
+    assert_eq!(relative_path_below("/repo/", "/repo2/A.java"), "/repo2/A.java");
 }

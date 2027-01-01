@@ -648,7 +648,7 @@ Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-verify/src/codegen/mod.rs]
+- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
 
 Running the typed-CST code generator twice on the same `java.ungram` and
 `kotlin.ungram` MUST produce identical output.
@@ -1691,7 +1691,7 @@ field initializers.
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_03.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
-  crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
 In Kotlin diet parse mode, the parser MUST keep the bodies of inline

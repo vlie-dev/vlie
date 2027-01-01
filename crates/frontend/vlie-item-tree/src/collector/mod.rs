@@ -11,7 +11,7 @@ pub(crate) mod kotlin;
 pub(crate) mod types;
 
 pub use java::class::synthesize_enum_members;
-pub use java::implied_permits;
+pub use java::{implied_permits, fill_implicit_permits};
 pub use kotlin::annot::kt_annotation_entry as kotlin_annotation_entry;
 pub(crate) use kotlin::annot::{
     kt_annotation_entries as kotlin_annotation_entries, use_site_target as kotlin_use_site_target,
@@ -52,8 +52,7 @@ pub fn extract_item_tree(file: FileId, root: &SyntaxNode, language: Language) ->
     col.finish()
 }
 
-#[cfg(test)]
-pub(crate) use constants::type_annotations;
+pub use constants::type_annotations;
 
 /// Where each import [`extract_item_tree`] reads from `root` is written,
 /// index for index with its [`ItemTree::imports`]: both read each import

@@ -169,7 +169,8 @@ struct Record {
     replace: Option<(u32, u32)>,
 }
 
-const MAX_RESOLVED_NAME_BYTES: usize = 64 << 20;
+/// Default limit on cumulative name resolution work.
+pub const MAX_RESOLVED_NAME_BYTES: usize = 64 << 20;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum NameKey {
@@ -186,7 +187,7 @@ struct ResolvedNames {
 
 /// Resolves a `@Metadata` message's string and class indices against its
 /// `StringTableTypes` and `d2` (`JvmNameResolver`).
-pub(crate) struct JvmNames<'d> {
+pub struct JvmNames<'d> {
     strings: &'d [String],
     records: Vec<Record>,
     /// Per string index, its record in `records`.
@@ -194,10 +195,23 @@ pub(crate) struct JvmNames<'d> {
     // This cache is local to one synchronous decode. All projections
     // share one bound, including strings expanded from record ranges.
     resolved: RefCell<ResolvedNames>,
+    byte_limit: usize,
 }
 
 impl<'d> JvmNames<'d> {
-    pub(crate) fn parse(types: &[u8], strings: &'d [String]) -> Result<Self, ProtoError> {
+    /// Read JVM string table records and their backing pool.
+    ///
+    /// # Errors
+    /// Returns an error for malformed or oversized string-table records.
+    pub fn parse(types: &[u8], strings: &'d [String]) -> Result<Self, ProtoError> {
+        Self::parse_with_budget(types, strings, MAX_RESOLVED_NAME_BYTES)
+    }
+
+    /// Read the name resolver with a caller-provided expansion limit.
+    ///
+    /// # Errors
+    /// Returns an error for malformed or oversized string-table records.
+    pub fn parse_with_budget(types: &[u8], strings: &'d [String], bytes: usize) -> Result<Self, ProtoError> {
         let mut records = Vec::new();
         let mut by_index = Vec::new();
         let mut r = Reader::new(types);
@@ -226,13 +240,17 @@ impl<'d> JvmNames<'d> {
             records,
             by_index,
             resolved: RefCell::default(),
+            byte_limit: bytes.min(MAX_RESOLVED_NAME_BYTES),
         })
     }
+
+    /// Bytes charged to the current name-resolution budget.
+    pub fn resolved_bytes(&self) -> usize { self.resolved.borrow().bytes }
 
     fn resolve(&self, key: NameKey) -> Option<SmolStr> {
         {
             let resolved = self.resolved.borrow();
-            if resolved.bytes > MAX_RESOLVED_NAME_BYTES {
+            if resolved.bytes > self.byte_limit {
                 return None;
             }
             if let Some(name) = resolved.entries.get(&key) {
@@ -267,7 +285,7 @@ impl<'d> JvmNames<'d> {
     fn charge(&self, len: usize) -> Option<()> {
         let mut resolved = self.resolved.borrow_mut();
         resolved.bytes = resolved.bytes.saturating_add(len);
-        (resolved.bytes <= MAX_RESOLVED_NAME_BYTES).then_some(())
+        (resolved.bytes <= self.byte_limit).then_some(())
     }
 
     fn get(&self, index: u32) -> Option<SmolStr> {
@@ -368,7 +386,7 @@ fn parse_record(msg: &[u8]) -> Result<(u64, Record), ProtoError> {
 
 /// A Kotlin `ClassId` string, `kotlin/collections/Map.Entry`, in the stub
 /// convention, `kotlin.collections.Map$Entry`.
-pub(crate) fn class_id_to_stub(class_id: &str) -> SmolStr {
+pub fn class_id_to_stub(class_id: &str) -> SmolStr {
     let class_id = class_id.strip_prefix('.').unwrap_or(class_id);
     match class_id.rsplit_once('/') {
         Some((package, classes)) => format_smolstr!(
@@ -398,14 +416,22 @@ impl NameTable for JvmNames<'_> {
 // ── Payload decoding ─────────────────────────────────────────────────────────
 
 /// The payload of one `@Metadata` annotation.
-enum Payload {
+pub enum Payload {
+    /// Metadata for a class.
     Class(Box<DecodedClass>),
+    /// Metadata for a package facade or multifile part.
     Package(crate::kotlin_proto::DecodedPackage),
+    /// Binary names of a multifile facade’s parts.
     MultifileFacade(Vec<SmolStr>),
+    /// A container with no decodable declarations.
     Nothing,
 }
 
-fn decode_payload(meta: &MetadataAnnotation) -> Result<Payload, ProtoError> {
+/// Decode the declarations and facade names in this metadata annotation.
+///
+/// # Errors
+/// Returns an error for malformed or oversized metadata.
+pub fn decode_payload(meta: &MetadataAnnotation) -> Result<Payload, ProtoError> {
     match meta.kind {
         1 | 2 | 5 => {
             let bytes = decode_proto_bytes(&meta.data1);
@@ -422,7 +448,7 @@ fn decode_payload(meta: &MetadataAnnotation) -> Result<Payload, ProtoError> {
             } else {
                 Payload::Package(ctx.decode_package(rest)?)
             };
-            if names.resolved.borrow().bytes > MAX_RESOLVED_NAME_BYTES {
+            if names.resolved_bytes() > MAX_RESOLVED_NAME_BYTES {
                 return Err(ProtoError::NamesTooLarge);
             }
             Ok(payload)
@@ -584,16 +610,12 @@ pub fn enrich_class_stub_with_kotlin_metadata_with_discarded(
     }
 }
 
-mod descriptors;
+pub mod descriptors;
 mod fragment;
-mod reconcile;
+pub mod reconcile;
 pub(crate) use fragment::fragment_members;
 pub use reconcile::DiscardedJvmMethod;
 pub(crate) use reconcile::{
-    append_enum_entries, is_hidden_deprecated, jvm_accessor_names, stub_modality, type_nullability,
+    append_enum_entries, is_hidden_deprecated, stub_modality, type_nullability,
 };
-
-#[cfg(test)]
-mod relocation_tests;
-#[cfg(test)]
-mod tests;
+pub use reconcile::jvm_accessor_names;

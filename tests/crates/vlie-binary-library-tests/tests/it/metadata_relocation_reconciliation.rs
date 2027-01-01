@@ -6,7 +6,8 @@
 
 use smol_str::SmolStr;
 
-use super::reconcile::{DiscardedJvmMethod, enrich_constructors, enrich_members};
+use super::metadata_reconcile_fixtures::{enrich_constructors, enrich_members};
+use vlie_metadata_kotlin::kotlin_metadata::{DiscardedJvmMethod, jvm_accessor_names};
 use vlie_binary_declarations::class_stub::{
     ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeRef, Visibility,
 };
@@ -102,7 +103,7 @@ fn kt_prop(name: &str, var: bool, getter_desc: &str) -> KotlinProperty {
         is_inline: false,
         annotations: Vec::new(),
     };
-    let (get_name, _set_name) = super::jvm_accessor_names(name);
+    let (get_name, _set_name) = jvm_accessor_names(name);
     KotlinProperty {
         name: SmolStr::new(name),
         visibility: KotlinVisibility::Public,

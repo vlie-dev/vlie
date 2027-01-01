@@ -29,7 +29,8 @@ notifications.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/app/vlie-mcp/src/session.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/rate_limits.rs,
+  tests/crates/vlie-mcp-tests/tests/it/session_admission.rs,
   tests/crates/vlie-mcp-tests/tests/it/call_lifecycle.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs]
 
@@ -676,7 +677,8 @@ them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-mcp/src/session.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/rate_limits.rs,
+  tests/crates/vlie-mcp-tests/tests/it/session_admission.rs,
   tests/crates/vlie-mcp-tests/tests/it/call_lifecycle.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs]
@@ -694,7 +696,8 @@ conforms to MCP cancellation semantics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-mcp/src/session.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/rate_limits.rs,
+  tests/crates/vlie-mcp-tests/tests/it/session_admission.rs,
   tests/crates/vlie-mcp-tests/tests/it/call_lifecycle.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs]
 

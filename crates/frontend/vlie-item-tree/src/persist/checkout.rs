@@ -107,7 +107,7 @@ impl CheckoutStore {
     }
 
     /// The references `entries` stand for, without those of unknown content.
-    pub(super) fn references(&self, entries: &[StoreEntry]) -> Vec<FileReference> {
+    pub fn references(&self, entries: &[StoreEntry]) -> Vec<FileReference> {
         entries
             .iter()
             .filter(|entry| !entry.content_hash.is_unknown())
@@ -123,32 +123,15 @@ impl CheckoutStore {
     }
 
     /// What `entry` holds, as this checkout's references record it.
-    pub(super) fn reference(&self, entry: &StoreEntry) -> FileReference {
+    pub fn reference(&self, entry: &StoreEntry) -> FileReference {
         FileReference {
             identity: self.identity_of(&entry.path, entry.compilation.as_ref()),
             content: *entry.content_hash.as_bytes(),
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn with_worktree(store: Arc<Store>, worktree: &str) -> Arc<Self> {
-        Arc::new(Self {
-            lease: store.into_lease(LeaseKind::Worktree),
-            checkout: Checkout::new(Path::new(worktree)),
-            worktree: SmolStr::new(worktree),
-            reader: Mutex::new(Weak::new()),
-        })
-    }
-
-    /// `path` relative to the worktree, or as it is outside the worktree,
-    /// where it stays absolute and never equals a relative one.
-    #[cfg(test)]
-    pub(super) fn below<'a>(&self, path: &'a str) -> &'a str {
-        below(&self.worktree, path)
-    }
-
     /// The key of the value `table` holds for `entry`.
-    pub(super) fn key(&self, entry: &StoreEntry, table: Table) -> Vec<u8> {
+    pub fn key(&self, entry: &StoreEntry, table: Table) -> Vec<u8> {
         entry_key(
             table,
             &entry.content_hash,
@@ -183,13 +166,13 @@ impl PersistedReader for CheckoutReader {
 }
 
 fn identity_below(worktree: &str, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
-    let compilation = compilation.map(|id| (below(worktree, &id.module), id.name.as_str()));
-    vlie_store::path_identity(compilation, below(worktree, path))
+    let compilation = compilation.map(|id| (relative_path_below(worktree, &id.module), id.name.as_str()));
+    vlie_store::path_identity(compilation, relative_path_below(worktree, path))
 }
 
 /// `path` relative to `worktree`, or as it is outside `worktree`, where it
 /// stays absolute and never equals a relative one.
-fn below<'a>(worktree: &str, path: &'a str) -> &'a str {
+pub fn relative_path_below<'a>(worktree: &str, path: &'a str) -> &'a str {
     let trimmed = worktree.trim_end_matches('/');
     if trimmed.is_empty() && !worktree.is_empty() {
         return path.strip_prefix('/').unwrap_or(path);

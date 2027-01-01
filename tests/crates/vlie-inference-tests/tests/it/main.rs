@@ -61,3 +61,7 @@ mod kotlin_direction_calculation;
 mod kotlin_fixation_readiness;
 mod kotlin_capture_approximation;
 mod kotlin_policy_boundary;
+mod postponed_receiver_constraints;
+mod captured_write_scan;
+mod flow_fact_recovery;
+mod flow_alias_recovery;

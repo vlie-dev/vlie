@@ -35,7 +35,7 @@ use vlie_binary_declarations::kotlin_model::{
 
 /// How deep a type, annotation or contract expression may nest before the
 /// decoder gives up, which also stops a type table that refers to itself.
-pub(crate) const MAX_DEPTH: u32 = 64;
+pub const MAX_DEPTH: u32 = 64;
 
 // A shallow type table can still expand exponentially when entries share
 // children. Bound expansion across the entire class, package or fragment.
@@ -286,7 +286,7 @@ impl Flavor {
 }
 
 /// The names a message's indices resolve against.
-pub(crate) trait NameTable {
+pub trait NameTable {
     /// The simple name or string at `index` (`name_id_in_table`,
     /// `string_id_in_table`).
     fn string(&self, index: u32) -> Option<SmolStr>;
@@ -454,10 +454,25 @@ struct ExpansionBudget {
     table_bytes: Cell<usize>,
 }
 
+/// The total expansion budget for a metadata container.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecodeLimits {
+    /// Number of type nodes that can be decoded.
+    pub types: usize,
+    /// Bytes of repeatedly referenced type-table entries that can be expanded.
+    pub type_table_bytes: usize,
+}
+
+impl Default for DecodeLimits {
+    fn default() -> Self {
+        Self { types: MAX_TYPES, type_table_bytes: 64 << 20 }
+    }
+}
+
 /// What decoding one message needs: its names, type table, version
 /// requirements, and type parameter scope.
 #[derive(Clone)]
-pub(crate) struct Ctx<'n, 'a> {
+pub struct Ctx<'n, 'a> {
     names: &'n dyn NameTable,
     flavor: Flavor,
     types: TypeTable<'a>,
@@ -467,7 +482,13 @@ pub(crate) struct Ctx<'n, 'a> {
 }
 
 impl<'n, 'a> Ctx<'n, 'a> {
-    pub(crate) fn new(names: &'n dyn NameTable, flavor: Flavor) -> Self {
+    /// Decode with the normal metadata limits.
+    pub fn new(names: &'n dyn NameTable, flavor: Flavor) -> Self {
+        Self::with_limits(names, flavor, DecodeLimits::default())
+    }
+
+    /// Decode with a caller-provided budget, bounded by the normal metadata limits.
+    pub fn with_limits(names: &'n dyn NameTable, flavor: Flavor, limits: DecodeLimits) -> Self {
         Ctx {
             names,
             flavor,
@@ -475,10 +496,25 @@ impl<'n, 'a> Ctx<'n, 'a> {
             version_reqs: VersionRequirementTable::default(),
             scope: Scope::default(),
             remaining: Rc::new(ExpansionBudget {
-                types: Cell::new(MAX_TYPES),
-                table_bytes: Cell::new(64 << 20),
+                types: Cell::new(limits.types.min(MAX_TYPES)),
+                table_bytes: Cell::new(limits.type_table_bytes.min(64 << 20)),
             }),
         }
+    }
+
+    /// Name of the closest type parameter with this metadata ID.
+    pub fn type_parameter_name(&self, id: u32) -> Option<&SmolStr> {
+        self.scope.name(id)
+    }
+
+    /// The current inherited type-table messages.
+    pub fn type_messages(&self) -> &[&'a [u8]] {
+        &self.types.types
+    }
+
+    /// Version requirements of the current declaration’s inherited table.
+    pub fn hidden_api_versions(&self) -> &[Option<(u8, u8, u16)>] {
+        &self.version_reqs.hidden_api_versions
     }
 
     fn string(&self, index: u32) -> SmolStr {
@@ -505,7 +541,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
     }
 
     /// This context with optional type and version-requirement tables replaced.
-    fn with_tables<'m>(
+    ///
+    /// # Errors
+    /// Returns an error when the supplied metadata is invalid or exceeds its bounds.
+    pub fn with_tables<'m>(
         &self,
         table: Option<&'m [u8]>,
         version_reqs: Option<&'m [u8]>,
@@ -532,7 +571,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
     }
 
     /// Decode the type at `index` in the type table.
-    fn type_at(&self, index: u32, depth: u32) -> Result<KotlinType, ProtoError> {
+    ///
+    /// # Errors
+    /// Returns an error when the supplied metadata is invalid or exceeds its bounds.
+    pub fn type_at(&self, index: u32, depth: u32) -> Result<KotlinType, ProtoError> {
         let i = usize::try_from(index).map_err(|_| ProtoError::Missing("type"))?;
         let msg = self.types.types.get(i).ok_or(ProtoError::Missing("type"))?;
         let remaining = self
@@ -711,7 +753,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
 
     /// This context with the type parameters `msgs` declare in scope, and
     /// those parameters decoded in it.
-    pub(crate) fn enter_type_params(
+    ///
+    /// # Errors
+    /// Returns an error when the supplied metadata is invalid or exceeds its bounds.
+    pub fn enter_type_params(
         &self,
         msgs: &[&[u8]],
     ) -> Result<(Ctx<'n, 'a>, Vec<KotlinTypeParameter>), ProtoError> {
@@ -1103,7 +1148,7 @@ fn bit(flags: u32, n: u32) -> bool {
 
 /// A function's or property's flags from its pre-1.1 `old_flags`, which
 /// kept the member kind two bits further up (`MemberDeserializer.loadOldFlags`).
-fn old_flags(old: u32) -> u32 {
+pub fn legacy_member_flags(old: u32) -> u32 {
     (old & 0x3f) + ((old >> 8) << 6)
 }
 
@@ -1150,7 +1195,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
         }))
     }
 
-    pub(crate) fn decode_function(&self, msg: &[u8]) -> Result<KotlinFunction, ProtoError> {
+    ///
+    /// # Errors
+    /// Returns an error for malformed metadata or exhausted decoder limits.
+    pub fn decode_function(&self, msg: &[u8]) -> Result<KotlinFunction, ProtoError> {
         let mut flags = None;
         let mut old = 6u32;
         let mut name = None;
@@ -1193,7 +1241,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 _ => r.skip(wire)?,
             }
         }
-        let flags = flags.unwrap_or_else(|| old_flags(old));
+        let flags = flags.unwrap_or_else(|| legacy_member_flags(old));
         let (ctx, type_parameters) = self.with_table(table)?.enter_type_params(&type_params)?;
         let receiver = ctx.either_type(recv, recv_id, 0)?;
         let mut context_receivers = Vec::new();
@@ -1324,7 +1372,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 _ => r.skip(wire)?,
             }
         }
-        let flags = flags.unwrap_or_else(|| old_flags(old));
+        let flags = flags.unwrap_or_else(|| legacy_member_flags(old));
         let (ctx, type_parameters) = self.enter_type_params(&type_params)?;
         let receiver = ctx.either_type(recv, recv_id, 0)?;
         let mut context_receivers = Vec::new();
@@ -1540,35 +1588,58 @@ impl<'n, 'a> Ctx<'n, 'a> {
 
 /// The declarations a `ProtoBuf.Class` message carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DecodedClass {
-    pub(crate) flags: u32,
-    pub(crate) fq_name: Option<SmolStr>,
-    pub(crate) companion_object_name: Option<SmolStr>,
-    pub(crate) type_parameters: Vec<KotlinTypeParameter>,
-    pub(crate) supertypes: Vec<KotlinType>,
-    pub(crate) nested_classes: Vec<SmolStr>,
-    pub(crate) context_receivers: Vec<KotlinType>,
-    pub(crate) constructors: Vec<KotlinConstructor>,
-    pub(crate) functions: Vec<KotlinFunction>,
-    pub(crate) properties: Vec<KotlinProperty>,
-    pub(crate) type_aliases: Vec<KotlinTypeAlias>,
-    pub(crate) enum_entries: Vec<SmolStr>,
-    pub(crate) sealed_subclasses: Vec<SmolStr>,
-    pub(crate) value_class_property: Option<SmolStr>,
-    pub(crate) value_class_type: Option<KotlinType>,
-    pub(crate) annotations: Vec<KotlinAnnotation>,
-    pub(crate) hidden_api_since: Option<(u8, u8, u16)>,
-    pub(crate) module_name: Option<SmolStr>,
+pub struct DecodedClass {
+    /// Raw Kotlin class flags.
+    pub flags: u32,
+    /// Resolved binary name of the declaration or package.
+    pub fq_name: Option<SmolStr>,
+    /// Name of the companion object.
+    pub companion_object_name: Option<SmolStr>,
+    /// Declared type parameters.
+    pub type_parameters: Vec<KotlinTypeParameter>,
+    /// Declared supertypes.
+    pub supertypes: Vec<KotlinType>,
+    /// Names of nested declarations.
+    pub nested_classes: Vec<SmolStr>,
+    /// Context receiver types.
+    pub context_receivers: Vec<KotlinType>,
+    /// Decoded constructors.
+    pub constructors: Vec<KotlinConstructor>,
+    /// Decoded member functions.
+    pub functions: Vec<KotlinFunction>,
+    /// Decoded properties.
+    pub properties: Vec<KotlinProperty>,
+    /// Decoded type aliases.
+    pub type_aliases: Vec<KotlinTypeAlias>,
+    /// Declared enum entries.
+    pub enum_entries: Vec<SmolStr>,
+    /// Known sealed subclass names.
+    pub sealed_subclasses: Vec<SmolStr>,
+    /// Name of the underlying value-class property.
+    pub value_class_property: Option<SmolStr>,
+    /// Underlying value-class type.
+    pub value_class_type: Option<KotlinType>,
+    /// Metadata annotations.
+    pub annotations: Vec<KotlinAnnotation>,
+    /// Hidden API version requirement.
+    pub hidden_api_since: Option<(u8, u8, u16)>,
+    /// Module name when encoded.
+    pub module_name: Option<SmolStr>,
 }
 
 /// The declarations a `ProtoBuf.Package` message carries.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct DecodedPackage {
-    pub(crate) functions: Vec<KotlinFunction>,
-    pub(crate) properties: Vec<KotlinProperty>,
-    pub(crate) type_aliases: Vec<KotlinTypeAlias>,
-    pub(crate) module_name: Option<SmolStr>,
-    pub(crate) fq_name: Option<SmolStr>,
+pub struct DecodedPackage {
+    /// Decoded member functions.
+    pub functions: Vec<KotlinFunction>,
+    /// Decoded properties.
+    pub properties: Vec<KotlinProperty>,
+    /// Decoded type aliases.
+    pub type_aliases: Vec<KotlinTypeAlias>,
+    /// Module name when encoded.
+    pub module_name: Option<SmolStr>,
+    /// Resolved binary name of the declaration or package.
+    pub fq_name: Option<SmolStr>,
 }
 
 impl<'n, 'a> Ctx<'n, 'a> {
@@ -1596,7 +1667,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
     }
 
     /// Decode a `ProtoBuf.Class` with its independently encoded members.
-    pub(crate) fn decode_class(&self, msg: &[u8]) -> Result<DecodedClass, ProtoError> {
+    ///
+    /// # Errors
+    /// Returns an error for malformed metadata or exhausted decoder limits.
+    pub fn decode_class(&self, msg: &[u8]) -> Result<DecodedClass, ProtoError> {
         let mut flags = 6u32;
         let mut fq_name = None;
         let mut companion = None;
@@ -1712,7 +1786,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
     }
 
     /// Decode a `ProtoBuf.Package`.
-    pub(crate) fn decode_package(&self, msg: &[u8]) -> Result<DecodedPackage, ProtoError> {
+    ///
+    /// # Errors
+    /// Returns an error for malformed metadata or exhausted decoder limits.
+    pub fn decode_package(&self, msg: &[u8]) -> Result<DecodedPackage, ProtoError> {
         let mut functions: Vec<&[u8]> = Vec::new();
         let mut properties: Vec<&[u8]> = Vec::new();
         let mut aliases: Vec<&[u8]> = Vec::new();
@@ -1926,153 +2003,4 @@ fn default_method_desc<'t>(
         }
     }
     Some(desc)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Names(Vec<&'static str>);
-
-    impl NameTable for Names {
-        fn string(&self, index: u32) -> Option<SmolStr> {
-            self.0.get(index as usize).map(|s| SmolStr::new(*s))
-        }
-        fn class_name(&self, index: u32) -> Option<SmolStr> {
-            self.string(index)
-        }
-    }
-
-    fn varint(mut v: u64, out: &mut Vec<u8>) {
-        loop {
-            let b = (v & 0x7f) as u8;
-            v >>= 7;
-            if v == 0 {
-                out.push(b);
-                return;
-            }
-            out.push(b | 0x80);
-        }
-    }
-
-    fn field_varint(field: u32, v: u64, out: &mut Vec<u8>) {
-        varint(u64::from(field) << 3, out);
-        varint(v, out);
-    }
-
-    fn field_msg(field: u32, msg: &[u8], out: &mut Vec<u8>) {
-        varint((u64::from(field) << 3) | 2, out);
-        varint(msg.len() as u64, out);
-        out.extend_from_slice(msg);
-    }
-
-    #[test]
-    fn metadata_member_budget_exhaustion_fails_the_container() {
-        let names = Names(vec!["p.C"]);
-        let ctx = Ctx::new(&names, Flavor::Jvm);
-        let mut class = Vec::new();
-        field_msg(9, &[16, 0, 26, 2, 48, 0], &mut class);
-        ctx.remaining.types.set(0);
-        assert!(matches!(
-            ctx.decode_class(&class),
-            Err(ProtoError::TooManyTypes)
-        ));
-
-        let mut package = Vec::new();
-        field_msg(30, &[10, 2, 48, 0], &mut package);
-        field_msg(3, &[16, 0, 56, 0], &mut package);
-        let ctx = Ctx::new(&names, Flavor::Klib);
-        ctx.remaining.table_bytes.set(0);
-        assert!(matches!(
-            ctx.decode_package(&package),
-            Err(ProtoError::TypeTableTooLarge)
-        ));
-
-        // A fragment's class uses its own type table, whose first type
-        // names itself as its outer type. A class limit must also reach
-        // both built-ins and klib fragment readers.
-        let mut class = Vec::new();
-        field_msg(30, &[10, 2, 88, 0], &mut class);
-        field_msg(9, &[16, 0, 56, 0], &mut class);
-        let mut fragment = Vec::new();
-        field_msg(4, &class, &mut fragment);
-        for flavor in [Flavor::Klib, Flavor::Builtins] {
-            assert!(matches!(
-                crate::kotlin_builtins::parse_fragment(&fragment, flavor, None),
-                Err(ProtoError::TooDeep)
-            ));
-        }
-    }
-
-    #[test]
-    fn metadata_nested_scopes_share_inherited_tables() {
-        let names = Names(vec!["T", "U"]);
-        let outer = Ctx::new(&names, Flavor::Jvm)
-            .with_tables(Some(&[10, 2, 56, 0]), Some(&[10, 0]))
-            .unwrap();
-        let (outer, _) = outer.enter_type_params(&[&[8, 0, 16, 0]]).unwrap();
-        let (inner, _) = outer.enter_type_params(&[&[8, 0, 16, 1]]).unwrap();
-        assert_eq!(outer.scope.name(0).unwrap(), "T");
-        assert_eq!(inner.scope.name(0).unwrap(), "U");
-        assert_eq!(inner.types.types.as_ptr(), outer.types.types.as_ptr());
-        assert_eq!(
-            inner.version_reqs.hidden_api_versions.as_ptr(),
-            outer.version_reqs.hidden_api_versions.as_ptr()
-        );
-    }
-
-    /// A class whose `function` field (9) arrives as a varint, as a package
-    /// payload read as a class would, fails rather than misreading offsets.
-    #[test]
-    fn a_wire_type_mismatch_is_an_error() {
-        struct NoNames;
-        impl NameTable for NoNames {
-            fn string(&self, _: u32) -> Option<SmolStr> {
-                None
-            }
-            fn class_name(&self, _: u32) -> Option<SmolStr> {
-                None
-            }
-        }
-        let mut class = Vec::new();
-        field_varint(9, 3, &mut class);
-        let ctx = Ctx::new(&NoNames, Flavor::Jvm);
-        assert!(matches!(
-            ctx.decode_class(&class),
-            Err(ProtoError::WireType { .. })
-        ));
-    }
-
-    #[test]
-    fn shared_type_references_have_a_total_expansion_limit() {
-        let names = Names(vec!["a.B"]);
-        let mut table = Vec::new();
-        field_msg(1, &[0x30, 0], &mut table);
-        // Each entry refers to its predecessor twice, well below MAX_DEPTH.
-        for i in 0..16 {
-            let mut ty = Vec::new();
-            field_varint(11, i, &mut ty);
-            field_varint(14, i, &mut ty);
-            field_msg(1, &ty, &mut table);
-        }
-        let mut ctx = Ctx::new(&names, Flavor::Jvm);
-        ctx.types = TypeTable::parse(&table).unwrap();
-        assert!(matches!(ctx.type_at(16, 0), Err(ProtoError::TooManyTypes)));
-        let mut next = Vec::new();
-        field_varint(2, 0, &mut next);
-        field_msg(3, &[0x30, 0], &mut next);
-        assert!(matches!(
-            ctx.decode_function(&next),
-            Err(ProtoError::TooManyTypes)
-        ));
-        assert!(Ctx::new(&names, Flavor::Jvm).decode_function(&next).is_ok());
-    }
-
-    /// The default `ProtoBuf.Property` flags, `old_flags = 2054`, are a
-    /// public final `val` with a getter (`518`).
-    #[test]
-    fn old_property_flags_convert_to_the_new_layout() {
-        assert_eq!(old_flags(2054), 518);
-        assert_eq!(old_flags(6), 6);
-    }
 }

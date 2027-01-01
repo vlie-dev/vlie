@@ -187,7 +187,7 @@ class into an error.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/base_overlay.rs,
-  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,

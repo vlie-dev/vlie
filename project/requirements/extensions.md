@@ -13,7 +13,7 @@ revised: 2026-12-19
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/app/vlie-mcp/src/notify.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/resource_watch.rs,
   tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   crates/app/vlied/src/daemon/mcp/stream.rs]

@@ -73,7 +73,7 @@ and navigation ranges MUST reflect its current position.
 - tests: [tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/text_source.rs,
   tests/crates/vlie-salsa-tests/tests/it/text_source.rs,
-  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The warm-start VFS snapshot MUST NOT store Salsa query results; it
@@ -106,7 +106,7 @@ declaration MUST fail integrity validation before it can erase entries.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
@@ -134,7 +134,7 @@ unless `--force` is given.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
@@ -273,7 +273,7 @@ lock MUST be treated as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -293,7 +293,7 @@ a hot start has to pay it only for the files that changed.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The item tree, the declaration index, the word index and the workspace
@@ -311,7 +311,7 @@ path identify the same files.
 - verification: evaluation
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
-  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
@@ -380,7 +380,7 @@ maintenance operations on unrelated directories MUST be independent.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   crates/app/vlie-lsp-session/src/usages/write_back.rs,
-  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 When a workspace file changes, the process MUST rewrite only the

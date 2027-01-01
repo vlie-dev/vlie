@@ -4,9 +4,6 @@
 //! Per-body inference state, type and resolution tables, worklist,
 //! walker interface, and postponed lambda constraint store.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Per-body mutable inference context and fixup.
 pub mod context;
 /// Worklist steps, scheduling helpers, and [`expression_walk::ExprWalk`].

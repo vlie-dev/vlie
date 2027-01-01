@@ -21,7 +21,7 @@ revised: 2026-12-31
   tests/crates/vlie-tests/tests/it/engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  crates/tools/vlie-xtask-verify/src/editor_protocol/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/verify_contracts/editor_protocol.rs,
   tests/crates/vlie-xtask-tests/tests/it/editor_protocol_api.rs]
 
 The server MUST advertise an integer editor protocol version and the

@@ -31,22 +31,26 @@ fn next_descriptor_token(s: &str) -> Option<(&str, &str)> {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Descriptor parses on this thread.
+    pub static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A descriptor's shape retains every token except relocatable package
 /// names. Shape equality pairs the package slots, including the return
 /// type, without tokenizing either side again for another overload.
-pub(super) struct MethodDescriptor {
-    pub(super) arity: usize,
-    pub(super) shape: SmolStr,
+pub struct MethodDescriptor {
+    /// Number of parameter types.
+    pub arity: usize,
+    /// Descriptor with relocatable package names removed.
+    pub shape: SmolStr,
     packages: Vec<SmolStr>,
 }
 
-fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
-    #[cfg(test)]
+/// Parse the structural descriptor and relocation slots of one JVM method.
+pub fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
+    #[cfg(feature = "test-utils")]
     PARSES.set(PARSES.get() + 1);
     // A JVM descriptor fits a CONSTANT_Utf8 and has at most 255
     // parameter slots. Metadata can supply a much larger string.
@@ -92,10 +96,6 @@ fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
     }
 }
 
-#[cfg(test)]
-pub(super) fn descriptor_arity(desc: &str) -> Option<usize> {
-    parse_method_descriptor(desc).map(|d| d.arity)
-}
 
 /// Split a JVM internal class name (`a/b/Outer$Inner`) into `(package, class)`.
 fn split_internal_name(cls: &str) -> (&str, &str) {
@@ -144,7 +144,7 @@ fn packages_consistent(p1: &str, q1: &str, p2: &str, q2: &str) -> bool {
 /// (`orig/pkg` -> `shaded/pkg`) relocations are handled uniformly while
 /// rejecting inconsistent mappings across slots or members of the same class.
 #[derive(Default)]
-pub(super) struct RelocationMap {
+pub struct RelocationMap {
     packages: FxHashMap<SmolStr, SmolStr>,
     methods: FxHashMap<SmolStr, Option<Rc<MethodDescriptor>>>,
 }

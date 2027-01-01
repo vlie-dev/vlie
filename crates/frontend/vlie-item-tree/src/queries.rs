@@ -171,7 +171,7 @@ fn read_shared_tree(
 
 /// Adapt a content-addressed tree to the reader's file id and compact-unit
 /// class name. An ordinary tree with a matching file id can be reused as is.
-fn adopt_shared_item_tree(
+pub fn adopt_shared_item_tree(
     mut tree: Arc<ItemTree>,
     file_id: vlie_core::FileId,
     path: &str,
@@ -235,71 +235,4 @@ pub fn file_header(db: &dyn Db, file: SourceFile) -> Arc<FileHeader> {
         package: tree.package.clone(),
         imports: tree.imports.clone(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-    use vlie_core::ContentHash;
-    use vlie_salsa::{Language, SourceFile, VlieDatabase};
-
-    /// REQ-3001: the tree locates a declaration by its `FileAstId` alone. A
-    /// syntax node can't cross a query boundary, and a source offset moves
-    /// with every edit above it, which would break the tree's equality
-    /// across a body edit (REQ-3003).
-    #[test]
-    fn item_tree_names_no_syntax_node_and_no_source_offset() {
-        let source = include_str!("item_tree.rs");
-        for forbidden in [
-            "SyntaxNode",
-            "SyntaxToken",
-            "TextRange",
-            "TextSize",
-            "text_size",
-            "rowan",
-        ] {
-            assert!(
-                !source.contains(forbidden),
-                "the item tree model names `{forbidden}`"
-            );
-        }
-    }
-
-    #[test]
-    fn adopt_shared_item_tree_rebases_file_id_and_matches_fresh_parse() {
-        let src = "package p;\npublic class Alpha { void run() {} }\n";
-        let hash = ContentHash::of(src);
-
-        let mut db_a = VlieDatabase::new();
-        let file_a = vlie_core::FileId::new(1);
-        let sf_a = SourceFile::new(
-            &db_a,
-            file_a,
-            vlie_salsa::SourceText::from(src),
-            hash,
-            Language::Java,
-            smol_str::SmolStr::new("/a/src/p/Alpha.java"),
-        );
-        db_a.insert_file(file_a, sf_a);
-        let tree_a = item_tree(&db_a, sf_a).clone();
-
-        let mut db_b = VlieDatabase::new();
-        let file_b = vlie_core::FileId::new(7);
-        let sf_b = SourceFile::new(
-            &db_b,
-            file_b,
-            vlie_salsa::SourceText::from(src),
-            hash,
-            Language::Java,
-            smol_str::SmolStr::new("/b/src/p/Alpha.java"),
-        );
-        db_b.insert_file(file_b, sf_b);
-        let fresh_b = item_tree(&db_b, sf_b).clone();
-
-        let adopted = adopt_shared_item_tree(Arc::clone(&tree_a), file_b, "/b/src/p/Alpha.java");
-        assert!(!Arc::ptr_eq(&tree_a, &adopted));
-        assert_eq!(adopted.file, file_b);
-        assert_eq!(*adopted, *fresh_b);
-    }
 }

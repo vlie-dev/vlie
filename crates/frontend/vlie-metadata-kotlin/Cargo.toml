@@ -11,6 +11,9 @@ description = "Kotlin metadata decoding, reconciliation, built-in declarations, 
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 rkyv.workspace = true
 smol_str = { workspace = true }

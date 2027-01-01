@@ -20,8 +20,6 @@ use vlie_binary_declarations::kotlin_model::{
     KotlinTypeProjection, KotlinValueParameter, KotlinVariance, KotlinVisibility,
 };
 
-#[cfg(test)]
-pub(super) use super::descriptors::descriptor_arity;
 use super::descriptors::{MethodDescriptor, RelocationMap};
 use super::fragment::metadata_function_member;
 
@@ -52,7 +50,7 @@ pub(crate) fn type_nullability(ty: &KotlinType) -> MemberNullability {
 /// The JVM getter and setter names Kotlin gives a property named `name`:
 /// `isOpen` keeps `isOpen` and sets through `setOpen`, while `size` becomes
 /// `getSize` and `setSize`.
-pub(crate) fn jvm_accessor_names(name: &str) -> (SmolStr, SmolStr) {
+pub fn jvm_accessor_names(name: &str) -> (SmolStr, SmolStr) {
     let is_prefixed = name
         .strip_prefix("is")
         .is_some_and(|rest| rest.chars().next().is_some_and(|c| !c.is_ascii_lowercase()));
@@ -571,26 +569,8 @@ fn sync_jvm_signature(
     }
 }
 
-#[cfg(test)]
-pub(super) fn enrich_members(
-    stub: &mut ClassStub,
-    functions: &[KotlinFunction],
-    props: &[KotlinProperty],
-    package: bool,
-    discarded: &[DiscardedJvmMethod],
-) {
-    let mut relocations = RelocationMap::default();
-    enrich_members_with_relocations(
-        stub,
-        functions.to_vec(),
-        props.to_vec(),
-        package,
-        discarded,
-        &mut relocations,
-    );
-}
-
-pub(super) fn enrich_members_with_relocations(
+/// Attach Kotlin functions and properties to the class file members using the class’s relocation map.
+pub fn enrich_members_with_relocations(
     stub: &mut ClassStub,
     functions: Vec<KotlinFunction>,
     props: Vec<KotlinProperty>,
@@ -1096,18 +1076,12 @@ fn fill_parameter_names(
     signature.param_names = names.into_boxed_slice();
 }
 
-#[cfg(test)]
-pub(super) fn enrich_constructors(stub: &mut ClassStub, constructors: Vec<KotlinConstructor>) {
-    let mut relocations = RelocationMap::default();
-    enrich_constructors_with_relocations(stub, constructors, &mut relocations);
-}
-
 /// Attach each metadata constructor to the class file's `<init>` its JVM
 /// signature names. A constructor metadata describes that the class file
 /// lacks, as a `.kotlin_builtins` one, is added; a class file's `<init>`
 /// metadata doesn't describe, as a synthetic `$default` one, is left as it
 /// is.
-pub(super) fn enrich_constructors_with_relocations(
+pub fn enrich_constructors_with_relocations(
     stub: &mut ClassStub,
     constructors: Vec<KotlinConstructor>,
     relocations: &mut RelocationMap,

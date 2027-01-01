@@ -531,7 +531,7 @@ Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 

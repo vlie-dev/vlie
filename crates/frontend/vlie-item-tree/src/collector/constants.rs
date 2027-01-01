@@ -4,12 +4,10 @@
 //! Header annotation values shared by the Java and Kotlin collectors.
 
 use smol_str::SmolStr;
-#[cfg(test)]
 use text_size::TextRange;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-#[cfg(test)]
 use super::{Annotation, java, kotlin};
 
 pub(super) fn number(value: &SyntaxNode) -> Option<SmolStr> {
@@ -86,8 +84,8 @@ pub(super) fn unescape(text: &str, java: bool) -> Option<SmolStr> {
     Some(out.into())
 }
 
-#[cfg(test)]
-pub(crate) fn type_annotations(root: &SyntaxNode) -> Box<[(TextRange, Annotation)]> {
+/// Type-use annotations and the source ranges of the types they annotate.
+pub fn type_annotations(root: &SyntaxNode) -> Box<[(TextRange, Annotation)]> {
     let mut annotations = Vec::new();
     let mut walk = root.preorder();
     while let Some(event) = walk.next() {

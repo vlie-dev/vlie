@@ -1139,7 +1139,7 @@ written for that path.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-verify/src/verify/archives.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/archives.rs,
   crates/tools/vlie-xtask/src/ci/gate.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs,
   tests/crates/vlie-xtask-tests/tests/it/test_jobs_workflow.rs]
@@ -1191,7 +1191,7 @@ repairs the parser, and every engine edit rebuilds it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-verify/src/codegen/mod.rs]
+- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
 
 The workspace test suite MUST fail when a committed generated source
 file differs from what its generator produces from the current grammar.

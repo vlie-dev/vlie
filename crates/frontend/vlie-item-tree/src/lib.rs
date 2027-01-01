@@ -16,9 +16,6 @@
 //! | Moving a file between modules backdates unaffected module consumers. | incremental recomputation | REQ-8601 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs::moving_a_file_backdates_the_unaffected_module_partition` |
 //! | Worktree and configuration churn retires idle checkout stores while attached persisted readers stay live until detached. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs::worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_live` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod ast_ids;
 pub mod collector;
 mod compact_unit;

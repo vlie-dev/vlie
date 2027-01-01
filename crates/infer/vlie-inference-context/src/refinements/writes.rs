@@ -19,8 +19,7 @@ use vlie_type_relations::SubtypeChecker;
 use super::NarrowTarget;
 
 mod scan;
-pub use scan::compute_captured_mutated_locals;
-use scan::{DelayedArgument, MemberPlacement};
+pub use scan::{DelayedArgument, MemberPlacement, compute_captured_mutated_locals, delayed_arguments};
 
 /// Grounded capture values at one validation state, keyed by the body and
 /// expression that perform each write.
@@ -210,6 +209,16 @@ pub struct LocalRead<'db> {
 }
 
 impl<'db> CapturedLocals<'db> {
+    /// Whether structural reachability found a write after closure creation.
+    pub fn has_later_writes(&self) -> bool {
+        !self.later.is_empty()
+    }
+
+    /// Delayed arguments in the enclosing body's source coordinates.
+    pub fn delayed_arguments(&self) -> &[DelayedArgument] {
+        &self.delayed
+    }
+
     /// Whether the body has no closure writes or initializer transfers.
     pub fn is_empty(&self) -> bool {
         self.captures.is_empty() && self.later.is_empty() && self.initializers.is_empty()

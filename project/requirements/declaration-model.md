@@ -12,7 +12,7 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
 The `ItemTree` MUST NOT store function bodies, expression bodies, or
@@ -25,9 +25,9 @@ that cross-file queries depend on.
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
-  crates/frontend/vlie-item-tree/src/decl_syntax.rs,
+  tests/crates/vlie-declaration-tests/tests/it/kotlin_declaration_body_ranges.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/syntax.rs]
 
 `ItemTree` extraction MUST record declaration locations as file-local
@@ -44,7 +44,7 @@ its `FileAstId`, because an offset moves with every edit above it.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
-  crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
 For every source file, including a file with parse errors,
@@ -57,7 +57,7 @@ over the full CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
@@ -71,7 +71,7 @@ cross-file queries stay memoized.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/ast_ids.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/java_type_annotation_paths.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_ids.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -281,10 +281,10 @@ MUST change and the queries downstream of it re-run.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
-  crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
-  crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/fragment_name_budget.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 

@@ -66,6 +66,6 @@ vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-inference-constraints-java = { path = "../../../crates/infer/vlie-inference-constraints-java" }
 vlie-type-nullability-java = { path = "../../../crates/infer/vlie-type-nullability-java" }
 vlie-inference-dataframe-kotlin = { path = "../../../crates/infer/vlie-inference-dataframe-kotlin" }
-vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts", features = ["test-utils"] }
 vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
 vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }

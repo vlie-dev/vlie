@@ -4,9 +4,6 @@
 //! Persistent control-flow facts, narrowing, aliases, graph edges, and
 //! joins.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Aliases.
 pub mod aliases;
 /// Pure fact predicates.
@@ -127,6 +124,22 @@ pub struct FlowFacts<'db> {
 }
 
 impl<'db> FlowFacts<'db> {
+    /// Inspect the local layer's value identity relation.
+    pub fn aliases(&self) -> &aliases::Aliases<'db> {
+        &self.aliases
+    }
+
+    /// Inspect value-derived implications stored in the local layer.
+    pub fn implications(&self) -> &FxHashMap<NarrowTarget<'db>, VariableImplications<'db>> {
+        &self.implications
+    }
+
+    /// Populate a raw implication entry to exercise recovery from stale facts.
+    #[cfg(feature = "test-utils")]
+    pub fn seed_raw_implications(&mut self, place: NarrowTarget<'db>, implications: VariableImplications<'db>) {
+        Arc::make_mut(&mut self.implications).insert(place, implications);
+    }
+
     pub fn clear_targets(&mut self, targets: &FxHashSet<NarrowTarget<'db>>) {
         for target in targets {
             self.clear_target(target);
@@ -136,7 +149,7 @@ impl<'db> FlowFacts<'db> {
     /// Drop the facts about `target` and about every place read through it:
     /// a write to `a` changes what `a.b` reads and invalidates stored local
     /// implications referencing `a` or its members.
-    fn clear_target(&mut self, target: &NarrowTarget<'db>) {
+    pub fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         // A write to a local replaces its value. A write through an alias
         // changes the property of the object shared with its representative.
         let written = if target.path_len() == 0 {
@@ -203,7 +216,8 @@ impl<'db> FlowFacts<'db> {
         }
     }
 
-    fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
+    /// Detach an alias across closure writes and clear dependent facts.
+    pub fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
         if self.aliases.is_alias(target) {
             let representative = self.aliases.representative(target);
             // Copy the representative's own narrowings onto `target` before
@@ -248,7 +262,8 @@ impl<'db> FlowFacts<'db> {
         }
     }
 
-    fn push_fact(&mut self, target: &NarrowTarget<'db>, fact: Narrowing<'db>) {
+    /// Record a narrowing on the representative of a place.
+    pub fn push_fact(&mut self, target: &NarrowTarget<'db>, fact: Narrowing<'db>) {
         let target = self.aliases.representative(target);
         let facts = Arc::make_mut(&mut self.narrowings)
             .entry(target)
@@ -259,7 +274,7 @@ impl<'db> FlowFacts<'db> {
     }
 
     /// Record that `target` now holds the value `source` does.
-    fn link(&mut self, db: &'db dyn Db, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
+    pub fn link(&mut self, db: &'db dyn Db, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
         let target = self.aliases.representative(target);
         let representative = self.aliases.representative(source);
         if representative.is_within(&target) || target.is_within(&representative) {
@@ -1199,138 +1214,5 @@ fn apply_narrowing<'db>(
                 )
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod regression_tests {
-    use vlie_salsa::TestDb;
-    use vlie_type_model::PrimitiveType;
-
-    use super::*;
-
-    #[test]
-    fn clear_target_merges_colliding_remapped_narrowings_and_implications() {
-        let db = TestDb::default();
-        let db = db.db();
-        let local =
-            |index| NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(index)));
-        let a = local(0);
-        let b = local(1);
-        let c = local(2);
-        let d = local(3);
-        let a_p = NarrowTarget::qualified(a.clone(), ["p".into()]);
-        let b_p = NarrowTarget::qualified(b.clone(), ["p".into()]);
-
-        let int_ty = Type::new_primitive(db, PrimitiveType::Int);
-        let mut facts = FlowFacts::default();
-        facts.link(db, &b, &a);
-        Arc::make_mut(&mut facts.narrowings)
-            .insert(a_p.clone(), smallvec::smallvec![Narrowing::NotNull]);
-        Arc::make_mut(&mut facts.narrowings)
-            .insert(b_p.clone(), smallvec::smallvec![Narrowing::IsType(int_ty)]);
-        Arc::make_mut(&mut facts.implications).insert(
-            a_p,
-            VariableImplications {
-                on_not_null: vec![(c.clone(), Narrowing::NotNull)],
-                ..VariableImplications::default()
-            },
-        );
-        Arc::make_mut(&mut facts.implications).insert(
-            b_p.clone(),
-            VariableImplications {
-                on_not_null: vec![(d.clone(), Narrowing::NotNull)],
-                ..VariableImplications::default()
-            },
-        );
-
-        facts.clear_target(&a);
-
-        let merged_narrowings = facts
-            .narrowings
-            .get(&b_p)
-            .expect("remapped narrowings preserved");
-        assert!(merged_narrowings.contains(&Narrowing::NotNull));
-        assert!(merged_narrowings.contains(&Narrowing::IsType(int_ty)));
-
-        let merged_implications = facts
-            .implications
-            .get(&b_p)
-            .expect("remapped implications preserved");
-        assert!(
-            merged_implications
-                .on_not_null
-                .contains(&(c, Narrowing::NotNull))
-        );
-        assert!(
-            merged_implications
-                .on_not_null
-                .contains(&(d, Narrowing::NotNull))
-        );
-    }
-
-    #[test]
-    fn clear_dependent_targets_preserves_aliased_target_narrowings() {
-        let db = TestDb::default();
-        let db = db.db();
-        let local =
-            |index| NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(index)));
-        let p = local(0);
-        let x = local(1);
-        let q = local(2);
-        let p_item = NarrowTarget::qualified(p.clone(), ["item".into()]);
-        let x_item = NarrowTarget::qualified(x.clone(), ["item".into()]);
-
-        let mut facts = FlowFacts::default();
-        facts.link(db, &x, &p);
-        facts.push_fact(&x, Narrowing::NotNull);
-        facts.push_fact(&x_item, Narrowing::NotNull);
-        Arc::make_mut(&mut facts.implications).insert(
-            p.clone(),
-            VariableImplications {
-                on_not_null: vec![(q.clone(), Narrowing::NotNull)],
-                ..VariableImplications::default()
-            },
-        );
-
-        facts.clear_dependent_targets(&x);
-
-        assert!(!facts.aliases.is_alias(&x));
-        assert!(
-            facts
-                .narrowings
-                .get(&x)
-                .is_some_and(|ns| ns.contains(&Narrowing::NotNull)),
-            "detached alias `x` must retain its own NotNull narrowing"
-        );
-        assert!(
-            !facts.narrowings.contains_key(&x_item),
-            "dependent property narrowing `x.item` must be cleared"
-        );
-        assert!(
-            facts
-                .narrowings
-                .get(&p)
-                .is_some_and(|ns| ns.contains(&Narrowing::NotNull)),
-            "representative `p` must keep its own NotNull narrowing"
-        );
-        assert!(
-            facts
-                .narrowings
-                .get(&p_item)
-                .is_some_and(|ns| ns.contains(&Narrowing::NotNull)),
-            "representative `p.item` must remain intact"
-        );
-        assert!(
-            facts
-                .implications
-                .get(&p)
-                .is_some_and(|imp| imp.on_not_null.contains(&(q, Narrowing::NotNull))),
-            "representative `p` must retain its implications"
-        );
-        assert!(
-            !facts.implications.contains_key(&x),
-            "reassigned alias `x` must not retain value-derived implications"
-        );
     }
 }

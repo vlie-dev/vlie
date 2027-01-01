@@ -38,7 +38,7 @@ vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
-vlie-metadata-kotlin = { path = "../../../crates/frontend/vlie-metadata-kotlin" }
+vlie-metadata-kotlin = { path = "../../../crates/frontend/vlie-metadata-kotlin", features = ["test-utils"] }
 vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }

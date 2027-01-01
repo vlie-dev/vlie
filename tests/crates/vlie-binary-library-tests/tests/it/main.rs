@@ -36,3 +36,8 @@ mod library_directory_indexes;
 mod library_index_queries;
 mod library_prefetch;
 mod metadata_wire;
+mod metadata_proto_limits;
+mod fragment_name_budget;
+mod metadata_reconcile_fixtures;
+mod metadata_reconciliation;
+mod metadata_relocation_reconciliation;
