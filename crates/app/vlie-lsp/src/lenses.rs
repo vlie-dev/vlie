@@ -20,7 +20,7 @@ use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
-use crate::document::Document;
+use vlie_lsp_editor_state::document::Document;
 use crate::executor::{available, on_document_to_completion};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;

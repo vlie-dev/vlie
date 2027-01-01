@@ -12,50 +12,19 @@
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use gen_lsp_types::{
     LspNotificationMethod, MessageActionItem, MessageDirection, MessageType, Notification,
     ShowMessageNotification, ShowMessageParams, ShowMessageRequest, ShowMessageRequestParams, Uri,
 };
-use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use vlie_vfs::Vfs;
+use vlie_lsp_build_state::sync::{Ended, refusal_message, trust_remedy};
 
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::window::{self, Progress, ProgressReady, SyncAccepted};
 use crate::workspace::SyncMode;
-
-/// The syncs in flight, one per folder.
-#[derive(Debug, Default)]
-pub struct Syncs {
-    /// Each folder's latest sync, keyed by canonical root, with its
-    /// generation and running cancellation flag until it ends.
-    running: FxHashMap<PathBuf, (u64, Option<Arc<AtomicBool>>)>,
-    next: u64,
-    /// Whether a sync that ended since the last reload succeeded.
-    succeeded: bool,
-    /// Folders that joined the session never synced, waiting for the
-    /// editor's settings.
-    unsynced: Vec<PathBuf>,
-    /// Folders offered their first sync, keyed by canonical root, each once a
-    /// session.
-    offered: FxHashSet<PathBuf>,
-}
-
-/// What a sync's end asks of the server.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Ended {
-    /// A later sync of the same folder runs, and its end decides.
-    Superseded,
-    /// Another folder's sync still runs.
-    Waiting,
-    /// Every sync ended and one succeeded, so the model changed.
-    Reload,
-    /// Every sync ended and each failed, so the model is as it was.
-    Unchanged,
-}
 
 /// Notify the editor of the latest sync outcome for a workspace folder.
 pub struct SyncStatusNotification;
@@ -83,80 +52,6 @@ enum Outcome {
     Cancelled,
 }
 
-impl Syncs {
-    /// Whether a sync runs, whose end indexes the workspace again.
-    pub fn in_flight(&self) -> bool {
-        !self.running.is_empty()
-    }
-
-    fn is_running(&self, root: &Path) -> bool {
-        self.running.contains_key(&Vfs::canonical_path(root))
-    }
-
-    /// Start a sync of `root`, superseding and cancelling the one in flight
-    /// there, and return its generation.
-    pub fn start(&mut self, root: &Path) -> u64 {
-        self.next += 1;
-        let key = Vfs::canonical_path(root);
-        if let Some((_, Some(cancel))) = self.running.insert(key, (self.next, None)) {
-            cancel.store(true, Ordering::Release);
-        }
-        self.next
-    }
-
-    /// Attach `cancel` to the running sync `generation` of `root`. Returns
-    /// `false` when the generation was already superseded or removed.
-    fn attach_cancel(&mut self, root: &Path, generation: u64, cancel: Arc<AtomicBool>) -> bool {
-        let key = Vfs::canonical_path(root);
-        match self.running.get_mut(&key) {
-            Some((current, slot)) if *current == generation => {
-                *slot = Some(cancel);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Cancel and drop any in-flight sync for a removed folder.
-    fn remove(&mut self, root: &Path) {
-        let key = Vfs::canonical_path(root);
-        if let Some((_, Some(cancel))) = self.running.remove(&key) {
-            cancel.store(true, Ordering::Release);
-        }
-        if !self.in_flight() {
-            // The workspace folder change already reloads the published model.
-            self.succeeded = false;
-        }
-    }
-
-    /// Hold the folders among `roots`, which just joined the session, that
-    /// were never synced, until [`offer_first_syncs`] offers each its sync.
-    pub fn queue_first_syncs(&mut self, roots: impl IntoIterator<Item = PathBuf>) {
-        let unsynced = roots
-            .into_iter()
-            .filter(|root| vlie_sync_dispatch::needs_first_sync(root));
-        self.unsynced.extend(unsynced);
-    }
-
-    /// The sync `generation` of `root` ended, successfully when `ok`.
-    fn end(&mut self, root: &Path, generation: u64, ok: bool) -> Ended {
-        let key = Vfs::canonical_path(root);
-        if self.running.get(&key).map(|(current, _)| *current) != Some(generation) {
-            return Ended::Superseded;
-        }
-        self.running.remove(&key);
-        self.succeeded |= ok;
-        if !self.running.is_empty() {
-            return Ended::Waiting;
-        }
-        if std::mem::take(&mut self.succeeded) {
-            Ended::Reload
-        } else {
-            Ended::Unchanged
-        }
-    }
-}
-
 /// The user accepted the first sync offered for the folder at this root.
 pub struct FirstSyncAccepted(pub PathBuf);
 
@@ -168,19 +63,6 @@ pub fn request(state: &ServerState, root: PathBuf) {
         return;
     }
     let _ = state.client.emit(SyncAccepted(root));
-}
-
-/// What grants the folder at `root` trust (REQ-0757). A client that declares
-/// the folder untrusted overrides the trust list, so only the editor can
-/// grant it then.
-fn trust_remedy(policy: vlie_sync_dispatch::TrustPolicy, root: &Path) -> String {
-    match policy {
-        vlie_sync_dispatch::TrustPolicy::ClientUntrusted => {
-            "trust the folder in your editor, then sync again".to_owned()
-        }
-        vlie_sync_dispatch::TrustPolicy::ClientTrusted
-        | vlie_sync_dispatch::TrustPolicy::UserList => vlie_sync_dispatch::trust_grant_remedy(root),
-    }
 }
 
 /// Why the sync of `root` failed, with the remedy when trust refused it: the
@@ -197,16 +79,6 @@ fn failure_reason(
     }
 }
 
-/// Build the refusal text on disk, including the selected build tool.
-pub fn refusal_message(policy: vlie_sync_dispatch::TrustPolicy, root: &Path) -> String {
-    let refusal = vlie_sync_dispatch::untrusted_refusal(root);
-    let remedy = trust_remedy(policy, root);
-    format!(
-        "project sync of {} refused: {refusal}; {remedy}",
-        root.display()
-    )
-}
-
 /// Log that the folder at `root` isn't synced for want of trust.
 pub fn log_refusal(state: &ServerState, root: &Path) {
     window::log_error(&state.client, refusal_message(state.client_trust, root));
@@ -217,15 +89,7 @@ pub fn log_refusal(state: &ServerState, root: &Path) {
 /// any other asks the user. Each folder is offered once a session, so "Not
 /// now" holds when the folder is removed and added again.
 pub fn offer_first_syncs(state: &mut ServerState) {
-    for root in std::mem::take(&mut state.syncs.unsynced) {
-        let key = Vfs::canonical_path(&root);
-        if !state.roots.contains(&root)
-            || state.syncs.running.contains_key(&key)
-            || !vlie_sync_dispatch::needs_first_sync(&root)
-            || !state.syncs.offered.insert(key)
-        {
-            continue;
-        }
+    for root in state.syncs.take_first_syncs(&state.roots) {
         if state.settings.sync == SyncMode::Automatic && state.is_folder_trusted(&root) {
             let _ = state.client.emit(SyncAccepted(root));
         } else {
@@ -569,34 +433,9 @@ fn finish_sync(state: &mut ServerState, synced: Synced) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
     use super::*;
-
-    /// Every folder's sync counts, a failure included, and the workspace is
-    /// indexed again once, after the last one ends.
-    #[test]
-    fn the_last_folder_sync_to_end_reloads_once() {
-        let mut syncs = Syncs::default();
-        let a = syncs.start(Path::new("/w/a"));
-        let b = syncs.start(Path::new("/w/b"));
-        assert_eq!(syncs.end(Path::new("/w/a"), a, false), Ended::Waiting);
-        assert_eq!(syncs.end(Path::new("/w/b"), b, true), Ended::Reload);
-
-        let a = syncs.start(Path::new("/w/a"));
-        let b = syncs.start(Path::new("/w/b"));
-        assert_eq!(syncs.end(Path::new("/w/b"), b, false), Ended::Waiting);
-        assert_eq!(syncs.end(Path::new("/w/a"), a, false), Ended::Unchanged);
-    }
-
-    /// A later sync of a folder supersedes the earlier one's result, and the
-    /// later one's end decides.
-    #[test]
-    fn a_later_sync_of_a_folder_supersedes_the_earlier() {
-        let mut syncs = Syncs::default();
-        let first = syncs.start(Path::new("/w/a"));
-        let second = syncs.start(Path::new("/w/a"));
-        assert_eq!(syncs.end(Path::new("/w/a"), first, true), Ended::Superseded);
-        assert_eq!(syncs.end(Path::new("/w/a"), second, true), Ended::Reload);
-    }
 
     #[test]
     fn a_delayed_sync_acceptance_cannot_start_after_folder_removal() {
@@ -715,13 +554,11 @@ mod tests {
                 .unwrap()
                 .contains("has not been synced")
         );
-        assert_eq!(state.syncs.offered.len(), 1);
 
         // Re-adding the same folder through a symlink alias must not re-offer.
         state.roots = vec![alias.clone()];
         state.syncs.queue_first_syncs([alias]);
         offer_first_syncs(&mut state);
-        assert_eq!(state.syncs.offered.len(), 1);
 
         window::log_info(&state.client, "offer-sentinel");
         let sentinel = wire

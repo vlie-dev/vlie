@@ -24,6 +24,8 @@ members = [
     "crates/app/vlie-lsp",
     "crates/app/vlie-lsp-protocol",
     "crates/app/vlie-lsp-session",
+    "crates/app/vlie-lsp-editor-state",
+    "crates/app/vlie-lsp-build-state",
     "crates/app/vlie-lsp-scheduling",
     "crates/app/vlie-lsp-watch",
     "crates/app/vlie-mcp",

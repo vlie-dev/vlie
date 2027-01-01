@@ -34,7 +34,7 @@ use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
 use crate::guard::Update;
-use crate::poison::DocumentChange;
+use vlie_lsp_editor_state::poison::DocumentChange;
 use crate::position::Encoding;
 use crate::registration::{self, Registrations};
 use crate::router::Router;
@@ -128,8 +128,12 @@ pub struct WorkspaceData {
     /// installing them would undo those changes, and each path is read
     /// again once the scan lands (REQ-8799, REQ-8800).
     pub synced_while_indexing: FxHashSet<PathBuf>,
-    pub staleness: crate::staleness::Staleness,
-    pub build_prompts: crate::window::build_sync::BuildPrompts,
+    pub staleness: vlie_lsp_build_state::staleness::Staleness,
+    #[cfg(test)]
+    pub(crate) staleness_running: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)]
+    pub(crate) build_prompt_effects: u64,
+    pub build_prompts: vlie_lsp_build_state::prompts::BuildPrompts,
     /// The `.vlie.toml` configuration of each workspace folder in root order.
     /// The first also supplies language versions, extensions and analysis settings.
     pub project_configs: Vec<(PathBuf, vlie_sync_dispatch::Config)>,
@@ -144,7 +148,7 @@ pub struct WorkspaceData {
     pub classpath_prefetch: vlie_library_index::Prefetch,
     pub started: bool,
     pub fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
-    pub overlays: crate::session::overlays::Overlays,
+    pub overlays: vlie_lsp_editor_state::overlays::Overlays,
     pub clients: FxHashMap<u64, WorkspaceClient>,
     pub clients_generation: u64,
     leader: Option<u64>,
@@ -182,7 +186,11 @@ impl Default for WorkspaceData {
             scanning_sources: false,
             scan_hold: None,
             synced_while_indexing: FxHashSet::default(),
-            staleness: crate::staleness::Staleness::default(),
+            staleness: vlie_lsp_build_state::staleness::Staleness::default(),
+            #[cfg(test)]
+            staleness_running: None,
+            #[cfg(test)]
+            build_prompt_effects: 0,
             build_prompts: Default::default(),
             project_configs: Vec::new(),
             baseline_paths: Vec::new(),
@@ -301,9 +309,9 @@ pub struct ServerState {
     /// Whether the initial configuration change registration awaits a reply.
     pub configuration_registration_pending: bool,
     /// The build syncs in flight, one per folder.
-    pub syncs: crate::sync::Syncs,
+    pub syncs: vlie_lsp_build_state::sync::Syncs,
     /// The documents whose text an unfinished change left unknown.
-    pub poisoned: crate::poison::Poisoned,
+    pub poisoned: vlie_lsp_editor_state::poison::Poisoned,
     /// Unwinds a test's document change after it was applied.
     #[cfg(any(test, feature = "test-utils"))]
     pub change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
@@ -379,8 +387,8 @@ impl ServerState {
             background: None,
             configuration_requests: 0,
             configuration_registration_pending: false,
-            syncs: crate::sync::Syncs::default(),
-            poisoned: crate::poison::Poisoned::default(),
+            syncs: vlie_lsp_build_state::sync::Syncs::default(),
+            poisoned: vlie_lsp_editor_state::poison::Poisoned::default(),
             #[cfg(any(test, feature = "test-utils"))]
             change_fault: None,
             refresh: crate::refresh::Refresh::default(),
@@ -743,7 +751,7 @@ pub fn edit_context(state: &ServerState) -> crate::edits::EditContext {
 /// Computes the shown diagnostics handle for `uri` against `state`.
 pub fn shown_of(state: &ServerState, uri: &gen_lsp_types::Uri) -> crate::diagnostics::Shown {
     let views = match crate::document::locate(state, uri) {
-        crate::document::Located::File(file) => crate::delivery::delivered_views(state, file),
+        vlie_lsp_editor_state::document::Located::File(file) => crate::delivery::delivered_views(state, file),
         _ => Vec::new(),
     };
     crate::diagnostics::Shown::new(views, state.delivery.rendering, state.uri_mapper())

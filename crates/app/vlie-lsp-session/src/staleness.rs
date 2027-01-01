@@ -12,75 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_lsp::ErrorCode;
-use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_sync_dispatch::BuildInputs;
+use vlie_lsp_build_state::staleness::{Folder, check};
 
 use crate::router::Router;
 use crate::server::ServerState;
-
-/// What the server knows about each folder's model.
-#[derive(Default)]
-pub struct Staleness {
-    folders: FxHashMap<PathBuf, Folder>,
-    /// The latest check of each folder, so an earlier one's verdict is
-    /// dropped.
-    latest: FxHashMap<PathBuf, u64>,
-    next: u64,
-    /// Runs on a check's worker once it has read the disk, so a test can
-    /// change the server while the check is running.
-    #[cfg(test)]
-    running: Option<Running>,
-}
-
-#[cfg(test)]
-type Running = Arc<dyn Fn() + Send + Sync>;
-
-#[cfg(test)]
-impl Staleness {
-    /// How many checks have started.
-    pub fn started(&self) -> u64 {
-        self.next
-    }
-}
-
-impl Staleness {
-    /// The latest build-input discovery for this folder, if installed.
-    pub fn inputs(&self, root: &Path) -> Option<&Arc<BuildInputs>> {
-        self.folders.get(root).map(|folder| &folder.inputs)
-    }
-
-    /// Forget discovery and generations when folders leave the workspace.
-    pub fn retain_roots(&mut self, roots: &[PathBuf]) {
-        let roots: FxHashSet<&Path> = roots.iter().map(PathBuf::as_path).collect();
-        self.folders
-            .retain(|root, _| roots.contains(root.as_path()));
-        self.latest.retain(|root, _| roots.contains(root.as_path()));
-    }
-
-    /// Check the reported name and its spelling under the physical root.
-    /// Both use the installed discovery, without consulting disk.
-    pub fn allows_file(&self, root: &Path, path: &Path) -> bool {
-        self.folders.get(root).is_some_and(|folder| {
-            folder.inputs.allows_file(path)
-                || path.strip_prefix(root).is_ok_and(|relative| {
-                    folder
-                        .inputs
-                        .allows_file(&folder.physical_root.join(relative))
-                })
-        })
-    }
-}
-
-/// The verdict of one folder's check.
-#[derive(Debug)]
-struct Folder {
-    physical_root: PathBuf,
-    /// The files the folder's diagnostic goes on, none when its model isn't
-    /// stale.
-    anchors: Vec<PathBuf>,
-    /// Where a change can alter the verdict from.
-    inputs: Arc<BuildInputs>,
-}
 
 /// A check whose verdicts were refused, because the session, its folders,
 /// their trust or the watch generation changed while it ran.
@@ -94,14 +29,9 @@ pub fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
     if roots.is_empty() {
         return;
     }
-    let staleness = &mut state.workspace.staleness;
-    staleness.next += 1;
-    let generation = staleness.next;
-    for root in &roots {
-        staleness.latest.insert(root.clone(), generation);
-    }
+    let generation = state.workspace.staleness.start(&roots);
     #[cfg(test)]
-    let running = staleness.running.clone();
+    let running = state.workspace.staleness_running.clone();
     let checking = roots.clone();
     let checked = crate::executor::on_disk(
         state,
@@ -143,7 +73,7 @@ fn check_refused(state: &mut ServerState, refused: Refused) {
     }
     let mut roots = refused.roots;
     roots.retain(|root| {
-        state.workspace.staleness.latest.get(root) == Some(&refused.generation)
+        state.workspace.staleness.is_current(root, refused.generation)
             && state.roots.contains(root)
     });
     refresh(state, roots);
@@ -152,46 +82,8 @@ fn check_refused(state: &mut ServerState, refused: Refused) {
 /// Check the folders that any of `paths`, written, created or removed, is a
 /// build input of. A file can be an input of several folders.
 pub fn changed<'a>(state: &mut ServerState, paths: impl IntoIterator<Item = &'a Path>) {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    let mut selected = FxHashSet::default();
-    for path in paths {
-        for root in &state.roots {
-            if selected.contains(root.as_path()) {
-                continue;
-            }
-            let affected = match state.workspace.staleness.folders.get(root) {
-                Some(folder) => folder.inputs.affected_by(path),
-                // Its inputs are not known yet.
-                None => path.starts_with(root),
-            };
-            if affected {
-                selected.insert(root.as_path());
-                roots.push(root.clone());
-            }
-        }
-        if selected.len() == state.roots.len() {
-            break;
-        }
-    }
+    let roots = state.workspace.staleness.affected_roots(&state.roots, paths);
     refresh(state, roots);
-}
-
-fn check(root: PathBuf) -> (PathBuf, Folder) {
-    // A folder without a model that loads has no last sync to be stale
-    // against.
-    let model = vlie_sync_dispatch::load_project_config(&root)
-        .ok()
-        .flatten();
-    let (freshness, inputs) = vlie_sync_dispatch::check_model(&root, model.as_ref());
-    let folder = Folder {
-        physical_root: vlie_sync_dispatch::build_input_path(&root),
-        anchors: vlie_sync_dispatch::stale_anchors(&root, freshness.changed())
-            .iter()
-            .map(|path| vlie_vfs::Vfs::canonical_path(path))
-            .collect(),
-        inputs: Arc::new(inputs),
-    };
-    (root, folder)
 }
 
 /// Register the handler of the checks' verdicts.
@@ -205,25 +97,18 @@ pub fn register(router: &mut Router<ServerState>) {
 fn install_checked(state: &mut ServerState, generation: u64, folders: Vec<(PathBuf, Folder)>) {
     let staleness = &mut state.workspace.staleness;
     for (root, folder) in folders {
-        if state.roots.contains(&root) && staleness.latest.get(&root) == Some(&generation) {
-            let previous = staleness.folders.insert(root.clone(), folder);
-            state.workspace.build_prompts.reconcile(
-                &root,
-                previous.as_ref().map(|folder| folder.inputs.as_ref()),
-                staleness.folders[&root].inputs.as_ref(),
-            );
+        if state.roots.contains(&root) {
+            staleness.install(root, generation, folder, &mut state.workspace.build_prompts);
         }
     }
     staleness.retain_roots(&state.roots);
     let stale = staleness
-        .folders
-        .values()
-        .flat_map(|folder| folder.anchors.iter().cloned())
+        .folders()
+        .flat_map(|(_, folder)| folder.anchors.iter().cloned())
         .collect();
     let inputs = staleness
-        .folders
-        .values()
-        .map(|folder| folder.inputs.clone())
+        .folders()
+        .map(|(_, folder)| folder.inputs.clone())
         .collect();
     crate::delivery::staleness_changed(state, stale);
     // A file that was not watched yet may have changed since it was read.
@@ -243,27 +128,6 @@ mod tests {
 
     use super::*;
     use crate::guard::test_wire::Wire;
-
-    /// Stale-model anchors use the same physical path identity as source
-    /// files, even when the editor opened its workspace through a symlink.
-    #[cfg(unix)]
-    #[test]
-    fn stale_model_anchors_use_physical_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("project");
-        std::fs::create_dir_all(root.join(".vlie")).unwrap();
-        let model = root.join(".vlie/project.json");
-        std::fs::write(
-            &model,
-            r#"{"version": 3, "build_system": "gradle", "modules": [
-                {"id": ":app", "path": ".", "source_roots": []}]}"#,
-        )
-        .unwrap();
-        let alias = dir.path().join("alias");
-        std::os::unix::fs::symlink(&root, &alias).unwrap();
-        let (_, folder) = check(alias);
-        assert_eq!(folder.anchors, [vlie_vfs::Vfs::canonical_path(&model)]);
-    }
 
     /// What the server shows of its verdicts while a test holds a check.
     enum Inspect {}
@@ -290,7 +154,7 @@ mod tests {
     /// test what releases it.
     fn hold(state: &mut ServerState) -> tokio::sync::mpsc::UnboundedReceiver<Release> {
         let (entered, running) = tokio::sync::mpsc::unbounded_channel();
-        state.workspace.staleness.running = Some(Arc::new(move || {
+        state.workspace.staleness_running = Some(Arc::new(move || {
             let (release, released) = std::sync::mpsc::channel();
             if entered.send(release).is_ok() {
                 let _ = released.recv();
@@ -378,7 +242,7 @@ mod tests {
                             Some("check") => {
                                 let running = hold(state);
                                 let _ = armed.lock().take().unwrap().send(running);
-                                state.workspace.staleness.folders.clear();
+                                state.workspace.staleness.retain_roots(&[]);
                                 crate::delivery::staleness_changed(state, BTreeSet::new());
                                 refresh(state, state.roots.clone());
                             }
@@ -396,9 +260,8 @@ mod tests {
                         let mut folders: Vec<_> = state
                             .workspace
                             .staleness
-                            .folders
-                            .keys()
-                            .filter_map(|root| folder_name(root))
+                            .folders()
+                            .filter_map(|(root, _)| folder_name(root))
                             .collect();
                         folders.sort();
                         let stale: Vec<_> = state

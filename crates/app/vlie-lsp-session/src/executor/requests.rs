@@ -14,7 +14,7 @@ use super::{
     CancelHandle, PROPAGATED, Reruns, Run, Snapshots, Ticket, Work, reruns, resumed, reused,
 };
 use crate::cancellation::{cancellation_error, server_cancellable, superseded};
-use crate::document::{Document, Located};
+use vlie_lsp_editor_state::document::{Document, Located};
 use crate::server::ServerState;
 use vlie_lsp_protocol::text::Text;
 

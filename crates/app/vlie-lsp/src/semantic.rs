@@ -20,7 +20,7 @@ use gen_lsp_types::{
     SemanticTokensRequest,
 };
 
-use crate::document::Document;
+use vlie_lsp_editor_state::document::Document;
 use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;

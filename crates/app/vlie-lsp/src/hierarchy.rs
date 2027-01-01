@@ -26,7 +26,7 @@ use vlie_ide_symbol_queries::{Destination, HierarchyItem};
 use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
-use crate::document::Document;
+use vlie_lsp_editor_state::document::Document;
 use crate::executor::{on_document, on_snapshot};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;

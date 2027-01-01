@@ -21,7 +21,7 @@ use vlie_ide_symbol_queries::Destination;
 use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
-use crate::document::Document;
+use vlie_lsp_editor_state::document::Document;
 use crate::executor::{on_document, on_snapshot, on_snapshot_to_completion};
 use crate::partial::PartialSender;
 use crate::router::Router;

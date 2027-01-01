@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 153 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 155 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -290,7 +290,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 153 member crates grouped in ten
+The workspace comprises root `vlie`, 155 member crates grouped in ten
 directories under `crates/<group>/`, and 47 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -469,6 +469,8 @@ together (`default-members`).
 | `vlie-lsp`            | LSP 3.18 request handlers, router, capability filter, and server entry point.                              |
 | `vlie-lsp-protocol`   | LSP 3.18 protocol types, transport, middleware, URI/encoding codecs, and stateless converters (SPC-0260).  |
 | `vlie-lsp-scheduling` | LSP admission priority, cancellation, snapshot leases, and scheduling policy.                              |
+| `vlie-lsp-editor-state` | LSP editor document identity and resolution, connection-owned buffers, and versioned workspace edits. |
+| `vlie-lsp-build-state` | Build-input observations, model freshness generation ordering, and per-folder sync lifecycle for LSP workspaces. |
 | `vlie-lsp-session`    | LSP session actor, workspace lifecycle, request execution, and diagnostic delivery.                        |
 | `vlie-lsp-watch`      | LSP file watch coverage, path matching, and registration input planning.                                   |
 | `vlie-mcp`            | Stream-based Model Context Protocol adapter behind EvalHost with no direct analysis dependency (SPC-0750). |

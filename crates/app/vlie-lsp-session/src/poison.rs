@@ -22,27 +22,12 @@ use std::path::PathBuf;
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::Uri;
-use rustc_hash::FxHashSet;
 use vlie_vfs::Vfs;
 
 use crate::bridge::Client;
 use crate::refresh;
 use crate::server::ServerState;
-
-/// The poisoned documents.
-#[derive(Debug, Default)]
-pub struct Poisoned(FxHashSet<PathBuf>);
-
-/// A notification that changes a document.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum DocumentChange {
-    /// `didOpen`, which carries the whole text.
-    Open,
-    /// `didChange`.
-    Edit,
-    /// `didClose`, which returns the document to its text on disk.
-    Close,
-}
+use vlie_lsp_editor_state::poison::DocumentChange;
 
 /// The VFS identity of the file `uri` names.
 fn identity(uri: &Uri) -> Option<PathBuf> {
@@ -51,7 +36,7 @@ fn identity(uri: &Uri) -> Option<PathBuf> {
 
 /// The error for a request whose document has divergent or unknown text.
 pub fn refusal(state: &mut ServerState, uri: &Uri) -> Option<ResponseError> {
-    if state.poisoned.0.is_empty() && state.workspace.overlays.is_empty() {
+    if state.poisoned.is_empty() && state.workspace.overlays.is_empty() {
         return None;
     }
     let path = identity(uri)?;
@@ -65,7 +50,7 @@ pub fn refusal(state: &mut ServerState, uri: &Uri) -> Option<ResponseError> {
             "another editor holds a different unsaved version of the document",
         ));
     }
-    state.poisoned.0.contains(&path).then(|| {
+    state.poisoned.contains(&path).then(|| {
         ResponseError::new(
             ErrorCode::CONTENT_MODIFIED,
             "a failed change left the document's text unknown; reopen the document",
@@ -120,10 +105,9 @@ impl ServerState {
         let Some(path) = identity(uri) else {
             return apply(self);
         };
-        let was_poisoned = !self.poisoned.0.insert(path.clone());
-        if was_poisoned && change == DocumentChange::Edit {
+        let Some(pending) = self.poisoned.begin(path, change) else {
             return false;
-        }
+        };
         let mut unfinished = Unfinished {
             client: self.client.clone(),
             diagnostics: self.workspace.diagnostics.clone(),
@@ -141,9 +125,7 @@ impl ServerState {
             fault(change, &uri.0, text.as_deref());
         }
         unfinished.finished = true;
-        if !(was_poisoned && change == DocumentChange::Close) {
-            self.poisoned.0.remove(&path);
-        }
+        self.poisoned.finish(pending);
         true
     }
 }

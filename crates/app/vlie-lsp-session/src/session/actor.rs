@@ -33,7 +33,7 @@ struct BufferSnapshot {
     reader: vlie_vfs::DiskReader,
     texts: Vec<(u64, PathBuf, Arc<str>, vlie_core::ContentHash)>,
     sessions: FxHashMap<u64, String>,
-    open: Vec<super::OpenBuffer>,
+    open: Vec<vlie_lsp_editor_state::versioned_edits::OpenBuffer>,
     #[cfg(test)]
     disk_reads: std::sync::atomic::AtomicUsize,
 }
@@ -201,7 +201,7 @@ impl WorkspaceActor {
     }
 
     /// The latest published connection-owned buffer versions and text.
-    pub fn open_buffers(&self) -> Vec<super::OpenBuffer> {
+    pub fn open_buffers(&self) -> Vec<vlie_lsp_editor_state::versioned_edits::OpenBuffer> {
         let snapshot = self.buffers.lock().clone();
         snapshot.map_or_else(Vec::new, |snapshot| snapshot.open.clone())
     }
@@ -484,7 +484,7 @@ mod tests {
                 connection.connection_id,
                 path.clone(),
                 text.into(),
-                super::super::overlays::Document {
+                vlie_lsp_editor_state::overlays::Document {
                     uri: crate::uri::from_path(&path),
                     version: 1,
                     encoding: connection.encoding,

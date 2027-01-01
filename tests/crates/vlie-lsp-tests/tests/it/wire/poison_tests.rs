@@ -11,7 +11,7 @@ use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
 use serde_json::{Value, json};
 
 use super::Wire;
-use vlie_lsp_session::poison::DocumentChange;
+use vlie_lsp_editor_state::poison::DocumentChange;
 
 const URI: &str = "file:///poison/A.java";
 const KOTLIN: &str = "file:///poison/B.kt";

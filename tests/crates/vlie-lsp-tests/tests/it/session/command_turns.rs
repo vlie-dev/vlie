@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use salsa::Durability;
 use vlie_lsp_session::guard::Update;
-use vlie_lsp_session::session::{Isolation, SessionError, TextSource, overlays};
+use vlie_lsp_editor_state::overlays;
+use vlie_lsp_session::session::{Isolation, SessionError, TextSource};
 use vlie_salsa::{VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 

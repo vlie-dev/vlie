@@ -8,9 +8,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vlie_sync_dispatch::{
-    BuildInput, BuildInputs, build_input_path, folder_holding, hash_build_input,
-};
+use vlie_sync_dispatch::BuildInput;
 
 use crate::router::Router;
 use crate::server::ServerState;
@@ -18,26 +16,7 @@ use crate::workspace::SyncMode;
 
 use super::{SyncAccepted, log_error, log_warning, prompt_sync};
 
-#[path = "build_sync_tracking.rs"]
-mod tracking;
-
-pub use tracking::BuildPrompts;
-
-type FolderInputs = (PathBuf, Option<Arc<BuildInputs>>);
-
-struct Observation {
-    reported: PathBuf,
-    physical: PathBuf,
-    root: PathBuf,
-    membership: Option<Arc<BuildInputs>>,
-    outcome: Outcome,
-}
-
-enum Outcome {
-    Read(BuildInput),
-    Refused(String),
-}
-
+use vlie_lsp_build_state::observations::{Observation, Outcome, read_observation};
 /// Select candidate build paths after configuration and model dispatch.
 /// The disk worker checks whether discovery can actually reach the path.
 pub fn candidate(state: &ServerState, path: &Path) -> bool {
@@ -46,61 +25,6 @@ pub fn candidate(state: &ServerState, path: &Path) -> bool {
             .roots
             .iter()
             .any(|root| state.workspace.staleness.allows_file(root, path))
-}
-
-/// Select the deepest containing folder, or the first folder whose build
-/// names an external input. The project crate owns physical identity and
-/// the conventions of a build's input trees.
-fn owner(roots: &[FolderInputs], reported: &Path, physical: &Path) -> Option<FolderInputs> {
-    let admits =
-        |inputs: &BuildInputs| inputs.contains_file(reported) || inputs.admits_file(physical);
-    let containing_candidates: Vec<_> = roots
-        .iter()
-        .filter(|(root, inputs)| {
-            inputs
-                .as_deref()
-                .map_or_else(|| BuildInputs::admits_root_file(root, physical), admits)
-        })
-        .map(|(root, _)| root.clone())
-        .collect();
-    if let Some(containing) = folder_holding(&containing_candidates, physical) {
-        return roots.iter().find(|(root, _)| *root == containing).cloned();
-    }
-    roots
-        .iter()
-        .find(|(_, inputs)| inputs.as_deref().is_some_and(admits))
-        .cloned()
-}
-
-/// Read one admitted input. Ordinary directory reports in plugin trees
-/// need no warning; a known file replaced by a directory is a special input.
-fn read_observation(
-    memberships: &[FolderInputs],
-    trust: &crate::server::FolderTrustProbe,
-    policy: vlie_sync_dispatch::TrustPolicy,
-    reported: PathBuf,
-) -> Option<Observation> {
-    let physical = build_input_path(&reported);
-    let (root, membership) = owner(memberships, &reported, &physical)?;
-    if physical.is_dir()
-        && !membership.as_ref().is_some_and(|inputs| {
-            inputs.contains_file(&physical) || inputs.contains_file(&reported)
-        })
-    {
-        return None;
-    }
-    let outcome = if trust.is_trusted(&root) {
-        Outcome::Read(hash_build_input(&physical))
-    } else {
-        Outcome::Refused(crate::sync::refusal_message(policy, &root))
-    };
-    Some(Observation {
-        reported,
-        physical,
-        root,
-        membership,
-        outcome,
-    })
 }
 
 /// Read the coalesced build paths off the writer, with the shared disk-only
@@ -136,7 +60,7 @@ fn check_paths(state: &mut ServerState, check: u64, paths: Vec<PathBuf>, roots: 
     let work = move || {
         paths
             .into_iter()
-            .filter_map(|reported| read_observation(&memberships, &trust, policy, reported))
+            .filter_map(|reported| read_observation(&memberships, |root| trust.is_trusted(root), policy, reported))
             .collect::<Vec<_>>()
     };
     let job = crate::executor::on_disk(state, roots, work, move |state, observations| {
@@ -174,12 +98,11 @@ pub fn replay(state: &mut ServerState) {
     let identity = state.workspace.rebuilds.identity();
     let watch_generation = state.workspace.watch.generation();
     let mut abandoned = Vec::new();
-    for (&check, pending) in &state.workspace.build_prompts.pending {
-        if pending.replay
-            && state
+    for (check, connection) in state.workspace.build_prompts.replays() {
+        if state
                 .workspace
                 .clients
-                .get(&pending.connection)
+                .get(&connection)
                 .is_none_or(|client| {
                     client
                         .client
@@ -274,7 +197,7 @@ fn install(state: &mut ServerState, check: u64, observations: Vec<Observation>) 
         }
         #[cfg(test)]
         {
-            state.workspace.build_prompts.effects += 1;
+            state.workspace.build_prompt_effects += 1;
         }
         let accepted = SyncAccepted(observation.root);
         match state.settings.sync {
@@ -296,11 +219,13 @@ fn install(state: &mut ServerState, check: u64, observations: Vec<Observation>) 
         }
     }
     state.workspace.build_prompts.finish(check);
+    tracing::trace!(counts = ?state.workspace.build_prompts.counts(), "build input observations");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vlie_sync_dispatch::{BuildInputs, build_input_path, hash_build_input};
 
     pub(super) fn discover(root: &Path) -> Arc<BuildInputs> {
         Arc::new(vlie_sync_dispatch::check_model(root, None).1)
@@ -321,75 +246,6 @@ mod tests {
         }
     }
 
-    pub(super) fn observe(
-        prompts: &mut BuildPrompts,
-        root: &Path,
-        path: &Path,
-        membership: &Arc<BuildInputs>,
-        input: BuildInput,
-    ) -> bool {
-        let check = prompts.start(1, vec![path.to_path_buf()], vec![root.to_path_buf()], 0);
-        let prompt = prompts.observe(
-            check,
-            &observation(root, path, membership, input),
-            Some(membership),
-        );
-        prompts.finish(check);
-        prompt
-    }
-
-    #[test]
-    fn build_prompt_nested_repositories_are_never_admitted_by_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let nested = root.join("nested");
-        std::fs::create_dir(&nested).unwrap();
-        let path = nested.join("pom.xml");
-        std::fs::write(&path, "<project/>").unwrap();
-        let physical = build_input_path(&path);
-        let correct = discover(root);
-        assert!(correct.contains_file(&physical));
-        for (marker, directory) in [
-            (".git", true),
-            (".git", false),
-            (".hg", true),
-            (".svn", true),
-            (".jj", true),
-        ] {
-            let marker = nested.join(marker);
-            if directory {
-                std::fs::create_dir(&marker).unwrap();
-            } else {
-                std::fs::write(&marker, "gitdir: ../.git/modules/nested\n").unwrap();
-            }
-            let mut discovered = discover(root);
-            let mut prompts = BuildPrompts::default();
-            for _ in 0..2 {
-                assert!(!discovered.contains_file(&physical));
-                assert!(discovered.allows_file(&physical));
-                let roots = [(root.to_path_buf(), Some(discovered.clone()))];
-                assert!(owner(&roots, &path, &physical).is_none());
-                assert!(owner(&[(root.to_path_buf(), None)], &path, &physical).is_none());
-                let current = discover(root);
-                prompts.reconcile(root, Some(&discovered), &current);
-                assert!(prompts.asked.is_empty());
-                discovered = current;
-            }
-            // Explicit nested workspace ownership still takes precedence.
-            let own = discover(&nested);
-            let roots = [
-                (root.to_path_buf(), Some(discovered)),
-                (nested.clone(), Some(own)),
-            ];
-            assert_eq!(owner(&roots, &path, &physical).unwrap().0, nested);
-            if directory {
-                std::fs::remove_dir(&marker).unwrap();
-            } else {
-                std::fs::remove_file(&marker).unwrap();
-            }
-        }
-    }
-
     #[tokio::test]
     async fn build_prompt_directory_and_failed_read_logging() {
         let dir = tempfile::tempdir().unwrap();
@@ -407,7 +263,7 @@ mod tests {
         assert!(
             read_observation(
                 &roots,
-                &state.folder_trust_probe(),
+                |root| state.folder_trust_probe().is_trusted(root),
                 state.client_trust,
                 package
             )
@@ -438,7 +294,7 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         let special = read_observation(
             &roots,
-            &state.folder_trust_probe(),
+            |root| state.folder_trust_probe().is_trusted(root),
             state.client_trust,
             path.clone(),
         )
@@ -464,7 +320,7 @@ mod tests {
                 .unwrap()
                 .contains("is not a regular file")
         );
-        assert_eq!(state.workspace.build_prompts.effects, 0);
+        assert_eq!(state.workspace.build_prompt_effects, 0);
     }
 
     /// Use the real disconnect and register paths with independent editors
@@ -517,7 +373,7 @@ mod tests {
         assert!(b.workspace.build_prompts.accepts(check, &reading));
         assert!(!b.workspace.build_prompts.accepts(check, &retired));
         assert_eq!(
-            b.workspace.build_prompts.pending[&check].roots.as_slice(),
+            b.workspace.build_prompts.scope(check).unwrap(),
             std::slice::from_ref(&kept)
         );
         // The next writer turn may reload the database and watch generation
@@ -544,8 +400,8 @@ mod tests {
             prompt["params"]["message"],
             "pom.xml changed. Sync the project model?"
         );
-        assert_eq!(b.workspace.build_prompts.effects, 1);
-        assert_eq!(b.workspace.build_prompts.asked.len(), 1);
+        assert_eq!(b.workspace.build_prompt_effects, 1);
+        assert_eq!(b.workspace.build_prompts.counts().observations, 1);
     }
 
     async fn inspect_until(
@@ -613,8 +469,8 @@ mod tests {
                 });
                 std::future::ready(Ok(json!({
                     "member": state.workspace.staleness.inputs(root).is_some_and(|inputs| inputs.contains_file(&physical)),
-                    "checks": state.workspace.build_prompts.next,
-                    "effects": state.workspace.build_prompts.effects,
+                    "checks": state.workspace.build_prompts.counts().started,
+                    "effects": state.workspace.build_prompt_effects,
                     "width": width,
                     "automatic": state.settings.sync == SyncMode::Automatic,
                 })))
@@ -693,12 +549,12 @@ mod tests {
                 })
                 .request::<Inspect, _>(move |state, _| {
                     std::future::ready(Ok(json!({
-                        "pending": state.workspace.build_prompts.pending.len(),
-                        "asked": state.workspace.build_prompts.asked.len(),
+                        "pending": state.workspace.build_prompts.counts().pending,
+                        "asked": state.workspace.build_prompts.counts().observations,
                         "snapshots": state.workspace.db.outstanding_snapshots(),
                         "watch_generation": state.workspace.watch.generation(),
-                        "checks": state.workspace.build_prompts.next,
-                        "effects": state.workspace.build_prompts.effects,
+                        "checks": state.workspace.build_prompts.counts().started,
+                        "effects": state.workspace.build_prompt_effects,
                         "member": state.roots.first().and_then(|root| state.workspace.staleness.inputs(root)).is_some_and(|inputs| inputs.contains_file(&physical)),
                     })))
                 });
@@ -824,79 +680,4 @@ mod tests {
         assert_eq!(removed["result"]["pending"], 0);
     }
 
-    /// A named input outside its folder belongs to the build that uses it,
-    /// even when the path's name is no conventional descriptor.
-    #[test]
-    fn build_prompt_uses_discovery_for_external_named_inputs() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("app");
-        std::fs::create_dir(&root).unwrap();
-        let path = dir.path().join("company.xml");
-        std::fs::write(&path, "<project/>").unwrap();
-        std::fs::write(
-            root.join("pom.xml"),
-            "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
-        )
-        .unwrap();
-        let inputs = discover(&root);
-        let physical = build_input_path(&path);
-        assert!(inputs.contains_file(&physical));
-        let roots = [(root.clone(), Some(inputs.clone()))];
-        assert_eq!(owner(&roots, &path, &physical).unwrap().0, root);
-        let mut prompts = BuildPrompts::default();
-        let digest = hash_build_input(&path);
-        assert!(observe(&mut prompts, &root, &path, &inputs, digest.clone()));
-        let late = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-        // Removing the reference retires membership even though the
-        // external file still exists and has exactly the same bytes.
-        std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
-        let unreferenced = discover(&root);
-        assert!(!unreferenced.contains_file(&physical));
-        prompts.reconcile(&root, Some(&inputs), &unreferenced);
-        assert!(prompts.asked.is_empty());
-        let stale = observation(&root, &path, &inputs, digest);
-        assert!(!prompts.observe(late, &stale, Some(&unreferenced)));
-        prompts.finish(late);
-        assert!(prompts.retired.is_empty());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn build_prompt_deduplicates_physical_aliases() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("root");
-        let alias = dir.path().join("alias");
-        std::fs::create_dir(&root).unwrap();
-        std::os::unix::fs::symlink(&root, &alias).unwrap();
-        let path = root.join("pom.xml");
-        std::fs::write(&path, "<project/>").unwrap();
-        let inputs = discover(&alias);
-        let mut prompts = BuildPrompts::default();
-        assert!(observe(
-            &mut prompts,
-            &alias,
-            &path,
-            &inputs,
-            hash_build_input(&path)
-        ));
-        let other = alias.join("pom.xml");
-        assert!(!observe(
-            &mut prompts,
-            &alias,
-            &other,
-            &inputs,
-            hash_build_input(&other)
-        ));
-        assert_eq!(prompts.asked.len(), 1);
-
-        // A linked directory outside the discovered build tree is not a
-        // build input merely because a conventional name is below it.
-        let unrelated = dir.path().join("unrelated");
-        std::fs::create_dir(&unrelated).unwrap();
-        std::fs::write(unrelated.join("pom.xml"), "<project/>").unwrap();
-        std::os::unix::fs::symlink(&unrelated, root.join("linked")).unwrap();
-        let linked = root.join("linked/pom.xml");
-        let roots = [(alias, Some(discover(&root)))];
-        assert!(owner(&roots, &linked, &build_input_path(&linked)).is_none());
-    }
 }

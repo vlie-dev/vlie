@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::ContentHash;
-use vlie_lsp::session::{ApplyFailure, OpenBuffer};
+use vlie_lsp_editor_state::versioned_edits::{ApplyFailure, OpenBuffer};
 use vlie_workspace_writes::write::{UnsavedBuffer, WriteError, WriteOptions};
 
 use super::{EditorSnapshot, Prepared};

@@ -16,7 +16,7 @@ use vlie_vfs::Vfs;
 
 use vlie_lsp_protocol::position::Encoding;
 use vlie_lsp_protocol::uri;
-use vlie_lsp_session::document::extracted_document_path;
+use vlie_ide_declaration_rendering::library::extracted_document_path;
 use vlie_lsp_session::server::ServerState;
 
 fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {
@@ -1538,7 +1538,7 @@ async fn did_close_overlay_switch_bumps_internal_change() {
         state.connection_id + 1,
         canonical,
         other_text.clone(),
-        vlie_lsp_session::session::overlays::Document {
+        vlie_lsp_editor_state::overlays::Document {
             uri: doc_uri.clone(),
             version: 1,
             encoding: state.encoding,

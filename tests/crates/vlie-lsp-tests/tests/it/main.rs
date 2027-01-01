@@ -6,6 +6,7 @@
 
 use vlie_test_support as _;
 
+mod build_state;
 mod conformance;
 mod constructor_calls;
 mod delivery;

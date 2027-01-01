@@ -80,6 +80,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-syntax-check-kotlin", 9),
     ("vlie-workspace-git", 9),
     // Layer 10.
+    ("vlie-lsp-build-state", 10),
     ("vlie-bench-harness", 10),
     ("vlie-oracle", 10),
     ("vlie-parse-queries", 10),
@@ -218,6 +219,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-script", 57),
     ("vlied-format", 57),
     // Layer 58.
+    ("vlie-lsp-editor-state", 58),
     ("vlie-lsp-scheduling", 58),
     ("vlie-lsp-watch", 58),
     ("vlie-test-support", 58),

@@ -9,47 +9,82 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashMap;
 use vlie_sync_dispatch::{BuildInput, BuildInputs};
 
-use super::{Observation, Outcome};
+use crate::observations::{Observation, Outcome};
 
 type Key = (PathBuf, PathBuf);
 
 /// Observations and in-flight checks for the live workspace's build inputs.
 #[derive(Default)]
 pub struct BuildPrompts {
-    pub(super) asked: FxHashMap<Key, Asked>,
+    asked: FxHashMap<Key, Asked>,
     latest: FxHashMap<u64, FxHashMap<PathBuf, u64>>,
-    pub(super) pending: FxHashMap<u64, Pending>,
-    pub(super) retired: FxHashMap<Key, Retired>,
-    pub(super) next: u64,
-    #[cfg(test)]
-    pub(super) effects: u64,
+    pending: FxHashMap<u64, Pending>,
+    retired: FxHashMap<Key, Retired>,
+    next: u64,
 }
 
-pub(super) struct Asked {
+struct Asked {
     input: BuildInput,
     checked: u64,
 }
 
-pub(super) struct Pending {
-    pub(super) connection: u64,
-    pub(super) paths: Vec<PathBuf>,
-    pub(super) roots: Vec<PathBuf>,
+struct Pending {
+    connection: u64,
+    paths: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
     watch_generation: u64,
     /// A generation change requires fresh disk admission of live reports.
-    pub(super) replay: bool,
+    replay: bool,
 }
 
 /// Retirement invalidates checks already in flight, even if the same path
 /// joins again. A deletion can still be announced once without storing an
 /// observation for the retired file. The fence lives only while an older
 /// check can deliver.
-pub(super) struct Retired {
+struct Retired {
     through: u64,
     deletion_asked: bool,
 }
 
+/// Size and generation of the workspace's build observation history.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PromptCounts {
+    /// Checks started, including those already completed.
+    pub started: u64,
+    /// Reports still in flight.
+    pub pending: usize,
+    /// Retained physical observations.
+    pub observations: usize,
+    /// Temporary retirement fences.
+    pub retired: usize,
+}
+
 impl BuildPrompts {
-    pub(super) fn start(
+    /// Report the observation history retained by this workspace.
+    pub fn counts(&self) -> PromptCounts {
+        PromptCounts {
+            started: self.next,
+            pending: self.pending.len(),
+            observations: self.asked.len(),
+            retired: self.retired.len(),
+        }
+    }
+
+    /// In-flight reports awaiting replay, with their original connections.
+    pub fn replays(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.pending.iter().filter_map(|(&check, pending)| {
+            pending.replay.then_some((check, pending.connection))
+        })
+    }
+
+    /// The surviving root scope of an in-flight check.
+    pub fn scope(&self, check: u64) -> Option<&[PathBuf]> {
+        self.pending.get(&check).map(|pending| pending.roots.as_slice())
+    }
+
+    /// Start a report at the captured watch generation, superseding older
+    /// reports for the same paths from this connection.
+    pub fn start(
         &mut self,
         connection: u64,
         paths: Vec<PathBuf>,
@@ -75,7 +110,8 @@ impl BuildPrompts {
         check
     }
 
-    pub(super) fn finish(&mut self, check: u64) {
+    /// Release a check and retirement fences whose older checks ended.
+    pub fn finish(&mut self, check: u64) {
         if let Some(pending) = self.pending.remove(&check)
             && let Some(latest) = self.latest.get_mut(&pending.connection)
         {
@@ -104,12 +140,10 @@ impl BuildPrompts {
             == Some(&check)
     }
 
-    pub(super) fn accepts(&self, check: u64, observation: &Observation) -> bool {
+    /// Whether this report may still deliver in its selected folder.
+    pub fn accepts(&self, check: u64, observation: &Observation) -> bool {
         self.is_latest(check, &observation.reported)
-            && self
-                .pending
-                .get(&check)
-                .is_some_and(|pending| pending.roots.contains(&observation.root))
+            && self.scope(check).is_some_and(|roots| roots.contains(&observation.root))
     }
 
     /// Retire the observations and check scopes for departed folders. A
@@ -137,7 +171,8 @@ impl BuildPrompts {
         }
     }
 
-    pub(super) fn abandon(&mut self, check: u64, watch_generation: u64) {
+    /// Release a check only when its captured watch generation still holds.
+    pub fn abandon(&mut self, check: u64, watch_generation: u64) {
         if self
             .pending
             .get(&check)
@@ -149,7 +184,7 @@ impl BuildPrompts {
 
     /// Admit the same report under a new watch generation. Keep its serial
     /// so path retirement and newer reports still fence the original event.
-    pub(super) fn resume(
+    pub fn resume(
         &mut self,
         check: u64,
         connection: u64,
@@ -225,7 +260,9 @@ impl BuildPrompts {
         });
     }
 
-    pub(super) fn observe(
+    /// Record an admitted physical observation and return whether the
+    /// workspace should prompt for a fresh sync.
+    pub fn observe(
         &mut self,
         check: u64,
         observation: &Observation,
@@ -298,191 +335,3 @@ impl BuildPrompts {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::super::tests::{discover, observation, observe};
-    use super::*;
-    use vlie_sync_dispatch::hash_build_input;
-
-    /// Observations are raw bytes, and neither a failed read nor a special
-    /// file is assigned the digest of an empty file. Missing breaks the
-    /// digest history, including when a file is recreated byte for byte.
-    #[test]
-    fn build_prompt_distinguishes_create_edit_delete_unreadable_and_recreate() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let path = root.join("build.gradle.kts");
-        let mut prompts = BuildPrompts::default();
-        let initial = discover(root);
-        std::fs::write(&path, []).unwrap();
-        let empty = hash_build_input(&path);
-        assert!(observe(&mut prompts, root, &path, &initial, empty.clone()));
-        let live = discover(root);
-        prompts.reconcile(root, Some(&initial), &live);
-        assert!(!observe(&mut prompts, root, &path, &live, empty.clone()));
-        std::fs::write(&path, [0xff, 0x80]).unwrap();
-        let edited = hash_build_input(&path);
-        assert_ne!(edited, empty);
-        assert!(observe(&mut prompts, root, &path, &live, edited.clone()));
-        assert!(!observe(&mut prompts, root, &path, &live, edited.clone()));
-        assert!(!observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            BuildInput::Unreadable
-        ));
-        assert!(!observe(&mut prompts, root, &path, &live, edited));
-        std::fs::remove_file(&path).unwrap();
-        assert!(observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            hash_build_input(&path)
-        ));
-        assert!(!observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            hash_build_input(&path)
-        ));
-        std::fs::write(&path, [0xff, 0x80]).unwrap();
-        assert!(observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            hash_build_input(&path)
-        ));
-        std::fs::remove_file(&path).unwrap();
-        std::fs::create_dir(&path).unwrap();
-        assert!(!observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            hash_build_input(&path)
-        ));
-        std::fs::remove_dir(&path).unwrap();
-        std::fs::write(&path, [0xff, 0x80]).unwrap();
-        assert!(observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            hash_build_input(&path)
-        ));
-    }
-
-    #[test]
-    fn build_prompt_churn_retires_membership_and_rejects_late_checks() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let mut prompts = BuildPrompts::default();
-        for n in 0..32 {
-            let path = root.join(format!("script{n}.gradle"));
-            std::fs::write(&path, "").unwrap();
-            let live = discover(root);
-            let digest = hash_build_input(&path);
-            assert!(observe(&mut prompts, root, &path, &live, digest.clone()));
-            let late = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-            let stale = observation(root, &path, &live, digest.clone());
-            std::fs::remove_file(&path).unwrap();
-            let absent = discover(root);
-            prompts.reconcile(root, Some(&live), &absent);
-            assert!(prompts.asked.is_empty());
-            assert!(!prompts.observe(late, &stale, Some(&absent)));
-            // Even joining the same name again does not restore an older
-            // observation. A new check starts a fresh digest history.
-            std::fs::write(&path, "").unwrap();
-            let rejoined = discover(root);
-            prompts.reconcile(root, Some(&absent), &rejoined);
-            assert!(!prompts.observe(late, &stale, Some(&rejoined)));
-            prompts.finish(late);
-            assert!(prompts.retired.is_empty());
-            assert!(observe(&mut prompts, root, &path, &rejoined, digest));
-            std::fs::remove_file(&path).unwrap();
-            prompts.reconcile(root, Some(&rejoined), &absent);
-            assert!(prompts.asked.is_empty());
-        }
-        let path = root.join("pom.xml");
-        std::fs::write(&path, "<project/>").unwrap();
-        let live = discover(root);
-        let digest = hash_build_input(&path);
-        assert!(observe(&mut prompts, root, &path, &live, digest.clone()));
-        let late = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-        prompts.retain_roots(&[]);
-        assert!(prompts.asked.is_empty());
-        assert!(prompts.pending.is_empty());
-        assert!(!prompts.observe(late, &observation(root, &path, &live, digest), Some(&live)));
-    }
-
-    /// Native and editor watcher reports can finish out of order. A
-    /// confirmed deletion still asks once if membership was retired while
-    /// the hash was in flight, then releases all temporary fences.
-    #[test]
-    fn build_prompt_duplicate_and_retired_deletion_results_are_ordered() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let path = root.join("pom.xml");
-        std::fs::write(&path, "<project/>").unwrap();
-        let live = discover(root);
-        let mut prompts = BuildPrompts::default();
-        let old = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-        let stale = observation(root, &path, &live, hash_build_input(&path));
-        let latest = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-        std::fs::write(&path, "<project> </project>").unwrap();
-        let edited = observation(root, &path, &live, hash_build_input(&path));
-        assert!(prompts.observe(latest, &edited, Some(&live)));
-        prompts.finish(latest);
-        assert!(!prompts.observe(old, &stale, Some(&live)));
-        prompts.finish(old);
-        std::fs::remove_file(&path).unwrap();
-        let deletion = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-        let duplicate = prompts.start(2, vec![path.clone()], vec![root.to_path_buf()], 0);
-        let absent = discover(root);
-        prompts.reconcile(root, Some(&live), &absent);
-        let missing = observation(root, &path, &live, BuildInput::Missing);
-        assert!(prompts.observe(deletion, &missing, Some(&absent)));
-        assert!(!prompts.observe(duplicate, &missing, Some(&absent)));
-        prompts.finish(duplicate);
-        prompts.finish(deletion);
-        assert!(prompts.asked.is_empty());
-        assert!(prompts.retired.is_empty());
-        assert!(!observe(
-            &mut prompts,
-            root,
-            &path,
-            &absent,
-            BuildInput::Missing
-        ));
-    }
-
-    #[test]
-    fn build_prompt_untrusted_duplicate_does_not_supersede_trusted_check() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let path = root.join("pom.xml");
-        std::fs::write(&path, "<project/>").unwrap();
-        let live = discover(root);
-        let mut prompts = BuildPrompts::default();
-        let trusted = prompts.start(1, vec![path.clone()], vec![root.to_path_buf()], 0);
-        let untrusted = prompts.start(2, vec![path.clone()], vec![root.to_path_buf()], 0);
-        let mut refused = observation(root, &path, &live, BuildInput::Unreadable);
-        refused.outcome = Outcome::Refused("not trusted".to_owned());
-        assert!(!prompts.observe(untrusted, &refused, Some(&live)));
-        prompts.finish(untrusted);
-        let readable = observation(root, &path, &live, hash_build_input(&path));
-        assert!(prompts.observe(trusted, &readable, Some(&live)));
-        prompts.finish(trusted);
-        assert!(!observe(
-            &mut prompts,
-            root,
-            &path,
-            &live,
-            hash_build_input(&path)
-        ));
-    }
-}

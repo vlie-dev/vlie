@@ -18,9 +18,8 @@ use crate::server::ServerState;
 
 mod actor;
 mod commit;
-pub use commit::{ApplyFailure, OpenBuffer};
+use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 mod gate;
-pub mod overlays;
 pub use actor::SessionRouter;
 pub use actor::WorkspaceActor;
 pub use gate::GateWorkspace;

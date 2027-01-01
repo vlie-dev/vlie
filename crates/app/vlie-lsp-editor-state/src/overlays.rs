@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gen_lsp_types::Uri;
 use rustc_hash::FxHashMap;
 
-use crate::position::Encoding;
+use vlie_lsp_protocol::position::Encoding;
 use vlie_core::ContentHash;
 
 pub struct Buffer {
