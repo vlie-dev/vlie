@@ -34,6 +34,3 @@ test-utils = ["dep:vlie-fixtures"]
 [dev-dependencies]
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-proc-macro2 = "1"
-tempfile = "3"
-toml = "1"

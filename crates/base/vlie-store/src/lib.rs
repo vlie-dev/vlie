@@ -42,28 +42,28 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Explicit maintenance preserves retained versions and refuses a live mapping. | concurrency or cancellation | REQ-8620 | `tests::maintenance_compacts_and_preserves_retained_versions` |
-//! | Inspection and compaction do not create a missing store. | error path | REQ-8622 | `tests::maintenance_missing_creates_nothing` |
+//! | Explicit maintenance preserves retained versions and refuses a live mapping. | concurrency or cancellation | REQ-8620 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_compacts_and_preserves_retained_versions` |
+//! | Inspection and compaction do not create a missing store. | error path | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_missing_creates_nothing` |
 //! | Inspection and compaction report a held writer and preserve corrupt stores. | concurrency or cancellation | REQ-8622 | `tests::maintenance_reports_held_writer_and_corruption` |
-//! | Header-corrupt and empty data files report corruption and can be cleared. | error path | REQ-8622 | `tests::maintenance_handles_header_corrupt_and_empty_data_files` |
-//! | Inspection quarantines a truncated live mapping. | error path | REQ-8632 | `tests::maintenance_quarantines_truncated_live_mapping` |
-//! | Store file totals exclude symbolic links. | error path | REQ-8620 | `tests::maintenance_skips_symlinks_in_file_totals` |
-//! | Clear and compact preserve a peer's mapped environment. | concurrency or cancellation | REQ-8622 | `tests::maintenance_respects_a_peer_recovery_lease` |
-//! | Clearing a closed store removes all retained versions. | pure data structure or algorithm | REQ-8620 | `tests::maintenance_clear_respects_live_mapping_and_removes_all_versions` |
+//! | Header-corrupt and empty data files report corruption and can be cleared. | error path | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_handles_header_corrupt_and_empty_data_files` |
+//! | Inspection quarantines a truncated live mapping. | error path | REQ-8632 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_quarantines_truncated_live_mapping` |
+//! | Store file totals exclude symbolic links. | error path | REQ-8620 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_skips_symlinks_in_file_totals` |
+//! | Clear and compact preserve a peer's mapped environment. | concurrency or cancellation | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_respects_a_peer_recovery_lease` |
+//! | Clearing a closed store removes all retained versions. | pure data structure or algorithm | REQ-8620 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_clear_respects_live_mapping_and_removes_all_versions` |
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
 //! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
 //! | Inaccessible B-tree and metadata pages abort the read and mark the store corrupt. | concurrency or error path | REQ-8632 | `sys::tests::inaccessible_pages_abort_btree_and_metadata_reads` |
 //! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
 //! | Malformed version metadata quarantines the store before pruning. | error path | REQ-1162 | `tests::review_malformed_version_record_quarantines_store_before_pruning` |
-//! | Prefix retention and deletion preserve adjacent keys and other versions. | pure data structure or algorithm | REQ-1162 | `tests::review_prefix_retention_keeps_adjacent_matching_keys_and_other_versions` |
+//! | Prefix retention and deletion preserve adjacent keys and other versions. | pure data structure or algorithm | REQ-1162 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::review_prefix_retention_keeps_adjacent_matching_keys_and_other_versions` |
 //! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests::review_store_open_is_independent_of_another_directory` |
 //! | A finished read releases its slot while its thread is still alive. | concurrency or cancellation | REQ-9899 | `tests::sequential_reads_on_different_threads_reuse_one_reader_slot` |
-//! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests::review_deserialization_failure_after_bytecheck_quarantines_store` |
+//! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::review_deserialization_failure_after_bytecheck_quarantines_store` |
 //! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests::review_map_growth_fails_when_capacity_cannot_double` |
-//! | A persisted reserved or invalid file ID quarantines the store and recovers on reopen. | error path | REQ-8628 | `tests::corrupted_persisted_file_id_quarantines_and_recovers_on_reopen` |
+//! | A persisted reserved or invalid file ID quarantines the store and recovers on reopen. | error path | REQ-8628 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::corrupted_persisted_file_id_quarantines_and_recovers_on_reopen` |
 //! | Worktree and configuration churn keeps open environments bounded by live leases. | concurrency or cancellation | REQ-6223 | `tests::worktree_and_configuration_churn_keeps_open_environments_bounded_by_live_leases` |
 //! | Concurrent live readers and other format versions survive idle handle retirement. | concurrency or cancellation | REQ-0772, REQ-9899 | `tests::concurrent_live_readers_and_other_format_versions_survive_idle_handle_retirement` |
-//! | Concurrent last-drop, reopen, and inspect calls serialize cleanly without deadlock or duplicate opens. | concurrency or cancellation | REQ-9899 | `tests::concurrent_last_drop_reopen_and_inspect_never_deadlock_or_duplicate` |
+//! | Concurrent last-drop, reopen, and inspect calls serialize cleanly without deadlock or duplicate opens. | concurrency or cancellation | REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::concurrent_last_drop_reopen_and_inspect_never_deadlock_or_duplicate` |
 //! | Failed opens and failed writes leave no lease or registry entry behind. | error path | REQ-9899 | `tests::failed_open_and_failed_write_leave_no_lease_behind` |
 //! | Confined workers refuse persistent store opens and maintenance before touching request paths. | error path | REQ-6222 | `tests/confined_store.rs::confined_worker_refuses_store_access_before_touching_paths` |
 //! | Delayed publishers keep retired content rejected until their leases end and markers prune. | concurrency or cancellation | REQ-1155 | `tests::delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease_ends` |

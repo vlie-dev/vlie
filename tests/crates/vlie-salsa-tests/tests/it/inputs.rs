@@ -1,10 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use smol_str::SmolStr;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use vlie_core::{ContentHash, FileId, Language, TargetVersions};
+use vlie_diagnostics::{Category, Severity};
+use vlie_salsa::{
+    ClassOutputDirectory, ClasspathCompleteness, CompilationId, CompilerOptions, DefaultBuild,
+    DiagnosticsConfig, ExtensionConfigFile, FileCompilations, JarEntry, LanguageVersions,
+    ModuleAssignments, ModulePlacement, ModulePlacements, Persisted, PersistedReader,
+    SharedArtifacts, SharedContent, SourceFile, SourcePaths, compact_profile_of,
+    is_source_path_file, is_test_source,
+};
 
 #[salsa::tracked(returns(copy))]
-fn path_for_trace_only(db: &dyn crate::Db, file: SourceFile) -> usize {
+fn path_for_trace_only(db: &dyn vlie_salsa::Db, file: SourceFile) -> usize {
     let _path = file.trace_path(db);
     file.content(db).len()
 }
@@ -13,7 +24,7 @@ fn path_for_trace_only(db: &dyn crate::Db, file: SourceFile) -> usize {
 fn tracing_path_does_not_add_a_query_dependency() {
     use salsa::Setter as _;
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = crate::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
     let (file, _) = db.add_file_at("A.java", "class A {}", Language::Java);
     let length = path_for_trace_only(db.db(), file);
     assert_eq!(file.trace_path(db.db()), "A.java");
@@ -30,7 +41,7 @@ fn tracing_path_does_not_add_a_query_dependency() {
 /// default exists.
 #[test]
 fn a_compilation_of_no_build_module_reads_the_default_source_path() {
-    let mut db = crate::TestDb::new();
+    let mut db = vlie_salsa::TestDb::new();
     let compilation = |module: &str| CompilationId {
         module: module.into(),
         name: "main".into(),
@@ -141,7 +152,7 @@ fn jar_entry_new() {
 fn a_configured_state_follows_the_lint_category_of_its_javac() {
     use vlie_core::JavaVersion;
     use vlie_diagnostics::{DecidingTier, DiagnosticKind};
-    let db = crate::VlieDatabase::new();
+    let db = vlie_salsa::VlieDatabase::new();
     let config = DiagnosticsConfig::builder(
         BTreeSet::new(),
         BTreeSet::new(),
@@ -165,7 +176,7 @@ fn a_configured_state_follows_the_lint_category_of_its_javac() {
                 ..Default::default()
             };
             assert_eq!(
-                crate::configured_state(&db, config, kind, &versions),
+                vlie_salsa::configured_state(&db, config, kind, &versions),
                 vlie_diagnostics::SeverityDecision {
                     level,
                     tier: DecidingTier::Default,
@@ -180,7 +191,7 @@ fn a_configured_state_follows_the_lint_category_of_its_javac() {
 /// fixed there, whatever the configuration says.
 #[test]
 fn a_configured_state_follows_the_level_at_its_versions() {
-    let db = crate::VlieDatabase::new();
+    let db = vlie_salsa::VlieDatabase::new();
     let kind = vlie_diagnostics::DiagnosticKind::KWrappedLhsInAssignment;
     let config = DiagnosticsConfig::builder(
         BTreeSet::from([kind.code().to_owned()]),
@@ -200,14 +211,14 @@ fn a_configured_state_follows_the_level_at_its_versions() {
         ..before
     };
     assert_eq!(
-        crate::configured_state(&db, config, kind, &before),
+        vlie_salsa::configured_state(&db, config, kind, &before),
         vlie_diagnostics::SeverityDecision {
             level: None,
             tier: vlie_diagnostics::DecidingTier::Rule,
         }
     );
     assert_eq!(
-        crate::configured_state(&db, config, kind, &after),
+        vlie_salsa::configured_state(&db, config, kind, &after),
         vlie_diagnostics::SeverityDecision {
             level: Some(Severity::Error),
             tier: vlie_diagnostics::DecidingTier::Fixed,
@@ -222,13 +233,13 @@ fn a_configured_state_follows_the_level_at_its_versions() {
 fn generated_files_run_configurable_checks_only_when_the_setting_is_on() {
     use salsa::Setter as _;
     use vlie_diagnostics::DiagnosticKind;
-    let mut db = crate::VlieDatabase::new();
+    let mut db = vlie_salsa::VlieDatabase::new();
     let mut add = |id: u32, path: &str| {
         let id = FileId::new(id);
         let file = SourceFile::new(
             &db,
             id,
-            crate::SourceText::from("class A {}"),
+            vlie_salsa::SourceText::from("class A {}"),
             ContentHash::of("class A {}"),
             Language::Java,
             path.into(),
@@ -258,7 +269,8 @@ fn generated_files_run_configurable_checks_only_when_the_setting_is_on() {
 
     let lint = DiagnosticKind::UnusedImport;
     let hard = DiagnosticKind::TypeMismatch;
-    let runs = |db: &crate::VlieDatabase, kind, file| crate::check_enabled(db, file, kind);
+    let runs =
+        |db: &vlie_salsa::VlieDatabase, kind, file| vlie_salsa::check_enabled(db, file, kind);
     for file in [conventional, declared] {
         assert!(!runs(&db, lint, file), "{file:?} is generated");
         assert!(runs(&db, hard, file), "a hard error is reported there");
@@ -286,13 +298,13 @@ fn generated_files_run_configurable_checks_only_when_the_setting_is_on() {
 #[test]
 fn generated_directories_are_matched_below_the_workspace_root() {
     use salsa::Setter as _;
-    let mut db = crate::VlieDatabase::new();
+    let mut db = vlie_salsa::VlieDatabase::new();
     let mut add = |id: u32, path: &str| {
         let id = FileId::new(id);
         let file = SourceFile::new(
             &db,
             id,
-            crate::SourceText::from("class A {}"),
+            vlie_salsa::SourceText::from("class A {}"),
             ContentHash::of("class A {}"),
             Language::Java,
             path.into(),
@@ -307,19 +319,22 @@ fn generated_directories_are_matched_below_the_workspace_root() {
         BTreeMap::new(),
         BTreeMap::new(),
     ));
-    assert!(crate::is_generated(&db, written), "no root is known yet");
+    assert!(
+        vlie_salsa::is_generated(&db, written),
+        "no root is known yet"
+    );
 
     let assignments = db.module_assignments().unwrap();
     assignments
         .set_workspace_roots(&mut db)
         .to(BTreeSet::from([SmolStr::new("/x/build/generated/proj")]));
-    assert!(!crate::is_generated(&db, written));
-    assert!(crate::is_generated(&db, generated));
-    assert!(!crate::is_generated_path(
+    assert!(!vlie_salsa::is_generated(&db, written));
+    assert!(vlie_salsa::is_generated(&db, generated));
+    assert!(!vlie_salsa::is_generated_path(
         &db,
         "/x/build/generated/proj/src/N.java"
     ));
-    assert!(crate::is_generated_path(
+    assert!(vlie_salsa::is_generated_path(
         &db,
         "/x/build/generated/proj/build/generated/N.java"
     ));
@@ -328,12 +343,12 @@ fn generated_directories_are_matched_below_the_workspace_root() {
 #[test]
 fn enable_all_turns_every_configurable_check_on_over_a_restrictive_config() {
     use salsa::Setter as _;
-    let mut db = crate::VlieDatabase::new();
+    let mut db = vlie_salsa::VlieDatabase::new();
     let id = FileId::new(0);
     let generated = SourceFile::new(
         &db,
         id,
-        crate::SourceText::from("class A {}"),
+        vlie_salsa::SourceText::from("class A {}"),
         ContentHash::of("class A {}"),
         Language::Java,
         "target/generated-sources/annotations/A.java".into(),
@@ -366,7 +381,7 @@ fn enable_all_turns_every_configurable_check_on_over_a_restrictive_config() {
     config.enable_all(&mut db);
 
     for kind in configurable() {
-        assert!(crate::check_enabled(&db, id, kind), "{}", kind.code());
+        assert!(vlie_salsa::check_enabled(&db, id, kind), "{}", kind.code());
     }
     assert!(configurable().any(|kind| kind.javac_lint().is_some()));
     assert_eq!(
@@ -377,7 +392,7 @@ fn enable_all_turns_every_configurable_check_on_over_a_restrictive_config() {
 
 #[test]
 fn diagnostics_config_resolve_severity_defaults() {
-    let db = crate::VlieDatabase::new();
+    let db = vlie_salsa::VlieDatabase::new();
     let config = DiagnosticsConfig::new(
         &db,
         BTreeSet::new(),
@@ -399,7 +414,7 @@ fn diagnostics_config_resolve_severity_defaults() {
 /// error) — this test needs a code that actually is.
 #[test]
 fn diagnostics_config_resolve_severity_disabled_category() {
-    let db = crate::VlieDatabase::new();
+    let db = vlie_salsa::VlieDatabase::new();
     let mut disabled_categories = BTreeSet::new();
     disabled_categories.insert(Category::Nullability);
     let config = DiagnosticsConfig::new(
@@ -419,7 +434,7 @@ fn diagnostics_config_resolve_severity_disabled_category() {
 
 #[test]
 fn diagnostics_config_resolve_severity_global_disable() {
-    let db = crate::VlieDatabase::new();
+    let db = vlie_salsa::VlieDatabase::new();
     let config = DiagnosticsConfig::new(
         &db,
         BTreeSet::new(),
@@ -437,7 +452,7 @@ fn diagnostics_config_resolve_severity_global_disable() {
 
 #[test]
 fn diagnostics_config_resolve_severity_global_default_severity() {
-    let db = crate::VlieDatabase::new();
+    let db = vlie_salsa::VlieDatabase::new();
     let config = DiagnosticsConfig::new(
         &db,
         BTreeSet::new(),
@@ -595,7 +610,7 @@ fn class_output_directory_and_helper_queries() {
     assert_eq!(present.presence(), Some(true));
     assert_eq!(present.as_deref(), Some(Path::new("out")));
 
-    let mut db = crate::TestDb::new();
+    let mut db = vlie_salsa::TestDb::new();
     let (_, f_main) = db.add_java("class M {}");
     let (_, f_test) = db.add_java("class T {}");
     let main_id = CompilationId {
@@ -631,7 +646,7 @@ fn class_output_directory_and_helper_queries() {
         Some("commonMain")
     );
 
-    let javac_with_profile = Arc::new(crate::JavacOptions::parse(&[
+    let javac_with_profile = Arc::new(vlie_salsa::JavacOptions::parse(&[
         "-profile".into(),
         "compact1".into(),
         "-processorpath".into(),
@@ -667,7 +682,7 @@ fn class_output_directory_and_helper_queries() {
     db.db_mut().set_language_versions(lv8);
     assert_eq!(
         compact_profile_of(db.db(), f_main),
-        Some(crate::Profile::Compact1)
+        Some(vlie_salsa::Profile::Compact1)
     );
 
     let ext_cfg = ExtensionConfigFile {

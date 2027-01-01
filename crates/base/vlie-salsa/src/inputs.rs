@@ -1241,6 +1241,3 @@ fn is_jdk_platform(path: &std::path::Path) -> bool {
         .and_then(|n| n.to_str())
         .is_some_and(|n| matches!(n, "modules" | "ct.sym" | "rt.jar"))
 }
-
-#[cfg(test)]
-mod tests;

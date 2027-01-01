@@ -3,8 +3,8 @@
 
 //! Tests of the references checkouts record.
 
-use super::*;
-use crate::path_identity;
+use rustc_hash::FxHashSet;
+use vlie_store::{Checkout, FileReference, Store, path_identity};
 
 fn store() -> (tempfile::TempDir, std::sync::Arc<Store>) {
     let dir = tempfile::tempdir().unwrap();

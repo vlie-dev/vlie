@@ -5,4 +5,9 @@
 
 use vlie_test_support as _;
 
+mod archived_coordinates;
 mod processes;
+mod reclaim;
+mod references;
+mod store_behavior;
+mod table_keys;

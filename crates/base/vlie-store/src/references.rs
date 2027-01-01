@@ -416,6 +416,3 @@ impl Writer<'_, '_> {
         Ok(at.and_then(time))
     }
 }
-
-#[cfg(test)]
-mod tests;
