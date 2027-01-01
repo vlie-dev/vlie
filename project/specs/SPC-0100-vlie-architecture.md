@@ -580,6 +580,20 @@ and the issue's test inventory.
 | `vlie-xtask-tests`                | Development automation, public verification planner, workflow and release contract tests, and executable substitutes. |
 | `vlied-tests`                     | Daemon engine, editor-attached sessions, transport, logging, formatting, and public command tests.                    |
 
+### Reading and writing
+
+Language, inference and IDE reader crates depend only on read queries and
+pure data construction. Completion obtains importable type queries from
+`vlie-ide-symbol-search` and source generation from
+`vlie-ide-source-generation`. It returns text, replacement range, and
+needed imports. The writer owners (`vlie-ide-edit`, code actions, rename,
+parameter edits, extraction, change signature and `vlie-workspace-writes`)
+construct and apply validated transactions. The crate graph test checks the
+transitive dependencies of readers against the writing owners. Protocol
+converters can encode transactions as data. `vlie-lsp-protocol` owns no
+disk state; library document cache and served copies belong to editor
+state, and usage collection owns its process admission permits.
+
 ### Crate naming rule
 
 A crate name identifies its domain and responsibility using full words.

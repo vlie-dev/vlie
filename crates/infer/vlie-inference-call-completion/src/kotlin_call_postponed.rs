@@ -18,7 +18,7 @@ use vlie_inference_flow_attribution::loop_control_facts::register_kotlin_lambda_
 use vlie_inference_receiver_lookup::call_site::is_callback_argument;
 
 use crate::kotlin_call_callee::{CallSite, callee};
-use vlie_inference_call_selection::postponed_argument_facts::lambda_tail;
+use vlie_inference_call_selection::postponed_argument_facts::{collect_branch_leaves, lambda_tail};
 use vlie_inference_call_snapshots::call_snapshot::{SavedCallState, clear_call_state};
 
 /// The argument positions still waiting for attribution on a call candidate.
@@ -713,7 +713,7 @@ pub fn suspend_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if suspended {
         // Diagnostics emitted during speculative suspension were truncated, so
         // `reported_calls` must not suppress later diagnostics on resumption.
-        if saved.reported {
+        if saved.was_reported() {
             ctx.in_progress.reported_calls.insert(call);
         } else {
             ctx.in_progress.reported_calls.remove(&call);

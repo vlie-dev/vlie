@@ -47,7 +47,8 @@ fn batched(text: &str, language: Language, mut fixes: Vec<CodeActionData>) -> St
     let registry = if language == Language::Kotlin {
         let defaults = CodeActionRegistry::default();
         let remove = defaults.providers().iter().copied().find(|provider| provider.codes().contains(&DiagnosticKind::KUnusedImport)).expect("remove import provider");
-        CodeActionRegistry::new(Box::leak(Box::new([remove, &HelperProvider])))
+        let fix_all = defaults.providers().iter().copied().find(|provider| provider.kind() == CodeActionKind::FixAll).expect("fix all provider");
+        CodeActionRegistry::new(Box::leak(Box::new([remove, fix_all, &HelperProvider])))
     } else {
         CodeActionRegistry::default()
     };

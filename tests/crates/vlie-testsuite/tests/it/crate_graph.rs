@@ -369,6 +369,59 @@ fn dependencies_flow_to_lower_layers_only() {
     }
 }
 
+/// The source-editing owners and the readers of the language model. Readers
+/// can return text or edit descriptions as values, but never depend on the
+/// transaction or source-writing mechanism, directly or through a dependency.
+#[test]
+fn reading_crates_do_not_depend_on_source_writers() {
+    const WRITERS: &[&str] = &[
+        "vlie-workspace-writes",
+        "vlie-ide-edit",
+        "vlie-ide-code-actions",
+        "vlie-ide-change-signature",
+        "vlie-ide-extract",
+        "vlie-ide-parameter-edits",
+        "vlie-ide-rename",
+        "vlied-format",
+        "vlie-script-execution",
+    ];
+    let graph = dependencies(&["dependencies", "build-dependencies"], true);
+    let root = workspace_root();
+    let mut readers = BTreeSet::new();
+    for directory in sources::all_package_dirs() {
+        let Ok(relative) = directory.strip_prefix(root) else { continue };
+        let path = relative.to_string_lossy();
+        if ["crates/analysis/", "crates/frontend/", "crates/infer/"].iter().any(|prefix| path.starts_with(*prefix))
+            || path.starts_with("crates/ide/") {
+            let name = relative.file_name().unwrap().to_string_lossy().into_owned();
+            if !WRITERS.contains(&name.as_str()) { readers.insert(name); }
+        }
+    }
+    readers.insert("vlie-script-api".to_owned());
+    for reader in readers {
+        let mut pending = vec![reader.as_str()];
+        let mut seen = BTreeSet::new();
+        while let Some(package) = pending.pop() {
+            if !seen.insert(package) { continue; }
+            assert!(!WRITERS.contains(&package), "reader {reader} reaches source-writing crate {package}");
+            pending.extend(graph[package].iter().map(String::as_str));
+        }
+    }
+}
+
+/// The protocol owns codecs and conversions; file paths and file content
+/// storage are the responsibility of editor and usage state.
+#[test]
+fn lsp_protocol_has_no_disk_access() {
+    let root = workspace_root().join("crates/app/vlie-lsp-protocol/src");
+    for file in sources::rust_files(&root, |_| false) {
+        let text = sources::read(&file);
+        assert!(!text.contains("std::fs::") && !text.contains("use std::fs")
+            && !text.contains("rewrite_workspace_file") && !text.contains("tempfile::"),
+            "{} accesses the filesystem from the protocol", file.display());
+    }
+}
+
 /// Parsed dependency metadata for feature-aware closure resolution.
 struct DepSpec {
     key: String,

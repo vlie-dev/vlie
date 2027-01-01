@@ -29,7 +29,7 @@ pub fn lambda_tail<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// nullable left-hand side of an Elvis (`?:`) operator, regardless of whether
 /// any leaf still remains in `ctx.nested_calls`. Returns `None` when `expr` is
 /// not a branching expression.
-fn collect_branch_leaves<'db>(
+pub fn collect_branch_leaves<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Option<Vec<(ExprId<'db>, bool)>> {

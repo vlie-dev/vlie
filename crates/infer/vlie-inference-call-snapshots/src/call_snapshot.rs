@@ -345,6 +345,11 @@ pub struct SavedCallState<'db> {
 }
 
 impl<'db> SavedCallState<'db> {
+    /// Whether this call had reported diagnostics before the trial.
+    pub fn was_reported(&self) -> bool {
+        self.reported
+    }
+
     pub fn snapshot(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) -> Self {
         let (scope, scope_set) = call_scope_exprs(ctx, call);
         let mut counter = RollbackCounter::default();

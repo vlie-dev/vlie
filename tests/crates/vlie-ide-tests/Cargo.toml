@@ -17,7 +17,6 @@ test-crate = true
 workspace = true
 
 [dependencies]
-vlie-ide-source-generation = { path = "../../../crates/ide/vlie-ide-source-generation" }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
@@ -25,6 +24,7 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 zip = { workspace = true }
 
 [dev-dependencies]
+vlie-ide-source-generation = { path = "../../../crates/ide/vlie-ide-source-generation" }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", features = ["test-utils"] }
 vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
 vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }

@@ -328,7 +328,7 @@ fn fixpoint_revalidates_after_cross_file_rollback_and_refreshes_other_files() {
 fn fixed_all(text: &str, fixes: Vec<CodeActionData>) -> String {
     let (db, file) = TestDb::single_java(text);
     let data = CodeActionData::FixAll { fixes };
-    let tx = compute_code_action(draft.database(), file, &data, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &data, &FormatOptions::default()).unwrap();
     apply(text, &tx.file_edits[0].edits)
 }
 
