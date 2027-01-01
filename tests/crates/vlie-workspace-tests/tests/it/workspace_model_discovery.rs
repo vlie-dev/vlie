@@ -7,7 +7,9 @@
 
 use vlie_salsa::VlieDatabase;
 
-use super::*;
+use std::path::Path;
+use vlie_vfs::Vfs;
+use vlie_workspace::{bootstrap_workspace, bootstrap::{ModuleRoots, resolve_modules, apply_classpath, scan_classpath, model::resolve_synced_modules}};
 
 /// Every root path the load gives its modules, relative to `root`.
 fn root_paths(modules: &[ModuleRoots], root: &Path) -> Vec<String> {

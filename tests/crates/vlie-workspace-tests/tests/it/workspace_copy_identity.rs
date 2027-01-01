@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::path::Path;
+use rustc_hash::FxHashMap;
+use vlie_vfs::Vfs;
+use vlie_workspace::bootstrap::dedup::earlier_copy_owner;
 
 /// REQ-1008, REQ-7029: deduplication compares what the VFS reader
 /// decodes, with the byte sequences it couldn't map: identical bytes
@@ -20,7 +23,7 @@ fn deduplication_compares_decoded_text_and_undecodable_bytes() {
         let mut seen = FxHashMap::default();
         assert!(
             earlier_copy_owner(
-                &crate::layout::SourceFingerprint::read(reader, first),
+                &vlie_workspace::layout::SourceFingerprint::read(reader, first),
                 first,
                 None,
                 &mut seen,
@@ -29,7 +32,7 @@ fn deduplication_compares_decoded_text_and_undecodable_bytes() {
             .is_none()
         );
         earlier_copy_owner(
-            &crate::layout::SourceFingerprint::read(reader, second),
+            &vlie_workspace::layout::SourceFingerprint::read(reader, second),
             second,
             None,
             &mut seen,

@@ -45,6 +45,21 @@ pub struct ClasspathScan(
 );
 
 impl ClasspathScan {
+    /// Scan result for an empty classpath.
+    pub fn empty() -> Self { Self(Vec::new(), Vec::new(), None) }
+
+    /// The archives in classpath order.
+    pub fn jars(&self) -> &[JarEntry] { &self.0 }
+
+    /// The warnings captured while scanning.
+    pub fn warnings(&self) -> &[ClasspathWarning] { &self.1 }
+
+    /// Consume the scan to inspect its warnings.
+    pub fn into_warnings(self) -> Vec<ClasspathWarning> { self.1 }
+
+    /// Consume the scan to inspect its archives.
+    pub fn into_jars(self) -> Vec<JarEntry> { self.0 }
+
     /// The scan of `jars`, with the library caches brought in line with
     /// them: the shared cache records the content each path holds and drops
     /// replaced content no path holds any more, and each root's project
@@ -52,7 +67,7 @@ impl ClasspathScan {
     /// caches' cross-process write lock, so it runs where the scan runs,
     /// never on a thread that answers requests (REQ-6049). A confined worker
     /// holds no caches, so it has none to bring in line.
-    fn reconciled(
+    pub fn reconciled(
         jars: Vec<JarEntry>,
         warnings: Vec<ClasspathWarning>,
         workspace_roots: &[PathBuf],
@@ -309,7 +324,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
 
 /// Open a resolved dependency through the scope. A class directory has no
 /// archive file to inspect; an unreadable path becomes a classpath warning.
-fn open_resolved_archive(
+pub fn open_resolved_archive(
     path: &Path,
 ) -> Result<Option<std::fs::File>, vlie_sync_core::UnresolvedArchive> {
     match vlie_runtime::filesystem::open_read(path) {
@@ -326,9 +341,3 @@ fn open_resolved_archive(
         }),
     }
 }
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod platform_tests;

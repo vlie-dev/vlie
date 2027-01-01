@@ -195,7 +195,7 @@ a build's own output tree resolve.
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
-  crates/workspace/vlie-workspace/src/freshness.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs]
 
@@ -241,7 +241,7 @@ to a classpath made only of JARs.
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
@@ -411,7 +411,7 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 - verification: behavioural
 - tests: [crates/frontend/vlie-library-index/src/prefetch.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs]

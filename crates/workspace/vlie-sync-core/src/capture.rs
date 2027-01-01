@@ -13,9 +13,9 @@
 //! capture directory; [`collect()`] reads them, checks each line where it
 //! enters, and writes `.vlie/captured.json` beside the project model.
 
-mod collect;
-mod exchange;
-mod kit;
+pub mod collect;
+pub mod exchange;
+pub mod kit;
 mod record;
 
 pub use collect::collect;

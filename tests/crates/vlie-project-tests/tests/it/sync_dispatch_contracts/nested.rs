@@ -7,7 +7,7 @@ use std::path::Path;
 
 use vlie_sync_core::{InFlight, ModuleConfig, ProjectConfig, SourceRootConfig, SyncOptions};
 
-use super::FullSyncBackend;
+use vlie_sync_dispatch::sync::FullSyncBackend;
 
 fn config(build_system: &str) -> ProjectConfig {
     ProjectConfig {
@@ -108,7 +108,7 @@ fn packaging_outer_modules_for_a_nested_build_needs_the_outer_roots_trust() {
 
     // Only the nested build is trusted: it syncs, and the outer Maven
     // stays unrun.
-    crate::trust::trust_workspace_in(&plugin, Some(cfg.path())).unwrap();
+    vlie_sync_dispatch::trust::trust_workspace_in(&plugin, Some(cfg.path())).unwrap();
     let mut flight = InFlight::starting();
     vlie_sync_core::nested::merge_nested_builds(
         &root,
@@ -131,7 +131,7 @@ fn packaging_outer_modules_for_a_nested_build_needs_the_outer_roots_trust() {
 
     // With the outer root trusted, its modules are packaged for the
     // nested build.
-    crate::trust::trust_workspace_in(&root, Some(cfg.path())).unwrap();
+    vlie_sync_dispatch::trust::trust_workspace_in(&root, Some(cfg.path())).unwrap();
     let mut flight = InFlight::starting();
     vlie_sync_core::nested::merge_nested_builds(
         &root,

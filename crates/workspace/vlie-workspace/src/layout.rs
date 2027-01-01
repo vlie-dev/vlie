@@ -68,7 +68,7 @@ pub enum SourceFingerprint {
 }
 
 impl SourceFingerprint {
-    pub(crate) fn read(reader: &DiskReader, path: &Path) -> Self {
+    pub fn read(reader: &DiskReader, path: &Path) -> Self {
         match reader.read(path) {
             Ok(vlie_vfs::DiskRead::Loaded {
                 hash, undecodable, ..

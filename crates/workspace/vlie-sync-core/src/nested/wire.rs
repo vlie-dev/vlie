@@ -6,8 +6,8 @@
 //! variant in Maven classpath order.
 
 mod closure;
-mod graph;
-mod pom;
+pub mod graph;
+pub mod pom;
 
 use std::path::Path;
 
@@ -33,7 +33,7 @@ use graph::{build_wiring_plans, maven_scope_covers, maven_scope_rank, unresolved
 /// coordinates) stay recorded in `unresolved_dependencies`, keep their
 /// compilations marked incomplete, and return warnings for sync to report
 /// (`REQ-8661`).
-pub(super) fn wire_nested_maven_to_outer_gradle(
+pub fn wire_nested_maven_to_outer_gradle(
     outer: &mut ProjectConfig,
     nested_dir: &Path,
     rel: &str,
@@ -242,5 +242,3 @@ pub(super) fn wire_nested_maven_to_outer_gradle(
     warnings
 }
 
-#[cfg(test)]
-mod tests;

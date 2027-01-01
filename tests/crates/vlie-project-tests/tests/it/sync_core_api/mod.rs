@@ -21,3 +21,5 @@ mod resolve;
 mod run_contract;
 mod selection;
 mod tool_execution;
+
+mod contracts;

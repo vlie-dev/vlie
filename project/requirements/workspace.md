@@ -12,10 +12,10 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
+- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
@@ -59,7 +59,7 @@ module, the check MUST NOT report a diagnostic.
   [tests/crates/vlie-project-tests/tests/it/model_api/completeness.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generator.rs,
@@ -113,9 +113,9 @@ The classpath-incomplete suppression MUST apply identically to
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
+- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
 
@@ -142,9 +142,9 @@ dropping an identical descriptor would hide both diagnostics.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_platform_selection.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
 
@@ -163,9 +163,9 @@ errors on standard platform classes.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_platform_selection.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
 
@@ -208,7 +208,7 @@ class into an error.
   crates/workspace/vlie-workspace-git/src/attach.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/interner.rs,
-  crates/workspace/vlie-workspace/src/interner.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_interner_partitions.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/ref_overlay.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   crates/app/vlied/src/daemon/host.rs,

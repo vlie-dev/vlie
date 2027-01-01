@@ -432,7 +432,7 @@ defect sources requires measured pilot data before standing adoption.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_toolchains.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java,
@@ -957,7 +957,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/SparkTypedCallbacks.kt,
   tests/crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
-  crates/workspace/vlie-workspace/src/kmp_metadata.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_kmp_visibility.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/java/06-resolution/UnresolvedField_kotlin_enum_entries.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_inferred_jvm_field_types.java,
@@ -1064,7 +1064,7 @@ rules of its own release, as javac 27 applies them for that release.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/diagnostics/kotlin/12-nullability/MiskReceiverSam.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-annotations-of-one-type.kt,
@@ -1701,13 +1701,13 @@ non-sealed, and a local class that extends a sealed class.
   tests/crates/vlie-project-tests/tests/it/maven_public/effective_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/tree.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/version.rs,
-  crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
-  crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
-  crates/workspace/vlie-sync-core/src/nested/wire/pom_tests.rs,
-  crates/workspace/vlie-sync-core/src/nested/wire/graph.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/wire.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/wire_pom.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/wire_graph.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs]
 
 `vlie sync` MUST give each module the project's default build compiles
@@ -1731,7 +1731,7 @@ show it.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
@@ -1774,9 +1774,9 @@ their output reports Errors the build never sees.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-gradle/src/invocation_tests.rs,
   crates/workspace/vlie-sync-gradle/src/wrapper_tests.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
-  crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/concurrency.rs]
 
@@ -1951,9 +1951,9 @@ library is source and nothing when the same library is a jar.
 - verification: behavioural
 - tests: [tests/crates/vlie-core-tests/tests/versions.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_platform_selection.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and
@@ -2434,7 +2434,7 @@ refused read as a run with no diagnostic.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/nested.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs]
 
@@ -2464,7 +2464,7 @@ of its own.
 - tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
@@ -2516,7 +2516,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_toolchains.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/toolchain.rs,
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
@@ -2623,7 +2623,7 @@ although the build compiles it.
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
-  crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/wire.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
 
 The model `vlie sync` writes MUST give each compilation its classpath in

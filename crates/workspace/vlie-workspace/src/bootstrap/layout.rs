@@ -74,23 +74,23 @@ enum RootPlacement {
 
 /// What one compilation of a file records about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Claimed {
-    module: Option<SmolStr>,
-    compilation: Option<CompilationId>,
-    versions: Option<TargetVersions>,
-    placement: Option<ModulePlacement>,
-    classpath_incomplete: bool,
+pub struct Claimed {
+    pub module: Option<SmolStr>,
+    pub compilation: Option<CompilationId>,
+    pub versions: Option<TargetVersions>,
+    pub placement: Option<ModulePlacement>,
+    pub classpath_incomplete: bool,
 }
 
 /// Where a file belongs: its first claim, the further compilations that
 /// compile it as views, and the sets the scan puts its file in.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Placement {
-    file: Claimed,
-    views: Vec<Claimed>,
-    trusted: bool,
-    unbuilt: bool,
-    on_source_path: bool,
+pub struct Placement {
+    pub file: Claimed,
+    pub views: Vec<Claimed>,
+    pub trusted: bool,
+    pub unbuilt: bool,
+    pub on_source_path: bool,
 }
 
 /// What a scan knows of one module's roots, to build its claims.
@@ -102,6 +102,11 @@ pub(super) struct ScanContext<'a> {
 }
 
 impl SourceLayout {
+    /// Record a candidate fingerprint captured during a discovery walk.
+    pub fn record_candidate(&mut self, path: PathBuf, fingerprint: crate::layout::SourceFingerprint) {
+        self.candidates.insert(path, fingerprint);
+    }
+
     /// Whether every named source root still resolves to its bootstrapped
     /// location, including a symlink target changed on disk.
     pub fn roots_match(&self) -> bool {
@@ -215,7 +220,7 @@ impl SourceLayout {
     }
 
     /// Whether a selected source could not be read for a reason other than absence.
-    pub(super) fn unread_candidate(&self, path: &Path) -> bool {
+    pub fn unread_candidate(&self, path: &Path) -> bool {
         matches!(
             self.candidates.get(path),
             Some(crate::layout::SourceFingerprint::Unreadable(kind)) if !vlie_vfs::is_confirmed_absent(*kind)
@@ -412,7 +417,7 @@ impl SourceLayout {
 
     /// Where the file at `path`, a canonical path, belongs, or `None` when
     /// no scanned root holds it.
-    fn place(&self, path: &Path, language: FileLanguage) -> Option<Placement> {
+    pub fn place(&self, path: &Path, language: FileLanguage) -> Option<Placement> {
         let mut placed: Option<Placement> = None;
         for claim in &self.claims {
             if !claim.holds(path) || (claim.source_path && language != FileLanguage::Java) {
@@ -522,6 +527,3 @@ impl RootClaim {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

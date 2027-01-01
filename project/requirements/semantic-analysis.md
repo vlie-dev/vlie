@@ -2000,10 +2000,10 @@ A stack overflow kills the process, so no error handler can contain it.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/crates/vlie-tests/tests/it/multiplatform.rs,
-  crates/workspace/vlie-workspace/src/kmp_metadata.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_kmp_visibility.rs,
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlie-tests/tests/it/kmp_metadata.rs]
 

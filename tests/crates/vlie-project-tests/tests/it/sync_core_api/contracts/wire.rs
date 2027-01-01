@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::config::{
+use std::path::Path;
+use vlie_sync_core::{ProjectConfig, ClasspathItem, DependencyRef, ModuleDepConfig};
+use vlie_sync_core::config::{
     CompilationConfig, DependencyConfig, ModuleConfig, ModuleCoordinates, SourceRootConfig,
 };
 use vlie_core::TargetPlatform;
@@ -22,7 +23,7 @@ fn wire_nested_maven_to_outer_gradle(
         .map(|m| m.id.clone())
         .filter(|id| *id == prefix || id.starts_with(&below))
         .collect();
-    super::wire_nested_maven_to_outer_gradle(outer, nested_dir, rel, &nested)
+    vlie_sync_core::nested::wire::wire_nested_maven_to_outer_gradle(outer, nested_dir, rel, &nested)
 }
 
 fn config(build_system: &str) -> ProjectConfig {

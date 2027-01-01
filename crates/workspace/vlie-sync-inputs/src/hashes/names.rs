@@ -166,7 +166,7 @@ impl Place {
 /// tool's convention, in a Bazel workspace or in a Gradle or Maven build. The
 /// other names of [`BUILD_INPUT_PATTERNS`] belong to the root of a build, or
 /// are free, so a settings script has to give them first.
-pub(super) fn module_files(bazel: bool) -> &'static [&'static str] {
+pub fn module_files(bazel: bool) -> &'static [&'static str] {
     if bazel {
         return &["BUILD", "BUILD.bazel"];
     }
@@ -184,7 +184,7 @@ pub(super) fn module_files(bazel: bool) -> &'static [&'static str] {
 }
 
 /// Whether [`BUILD_INPUT_PATTERNS`] names the file at `path`.
-pub(super) fn is_named_input(path: &Path) -> bool {
+pub fn is_named_input(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(OsStr::to_str) else {
         return false;
     };
@@ -228,7 +228,8 @@ pub(super) fn is_settings_gradle(name: &str) -> bool {
     name == "settings.gradle" || name.starts_with("settings.gradle.")
 }
 
-pub(super) fn is_gradle_script(name: &str) -> bool {
+/// Whether a file name denotes a Gradle build script.
+pub fn is_gradle_script(name: &str) -> bool {
     (name.len() > ".gradle".len() && name.ends_with(".gradle"))
         || (name.len() > ".gradle.kts".len() && name.ends_with(".gradle.kts"))
 }

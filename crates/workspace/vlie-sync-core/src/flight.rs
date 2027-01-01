@@ -159,7 +159,8 @@ impl InFlight {
 /// build, a missing tool or JVM and a wrapper that may not be run all end
 /// while the build files stay as they are: the user trusts the root, asks
 /// again, installs the tool or changes the wrapper's mode.
-fn tells_of_build_files(err: &SyncError) -> bool {
+/// Whether a sync failure is a verdict on the build inputs.
+pub fn tells_of_build_files(err: &SyncError) -> bool {
     !matches!(
         err,
         SyncError::Untrusted { .. }
@@ -173,32 +174,3 @@ fn tells_of_build_files(err: &SyncError) -> bool {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-0678: installing a missing tool changes no build file, so its
-    /// absence isn't recorded as a failure of them.
-    #[test]
-    fn only_a_failure_of_the_build_is_recorded() {
-        for err in [
-            SyncError::Untrusted {
-                build_tool: "Maven",
-            },
-            SyncError::Cancelled,
-            SyncError::NoBuild,
-            SyncError::NoGradle,
-            SyncError::NoMaven,
-            SyncError::NoBazel,
-            SyncError::NoJvm,
-            SyncError::WrapperNotExecutable {
-                path: "gradlew".into(),
-                reason: std::io::ErrorKind::PermissionDenied.into(),
-            },
-        ] {
-            assert!(!tells_of_build_files(&err), "{err:?}");
-        }
-        assert!(tells_of_build_files(&SyncError::GradleFailed("x".into())));
-        assert!(tells_of_build_files(&SyncError::ParseError("x".into())));
-    }
-}

@@ -15,8 +15,8 @@
 //!   (`references`);
 //! - the `[sync]` settings of `.vlie.toml` and the init scripts they name.
 
-mod names;
-mod references;
+pub mod names;
+pub mod references;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -645,5 +645,3 @@ pub fn referenced_build_inputs<'a>(
     paths
 }
 
-#[cfg(test)]
-mod tests;

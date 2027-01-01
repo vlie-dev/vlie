@@ -12,7 +12,7 @@ use xxhash_rust::xxh3::Xxh3;
 use vlie_project_model::regular_file::{self, Opened};
 
 /// How much of a build input is held in memory at a time.
-const HASH_BUFFER_BYTES: usize = 8_192;
+pub const HASH_BUFFER_BYTES: usize = 8_192;
 
 /// A build input as one read finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,7 +77,8 @@ pub fn hash_build_input(path: &Path) -> BuildInput {
     })
 }
 
-fn digest(mut reader: impl Read) -> io::Result<String> {
+/// Hash the bytes from a reader using a bounded streaming buffer.
+pub fn digest(mut reader: impl Read) -> io::Result<String> {
     let mut buffer = [0u8; HASH_BUFFER_BYTES];
     let mut hasher = Xxh3::new();
     loop {
@@ -91,37 +92,3 @@ fn digest(mut reader: impl Read) -> io::Result<String> {
     Ok(format!("{:016x}", hasher.digest()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Records how much each read asks for.
-    struct Measured {
-        left: usize,
-        largest_request: usize,
-    }
-
-    impl Read for Measured {
-        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-            self.largest_request = self.largest_request.max(buffer.len());
-            let read = self.left.min(buffer.len());
-            buffer[..read].fill(b'a');
-            self.left -= read;
-            Ok(read)
-        }
-    }
-
-    #[test]
-    fn a_large_input_is_hashed_through_a_bounded_buffer() {
-        let size = 4 * 1024 * 1024 + 1;
-        let mut input = Measured {
-            left: size,
-            largest_request: 0,
-        };
-        let streamed = digest(&mut input).unwrap();
-        assert_eq!(input.left, 0);
-        assert_eq!(input.largest_request, HASH_BUFFER_BYTES);
-        let whole = xxhash_rust::xxh3::xxh3_64(&vec![b'a'; size]);
-        assert_eq!(streamed, format!("{whole:016x}"));
-    }
-}

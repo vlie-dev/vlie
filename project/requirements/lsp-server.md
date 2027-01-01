@@ -1099,7 +1099,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs]
 

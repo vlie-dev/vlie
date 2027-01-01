@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::{java_module, module_with_roots, project};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vlie_salsa::{Db, FileId, JarEntry, ClasspathInput};
+use vlie_vfs::{Vfs, FileLanguage};
+use vlie_workspace::{bootstrap_workspace, bootstrap::{*, classpath::*, model::resolve_synced_modules, platform::platform_view, archives::compute_file_hash}};
+use super::workspace_bootstrap_fixture::{java_module, module_with_roots, project};
 use vlie_salsa::VlieDatabase;
 
 #[test]
@@ -221,17 +225,17 @@ fn an_unreadable_toolchain_image_falls_back_to_the_detected_jdk() {
     let check = |reason: &str| {
         let scan = scan_classpath(&[tmp.path().to_path_buf()]);
         assert!(
-            scan.0.iter().all(|jar| jar.path != image),
+            scan.jars().iter().all(|jar| jar.path != image),
             "the unreadable image joined the classpath"
         );
         assert!(
-            scan.0
+            scan.jars()
                 .iter()
                 .any(|jar| jar.path == view && jar.release == view_release),
             "the detected JDK's view at 11 is missing from the classpath"
         );
-        let [ClasspathWarning::UnreadableToolchain(warning)] = scan.1.as_slice() else {
-            panic!("one warning for the toolchain JDK, got {:?}", scan.1);
+        let [ClasspathWarning::UnreadableToolchain(warning)] = scan.warnings() else {
+            panic!("one warning for the toolchain JDK, got {:?}", scan.warnings());
         };
         assert_eq!(warning.home, home);
         assert!(warning.reason.contains(reason), "{warning}");
@@ -311,7 +315,7 @@ fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
     vlie_sync_core::write_project_config(root, &project(modules)).unwrap();
     let scan = scan_classpath(&[root.to_path_buf()]);
     let releases = |name: &str| {
-        scan.0
+        scan.jars()
             .iter()
             .filter(|j| j.path == root.join(name))
             .map(|j| j.release)
@@ -377,7 +381,7 @@ fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
         .collect();
     vlie_sync_core::write_project_config(root.path(), &project(vec![module])).unwrap();
 
-    let scanned = || scan_classpath(&[root.path().to_path_buf()]).0;
+    let scanned = || scan_classpath(&[root.path().to_path_buf()]).into_jars();
     let jars = scanned();
     let order =
         |jars: &[JarEntry]| -> Vec<PathBuf> { jars.iter().map(|jar| jar.path.clone()).collect() };
@@ -463,9 +467,7 @@ fn scan_classpath_deduplicates_missing_archives_preserving_first_seen_order() {
     .unwrap();
 
     let scan = scan_classpath(&[root_a.path().to_path_buf(), root_b.path().to_path_buf()]);
-    let unresolved: Vec<PathBuf> = scan
-        .1
-        .into_iter()
+    let unresolved: Vec<PathBuf> = scan.into_warnings().into_iter()
         .filter_map(|w| match w {
             ClasspathWarning::UnresolvedArchive(vlie_sync_core::UnresolvedArchive::NotFound {
                 path,
@@ -602,13 +604,13 @@ fn bootstrap_and_classpath_singletons_carry_high_durability() {
     }
 
     let tmp = tempfile::TempDir::new().unwrap();
-    crate::bootstrap::test_support::write_java(tmp.path(), "src/A.java", "class A {}");
+    super::workspace_bootstrap_fixture::write_java(tmp.path(), "src/A.java", "class A {}");
 
     let validations = Arc::new(AtomicUsize::new(0));
     let mut db = VlieDatabase::with_validation_count(validations.clone());
     let mut vfs = Vfs::new();
     let _ = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
-    let _ = apply_classpath(&mut db, ClasspathScan(Vec::new(), Vec::new(), None));
+    let _ = apply_classpath(&mut db, ClasspathScan::empty());
 
     type SingletonQuery = fn(&dyn vlie_salsa::Db) -> usize;
     let queries: [(&str, SingletonQuery); 10] = [

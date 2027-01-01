@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::{java_module, project};
+use std::path::PathBuf;
+use vlie_workspace::bootstrap::{platform::*, archives::after_boot_companions};
+use super::workspace_bootstrap_fixture::{java_module, project};
 
 #[test]
 fn missing_toolchain_image_is_reported() {
@@ -132,10 +133,7 @@ fn jdk_8_boot_companions_come_before_the_class_path() {
 #[test]
 fn platform_cache_keeps_toolchain_warnings_per_language_level() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cache = PlatformCache {
-        detected_feature: Some(Some(17)),
-        ..PlatformCache::default()
-    };
+    let mut cache = PlatformCache::with_host_feature(Some(17));
     let old = cache.toolchain_platform(dir.path(), Some(11));
     assert_eq!(old.1.as_ref().unwrap().home, dir.path());
 

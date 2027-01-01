@@ -372,3 +372,6 @@ fn a_device_or_named_pipe_is_not_a_regular_file() {
     let _server = unsafe { OwnedHandle::from_raw_handle(handle) };
     assert_eq!(hash_build_input(Path::new(&name)), BuildInput::NotRegular);
 }
+
+#[path = "contracts/input_hash.rs"]
+mod digest_contract;

@@ -33,19 +33,20 @@ impl BuildFingerprint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
     /// The Vlie version.
-    version: &'static str,
+    pub version: &'static str,
     /// The tool the sync runs.
-    tool: BuildTool,
+    pub tool: BuildTool,
     /// The identity of the JDK the build runs on, `None` when there is none.
-    jdk: Option<(Option<u32>, Option<u64>)>,
+    pub jdk: Option<(Option<u32>, Option<u64>)>,
     /// `[project].kotlin_version`, else what convention detection reads from
     /// the build files.
-    kotlin: Vec<KotlinVersion>,
+    pub kotlin: Vec<KotlinVersion>,
     /// The digest of the bytes of `.vlie.toml`.
-    settings: Option<blake3::Hash>,
-    sync_settings: Option<String>,
+    pub settings: Option<blake3::Hash>,
+    /// Digest of the effective sync settings, when known.
+    pub sync_settings: Option<String>,
     /// The digest of each build file, by path.
-    build_files: BTreeMap<String, String>,
+    pub build_files: BTreeMap<String, String>,
 }
 
 impl Inputs {
@@ -63,7 +64,7 @@ impl Inputs {
 
     /// The inputs of the build at `root` as `tool` would sync it on the JDK
     /// at `jdk_home`.
-    fn read(root: &Path, tool: BuildTool, jdk_home: Option<&Path>) -> Self {
+    pub fn read(root: &Path, tool: BuildTool, jdk_home: Option<&Path>) -> Self {
         let config = vlie_project_model::load_from(root).unwrap_or_default();
         let kotlin = match config.project.kotlin_version {
             Some(version) => vec![version],
@@ -120,77 +121,3 @@ impl Inputs {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write(root: &Path, rel: &str, content: &str) {
-        let path = root.join(rel);
-        std::fs::create_dir_all(path.parent().expect("a file path has a directory"))
-            .expect("the directory is created");
-        std::fs::write(path, content).expect("the file is written");
-    }
-
-    /// REQ-6223: the tool, the JDK, the Kotlin version from either source,
-    /// `.vlie.toml`, the build files and the Vlie version each change the
-    /// fingerprint.
-    #[test]
-    fn each_input_of_a_build_changes_its_fingerprint() {
-        let dir = tempfile::tempdir().expect("a temporary directory");
-        let (root, jdk17, jdk21) = (
-            dir.path().join("root"),
-            dir.path().join("jdk17"),
-            dir.path().join("jdk21"),
-        );
-        write(&root, "build.gradle.kts", "plugins { java }\n");
-        write(&jdk17, "release", "JAVA_VERSION=\"17\"\n");
-        write(&jdk21, "release", "JAVA_VERSION=\"21\"\n");
-        let read = |tool, jdk: &Path| Inputs::read(&root, tool, Some(jdk));
-        let base = read(BuildTool::Gradle, &jdk17);
-        assert_eq!(base, read(BuildTool::Gradle, &jdk17));
-
-        let mut seen = vec![base.fingerprint()];
-        let mut differs = |inputs: Inputs| {
-            let fingerprint = inputs.fingerprint();
-            assert!(!seen.contains(&fingerprint), "{inputs:?}");
-            seen.push(fingerprint);
-        };
-        differs(read(BuildTool::Maven, &jdk17));
-        differs(read(BuildTool::Gradle, &jdk21));
-        differs(Inputs::read(&root, BuildTool::Gradle, None));
-        differs(Inputs {
-            version: "0.0.0-other",
-            ..base.clone()
-        });
-
-        write(&root, "src/main/kotlin/A.kt", "class A\n");
-        write(
-            &root,
-            "build.gradle.kts",
-            "kotlinOptions { languageVersion = \"2.1\" }\n",
-        );
-        let convention = read(BuildTool::Gradle, &jdk17);
-        assert_ne!(convention.kotlin, base.kotlin);
-        differs(Inputs {
-            build_files: base.build_files.clone(),
-            ..convention
-        });
-
-        write(&root, "build.gradle.kts", "plugins { java }\n");
-        write(&root, ".vlie.toml", "[project]\nkotlin_version = \"2.0\"\n");
-        let configured = read(BuildTool::Gradle, &jdk17);
-        assert_ne!(configured.kotlin, base.kotlin);
-        differs(Inputs {
-            settings: base.settings,
-            ..configured.clone()
-        });
-        differs(Inputs {
-            kotlin: base.kotlin,
-            ..configured
-        });
-
-        std::fs::remove_file(root.join(".vlie.toml")).expect("the file is removed");
-        write(&root, "build.gradle.kts", "plugins { java }\n// changed\n");
-        differs(read(BuildTool::Gradle, &jdk17));
-    }
-}

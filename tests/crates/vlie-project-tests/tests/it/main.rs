@@ -75,3 +75,4 @@ mod project_trust_canonicalization;
 mod project_trust_path_helpers;
 mod project_format_cache_contract;
 mod editorconfig_parser_contract;
+mod sync_dispatch_contracts;

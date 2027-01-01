@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::config::{
+use vlie_sync_core::config::{
     ClasspathItem, CompilationConfig, ModuleConfig, ModuleCoordinates, SourceRootConfig,
 };
 
-use super::*;
+use std::path::Path;
+use vlie_sync_core::{ProjectConfig, nested::{merge_build, referenced_unpackaged_modules}};
 
 /// Wire the nested Maven build whose modules in `outer` have the ids under
 /// `rel`, which in these models no outer module has.
@@ -22,7 +23,7 @@ fn wire_nested_maven_to_outer_gradle(
         .map(|m| m.id.clone())
         .filter(|id| *id == prefix || id.starts_with(&below))
         .collect();
-    super::wire::wire_nested_maven_to_outer_gradle(outer, nested_dir, rel, &nested)
+    vlie_sync_core::nested::wire::wire_nested_maven_to_outer_gradle(outer, nested_dir, rel, &nested)
 }
 
 fn config(build_system: &str) -> ProjectConfig {
@@ -324,7 +325,7 @@ fn a_gradle_module_inside_a_nested_maven_build_supplies_its_dependency() {
     nested.modules = vec![reactor];
 
     let merged = merge_build(&root, &mut outer, nested, "libraries");
-    let warnings = super::wire::wire_nested_maven_to_outer_gradle(
+    let warnings = vlie_sync_core::nested::wire::wire_nested_maven_to_outer_gradle(
         &mut outer,
         &libraries,
         "libraries",

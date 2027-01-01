@@ -6,7 +6,11 @@
 
 use vlie_salsa::VlieDatabase;
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vlie_salsa::{Db, FileId, JarEntry, ClasspathInput};
+use vlie_vfs::{Vfs, FileLanguage};
+use vlie_workspace::{bootstrap_workspace, bootstrap::{*, classpath::*, model::resolve_synced_modules, platform::platform_view, archives::compute_file_hash}};
 
 struct HostJdkFixture {
     home: PathBuf,
@@ -226,18 +230,18 @@ fn unrestricted_test_compilation_retains_full_toolchain_apis_beside_release_8_ma
 
     let scan = scan_classpath(&[root.to_path_buf()]);
     assert!(
-        scan.0
+        scan.jars()
             .iter()
             .any(|jar| jar.path == jdk.host_image && jar.release.is_none()),
         "unrestricted test compilation needs the full host runtime image in the classpath pool: {:?}",
-        scan.0
+        scan.jars()
     );
     assert!(
-        scan.0
+        scan.jars()
             .iter()
             .any(|jar| jar.path == jdk.ct_sym_8 && jar.release == Some(8)),
         "release-8 siblings still need ct.sym release 8 in the classpath pool: {:?}",
-        scan.0
+        scan.jars()
     );
 
     let mut db = VlieDatabase::new();
@@ -413,18 +417,18 @@ fn preview_compilation_on_host_jdk_uses_runtime_image_beside_release_8_sibling()
 
     let scan = scan_classpath(&[root.to_path_buf()]);
     assert!(
-        scan.0
+        scan.jars()
             .iter()
             .any(|jar| jar.path == jdk.host_image && jar.release.is_none()),
         "preview compilation on host JDK needs the host runtime image: {:?}",
-        scan.0
+        scan.jars()
     );
     assert!(
-        scan.0
+        scan.jars()
             .iter()
             .any(|jar| jar.path == jdk.ct_sym_8 && jar.release == Some(8)),
         "release-8 sibling needs ct.sym release 8: {:?}",
-        scan.0
+        scan.jars()
     );
 
     let mut db = VlieDatabase::new();
@@ -512,17 +516,17 @@ fn multi_root_workspace_keeps_runtime_image_default_when_later_root_is_unrestric
     let roots = [root_a.to_path_buf(), root_b.to_path_buf()];
     let scan = scan_classpath(&roots);
     assert_eq!(
-        scan.0.first().map(|j| (&j.path, j.release)),
+        scan.jars().first().map(|j| (&j.path, j.release)),
         Some((&jdk.host_image, None)),
         "multi-root workspace default archive must be the host runtime image when a later root is unrestricted: {:?}",
-        scan.0
+        scan.jars()
     );
     assert!(
-        scan.0
+        scan.jars()
             .iter()
             .any(|jar| jar.path == jdk.ct_sym_8 && jar.release == Some(8)),
         "release-8 root still needs ct.sym release 8 in the classpath pool: {:?}",
-        scan.0
+        scan.jars()
     );
 
     let mut db = VlieDatabase::new();

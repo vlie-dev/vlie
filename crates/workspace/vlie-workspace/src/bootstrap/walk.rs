@@ -44,7 +44,7 @@ pub fn walk_source_files(root: &Path, unread: &mut Vec<PathBuf>) -> Vec<(PathBuf
 
 /// Like [`walk_source_files`], pruning directories excluded by `reader` on
 /// untrusted roots so `.git`, `node_modules`, and similar trees are skipped.
-pub(crate) fn walk_source_files_pruned(
+pub fn walk_source_files_pruned(
     root: &Path,
     reader: &vlie_vfs::DiskReader,
     unread: &mut Vec<PathBuf>,
@@ -189,40 +189,5 @@ pub fn map_language(language: FileLanguage) -> vlie_salsa::Language {
         FileLanguage::Kotlin => vlie_salsa::Language::Kotlin,
         FileLanguage::KotlinScript => vlie_salsa::Language::KotlinScript,
         FileLanguage::Groovy => vlie_salsa::Language::Groovy,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn source_walk_prunes_only_excluded_untrusted_descendants() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let excluded = root.join(".git");
-        std::fs::create_dir(&excluded).unwrap();
-        let ordinary = root.join("Visible.kt");
-        let hidden = excluded.join("Hidden.java");
-        std::fs::write(&ordinary, "class Visible").unwrap();
-        std::fs::write(&hidden, "class Hidden {}").unwrap();
-
-        let mut reader = vlie_vfs::Vfs::new().disk_reader();
-        let ordinary = (ordinary, FileLanguage::Kotlin);
-        let hidden = (hidden, FileLanguage::Java);
-        let mut unread = Vec::new();
-        assert_eq!(
-            walk_source_files_pruned(root, &reader, &mut unread).as_slice(),
-            std::slice::from_ref(&ordinary)
-        );
-        assert_eq!(
-            walk_source_files_pruned(&excluded, &reader, &mut unread).as_slice(),
-            std::slice::from_ref(&hidden)
-        );
-        let both = [hidden, ordinary];
-        assert_eq!(walk_source_files(root, &mut unread), both);
-        reader.set_trusted_roots([excluded]);
-        assert_eq!(walk_source_files_pruned(root, &reader, &mut unread), both);
-        assert!(unread.is_empty());
     }
 }

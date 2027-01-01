@@ -12,13 +12,19 @@ use vlie_sync_inputs::hashes::element_text;
 
 /// One `<dependency>` as a POM declares it.
 #[derive(Clone, Debug)]
-pub(super) struct DeclaredDependency {
-    pub(super) group: Option<String>,
-    pub(super) artifact: String,
-    pub(super) version: Option<String>,
-    pub(super) scope: String,
-    pub(super) optional: bool,
-    pub(super) exclusions: Vec<(String, String)>,
+pub struct DeclaredDependency {
+    /// Group ID of the dependency, when supplied.
+    pub group: Option<String>,
+    /// Artifact ID of the dependency.
+    pub artifact: String,
+    /// Declared version, when supplied.
+    pub version: Option<String>,
+    /// Maven scope of the dependency.
+    pub scope: String,
+    /// Whether the dependency is optional.
+    pub optional: bool,
+    /// Excluded transitive group and artifact coordinates.
+    pub exclusions: Vec<(String, String)>,
 }
 
 impl DeclaredDependency {
@@ -55,7 +61,7 @@ fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
 /// Cache of raw POM file contents read from disk so shared parent POMs in a
 /// nested reactor are read at most once across all child modules.
 #[derive(Default)]
-pub(super) struct PomReadCache {
+pub struct PomReadCache {
     files: rustc_hash::FxHashMap<PathBuf, Option<String>>,
 }
 
@@ -79,7 +85,7 @@ impl PomReadCache {
 /// coordinates `<parent>` names, and looks for none on disk where
 /// `relativePath` is empty. The parent then comes from a repository, so what
 /// a POM beside the module declares isn't inherited.
-pub(super) fn inherited_poms_cached(
+pub fn inherited_poms_cached(
     module_dir: &Path,
     nested_dir: &Path,
     cache: &mut PomReadCache,
@@ -206,7 +212,7 @@ impl PomCoordinates {
 /// The dependencies of the module whose POM and inherited POMs are `docs`,
 /// the nearest first. A POM that declares a dependency its parent declares
 /// too replaces the parent's, so the module can narrow its scope.
-pub(super) fn declared_dependencies(docs: &[roxmltree::Document]) -> Vec<DeclaredDependency> {
+pub fn declared_dependencies(docs: &[roxmltree::Document]) -> Vec<DeclaredDependency> {
     let Some(own) = docs.first() else {
         return Vec::new();
     };
@@ -268,6 +274,3 @@ pub(super) fn declared_dependencies(docs: &[roxmltree::Document]) -> Vec<Declare
     declared
 }
 
-#[cfg(test)]
-#[path = "pom_tests.rs"]
-mod tests;

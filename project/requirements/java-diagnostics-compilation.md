@@ -575,7 +575,7 @@ answer to any name, so then nothing is reported.
 - elaborates: [REQ-1481]
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/jdk.rs,
-  crates/workspace/vlie-sync-dispatch/src/sync/jdk_sync_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/sync_dispatch_contracts/jdk_sync.rs]
 
 When `vlie sync` runs a build's compile with capture on (REQ-6951), it
 MUST record every diagnostic the build's javac reports in that compile,
@@ -1013,10 +1013,10 @@ the ingestion boundary.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/workspace/vlie-sync-core/src/capture/collect.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_collect.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_collection.rs,
-  crates/workspace/vlie-sync-core/src/capture/exchange.rs,
-  crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_exchange.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
@@ -1044,11 +1044,11 @@ a build whose javac reported nothing.
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/capture.rs,
-  crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
-  crates/workspace/vlie-sync-core/src/run.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
   crates/app/vlie-lsp-session/src/workspace/settings.rs,
@@ -1301,7 +1301,7 @@ one more `When` constant gets J33057.
 - elaborates: [REQ-9720]
 - tests:
   [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,

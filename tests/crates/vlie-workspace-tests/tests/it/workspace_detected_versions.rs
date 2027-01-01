@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use rustc_hash::FxHashMap;
+use vlie_vfs::Vfs;
+use vlie_workspace::bootstrap::{resolve_modules, apply_workspace_scan, discovery::discover_modules};
 use vlie_salsa::VlieDatabase;
 
 #[test]
@@ -50,7 +52,7 @@ fn undetected_root_inherits_configured_target_on_an_older_jdk() {
         let mut config = vlie_project_model::Config::default();
         for target in [None, Some(JavaVersion(11)), Some(JavaVersion::V26), None] {
             config.project.java_version = target;
-            crate::apply_language_versions(&mut db, &config);
+            vlie_workspace::apply_language_versions(&mut db, &config);
             for &file in &java_files {
                 let pinned = vfs.file_path(file).file_name().unwrap() == "Pinned.java";
                 let expected = if pinned {

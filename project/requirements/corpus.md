@@ -464,7 +464,7 @@ including Kotlin source-set refinement.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
+- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
   crates/app/vlied-format/src/organize.rs,
@@ -757,7 +757,7 @@ classpath with holes.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_platform_selection.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 When a compilation's model names a toolchain Java Development Kit (JDK)
@@ -843,9 +843,9 @@ the run has a warning and no error.
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/nested_builds.rs,
-  crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs]
 
 When the sync of a nested build fails, the model `vlie sync` writes MUST

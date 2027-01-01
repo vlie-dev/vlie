@@ -35,13 +35,14 @@ static WAITERS: parking_lot::Mutex<BTreeMap<PathBuf, VecDeque<u64>>> =
 /// The OS file lock still serializes syncs in different processes. Queueing
 /// locally prevents a later request from overtaking a waiter and replacing
 /// the run record the earlier waiter could use.
-struct Waiter {
+pub struct Waiter {
     path: PathBuf,
     id: u64,
 }
 
 impl Waiter {
-    fn new(path: PathBuf) -> Self {
+    /// Join the local queue for the lock file.
+    pub fn new(path: PathBuf) -> Self {
         let id = WAIT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         WAITERS
             .lock()
@@ -51,7 +52,8 @@ impl Waiter {
         Self { path, id }
     }
 
-    fn is_first(&self) -> bool {
+    /// Whether this waiter can next attempt the file lock.
+    pub fn is_first(&self) -> bool {
         WAITERS
             .lock()
             .get(&self.path)
@@ -87,13 +89,14 @@ impl Drop for SyncLockGuard {
 }
 
 /// The lock file of one build root, open but not locked.
-struct LockFile {
+pub struct LockFile {
     file: File,
     path: PathBuf,
 }
 
 impl LockFile {
-    fn open(root: &Path) -> Result<Self, SyncError> {
+    /// Open the build root lock file without taking ownership.
+    pub fn open(root: &Path) -> Result<Self, SyncError> {
         let path = root.join(SYNC_LOCK_FILE);
         let open = || {
             if let Some(parent) = path.parent() {
@@ -114,7 +117,7 @@ impl LockFile {
 
     /// The canonical lock file is the key for all local callers, including
     /// aliases of the build root.
-    fn queue_key(&self) -> PathBuf {
+    pub fn queue_key(&self) -> PathBuf {
         self.path
             .canonicalize()
             .unwrap_or_else(|_| self.path.clone())
@@ -366,27 +369,3 @@ pub fn ended_while_waiting(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn local_waiters_keep_arrival_order_and_leave_when_cancelled() {
-        let dir = tempfile::tempdir().unwrap();
-        let key = LockFile::open(dir.path()).unwrap().queue_key();
-        let first = Waiter::new(key.clone());
-        let second = Waiter::new(key.clone());
-        let third = Waiter::new(key);
-        assert!(first.is_first());
-        assert!(!second.is_first());
-        assert!(!third.is_first());
-        assert!(try_acquire_sync_lock(dir.path()).unwrap().is_none());
-        drop(second);
-        assert!(first.is_first());
-        assert!(!third.is_first());
-        drop(first);
-        assert!(third.is_first());
-        drop(third);
-        assert!(try_acquire_sync_lock(dir.path()).unwrap().is_some());
-    }
-}

@@ -3,10 +3,6 @@
 
 //! Build system sync dispatcher combining Gradle, Maven, and Bazel backends.
 
-#[cfg(all(test, unix))]
-mod jdk_sync_tests;
-#[cfg(all(test, unix))]
-mod nested_tests;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -29,8 +25,6 @@ pub use vlie_sync_core::{
     selected_jdk_in, settings_file, tool_proxy, trust_grant_remedy, try_reuse_template,
     untrusted_refusal, variable_proxy, write_project_config,
 };
-#[cfg(test)]
-use vlie_sync_core::{jdk, options};
 pub use vlie_sync_inputs::{
     BuildInput, BuildInputs, Freshness, InputChange, StaleInput, build_file_for, build_input_path,
     check_model, collect_build_file_hashes, folder_holding, hash_build_input, is_build_input,
@@ -39,7 +33,7 @@ pub use vlie_sync_inputs::{
 
 /// Multi-tool sync backend dispatching to `vlie-sync-gradle`,
 /// `vlie-sync-maven`, and `vlie-sync-bazel`.
-pub(crate) struct FullSyncBackend;
+pub struct FullSyncBackend;
 
 impl SyncBackend for FullSyncBackend {
     fn extract(

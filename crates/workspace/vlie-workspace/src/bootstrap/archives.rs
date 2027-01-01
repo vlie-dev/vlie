@@ -49,7 +49,7 @@ impl ArchiveMetadataCache {
 
 /// The fingerprinted archives every processor path of `options` names, each
 /// once, leaving out missing or unreadable entries and reporting refusals.
-pub(crate) fn processor_archives<'a>(
+pub fn processor_archives<'a>(
     options: impl IntoIterator<Item = &'a Arc<vlie_salsa::JavacOptions>>,
 ) -> Arc<[vlie_salsa::JarEntry]> {
     let mut seen: FxHashSet<&Path> = FxHashSet::default();
@@ -82,7 +82,7 @@ pub(crate) fn processor_archives<'a>(
 /// reads the whole boot class path before the class path: a dependency that
 /// repackages `javax.crypto` doesn't shadow `jce.jar`'s. An archive both
 /// name keeps its boot position.
-pub(super) fn after_boot_companions(
+pub fn after_boot_companions(
     companions: Vec<PathBuf>,
     archives: Vec<PathBuf>,
 ) -> Vec<PathBuf> {
@@ -225,7 +225,7 @@ pub(super) fn patch_archives(
 }
 
 /// The archive fingerprint, or the unknown hash sentinel on a read failure.
-pub(super) fn compute_file_hash(path: &Path) -> [u8; 16] {
+pub fn compute_file_hash(path: &Path) -> [u8; 16] {
     vlie_sync_core::compute_jar_hash(path).unwrap_or([0u8; 16])
 }
 

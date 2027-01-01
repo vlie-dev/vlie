@@ -344,8 +344,7 @@ fn synced_model(workspace_root: &Path) -> SyncedModel {
 }
 
 /// The synced modules of the model at `workspace_root`, when it loads.
-#[cfg(test)]
-pub(super) fn resolve_synced_modules(workspace_root: &Path) -> Option<Vec<ModuleRoots>> {
+pub fn resolve_synced_modules(workspace_root: &Path) -> Option<Vec<ModuleRoots>> {
     let config = synced_model(workspace_root).config?;
     synced_modules(workspace_root, &config, None)
 }
@@ -598,9 +597,3 @@ pub(super) fn resolve_modules_with_overlay(
         working_set,
     }
 }
-
-#[cfg(test)]
-mod version_tests;
-
-#[cfg(test)]
-mod tests;

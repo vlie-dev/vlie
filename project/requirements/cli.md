@@ -1037,7 +1037,7 @@ tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/baseline.rs,
+- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_baseline_reads.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/baseline.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs]

@@ -252,7 +252,7 @@ impl ResolvedModules {
 }
 
 /// Walk the source roots of `resolved`'s modules under `workspace_root`.
-pub(super) fn discover_modules(
+pub fn discover_modules(
     workspace_root: &Path,
     reader: &vlie_vfs::DiskReader,
     resolved: ResolvedModules,

@@ -6,7 +6,7 @@ use std::path::Path;
 use vlie_salsa::{FileId, VlieDatabase};
 use vlie_vfs::{FileLanguage, Vfs};
 
-use crate::bootstrap_workspace;
+use vlie_workspace::bootstrap_workspace;
 
 #[test]
 fn rebased_source_path_claim_uses_target_root() {
@@ -84,9 +84,9 @@ fn only_genuine_fingerprint_read_failures_are_unreadable() {
     use std::io::ErrorKind;
     use std::path::PathBuf;
 
-    use crate::layout::SourceFingerprint;
+    use vlie_workspace::layout::SourceFingerprint;
 
-    use super::SourceLayout;
+    use vlie_workspace::bootstrap::SourceLayout;
 
     let path = PathBuf::from("A.java");
     let mut layout = SourceLayout::default();
@@ -95,9 +95,7 @@ fn only_genuine_fingerprint_read_failures_are_unreadable() {
         ErrorKind::NotADirectory,
         ErrorKind::PermissionDenied,
     ] {
-        layout
-            .candidates
-            .insert(path.clone(), SourceFingerprint::Unreadable(kind));
+        layout.record_candidate(path.clone(), SourceFingerprint::Unreadable(kind));
         assert_eq!(
             layout.unread_candidate(&path),
             kind == ErrorKind::PermissionDenied

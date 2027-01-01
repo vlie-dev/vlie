@@ -30,7 +30,7 @@ workspace-trust refusal from diagnostic findings and other errors.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-sync-inputs-tests/tests/inputs.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/inspection.rs,
-  crates/workspace/vlie-sync-core/src/run.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
@@ -40,11 +40,11 @@ workspace-trust refusal from diagnostic findings and other errors.
   crates/app/vlied/src/daemon/host.rs,
   tests/crates/vlie-project-tests/tests/it/concurrency.rs,
   tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
-  crates/workspace/vlie-sync-core/src/flight.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/flight.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
-  crates/workspace/vlie-sync-inputs/src/hashes/references.rs,
+  tests/crates/vlie-sync-inputs-tests/tests/contracts/references.rs,
   tests/crates/vlie-sync-inputs-tests/tests/maven_options.rs,
-  crates/workspace/vlie-sync-inputs/src/hashes/tests.rs,
+  tests/crates/vlie-sync-inputs-tests/tests/contracts/hashes.rs,
   tests/crates/vlie-sync-inputs-tests/tests/hashes.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
@@ -80,7 +80,7 @@ instead of analyzing against a stale project model.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -90,7 +90,8 @@ instead of analyzing against a stale project model.
   tests/crates/vlie-tests/tests/it/smoke.rs,
   editors/vscode/test/lookup.test.ts,
   editors/vim/coc-vlie/test/lookup.test.ts,
-  editors/neovim/test/spec/trust.lua, editors/neovim/test/spec/unit.lua]
+  editors/neovim/test/spec/trust.lua,
+  editors/neovim/test/spec/unit.lua]
 
 Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP
 server, the daemon, or the language server until the user has trusted
@@ -221,10 +222,10 @@ NOT run `vlie sync` automatically after a build file changes.
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/refinement.rs,
-  crates/workspace/vlie-sync-core/src/run.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs]
 
@@ -282,14 +283,14 @@ module and write the modules that succeeded.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs]
 
@@ -304,7 +305,7 @@ per-run flag override.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
@@ -329,9 +330,9 @@ later or a `JAVA_HOME` setting.
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
-  crates/workspace/vlie-sync-inputs/src/hashes/tests.rs,
+  tests/crates/vlie-sync-inputs-tests/tests/contracts/hashes.rs,
   tests/crates/vlie-sync-inputs-tests/tests/hashes.rs,
-  crates/workspace/vlie-sync-inputs/src/input_hash.rs,
+  tests/crates/vlie-sync-inputs-tests/tests/contracts/input_hash.rs,
   tests/crates/vlie-sync-inputs-tests/tests/input_hash.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -386,7 +387,7 @@ it runs on a modern JDK.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -403,7 +404,7 @@ executable bit, warn, and retry.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
-  crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -447,7 +448,7 @@ suggest `gradle wrapper` or a Maven installation.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -721,7 +722,7 @@ reported `J11002` that javac doesn't.
   crates/workspace/vlie-sync-maven/src/lib.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/app/vlie-lsp-session/src/sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
@@ -750,7 +751,7 @@ JDK that satisfies the requirement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
@@ -800,7 +801,7 @@ project model, because it reads no other build tool, such as Ant.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/model_api/detector.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/convention.rs]
 
@@ -834,12 +835,12 @@ fall back gracefully when no convention matches.
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/generated.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/refinement.rs,
   tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
   tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   crates/ide/vlie-ide-invalidation/src/portable.rs]
 
@@ -868,7 +869,7 @@ compilations incomplete when the required platform is unavailable.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/freshness.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
@@ -901,7 +902,7 @@ Kotlin source file of the detected project.
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_settings.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs]
 
@@ -1217,13 +1218,13 @@ once the sibling's `compile` phase ran.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
-  crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/options.rs,
   tests/crates/vlied-tests/tests/it/init_output.rs,
-  crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs]
 
 Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user
@@ -1245,7 +1246,7 @@ Maven version different from the project's wrapper.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/environment.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/environment.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/environment_contract.rs,
   tests/crates/vlie-project-tests/tests/it/private_network.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,

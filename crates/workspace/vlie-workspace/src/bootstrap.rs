@@ -20,29 +20,35 @@ use walkdir::WalkDir;
 
 use crate::working_set::{RootModules, WorkingSet};
 
-mod layout;
+/// Bootstrap layout operations.
+pub mod layout;
 
 pub use layout::SourceLayout;
 pub(crate) use layout::place_new_file;
 
 mod apply;
-mod archives;
-mod classpath;
-mod dedup;
-mod discovery;
+/// Bootstrap archives operations.
+pub mod archives;
+/// Bootstrap classpath operations.
+pub mod classpath;
+/// Bootstrap dedup operations.
+pub mod dedup;
+/// Bootstrap discovery operations.
+pub mod discovery;
 mod inputs;
-mod model;
-mod platform;
+/// Bootstrap model operations.
+pub mod model;
+/// Bootstrap platform operations.
+pub mod platform;
 mod scan;
 mod synced;
-#[cfg(test)]
-mod test_support;
-mod walk;
+/// Bootstrap walk operations.
+pub mod walk;
 
 pub use apply::{
     apply_workspace_scan, apply_workspace_scan_with_interner, intern_into_db_with_shared,
 };
-pub(crate) use archives::processor_archives;
+pub use archives::processor_archives;
 use archives::{
     ArchiveMetadataCache, after_boot_companions, compute_authorized_file_hash, compute_file_hash,
     gradle_module_path, missing_manifest_class_path, module_path_archives, parse_javac,
@@ -52,8 +58,6 @@ pub use classpath::{
     ClasspathScan, apply_classpath, bootstrap_classpath, bootstrap_classpath_roots, scan_classpath,
 };
 use dedup::{CopyKeeper, earlier_copy_owner, shares_copy};
-#[cfg(test)]
-use discovery::discover_modules;
 pub(crate) use discovery::discover_workspace_with_snapshot;
 pub use discovery::{
     DiscoveredWorkspace, bootstrap_without_sources, discover_workspace,
@@ -61,8 +65,6 @@ pub use discovery::{
     discover_workspace_with_seeds, scan_workspace,
 };
 pub use inputs::{WorkspaceInputs, install_workspace_inputs};
-#[cfg(test)]
-use model::resolve_synced_modules;
 pub use model::{ModuleRoot, ModuleRoots, ResolvedModules, SourcePathRoots, resolve_modules};
 use model::{
     file_placement, overlay_file_exists, resolve_modules_with_overlay, root_module_placement,

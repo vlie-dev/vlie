@@ -39,21 +39,21 @@ const GIVEN_ROOT_TOKEN: &str = "${vlie:given-root}";
 
 /// What a template file holds for one fingerprint.
 #[derive(Serialize, Deserialize)]
-struct Template {
+pub struct Template {
     /// The synced model, naming its checkout root nowhere.
-    model: Value,
+    pub model: Value,
     /// What the synced checkout had on disk that the materializing one must
     /// have too, by path as the model's path fields spell it.
-    required: BTreeMap<String, PathKind>,
+    pub required: BTreeMap<String, PathKind>,
     /// The `src/<set>/<language>` directories of the modules, which decide
     /// the conventional source roots a build reports.
-    layout: BTreeSet<String>,
+    pub layout: BTreeSet<String>,
 }
 
 /// What a required path holds.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum PathKind {
+pub enum PathKind {
     /// A file, such as an archive.
     File,
     /// A directory with a file somewhere in it.
@@ -76,13 +76,16 @@ impl PathKind {
 }
 
 /// The two spellings of one checkout root.
-struct Roots {
-    canonical: String,
-    given: Option<String>,
+pub struct Roots {
+    /// Canonical spelling of the checkout root.
+    pub canonical: String,
+    /// Alternative spelling supplied by the caller.
+    pub given: Option<String>,
 }
 
 impl Roots {
-    fn of(root: &Path) -> Option<Self> {
+    /// Resolve the canonical and caller-supplied root spellings.
+    pub fn of(root: &Path) -> Option<Self> {
         let canonical = root
             .canonicalize()
             .map(|p| strip_verbatim_prefix(&p))
@@ -105,7 +108,7 @@ impl Roots {
     /// the root as given, and unchanged where it is elsewhere. `None` for a
     /// path that is relative in the model, which [`Self::absolute`] would
     /// not give back.
-    fn relative(&self, path: &str) -> Option<String> {
+    pub fn relative(&self, path: &str) -> Option<String> {
         let under = |root: &str| {
             let rest = path.strip_prefix(root)?;
             if rest.is_empty() {
@@ -124,7 +127,7 @@ impl Roots {
     }
 
     /// The path field `path` of an expanded template in this checkout.
-    fn absolute(&self, path: &str) -> String {
+    pub fn absolute(&self, path: &str) -> String {
         if Path::new(path).is_absolute() {
             path.to_owned()
         } else if path == "." {
@@ -135,7 +138,7 @@ impl Roots {
     }
 
     /// `text` with each path under the root spelled with a token.
-    fn tokenize(&self, text: &str) -> String {
+    pub fn tokenize(&self, text: &str) -> String {
         let text = replace_path(text, &self.canonical, ROOT_TOKEN);
         match &self.given {
             Some(given) => replace_path(&text, given, GIVEN_ROOT_TOKEN),
@@ -144,7 +147,7 @@ impl Roots {
     }
 
     /// `text` with each token spelled as this checkout's root.
-    fn expand(&self, text: &str) -> String {
+    pub fn expand(&self, text: &str) -> String {
         text.replace(ROOT_TOKEN, &self.canonical).replace(
             GIVEN_ROOT_TOKEN,
             self.given.as_ref().unwrap_or(&self.canonical),
@@ -152,7 +155,7 @@ impl Roots {
     }
 
     /// Whether `text` still names the root, at any position in it.
-    fn names_root(&self, text: &str) -> bool {
+    pub fn names_root(&self, text: &str) -> bool {
         std::iter::once(&self.canonical)
             .chain(&self.given)
             .any(|root| {
@@ -255,13 +258,13 @@ fn rewrite(value: &mut Value, edit: impl Fn(&str) -> String, keep: impl Fn(&str)
 }
 
 /// Where the repository that holds `root` keeps what names `fingerprint`.
-struct Entry {
+pub struct Entry {
     model: PathBuf,
     checkout_dependent: PathBuf,
 }
 
 impl Entry {
-    fn of(root: &Path, options: &SyncOptions, fingerprint: BuildFingerprint) -> Self {
+    pub fn of(root: &Path, options: &SyncOptions, fingerprint: BuildFingerprint) -> Self {
         let dir = vlie_project_model::repo_group_id(root)
             .cache_dir(&options.cache_root())
             .join("models");
@@ -274,7 +277,7 @@ impl Entry {
 
     /// The template of the fingerprint, unless its build depends on the
     /// checkout.
-    fn read(&self) -> Option<Template> {
+    pub fn read(&self) -> Option<Template> {
         if self.checkout_dependent.exists() {
             return None;
         }
@@ -282,7 +285,7 @@ impl Entry {
     }
 
     /// Keep `template`, or for `None` that the build depends on its checkout.
-    fn write(&self, template: Option<&Template>) -> std::io::Result<()> {
+    pub fn write(&self, template: Option<&Template>) -> std::io::Result<()> {
         let Some(template) = template else {
             vlie_runtime::fs::write_atomic(&self.checkout_dependent, |_| {
                 Ok::<(), std::io::Error>(())
@@ -331,7 +334,7 @@ pub fn store(root: &Path, options: &SyncOptions, inputs: &Inputs, config: &Proje
 
 /// The template of `config`, the model of `root`; `None` when the model
 /// depends on where the checkout is.
-fn template_of(root: &Path, roots: &Roots, config: &ProjectConfig) -> Option<Template> {
+pub fn template_of(root: &Path, roots: &Roots, config: &ProjectConfig) -> Option<Template> {
     let mut portable = config.clone();
     // The working set is this checkout's user's, not the build's.
     portable.working_set.clear();
@@ -488,7 +491,7 @@ pub fn reuse(
 
 /// `template` against the checkout at `root`, or `None` when the checkout
 /// lacks something the model needs.
-fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
+pub fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
     let roots = Roots::of(root)?;
     let held = template.required.iter().all(|(path, kind)| {
         let path = roots.absolute(&roots.expand(path));
@@ -516,170 +519,3 @@ fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
     Some(config)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn roots() -> Roots {
-        Roots {
-            canonical: "/w/repo".into(),
-            given: Some("/link/repo".into()),
-        }
-    }
-
-    #[test]
-    fn a_path_under_the_root_takes_a_token_wherever_an_option_holds_it() {
-        let roots = roots();
-        for (text, expected) in [
-            ("/w/repo", "${vlie:root}"),
-            ("/w/repo/target", "${vlie:root}/target"),
-            ("-Xplugin=/w/repo/a.jar", "-Xplugin=${vlie:root}/a.jar"),
-            (
-                "/w/repo/a.jar:/link/repo/b.jar",
-                "${vlie:root}/a.jar:${vlie:given-root}/b.jar",
-            ),
-            ("/w/repo-2/a.jar", "/w/repo-2/a.jar"),
-            ("/mnt/w/repo.bak", "/mnt/w/repo.bak"),
-        ] {
-            let tokenized = roots.tokenize(text);
-            assert_eq!(tokenized, expected);
-            assert_eq!(roots.expand(&tokenized), text);
-            assert!(!roots.names_root(&tokenized), "{tokenized}");
-        }
-    }
-
-    #[test]
-    fn a_path_field_under_the_root_is_relative() {
-        let roots = roots();
-        for (path, stored) in [
-            ("/w/repo", "."),
-            ("/w/repo/build/classes", "build/classes"),
-            ("/link/repo/a.jar", "${vlie:given-root}/a.jar"),
-            ("/w/repo-2/a.jar", "/w/repo-2/a.jar"),
-        ] {
-            let relative = roots.relative(path);
-            assert_eq!(relative.as_deref(), Some(stored));
-            assert_eq!(roots.absolute(&roots.expand(stored)), path);
-        }
-        assert_eq!(roots.relative("relative/a.jar"), None);
-    }
-
-    #[test]
-    fn a_root_glued_to_other_text_is_still_named() {
-        let roots = roots();
-        for text in ["-I/w/repo/include", "file:///w/repo/a", "/mnt/w/repo/a"] {
-            assert!(roots.names_root(&roots.tokenize(text)), "{text}");
-        }
-    }
-
-    fn config(module: &str) -> ProjectConfig {
-        serde_json::from_str(&format!(r#"{{"version": 3, "modules": [{module}]}}"#))
-            .expect("the fixture is a model")
-    }
-
-    fn output(path: &str) -> ProjectConfig {
-        config(&format!(
-            r#"{{"id": ":a", "source_roots": [], "compilations": [
-                {{"name": "main", "source_roots": [], "scopes": [], "java_output": "{path}"}}]}}"#
-        ))
-    }
-
-    /// A build that names its checkout where nothing can stand for it, or
-    /// writes outside it, gets no model template: outside by name, through a
-    /// parent component or through a link.
-    #[cfg(unix)]
-    #[test]
-    fn a_checkout_dependent_model_has_no_template() {
-        let dir = tempfile::tempdir().expect("a temporary directory");
-        let base = dir.path().canonicalize().expect("it resolves");
-        let root = base.join("root");
-        fs::create_dir_all(root.join("build")).expect("the directory is created");
-        fs::create_dir_all(base.join("elsewhere")).expect("the directory is created");
-        std::os::unix::fs::symlink(base.join("elsewhere"), root.join("linked"))
-            .expect("the link is made");
-        std::os::unix::fs::symlink(base.join("nowhere"), root.join("dangling"))
-            .expect("the link is made");
-        let roots = Roots::of(&root).expect("the root resolves");
-        let at = |rel: &str| format!("{}/{rel}", root.display());
-
-        assert!(template_of(&root, &roots, &output(&at("build/classes"))).is_some());
-        for model in [
-            config(&format!(
-                r#"{{"id": ":a", "source_roots": [], "compiler":
-                    {{"java_compiler_args": ["-I{}"]}}}}"#,
-                at("include")
-            )),
-            config(
-                r#"{"id": ":a", "source_roots": [
-                    {"path": "/elsewhere/gen", "kind": "main", "generated": true}]}"#,
-            ),
-            config(
-                r#"{"id": ":a", "source_roots": [
-                    {"path": "linked/gen", "kind": "main", "generated": true}]}"#,
-            ),
-            output(&at("../elsewhere/classes")),
-            output(&at("build/../../elsewhere")),
-            output(&at("linked/classes")),
-            output(&at("dangling")),
-        ] {
-            assert!(
-                template_of(&root, &roots, &model).is_none(),
-                "{:?}",
-                model.modules
-            );
-        }
-    }
-
-    #[test]
-    fn an_old_feature_level_cannot_materialize_a_template() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let roots = Roots::of(root).unwrap();
-        let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
-            "version": super::super::PROJECT_CONFIG_VERSION,
-            "model_features": super::super::MODEL_FEATURES,
-            "modules": [],
-            "build_files": {},
-        }))
-        .unwrap();
-        let template = template_of(root, &roots, &model).unwrap();
-        assert!(materialize(root, template).is_some());
-        model.model_features -= 1;
-        let template = template_of(root, &roots, &model).unwrap();
-        assert!(materialize(root, template).is_none());
-    }
-
-    /// Syncs of sibling worktrees write one entry under their own locks: a
-    /// checkout-dependent verdict stays, in whatever order they write.
-    #[test]
-    fn a_checkout_dependent_verdict_outlives_concurrent_templates() {
-        let dir = tempfile::tempdir().expect("a temporary directory");
-        let options = SyncOptions::new(dir.path().to_path_buf()).with_cache_root(dir.path().into());
-        let fingerprint = Inputs::gather(dir.path(), BuildTool::Gradle, &options)
-            .expect("discovery ends")
-            .fingerprint();
-        let entry = Entry::of(dir.path(), &options, fingerprint);
-        let template = || Template {
-            model: serde_json::json!({"version": 3, "modules": []}),
-            required: BTreeMap::new(),
-            layout: BTreeSet::new(),
-        };
-        entry
-            .write(Some(&template()))
-            .expect("the template is kept");
-        assert!(entry.read().is_some());
-        std::thread::scope(|scope| {
-            for writer in 0..8 {
-                let (entry, template) = (&entry, &template);
-                scope.spawn(move || {
-                    for round in 0..50 {
-                        let dependent = writer == 0 && round == 10;
-                        let template = (!dependent).then(template);
-                        entry.write(template.as_ref()).expect("the write succeeds");
-                    }
-                });
-            }
-        });
-        assert!(entry.read().is_none());
-    }
-}

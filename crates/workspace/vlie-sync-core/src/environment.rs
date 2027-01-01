@@ -192,7 +192,8 @@ impl<K: Into<OsString>, V: Into<OsString>> FromIterator<(K, V)> for SyncEnvironm
 }
 
 impl SyncEnvironment {
-    fn collect<K: Into<OsString>, V: Into<OsString>>(
+    /// Collect variables, with optional case-insensitive names.
+    pub fn collect<K: Into<OsString>, V: Into<OsString>>(
         variables: impl IntoIterator<Item = (K, V)>,
         case_blind: bool,
     ) -> Self {
@@ -208,7 +209,8 @@ impl SyncEnvironment {
     }
 
     /// This environment with `variables` over it.
-    fn overlaid(&self, variables: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
+    /// Return an environment with these variable values overlaid.
+    pub fn overlaid(&self, variables: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
         let mut all = (*self.variables).clone();
         for (name, value) in variables {
             all.insert(self.key(&name), (name, value));
@@ -364,7 +366,8 @@ impl SyncEnvironment {
 
     /// The variables the user's login shell has at `root`, taken within
     /// `timeout`. The shell and what its profile started are killed then.
-    fn login_shell_variables(
+    /// Read the bounded login-shell environment with a caller-provided timeout.
+    pub fn login_shell_variables(
         &self,
         root: &Path,
         timeout: Duration,
@@ -643,66 +646,3 @@ fn parse_file(text: &str) -> Result<Vec<(OsString, OsString)>, usize> {
     Ok(variables)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn environment(variables: &[(&str, &str)]) -> SyncEnvironment {
-        variables.iter().copied().collect()
-    }
-
-    /// Windows compares names without case, so an import replaces the
-    /// client's value however either spells the name.
-    #[test]
-    fn an_overlay_replaces_a_name_of_another_case() {
-        let client = SyncEnvironment::collect([("Https_Proxy", "old"), ("Path", "/bin")], true);
-        let merged = client.overlaid([("HTTPS_PROXY".into(), "new".into())]);
-        assert_eq!(merged.var("https_proxy").unwrap(), "new");
-        let passed = merged.allowed(&[]);
-        let names: Vec<_> = passed.iter().map(|(name, _)| name.clone()).collect();
-        assert_eq!(names, ["HTTPS_PROXY", "Path"]);
-        assert_eq!(
-            merged.digest(),
-            SyncEnvironment::collect([("HTTPS_PROXY", "new"), ("PATH", "/bin")], true).digest()
-        );
-
-        let apart = SyncEnvironment::collect([("a", "1"), ("A", "2")], false);
-        assert_eq!(apart.var("a").unwrap(), "1");
-        assert_eq!(apart.var("A").unwrap(), "2");
-    }
-
-    /// A fake login shell running `profile` before the command it is given.
-    #[cfg(unix)]
-    fn shell(dir: &Path, profile: &str) -> SyncEnvironment {
-        let shell = dir.join("shell");
-        vlie_test_support::write_executable(
-            &shell,
-            format!("#!/bin/sh\n{profile}\nexec /bin/sh -c \"$3\"\n"),
-        )
-        .unwrap();
-        environment(&[
-            ("SHELL", shell.to_str().unwrap()),
-            ("PATH", "/usr/bin:/bin"),
-            ("A", "client"),
-            ("B", "client"),
-            ("C", "client"),
-        ])
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_shell_that_fails_or_hangs_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let take = |profile: &str, timeout| {
-            shell(dir.path(), profile)
-                .login_shell_variables(dir.path(), timeout)
-                .unwrap_err()
-                .to_string()
-        };
-        let failed = take("echo hunter2; exit 3", Duration::from_secs(600));
-        assert!(failed.contains("exit status: 3"), "{failed}");
-        assert!(!failed.contains("hunter2"), "{failed}");
-        let hung = take("sleep 600", Duration::from_millis(200));
-        assert!(hung.contains("did not end within"), "{hung}");
-    }
-}

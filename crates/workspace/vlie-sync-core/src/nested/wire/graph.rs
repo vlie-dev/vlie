@@ -673,7 +673,8 @@ fn push_unwired(
     }
 }
 
-fn is_excluded(group: Option<&str>, artifact: &str, exclusions: &[(String, String)]) -> bool {
+/// Whether a coordinate is matched by a Maven exclusion.
+pub fn is_excluded(group: Option<&str>, artifact: &str, exclusions: &[(String, String)]) -> bool {
     exclusions.iter().any(|(eg, ea)| {
         let group_ok = eg == "*" || group.is_some_and(|g| g == eg);
         let artifact_ok = ea == "*" || artifact == ea;
@@ -725,7 +726,7 @@ pub(super) fn unresolved_coord_matches(coord: &str, group: Option<&str>, artifac
     ca == artifact && group.is_none_or(|g| g == cg)
 }
 
-pub(super) fn combine_maven_scope(parent: &str, child: &str) -> Option<&'static str> {
+pub fn combine_maven_scope(parent: &str, child: &str) -> Option<&'static str> {
     match (parent, child) {
         ("compile", "compile") => Some("compile"),
         ("compile", "runtime") => Some("runtime"),
@@ -751,28 +752,3 @@ pub(super) fn maven_scope_covers(scope: &str, compilation: &CompilationConfig) -
     compilation.compiles_tests() || matches!(scope, "compile" | "provided" | "system")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-9759: an exclusion names a group and an artifact, and `*` stands for
-    /// every one.
-    #[test]
-    fn an_exclusion_matches_by_group_and_artifact_or_wildcard() {
-        let of = |group: &str, artifact: &str| vec![(group.to_string(), artifact.to_string())];
-        assert!(is_excluded(Some("g"), "a", &of("g", "a")));
-        assert!(is_excluded(Some("g"), "a", &of("g", "*")));
-        assert!(is_excluded(None, "a", &of("*", "*")));
-        assert!(!is_excluded(Some("h"), "a", &of("g", "*")));
-        assert!(!is_excluded(None, "a", &of("g", "a")));
-    }
-
-    #[test]
-    fn a_transitive_dependency_takes_the_narrower_scope() {
-        assert_eq!(combine_maven_scope("compile", "compile"), Some("compile"));
-        assert_eq!(combine_maven_scope("compile", "runtime"), Some("runtime"));
-        assert_eq!(combine_maven_scope("test", "compile"), Some("test"));
-        assert_eq!(combine_maven_scope("compile", "test"), None);
-        assert_eq!(combine_maven_scope("compile", "provided"), None);
-    }
-}

@@ -191,7 +191,7 @@ crate, so the LSP server can reuse it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
@@ -302,7 +302,7 @@ on a newer version.
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/workspace/vlie-workspace/src/freshness.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs]
 
 The user configuration file MUST provide a single daemon table with

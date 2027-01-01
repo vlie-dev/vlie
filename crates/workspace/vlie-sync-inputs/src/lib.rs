@@ -4,9 +4,6 @@
 //! Build input discovery, content snapshots, and model freshness
 //! checks.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod build_inputs;
 pub mod freshness;
 pub mod hashes;

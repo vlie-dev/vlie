@@ -11,7 +11,7 @@ use super::*;
 /// through `--system`, as the conformance oracle runs such a build
 /// (REQ-7063), so `Arguments.validate` gives no `source.no.system.modules.path`
 /// for it. Options that name a `--system` of their own keep it.
-pub(super) fn toolchain_system<'a>(
+pub fn toolchain_system<'a>(
     mut javac: vlie_salsa::JavacOptions,
     platforms: impl IntoIterator<Item = Option<&'a vlie_salsa::PlatformArchive>>,
     workspace_platform: Option<&vlie_salsa::PlatformArchive>,
@@ -43,7 +43,7 @@ type ToolchainPlatformResult = (
 /// alternate toolchain runtime-image probes so multi-module/multi-compilation
 /// workspaces inspect each distinct `(java_home, release)` at most once.
 #[derive(Default)]
-pub(super) struct PlatformCache {
+pub struct PlatformCache {
     detected_feature: Option<Option<u32>>,
     toolchain_compilers: FxHashMap<String, Option<vlie_core::JavaVersion>>,
     release_views: FxHashMap<(u16, Option<String>), Option<vlie_salsa::PlatformArchive>>,
@@ -51,6 +51,11 @@ pub(super) struct PlatformCache {
 }
 
 impl PlatformCache {
+    /// Use a known host JDK feature for a platform selection pass.
+    pub fn with_host_feature(feature: Option<u32>) -> Self {
+        Self { detected_feature: Some(feature), ..Self::default() }
+    }
+
     pub(super) fn detected_feature(&mut self) -> Option<u32> {
         *self.detected_feature.get_or_insert_with(detected_feature)
     }
@@ -87,7 +92,7 @@ impl PlatformCache {
             .clone()
     }
 
-    pub(super) fn toolchain_platform(
+    pub fn toolchain_platform(
         &mut self,
         home: &Path,
         level: Option<u8>,
@@ -122,7 +127,7 @@ pub(super) fn release_ct_sym(release: u16, java_home: Option<&str>) -> Option<Pa
 /// The workspace's JDK view: the detected JDK's `ct.sym` at `release`, as
 /// `javac --release` reads it, with that release, or else its runtime image
 /// (jimage or rt.jar).
-pub(super) fn platform_view(release: Option<u16>) -> Option<(PathBuf, Option<u16>)> {
+pub fn platform_view(release: Option<u16>) -> Option<(PathBuf, Option<u16>)> {
     let jdk = vlie_binary_archives::detect_jdk();
     let image = jdk.path()?;
     let view = release.and_then(|release| {
@@ -395,7 +400,7 @@ pub(super) fn push_jdk_companion(jars: &mut Vec<JarEntry>, companion: PathBuf) {
 /// `--release` (or with `--enable-preview` on the compiling JDK) keeps the
 /// runtime image as the workspace view; otherwise the highest `--release`
 /// across Java compilations of all modeled roots wins.
-pub(super) fn jdk_view_release_across<'a>(
+pub fn jdk_view_release_across<'a>(
     configs: impl IntoIterator<Item = &'a vlie_project_model::ProjectConfig>,
     cache: &mut PlatformCache,
 ) -> Option<u16> {
@@ -464,6 +469,3 @@ pub(super) fn jar_release(
             .0
     }))
 }
-
-#[cfg(test)]
-mod selection_tests;

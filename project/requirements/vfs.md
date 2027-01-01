@@ -82,7 +82,7 @@ without debouncing.
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/walk.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_source_walk.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
 
@@ -435,7 +435,7 @@ deleted ones.
 - verification: behavioural
 - elaborates: [REQ-8254]
 - tests: [crates/app/vlie-lsp-session/src/workspace.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   crates/workspace/vlie-vfs/src/reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
@@ -462,9 +462,9 @@ given, and nothing else.
 - verification: behavioural
 - elaborates: [REQ-1091]
 - tests: [tests/crates/vlie-core-tests/tests/undecodable.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   crates/workspace/vlie-vfs/src/reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]

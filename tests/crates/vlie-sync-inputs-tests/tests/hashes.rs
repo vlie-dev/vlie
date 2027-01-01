@@ -558,3 +558,8 @@ fn referenced_build_inputs_preserve_symlink_aliases_and_watch_removal() {
     fs::remove_file(root.join("link")).unwrap();
     assert!(inputs.affected_by(&root.join("link")));
 }
+
+#[path = "contracts/hashes.rs"]
+mod discovery_contracts;
+#[path = "contracts/references.rs"]
+mod reference_contracts;

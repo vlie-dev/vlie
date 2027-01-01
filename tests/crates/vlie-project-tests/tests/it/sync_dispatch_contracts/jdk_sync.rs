@@ -11,9 +11,10 @@ use std::process::Command;
 
 use vlie_test_support::lacks;
 
-use super::capture::{CapturedModel, load_captured};
-use super::options::{BuildTool, SyncOptions};
-use super::{jdk, sync};
+use vlie_sync_core::capture::{CapturedModel, load_captured};
+use vlie_sync_core::options::{BuildTool, SyncOptions};
+use vlie_sync_core::jdk;
+use vlie_sync_dispatch::sync;
 
 /// The root the child process syncs; unset in an ordinary test run.
 const CHILD_ROOT: &str = "VLIE_TEST_SYNC_ROOT";
@@ -25,13 +26,13 @@ fn child_sync() {
         return;
     };
     let mut options =
-        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        SyncOptions::new(root.clone()).with_trust_policy(vlie_sync_dispatch::TrustPolicy::ClientTrusted);
     options.build = true;
     // A nested build needs a grant of its own.
     let nested = root.join("nested");
     if nested.is_dir() {
         let config = root.with_file_name("trust");
-        crate::trust::trust_workspace_in(&nested, Some(&config)).expect("trust");
+        vlie_sync_dispatch::trust::trust_workspace_in(&nested, Some(&config)).expect("trust");
         options = options.with_trust_config_dir(config);
     }
     sync(&root, &options).expect("sync");
@@ -45,7 +46,7 @@ fn sync_behind(shims: &Path, root: &Path) -> CapturedModel {
     )
     .expect("fixture");
     let output = Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", "sync::jdk_sync_tests::child_sync", "--nocapture"])
+        .args(["--exact", "sync_dispatch_contracts::jdk_sync::child_sync", "--nocapture"])
         .env(CHILD_ROOT, root)
         .env("PATH", path)
         .env_remove("JAVA_HOME")

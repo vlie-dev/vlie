@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::path::Path;
 
-pub(super) fn java_module(
+pub(crate) fn java_module(
     id: &str,
     release: Option<u8>,
     source: Option<u8>,
@@ -46,7 +46,7 @@ pub(super) fn java_module(
     }
 }
 
-pub(super) fn project(
+pub(crate) fn project(
     modules: Vec<vlie_project_model::ModuleConfig>,
 ) -> vlie_project_model::ProjectConfig {
     vlie_project_model::ProjectConfig {
@@ -66,7 +66,7 @@ pub(super) fn project(
 
 /// A module of the project model with one Java source root per entry of
 /// `roots`, as `(path, generated)`, depending on the modules `deps`.
-pub(super) fn module_with_roots(
+pub(crate) fn module_with_roots(
     name: &str,
     roots: &[(&str, bool)],
     deps: &[&str],
@@ -108,7 +108,7 @@ pub(super) fn module_with_roots(
     }
 }
 
-pub(super) fn write_java(root: &Path, rel: &str, text: &str) {
+pub(crate) fn write_java(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();

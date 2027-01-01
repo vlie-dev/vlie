@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_sync_core::nested::wire::pom::*;
 
 /// The artifact and scope of each dependency the module in `module` of the
 /// Maven build in `poms`, which names each POM's directory and content.

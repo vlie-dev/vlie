@@ -49,17 +49,17 @@ pub(super) fn is_known_path(path: &str) -> bool {
 /// The other POMs a POM names, as the paths it gives, relative to its
 /// directory. Each names a POM or the directory of a `pom.xml`.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct NamedPoms {
+pub struct NamedPoms {
     /// The local parent, `None` where the POM has none, turns the lookup off
     /// or names it by an expression, which Maven doesn't expand there.
-    pub(super) parent: Option<String>,
+    pub parent: Option<String>,
     /// The modules, those of every profile included.
-    pub(super) modules: Vec<String>,
+    pub modules: Vec<String>,
 }
 
 impl NamedPoms {
     /// The POMs that the POM `xml` names, none when it doesn't parse.
-    pub(super) fn of(xml: &str) -> Self {
+    pub fn of(xml: &str) -> Self {
         let Some(doc) = parse_xml(xml) else {
             return Self::default();
         };
@@ -192,7 +192,7 @@ pub(super) fn version_catalogs(text: &str) -> Vec<String> {
 /// The scripts a Gradle script applies with `apply from:`,
 /// `apply(from = ...)` or `apply { from(...) }`, each with whether the path
 /// is relative to the root project.
-pub(super) fn applied_scripts(text: &str) -> Vec<(String, bool)> {
+pub fn applied_scripts(text: &str) -> Vec<(String, bool)> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         Regex::new(
@@ -215,7 +215,7 @@ pub(super) fn applied_scripts(text: &str) -> Vec<(String, bool)> {
 
 /// Whether a Gradle script applies a plugin that makes its project one that
 /// builds Gradle plugins, so other builds run what the project compiles.
-pub(super) fn builds_plugins(text: &str) -> bool {
+pub fn builds_plugins(text: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         // Gradle's own plugins have an id with and without `org.gradle.`.
@@ -237,7 +237,7 @@ pub(super) fn builds_plugins(text: &str) -> bool {
 /// The file that `raw`, a path in a Gradle script in `script_dir`, names,
 /// `None` for a remote script and for a path with a variable that isn't
 /// known here.
-pub(super) fn resolve_gradle_path(
+pub fn resolve_gradle_path(
     raw: &str,
     script_dir: &Path,
     build_root: &Path,
@@ -288,98 +288,3 @@ pub(super) fn resolve_against(base: &Path, target: &str) -> PathBuf {
     base.join(Path::new(target))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-0678: an applied script decides the model, however it is applied.
-    #[test]
-    fn applied_scripts_are_found_in_every_form_a_script_writes_them() {
-        let (script_dir, build_root) = (Path::new("/w/app"), Path::new("/w"));
-        for (script, expected) in [
-            ("apply from: 'a.txt'", Some("/w/app/a.txt")),
-            ("apply(from: \"a.txt\")", Some("/w/app/a.txt")),
-            ("apply(from = \"$rootDir/a.txt\")", Some("/w/a.txt")),
-            ("apply from: \"${project.rootDir}/a.txt\"", Some("/w/a.txt")),
-            (
-                "apply from: \"${rootProject.rootDir}/a.txt\"",
-                Some("/w/a.txt"),
-            ),
-            (
-                "apply from: \"$project.projectDir/a.txt\"",
-                Some("/w/app/a.txt"),
-            ),
-            ("apply { from(\"a.txt\") }", Some("/w/app/a.txt")),
-            (
-                "apply { from(rootProject.file(\"a.txt\")) }",
-                Some("/w/a.txt"),
-            ),
-            ("apply from: rootProject.file('a.txt')", Some("/w/a.txt")),
-            ("apply from: \"$shared/a.txt\"", None),
-            ("apply from: 'https://example.com/a.gradle'", None),
-        ] {
-            let found = applied_scripts(script);
-            assert_eq!(found.len(), 1, "{script}");
-            let (path, from_root) = &found[0];
-            assert_eq!(
-                resolve_gradle_path(path, script_dir, build_root, *from_root),
-                expected.map(PathBuf::from),
-                "{script}"
-            );
-        }
-        assert!(applied_scripts("apply plugin: 'java'").is_empty());
-    }
-
-    /// REQ-0678: the POMs a POM names are found through its document type,
-    /// and an empty `relativePath` turns the lookup of the parent off.
-    #[test]
-    fn a_pom_names_its_parent_and_the_modules_of_every_profile() {
-        let named = NamedPoms::of(
-            "<!DOCTYPE project [<!ENTITY v \"1\">]>\
-             <project xmlns=\"http://maven.apache.org/POM/4.0.0\"><version>&v;</version>\
-             <parent><artifactId>p</artifactId></parent>\
-             <modules><module>core\\pom-17.xml</module><module>${extra}</module></modules>\
-             <profiles><profile><modules><module>docs</module></modules></profile></profiles>\
-             </project>",
-        );
-        assert_eq!(
-            named,
-            NamedPoms {
-                parent: Some("../pom.xml".into()),
-                modules: vec!["core/pom-17.xml".into(), "docs".into()],
-            }
-        );
-        for unnamed in ["", " ", "${parent.dir}/pom.xml"] {
-            let pom = format!(
-                "<project><parent><relativePath>{unnamed}</relativePath></parent></project>"
-            );
-            assert_eq!(NamedPoms::of(&pom), NamedPoms::default(), "{unnamed}");
-        }
-        let split = "<project><parent><relativePath><!-- a -->../a<!-- b -->/b.xml\
-                     </relativePath></parent></project>";
-        assert_eq!(NamedPoms::of(split).parent.as_deref(), Some("../a/b.xml"));
-    }
-
-    /// REQ-0678: a plugin project applies Gradle's plugin for it by its short
-    /// or its full id.
-    #[test]
-    fn a_plugin_project_is_recognized_by_every_id_of_its_plugin() {
-        for script in [
-            "plugins { `kotlin-dsl` }",
-            "plugins { `kotlin-dsl-base` }",
-            "plugins { id(\"org.gradle.kotlin.kotlin-dsl\") version \"6.4.2\" }",
-            "plugins { id 'java-gradle-plugin' }",
-            "plugins { id 'org.gradle.java-gradle-plugin' }",
-            "apply plugin: \"org.gradle.groovy-gradle-plugin\"",
-        ] {
-            assert!(builds_plugins(script), "{script}");
-        }
-        for script in [
-            "plugins { `java-library` }",
-            "plugins { id 'com.acme.java-gradle-plugin' }",
-            "// builds no java-gradle-plugin",
-        ] {
-            assert!(!builds_plugins(script), "{script}");
-        }
-    }
-}

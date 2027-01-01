@@ -502,7 +502,7 @@ diagnostic it corresponds to or that it has none.
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
@@ -847,7 +847,7 @@ flicker.
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,

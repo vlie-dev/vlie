@@ -4,9 +4,6 @@
 //! Shared build-sync runtime, classpath resolution, capture kit, and
 //! nested build merging.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod capture;
 pub mod capture_policy;
 pub use vlie_project_model::completeness;
