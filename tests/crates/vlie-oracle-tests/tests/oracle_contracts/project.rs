@@ -483,17 +483,44 @@ mod cases {
                 "-Xdiags:compact"
             ]
         );
-        let mut args: Vec<String> = [
-            "--patch-module",
-            "m=/build/classes",
-            "--patch-module=java.base=/b/stub.jar",
-            "--patch-module=m=/x",
-        ]
-        .iter()
-        .map(|a| a.to_string())
-        .collect();
-        remove_patch_of(&mut args, "m");
-        assert_eq!(args, ["--patch-module=java.base=/b/stub.jar"]);
+        // A modular test compilation patches its own main classes in. The
+        // generated patch replaces both spellings of that module's build
+        // patch while retaining the other module's argument verbatim.
+        let dir = tempfile::tempdir().unwrap();
+        let classes = dir.path().join("classes");
+        fs::create_dir(&classes).unwrap();
+        fs::write(classes.join("module-info.class"), include_bytes!(
+            "../../../vlie-binary-library-tests/tests/fixtures/modules/api/module-info.class"
+        )).unwrap();
+        let descriptor = dir.path().join("module-info.java");
+        fs::write(&descriptor, "module api {}\n").unwrap();
+        let run = Run {
+            name: ":api:test".into(),
+            sources: vec![descriptor],
+            path: vec![classes.clone()],
+            module_path: Vec::new(),
+            lombok: None,
+            modular: true,
+            out: dir.path().join("out"),
+            level: None,
+            requested_level: None,
+            flags: [
+                "--patch-module",
+                "api=/build/classes",
+                "--patch-module=java.base=/b/stub.jar",
+                "--patch-module=api=/x",
+            ].map(str::to_owned).to_vec(),
+            module: ":api".into(),
+            jdk: None,
+            werror: false,
+        };
+        let args = javac_args(&run, Setting::Default, &Platform::Own, &dir.path().join("args"));
+        let patches: Vec<_> = args.iter().enumerate().filter(|(_, arg)| arg.starts_with("--patch-module")).collect();
+        assert_eq!(patches.len(), 2);
+        assert_eq!(patches[0].1, "--patch-module=java.base=/b/stub.jar");
+        assert_eq!(patches[1].1, "--patch-module");
+        assert_eq!(args[patches[1].0 + 1], format!("api={}", classes.display()));
+        assert!(!args.iter().any(|arg| arg == "api=/build/classes" || arg == "--patch-module=api=/x"));
     }
 
     /// A JDK home whose `release` file says `version`.

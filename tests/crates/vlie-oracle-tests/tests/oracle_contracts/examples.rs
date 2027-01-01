@@ -6,7 +6,7 @@ mod cases {
     use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}};
     use anyhow::Result;
     use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic, report::FailedRun};
-    use vlie_oracle::oracle::examples::pair::{ExampleReport, Verdict};
+    use vlie_oracle::oracle::examples::pair::{ExampleReport, Verdict, pair};
 
     /// An example's model states that its module edges are all recorded.
     #[test]

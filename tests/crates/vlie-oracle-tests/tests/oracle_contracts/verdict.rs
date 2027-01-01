@@ -49,7 +49,7 @@ mod cases {
 
     #[test]
     fn javac_attribution_retains_written_value_contexts() {
-        use vlie_fixtures::inferred_types::{SemanticShape, TypeRole};
+        use vlie_fixtures::inferred_types::{CompilerTypeRow, SemanticShape, TypeRole};
 
         let root = workspace_root().unwrap();
         let pins = vlie_oracle::jdk::pins(&root).unwrap();

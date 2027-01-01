@@ -5,6 +5,7 @@
 
 use vlie_oracle::oracle::kotlin_testdata::*;
 use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
+use vlie_core::TargetPlatform;
 use vlie_fixtures::parse_kotlin_testdata;
 use vlie_oracle::oracle::KotlinStdlib;
 
