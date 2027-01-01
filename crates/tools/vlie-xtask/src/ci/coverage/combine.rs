@@ -254,6 +254,20 @@ pub fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
                     || !counted.has_code(&info.prefix()),
                 "{krate} has code and no figure"
             );
+            let owes_product = (!info.test_crate && counted.has_code(&info.prefix()))
+                || info.test_dependencies.iter().any(|dependency| {
+                    plan.crates
+                        .get(dependency)
+                        .is_some_and(|info| !info.test_crate && counted.has_code(&info.prefix()))
+                });
+            ensure!(
+                *tests == 0
+                    || !owes_product
+                    || part.files.iter().any(|(path, coverage)| {
+                        is_product(plan, path) && !coverage.lines.hit.is_empty()
+                    }),
+                "{krate} passed tests but has no covered product file"
+            );
             ensure!(
                 part.test_ids
                     .as_ref()

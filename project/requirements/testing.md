@@ -1099,7 +1099,9 @@ crates it changes with the changed lines that none of them reaches. A
 lower figure MUST NOT fail a build or hold up a merge. A failed
 measurement MUST give a warning, and an incomplete report MUST list the
 jobs without figures and withhold the comparison. Neither MUST change
-the required test verdict.
+the required test verdict. A package that ran tests of counted product
+code MUST have a covered product file in its part. A test-only package
+with no counted product dependency may have no coverage figures.
 
 The unit tests are meant to reach the whole product by themselves, and
 only a figure that no fixture adds to shows how far they are, while a

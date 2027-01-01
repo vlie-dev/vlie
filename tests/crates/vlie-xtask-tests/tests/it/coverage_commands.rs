@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use vlie_test_support::write_executable;
+use vlie_test_support::{isolate_cargo_environment, write_executable};
 
 use crate::support::prepend_path;
 
@@ -48,6 +48,11 @@ case "$1:$sub" in
     [ ! -f "$FAKE/build.broken" ] || exit 1
     cat "$FAKE/listing.json" ;;
   llvm-cov:show-env)
+    [ -z "${LLVM_PROFILE_FILE-}" ]
+    [ -z "${CARGO_LLVM_COV_TARGET_DIR-}" ]
+    [ -z "${CARGO_LLVM_COV_SHOW_ENV-}" ]
+    [ -z "${CARGO_BUILD_BUILD_DIR-}" ]
+    [ "$CARGO_TARGET_DIR" = "$PWD/target/custom" ]
     printf "export RUSTFLAGS='-C instrument-coverage --remap-path-prefix=/workspace=.'\n"
     printf "export LLVM_PROFILE_FILE='%s/target/custom/run.profraw'\n" "$PWD" ;;
   llvm-cov:clean)
@@ -58,6 +63,7 @@ case "$1:$sub" in
     [ "$RUSTFLAGS" = "-C instrument-coverage --remap-path-prefix=/workspace=." ] || exit 1
     [ "$CARGO_BIN_EXE_vlie" = "$FAKE/vlie" ] || exit 1
     [ ! -f "$FAKE/new.broken" ] || exit 1
+    [ "$LLVM_PROFILE_FILE" = "$PWD/target/custom/run.profraw" ]
     echo new > "$FAKE/last"
     touch "$LLVM_PROFILE_FILE"
     cp "$FAKE/new.junit" target/nextest/coverage/junit.xml ;;
@@ -75,6 +81,7 @@ set -eu
 printf 'gold %s %s\n' "${0##*/}" "$*" >> "$FAKE/log"
 if [ -n "${VLIE_GOLD_ONLY:-}" ]; then cat "$VLIE_GOLD_ONLY" >> "$FAKE/log"; fi
 echo gold > "$FAKE/last"
+[ "$LLVM_PROFILE_FILE" = "$PWD/target/custom/run.profraw" ]
 touch "$LLVM_PROFILE_FILE"
 "#;
 
@@ -219,16 +226,20 @@ fn fake_cargo(root: &Path, fake: &Path) -> Result<()> {
     export(root, fake, "gold", &gold)
 }
 
+/// A nested coverage measurement must never use the build or profile
+/// directories of the instrumented job that is running these tests.
 fn coverage(root: &Path, fake: &Path, args: &[&str]) -> Result<Output> {
-    Ok(Command::new(crate::xtask())
+    let mut command = Command::new(crate::xtask());
+    command
         .args(["ci", "coverage"])
         .args(args)
         .current_dir(root)
         .env("PATH", prepend_path(&fake.join("bin"))?)
         .env("FAKE", fake)
         .env_remove("GITHUB_OUTPUT")
-        .env_remove("GITHUB_STEP_SUMMARY")
-        .output()?)
+        .env_remove("GITHUB_STEP_SUMMARY");
+    isolate_cargo_environment(&mut command, &root.join("target/custom"));
+    Ok(command.output()?)
 }
 
 fn succeeded(output: &Output) -> Result<()> {
@@ -238,6 +249,53 @@ fn succeeded(output: &Output) -> Result<()> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    Ok(())
+}
+
+#[test]
+fn a_nested_measurement_does_not_clean_the_callers_profiles() -> Result<()> {
+    let checkout = tempfile::tempdir()?;
+    let root = checkout.path().canonicalize()?;
+    let scratch = tempfile::tempdir()?;
+    let fake = scratch.path();
+    workspace(&root)?;
+    fake_cargo(&root, fake)?;
+    let outer = tempfile::tempdir()?;
+    let profile = outer.path().join("vlie-%p-%4m.profraw");
+    fs::write(&profile, b"protected")?;
+    let plan = fake.join("plan.json");
+    let parts = fake.join("parts");
+    succeeded(&coverage(
+        &root,
+        fake,
+        &[
+            "plan",
+            "--mode",
+            "full",
+            "--out",
+            plan.to_str().context("plan")?,
+        ],
+    )?)?;
+    let mut command = Command::new(crate::xtask());
+    command
+        .args(["ci", "coverage", "measure", "--plan"])
+        .arg(&plan)
+        .args(["--job", "Product contracts", "--out"])
+        .arg(&parts)
+        .current_dir(&root)
+        .env("PATH", prepend_path(&fake.join("bin"))?)
+        .env("FAKE", fake)
+        .env("LLVM_PROFILE_FILE", &profile)
+        .env("CARGO_LLVM_COV_TARGET_DIR", outer.path())
+        .env("CARGO_LLVM_COV_SHOW_ENV", "1")
+        .env("CARGO_BUILD_BUILD_DIR", outer.path())
+        .env("CARGO_TARGET_DIR", outer.path())
+        .env_remove("GITHUB_OUTPUT")
+        .env_remove("GITHUB_STEP_SUMMARY");
+    isolate_cargo_environment(&mut command, &root.join("target/custom"));
+    succeeded(&command.output()?)?;
+    assert_eq!(fs::read(&profile)?, b"protected");
+    assert_eq!(fs::read_dir(outer.path())?.count(), 1);
     Ok(())
 }
 
@@ -292,21 +350,15 @@ fn measure_exports_covered_lines_from_a_real_crate() -> Result<()> {
     let path = |name| scratch.path().join(name).display().to_string();
     let (plan, parts) = (path("plan.json"), path("parts"));
     let run = |args: &[&str]| -> Result<()> {
-        let output = Command::new(crate::xtask())
+        let mut command = Command::new(crate::xtask());
+        command
             .args(["ci", "coverage"])
             .args(args)
             .current_dir(&root)
             .env_remove("GITHUB_OUTPUT")
-            .env_remove("GITHUB_STEP_SUMMARY")
-            .env_remove("RUSTFLAGS")
-            .env_remove("CARGO_ENCODED_RUSTFLAGS")
-            .env_remove("RUSTC_WRAPPER")
-            .env_remove("CARGO_LLVM_COV_TARGET_DIR")
-            .env_remove("CARGO_LLVM_COV")
-            .env_remove("CARGO_LLVM_COV_SHOW_ENV")
-            .env_remove("LLVM_PROFILE_FILE")
-            .env("CARGO_TARGET_DIR", root.join("target/custom"))
-            .output()?;
+            .env_remove("GITHUB_STEP_SUMMARY");
+        isolate_cargo_environment(&mut command, &root.join("target/custom"));
+        let output = command.output()?;
         succeeded(&output)
     };
     run(&["plan", "--mode", "full", "--out", &plan])?;
@@ -418,6 +470,22 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
         succeeded(&coverage(&root, fake, &args)?)?;
         assert_eq!(fs::read_to_string(&verdict)?, "passed\n");
     }
+    let measured = vlie_xtask::ci::coverage::combine::read_parts(Path::new(&parts))?;
+    let companion = measured
+        .iter()
+        .find(|part| {
+            matches!(&part.measured, vlie_xtask::ci::coverage::model::Measured::Unit { krate, .. } if krate == "vlie-testsuite")
+        })
+        .context("the companion's part")?;
+    assert!(
+        companion
+            .files
+            .get("crates/new/src/lib.rs")
+            .context("shared dependency coverage")?
+            .lines
+            .hit
+            .contains(&1)
+    );
     let combine = ["combine", "--plan", &plan, "--parts", &parts, "--out", &out];
     succeeded(&coverage(&root, fake, &combine)?)?;
 
@@ -427,6 +495,10 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     let covered = |covered: u64| json!({"covered": covered, "total": 1});
     assert_eq!(lines("/unit/crates/new/total/lines")?, covered(1));
     assert_eq!(lines("/unit/crates/vlie/total/lines")?, covered(1));
+    assert_eq!(
+        lines("/unit/total/lines")?,
+        json!({"covered": 2, "total": 2})
+    );
     assert_eq!(lines("/unit/crates/new/tests")?, json!(3));
     assert_eq!(lines("/unit/test_crates/vlie-testsuite/tests")?, json!(1));
     assert_eq!(
@@ -516,6 +588,23 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     assert!(!Path::new(&incomplete).join("report.json").exists());
     fs::remove_file(&verdict)?;
     fs::remove_file(fake.join("export.broken"))?;
+    // A successful test run cannot publish a report without its product
+    // coverage, even when its tool crate exported figures.
+    let saved = ["new.json", "new.lcov"].map(|name| fs::read(fake.join(name)).unwrap());
+    export(
+        &root,
+        fake,
+        "new",
+        &[("crates/vlie-testsuite/src/lib.rs", 1)],
+    )?;
+    let no_figures = coverage(&root, fake, &measure)?;
+    assert!(!no_figures.status.success());
+    assert!(String::from_utf8_lossy(&no_figures.stderr).contains("new has code and no figure"));
+    assert_eq!(fs::read_to_string(&verdict)?, "passed\n");
+    fs::remove_file(&verdict)?;
+    for (name, original) in ["new.json", "new.lcov"].into_iter().zip(saved) {
+        fs::write(fake.join(name), original)?;
+    }
     // Identical counts are insufficient when a different test ran.
     let junit =
         fs::read_to_string(fake.join("new.junit"))?.replace("name=\"two\"", "name=\"other\"");

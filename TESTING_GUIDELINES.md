@@ -356,6 +356,14 @@ figure fails nothing, and the report says so at its top. To leave a file
 out of the figures, add it to `.config/coverage.toml` with its reason;
 test code inside a source file needs no entry.
 
+A test that runs its own coverage measurement gives the child separate
+Cargo build, target, and profile directories. Remove the inherited
+coverage environment before asking LLVM coverage to set it for the
+fixture. A stub that simulates profile output may write only into its
+fixture's training directory; its real coverage counters still belong to
+the job that runs the test. Never write simulated data to, clean, or
+delete the job's raw profiles.
+
 ## What a change ships with
 
 | Change                                      | Ships with                                                   |

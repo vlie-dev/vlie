@@ -294,6 +294,36 @@ mod imp {
     }
 }
 
+/// Isolate a scratch package's Cargo build or coverage measurement from
+/// the instrumented build that runs the test. The scratch package is not
+/// part of the outer product's coverage.
+pub fn isolate_cargo_environment(command: &mut std::process::Command, target: &Path) {
+    let coverage_vars: Vec<_> = std::env::vars_os()
+        .map(|(name, _)| name)
+        .chain(command.get_envs().map(|(name, _)| name.to_owned()))
+        .filter(|name| name.to_string_lossy().starts_with("CARGO_LLVM_COV"))
+        .collect();
+    for name in coverage_vars {
+        command.env_remove(name);
+    }
+    for name in [
+        "LLVM_PROFILE_FILE",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_ENCODED_RUSTDOCFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
+        "CARGO_BUILD_RUSTDOCFLAGS",
+        "CARGO_BUILD_BUILD_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+    ] {
+        command.env_remove(name);
+    }
+    command.env("CARGO_TARGET_DIR", target);
+}
+
 /// Locate a workspace binary `bin` from package `pkg` for integration test
 /// crates living under `tests/crates/`.
 ///

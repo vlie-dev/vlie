@@ -95,6 +95,23 @@ impl PgoFixture {
         Ok(path)
     }
 
+    /// Keep the stub's real coverage counters separate from the simulated
+    /// training profiles. Only this fixture owns its raw training directory.
+    fn profile_environment(&self) -> String {
+        let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+        let coverage = std::env::var("LLVM_PROFILE_FILE").unwrap_or_else(|_| {
+            self.dir
+                .join("stub-coverage-%p-%m.profraw")
+                .to_string_lossy()
+                .into_owned()
+        });
+        format!(
+            "VLIE_TEST_STUB_PROFILE=\"${{LLVM_PROFILE_FILE-}}\" VLIE_TEST_STUB_PROFILE_ROOT={} LLVM_PROFILE_FILE={}",
+            quote(&self.dir.join("raw").to_string_lossy()),
+            quote(&coverage),
+        )
+    }
+
     /// A stand-in that answers as `vlied --oneshot` does, logs each run,
     /// and adds to its scenario's raw profile as the instrumented build does.
     /// `silent` names a scenario that writes no profile, `refuses` a method
@@ -105,17 +122,9 @@ impl PgoFixture {
         let sh_quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         let log = self.log.to_string_lossy().into_owned();
         let jobs = self.dir.join("jobs").to_string_lossy().into_owned();
-        // The stub simulates PGO output. Its own coverage counters must go
-        // to the test job's profile, rather than into the simulated PGO run.
-        let coverage = std::env::var("LLVM_PROFILE_FILE").unwrap_or_else(|_| {
-            self.dir
-                .join("stub-coverage-%p-%m.profraw")
-                .to_string_lossy()
-                .into_owned()
-        });
         let body = format!(
-            "#!/bin/sh\nVLIE_TEST_STUB_PROFILE=\"${{LLVM_PROFILE_FILE-}}\" LLVM_PROFILE_FILE={} VLIE_TEST_STUB_MODE=pgo-engine VLIE_TEST_STUB_LOG={} VLIE_TEST_STUB_JOBS={} VLIE_TEST_STUB_STATUS={} VLIE_TEST_STUB_SILENT={} VLIE_TEST_STUB_REFUSES={} exec {} \"$@\"\n",
-            sh_quote(&coverage),
+            "#!/bin/sh\n{} VLIE_TEST_STUB_MODE=pgo-engine VLIE_TEST_STUB_LOG={} VLIE_TEST_STUB_JOBS={} VLIE_TEST_STUB_STATUS={} VLIE_TEST_STUB_SILENT={} VLIE_TEST_STUB_REFUSES={} exec {} \"$@\"\n",
+            self.profile_environment(),
             sh_quote(&log),
             sh_quote(&jobs),
             status,
@@ -264,6 +273,41 @@ fn every_training_project_is_in_the_corpus() -> Result<()> {
         .filter(|name| !known.contains(&format!("\"{name}\"")))
         .collect();
     assert_eq!(missing, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_training_stub_never_writes_to_the_callers_coverage_pattern() -> Result<()> {
+    let fx = PgoFixture::new()?;
+    let engine = fx.engine(0, "", "")?;
+    let outer = tempfile::tempdir()?;
+    let pattern = outer.path().join("vlie-%p-%4m.profraw");
+    let command = |profile: &Path| {
+        Command::new(&engine)
+            .args(["--oneshot", "check"])
+            .env("LLVM_PROFILE_FILE", profile)
+            .env("XDG_CACHE_HOME", &fx.dir)
+            .output()
+    };
+    let result = command(&pattern)?;
+    assert!(result.status.success(), "{result:?}");
+    assert!(
+        !pattern.exists(),
+        "a stub wrote to the outer profile pattern"
+    );
+
+    let scenario = fx.dir.join("raw/cli");
+    fs::create_dir_all(&scenario)?;
+    let result = command(&scenario.join("vlie-%m.profraw"))?;
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(fs::read(scenario.join("vlie-0.profraw"))?, b"raw");
+    fs::write(&pattern, b"protected")?;
+    let result = command(&pattern)?;
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(fs::read(&pattern)?, b"protected");
+    let result = command(&outer.path().join("vlie-%m.profraw"))?;
+    assert!(result.status.success(), "{result:?}");
+    assert!(!outer.path().join("vlie-0.profraw").exists());
     Ok(())
 }
 
@@ -715,15 +759,9 @@ fn training_exercises_complete_cli_lsp_and_mcp_sequences_in_order() -> Result<()
     let stub = crate::test_stub().to_string_lossy().into_owned();
     let sh_quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let trace = trace_path.to_string_lossy().into_owned();
-    let coverage = std::env::var("LLVM_PROFILE_FILE").unwrap_or_else(|_| {
-        fx.dir
-            .join("stub-coverage-%p-%m.profraw")
-            .to_string_lossy()
-            .into_owned()
-    });
     let body = format!(
-        "#!/bin/sh\nVLIE_TEST_STUB_PROFILE=\"${{LLVM_PROFILE_FILE-}}\" LLVM_PROFILE_FILE={} VLIE_TEST_STUB_MODE=pgo-trace VLIE_TEST_STUB_TRACE={} exec {} \"$@\"\n",
-        sh_quote(&coverage),
+        "#!/bin/sh\n{} VLIE_TEST_STUB_MODE=pgo-trace VLIE_TEST_STUB_TRACE={} exec {} \"$@\"\n",
+        fx.profile_environment(),
         sh_quote(&trace),
         sh_quote(&stub),
     );

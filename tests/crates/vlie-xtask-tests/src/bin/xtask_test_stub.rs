@@ -358,19 +358,34 @@ fn cache_start() -> Result<&'static str> {
 }
 
 fn write_llvm_profile(silent: &str) -> Result<()> {
-    let Some(raw) = env::var_os("VLIE_TEST_STUB_PROFILE").filter(|path| !path.is_empty()) else {
+    let Some(raw) = env::var_os("VLIE_TEST_STUB_PROFILE").map(PathBuf::from) else {
         return Ok(());
     };
-    let raw_str = raw.to_string_lossy();
-    let parent_name = Path::new(raw_str.as_ref())
-        .parent()
-        .and_then(Path::file_name)
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
-    if !silent.is_empty() && silent == parent_name {
+    // When training requests no LLVM profiles (such as BOLT training), the
+    // inherited path can be the outer job's real coverage pattern. Simulate
+    // output only in the known scratch directory of this fixture.
+    let Some(root) = env::var_os("VLIE_TEST_STUB_PROFILE_ROOT").map(PathBuf::from) else {
+        return Ok(());
+    };
+    if raw.file_name().and_then(|name| name.to_str()) != Some("vlie-%m.profraw") {
         return Ok(());
     }
-    let target = raw_str.replace("%m", "0");
+    let Some(parent) = raw.parent() else {
+        return Ok(());
+    };
+    let (Ok(root), Ok(directory)) = (root.canonicalize(), parent.canonicalize()) else {
+        return Ok(());
+    };
+    let Ok(scenario) = directory.strip_prefix(&root) else {
+        return Ok(());
+    };
+    let Some(scenario) = scenario.to_str() else {
+        return Ok(());
+    };
+    if !["cli", "lsp", "mcp"].contains(&scenario) || scenario == silent {
+        return Ok(());
+    }
+    let target = directory.join("vlie-0.profraw");
     let mut file = OpenOptions::new().create(true).append(true).open(target)?;
     file.write_all(b"raw")?;
     Ok(())

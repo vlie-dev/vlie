@@ -49,9 +49,15 @@ fn isolated(program: &std::ffi::OsStr, dir: &Path) -> Command {
     command
 }
 
-fn cargo_run(dir: &Path, commit: Option<&str>) -> Output {
+fn isolated_cargo(dir: &Path) -> Command {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = isolated(&cargo, dir);
+    vlie_test_support::isolate_cargo_environment(&mut command, &dir.join("target"));
+    command
+}
+
+fn cargo_run(dir: &Path, commit: Option<&str>) -> Output {
+    let mut command = isolated_cargo(dir);
     command
         .args(["run", "--quiet", "--offline", "--target-dir"])
         .arg(dir.join("target"));
@@ -178,8 +184,7 @@ fn a_test_upgrade_build_has_a_different_store_format() {
     .unwrap();
     let ordinary = built_identity(dir.path(), Some("revision"));
     assert_eq!(ordinary, format!("{} false", debug_id("revision")));
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let upgraded = isolated(&cargo, dir.path())
+    let upgraded = isolated_cargo(dir.path())
         .args(["run", "--quiet", "--offline", "--target-dir"])
         .arg(dir.path().join("target"))
         .env("VLIE_BUILD_COMMIT", "revision")
@@ -236,8 +241,7 @@ fn a_linked_worktree_resolves_head_when_git_subprocess_fails() {
     paths.extend(std::env::split_paths(&path_var));
     let shadowed_path = std::env::join_paths(paths).unwrap();
 
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = isolated(&cargo, &worktree_dir)
+    let output = isolated_cargo(&worktree_dir)
         .args(["run", "--quiet", "--offline", "--target-dir"])
         .arg(worktree_dir.join("target"))
         .env("PATH", shadowed_path)

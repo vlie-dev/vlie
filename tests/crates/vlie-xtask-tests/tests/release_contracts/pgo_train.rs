@@ -264,7 +264,12 @@ fn trainer_command_inherits_parent_env_and_applies_overrides() -> Result<()> {
     assert!(recorded.contains(&format!("LOCAL={}\n", cache.display())));
     assert!(recorded.contains("NOD=1\n"));
     assert!(recorded.contains("JOBS=1\n"));
-    assert!(recorded.contains("vlie-%m.profraw\n"));
+    let expected = trainer
+        .profiles()
+        .context("profiles resolved")?
+        .join("cli/vlie-%m.profraw");
+    let expected = format!("PROF={}", expected.display());
+    assert!(recorded.lines().any(|line| line == expected));
     Ok(())
 }
 

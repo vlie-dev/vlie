@@ -206,6 +206,30 @@ mod cases {
         assert!(error.to_string().contains("no figure"), "{error}");
     }
 
+    #[test]
+    fn a_companion_requires_covered_product_code_but_a_test_only_tool_does_not() {
+        let (_checkout, counted) = checkout(&[("crates/a/src/lib.rs", "fn a() {}\n")]);
+        let mut plan = plan();
+        let mut parts = parts();
+        parts[1].files.clear();
+        assert!(
+            merge(&plan, &parts, &counted).is_ok(),
+            "a test-only tool has no product to cover"
+        );
+        plan.crates
+            .get_mut("tools")
+            .unwrap()
+            .test_dependencies
+            .insert("a".to_owned());
+        let error = merge(&plan, &parts, &counted).expect_err("a companion with no figures");
+        assert!(error.to_string().contains("tools"), "{error}");
+        parts[1].files = files("crates/a/src/lib.rs", &[1], &[]);
+        let error = merge(&plan, &parts, &counted).expect_err("a companion with no covered file");
+        assert!(error.to_string().contains("tools"), "{error}");
+        parts[1].files = files("crates/a/src/lib.rs", &[1], &[1]);
+        assert!(merge(&plan, &parts, &counted).is_ok());
+    }
+
     fn checkout(files: &[(&str, &str)]) -> (tempfile::TempDir, Counted) {
         let checkout = tempfile::tempdir().expect("a folder");
         let root = checkout.path();

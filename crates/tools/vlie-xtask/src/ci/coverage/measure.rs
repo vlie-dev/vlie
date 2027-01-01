@@ -557,30 +557,26 @@ fn unit(
     } else {
         Files::new()
     };
-    let mut divided: BTreeMap<String, Files> = BTreeMap::new();
+    // LLVM has measured the subject as a whole. A source file may belong
+    // to several of its test packages' production dependencies. Give each
+    // eligible part the shared job evidence; combine takes the set union.
+    let mut by_owner: BTreeMap<&str, Files> = BTreeMap::new();
     for (path, coverage) in files {
         let Some(owner) = crate_of(plan, &path) else {
             continue;
         };
-        if plan.crates[owner].test_crate && !crates.iter().any(|name| name == owner) {
-            continue;
-        }
-        let recipient = crates
-            .iter()
-            .find(|name| name.as_str() == owner)
-            .or_else(|| {
-                crates
-                    .iter()
-                    .find(|name| plan.crates[*name].test_dependencies.contains(owner))
-            });
-        if let Some(recipient) = recipient {
-            divided
-                .entry(recipient.clone())
-                .or_default()
-                .insert(path, coverage);
-        }
+        by_owner.entry(owner).or_default().insert(path, coverage);
     }
     for (krate, (tests, seconds, integration)) in counts {
+        let mut files = Files::new();
+        for (&owner, coverage) in &by_owner {
+            if owner == krate.as_str()
+                || !plan.crates[owner].test_crate
+                    && plan.crates[&krate].test_dependencies.contains(owner)
+            {
+                files.extend(coverage.clone());
+            }
+        }
         let part = Part {
             commit: plan.commit.clone(),
             tree: plan.tree.clone(),
@@ -592,8 +588,9 @@ fn unit(
                 integration,
             },
             test_ids: Some(test_ids.get(&krate).cloned().unwrap_or_default()),
-            files: divided.remove(&krate).unwrap_or_default(),
+            files,
         };
+        super::combine::check_part(plan, &part, counted)?;
         write_part(out, &format!("{}-{krate}", job.name), &part)?;
     }
     Ok(())
@@ -700,5 +697,6 @@ fn gold(
         test_ids: None,
         files,
     };
+    super::combine::check_part(plan, &part, counted)?;
     write_part(out, &job.name, &part)
 }

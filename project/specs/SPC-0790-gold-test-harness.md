@@ -349,8 +349,16 @@ tests produce the required test verdict and the coverage figures.
   and files named with a reason in `.config/coverage.toml`. Test-tool
   crates have their own presentation. A companion's tests contribute to
   the production dependencies they exercise, including external
-  instrumented executables. Each unit part records its exact executed
-  test identities.
+  instrumented executables. A subject exports the shared instrumented
+  run once. Each package's part contains the job's figures for its own
+  code and eligible production dependencies, including dependencies
+  shared with other packages in the subject. Combining parts takes the
+  union of covered lines, regions, and functions, so the shared figures
+  are counted once. Each unit part records its exact executed test
+  identities. If a package ran tests of counted production code, a part
+  without a covered product file is a failed measurement. A test-only
+  package such as `vlie-test-support` with no counted product dependency
+  may have passed tests and no coverage figures.
 - **Gold** — the product code exercised by `tests/diagnostics/`,
   `tests/layers/` and `tests/pipeline/`, in total, by kind and by
   language.
