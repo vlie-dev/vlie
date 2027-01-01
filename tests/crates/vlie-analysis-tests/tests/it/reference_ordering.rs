@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_analysis_references::references::{ReferenceKind, sort_references};
 
 #[test]
 fn reference_entries_are_sorted_deterministically_by_range_and_kind() {

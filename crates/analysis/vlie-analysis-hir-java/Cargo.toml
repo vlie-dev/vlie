@@ -11,6 +11,9 @@ description = "Java typed-model diagnostic checks, including division by zero an
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-analysis-hir-context = { path = "../vlie-analysis-hir-context" }
 vlie-analysis-suppression = { path = "../vlie-analysis-suppression" }

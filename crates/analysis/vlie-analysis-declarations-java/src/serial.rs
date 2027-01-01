@@ -840,7 +840,7 @@ fn check_externalizable_constructor(
 }
 
 /// The first superclass outside the serializable part of the hierarchy.
-fn constructor_owner<T: Copy + Eq + std::hash::Hash>(
+pub fn constructor_owner<T: Copy + Eq + std::hash::Hash>(
     class: T,
     mut superclass: impl FnMut(T) -> Option<T>,
     mut serializable: impl FnMut(T) -> bool,
@@ -995,29 +995,4 @@ fn field_name(field: &SyntaxNode) -> Option<rowan::TextRange> {
         })
         .find(|t| t.kind() == SyntaxKind::IDENT && t.text() == "serialVersionUID")
         .map(|t| t.text_range())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::constructor_owner;
-
-    #[test]
-    fn serial_superclass_cycles_stop_before_revisiting_an_owner() {
-        let mut reads = [0; 3];
-        let found = constructor_owner(
-            0_usize,
-            |owner| {
-                reads[owner] += 1;
-                assert_eq!(reads[owner], 1, "read the same superclass edge twice");
-                Some([1, 2, 1][owner])
-            },
-            |_| true,
-        );
-        assert_eq!(found, None);
-        assert_eq!(reads, [1, 1, 1]);
-        assert_eq!(
-            constructor_owner(0, |owner| Some(owner + 1), |owner| owner < 4),
-            Some(4)
-        );
-    }
 }

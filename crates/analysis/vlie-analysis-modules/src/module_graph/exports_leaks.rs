@@ -32,7 +32,8 @@ use vlie_analysis_semantic_context::semantic::{
     SemanticContext, TypeNameAt, enclosing_class_path, type_name_at,
 };
 
-mod type_syntax;
+/// Iterative type syntax traversal.
+pub mod type_syntax;
 
 use self::type_syntax::{
     Segment, exposed, is_type_decl, name_segments, name_segments_of_annotation, record_components,
@@ -83,23 +84,8 @@ pub(super) fn emit_exports_leaks(
     {
         return;
     }
-    let options = vlie_salsa::javac_options_of(db, file.file_id(db));
-    let on_source_path = matches!(
-        placement(db, file),
-        Some(vlie_salsa::ModulePlacement::SourcePath { .. })
-    );
-    let mut check = LeakCheck {
-        db,
-        semantic: SemanticContext::new(db, file),
-        graph,
-        module,
-        descriptor,
-        import_map: vlie_name_resolution::import_map::file_import_map(db, file),
-        path_modules: path_modules(db, &options.module_path),
-        class_path_is_unnamed: on_source_path || !options.module_path.is_empty(),
-        client_reads: None,
-        enabled,
-        out,
+    let Some(mut check) = LeakCheck::new(db, file, graph, enabled, out) else {
+        return;
     };
     for decl in root.descendants().filter(|n| is_type_decl(n.kind())) {
         if visible_outside_package(&decl) {
@@ -143,7 +129,8 @@ struct ClientReads {
     complete: bool,
 }
 
-struct LeakCheck<'a, 'db> {
+/// One file's exported API type diagnostics.
+pub struct LeakCheck<'a, 'db> {
     db: &'db dyn Db,
     semantic: SemanticContext<'db>,
     graph: &'a ModuleGraph,
@@ -163,7 +150,32 @@ struct LeakCheck<'a, 'db> {
     out: &'a mut Vec<Diagnostic>,
 }
 
-impl<'db> LeakCheck<'_, 'db> {
+impl<'a, 'db> LeakCheck<'a, 'db> {
+    /// Prepare a type leak check with the file's module, class path and import view.
+    pub fn new(db: &'db dyn Db, file: SourceFile, graph: &'a ModuleGraph, enabled: Vec<DiagnosticKind>, out: &'a mut Vec<Diagnostic>) -> Option<Self> {
+        let (module, descriptor) = graph.owner(db, file)?;
+        let descriptor = &graph.modules[module].descriptors[descriptor];
+        let options = vlie_salsa::javac_options_of(db, file.file_id(db));
+        let on_source_path = matches!(
+            placement(db, file),
+            Some(vlie_salsa::ModulePlacement::SourcePath { .. })
+        );
+        Some(Self {
+            db,
+            semantic: SemanticContext::new(db, file),
+            graph,
+            module,
+            descriptor,
+            import_map: vlie_name_resolution::import_map::file_import_map(db, file),
+            path_modules: path_modules(db, &options.module_path),
+            class_path_is_unnamed: on_source_path || !options.module_path.is_empty(),
+            client_reads: None,
+            enabled,
+            out,
+        })
+    }
+
+
     /// A type a client can see: its annotations, type-parameter bounds,
     /// supertypes, record components and the members it declares.
     fn type_decl(&mut self, decl: &SyntaxNode) {

@@ -101,13 +101,13 @@ impl HirFileCheck for UnusedImports {
 }
 
 /// One `import a.b.name` or `import a.b.name as key`.
-struct NamedImport {
+pub struct NamedImport {
     /// The dotted path as written.
-    path: SmolStr,
+    pub path: SmolStr,
     /// The name it brings into the file: the alias, else the last segment.
-    key: SmolStr,
+    pub key: SmolStr,
     /// The directive's significant range.
-    range: TextRange,
+    pub range: TextRange,
 }
 
 /// The named imports of the file; an on-demand import brings names no check
@@ -553,7 +553,7 @@ fn resolutions<'db>(
 }
 
 /// Whether the member `index` of `owner` is one `import` brings in.
-fn is_imported<'db>(
+pub fn is_imported<'db>(
     cx: &SemanticContext<'db>,
     owner: TypeId<'db>,
     index: u32,
@@ -636,38 +636,4 @@ fn has_type<'db>(
         .expr_types
         .get(expr)
         .is_some_and(|ty| !ty.has_error(db))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn is_imported_requires_dot_separator_before_member_name() {
-        let mut db = TestDb::new();
-        db.add_kotlin("package a.x\nfun foo() = 1\n");
-        let (file, _) = db.add_kotlin("package app\nimport a.xfoo\nfun use() = 1\n");
-        db.seal_workspace();
-        let cx = SemanticContext::new(db.db(), file);
-        let top = vlie_declaration_index::source_package_members(
-            db.db(),
-            file.file_id(db.db()),
-            "a.x",
-            "foo",
-        );
-        let first = top.first().expect("a.x.foo");
-        let fake_import = NamedImport {
-            path: SmolStr::new("a.xfoo"),
-            key: SmolStr::new("xfoo"),
-            range: TextRange::default(),
-        };
-        assert!(!is_imported(
-            &cx,
-            first.facade,
-            first.item_index,
-            &fake_import,
-            &[]
-        ));
-    }
 }

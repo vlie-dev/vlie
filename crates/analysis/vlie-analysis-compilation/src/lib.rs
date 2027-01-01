@@ -4,9 +4,6 @@
 //! Compilation configuration, class-file availability, annotation
 //! processing, and extension failures.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod class_files;
 pub mod compilation;
 pub mod configuration;

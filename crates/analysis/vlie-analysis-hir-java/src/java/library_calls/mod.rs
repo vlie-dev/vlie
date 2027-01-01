@@ -27,7 +27,8 @@ use self::tables::*;
 use super::jdk_methods::{JdkMethod, available, declared_below, find_resolved};
 use vlie_analysis_hir_context::{HirCheck, HirContext, HirVisitor};
 
-mod hash_fold;
+/// Hash accumulation recognition and replacement ranges.
+pub mod hash_fold;
 mod tables;
 
 const KINDS: [DiagnosticKind; 6] = [

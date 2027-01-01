@@ -4,9 +4,6 @@
 //! Java declaration, class-kind, construction, generic,
 //! checked-exception, and serialization diagnostics.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod checked;
 pub mod class_kind;
 pub mod construction;

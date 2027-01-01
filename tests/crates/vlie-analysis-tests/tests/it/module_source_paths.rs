@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use super::placement_checks::path_under_dir;
+use vlie_analysis_modules::module_graph::placement_checks::path_under_dir;
 
 /// `path_under_dir` lexically normalizes `.` and `..` segments, handles
 /// relative and absolute roots, rejects empty or escaping directories, and

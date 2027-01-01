@@ -31,9 +31,11 @@ use vlie_analysis_semantic_context::semantic::{
 use vlie_analysis_declarations_kotlin::semantic::modifiers::{has_modifier, is_expect};
 use vlie_analysis_declarations_kotlin::semantic::receivers;
 
-mod class_kind;
+/// Class kind checks.
+pub mod class_kind;
 mod override_rules;
-mod super_calls;
+/// Super calls checks.
+pub mod super_calls;
 
 pub use class_kind::{
     KotlinDataClassInheritedMemberCheck, KotlinFunInterfaceInheritedMembersCheck,

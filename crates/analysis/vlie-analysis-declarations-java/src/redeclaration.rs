@@ -324,7 +324,7 @@ fn bound_cycles(list: &SyntaxNode, out: &mut Vec<Diagnostic>) {
 /// edge it sees for that root; all reached variables are then settled.
 /// Independent roots can report independent cycles without traversing
 /// already settled bound chains.
-fn bound_cycle_roots(edges: &[Vec<usize>]) -> Vec<(usize, usize)> {
+pub fn bound_cycle_roots(edges: &[Vec<usize>]) -> Vec<(usize, usize)> {
     #[derive(Copy, Clone, PartialEq, Eq)]
     enum State {
         Unseen,
@@ -345,7 +345,7 @@ fn bound_cycle_roots(edges: &[Vec<usize>]) -> Vec<(usize, usize)> {
         work.push(Step::Enter(root));
         let mut repeated = None;
         while let Some(step) = work.pop() {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             BOUND_WALK_STEPS.set(BOUND_WALK_STEPS.get() + 1);
             match step {
                 Step::Leave(index) => states[index] = State::Done,
@@ -369,9 +369,10 @@ fn bound_cycle_roots(edges: &[Vec<usize>]) -> Vec<(usize, usize)> {
     cycles
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static BOUND_WALK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Per-thread work counter for the instrumented analysis.
+    pub static BOUND_WALK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// J05014: a record header naming a second component like an earlier one
@@ -1206,17 +1207,4 @@ fn current_package(cx: &SemanticContext<'_>) -> String {
                 .join(".")
         })
         .unwrap_or_default()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn bound_cycle_walk_visits_each_edge_once() {
-        let size = 10_000;
-        let mut edges: Vec<Vec<usize>> = (1..size).map(|next| vec![next]).collect();
-        edges.push(vec![size - 2]);
-        super::BOUND_WALK_STEPS.set(0);
-        assert_eq!(super::bound_cycle_roots(&edges), [(0, size - 2)]);
-        assert_eq!(super::BOUND_WALK_STEPS.get(), 2 * size + 1);
-    }
 }

@@ -152,7 +152,7 @@ pub(super) fn manual_hash_combination(cx: &HirContext<'_, '_>) -> Option<Diagnos
 /// Where the declaration whose declarator starts at `declarator` begins: the
 /// range of a local variable statement holds the declarator, so its modifiers
 /// and type, `final int`, lie before it.
-fn declaration_start(content: &str, declarator: rowan::TextSize) -> Option<rowan::TextSize> {
+pub fn declaration_start(content: &str, declarator: rowan::TextSize) -> Option<rowan::TextSize> {
     let mut start = usize::from(declarator);
     while let Some(before) = content.get(..start).map(str::trim_end) {
         let word_start = before
@@ -326,19 +326,4 @@ fn null_guarded<'db>(
     }
     resolved(cx, hashed, OBJECT_HASH_CODE)?;
     same_variable(cx, checked, *receiver).then_some(checked)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn declaration_start_handles_multibyte_utf8_punctuation_before_int() {
-        let source = "class C {\n    int a, b;\n    public int hashCode() {\n        // note —\n        int result = 1;\n        result = 31 * result + a;\n        result = 31 * result + b;\n        return result;\n    }\n}\n";
-        let declarator = rowan::TextSize::try_from(source.find("result = 1").unwrap()).unwrap();
-        // Multi-byte punctuation before `int` must not panic on a char boundary;
-        // the comment preceding the declaration is not a `{`/`;` boundary so
-        // `declaration_start` declines to rewrite.
-        assert!(declaration_start(source, declarator).is_none());
-    }
 }

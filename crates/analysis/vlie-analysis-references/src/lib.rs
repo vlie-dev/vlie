@@ -3,7 +3,4 @@
 
 //! Tracked per-file reference indexes and use-site queries.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod references;

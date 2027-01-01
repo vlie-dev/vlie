@@ -6,7 +6,8 @@
 //! Java diagnostic coverage uses the HIR patterns and inferred types of
 //! `Expr::Match`.
 
-mod java;
+/// Java pattern-set coverage.
+pub mod java;
 
 use rustc_hash::FxHashSet;
 use vlie_cfg_model::SwitchCoverage;

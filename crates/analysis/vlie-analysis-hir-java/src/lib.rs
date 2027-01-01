@@ -4,9 +4,6 @@
 //! Java typed-model diagnostic checks, including division by zero and
 //! library-call analysis.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod divzero;
 pub mod java;
 

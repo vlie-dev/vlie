@@ -11,6 +11,9 @@ description = "Java declaration, class-kind, construction, generic, checked-exce
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
 vlie-analysis-modules = { path = "../vlie-analysis-modules" }

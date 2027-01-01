@@ -57,7 +57,7 @@ fn super_call_target(
         if arity == arguments + lambdas || member.parameters.iter().any(|p| p.vararg) {
             return None;
         }
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         ARITY_LOOKUPS.set(ARITY_LOOKUPS.get() + 1);
         let target = by_arity.entry(arity).or_insert_with(|| SuperCallTarget {
             any_concrete: false,
@@ -317,42 +317,8 @@ fn check_constructor_delegation(class: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static ARITY_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ARITY_LOOKUPS;
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn super_defaults_bucket_each_candidate_once() {
-        let (mut db, file) = TestDb::single_kotlin(
-            "open class Base {
-                fun f(a: Int = 1) {}
-                fun f(a: Int, b: Int) {}
-                fun f(a: Int, b: Int, c: Int) {}
-                fun f(a: Int, b: Int, c: Int, d: Int) {}
-            }
-            class Derived : Base() { fun test() = super.f() }",
-        );
-        db.seal_workspace();
-        ARITY_LOOKUPS.set(0);
-        let diagnostics = vlie_analysis_semantic_context::semantic::run_semantic_checks(
-            db.db(),
-            file,
-            &[Box::new(super::KotlinSuperCallErrorCheck)],
-        );
-        assert_eq!(
-            diagnostics
-                .iter()
-                .filter(|d| d.kind == DiagnosticKind::KSuperCallWithDefaultParameters)
-                .count(),
-            1
-        );
-        assert_eq!(ARITY_LOOKUPS.get(), 4);
-    }
+    /// Per-thread work counter for the instrumented analysis.
+    pub static ARITY_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

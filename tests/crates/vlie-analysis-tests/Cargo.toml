@@ -29,14 +29,14 @@ tokio = { version = "1", features = ["sync"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
-vlie-analysis-declarations-java = { path = "../../../crates/analysis/vlie-analysis-declarations-java" }
-vlie-analysis-hir-java = { path = "../../../crates/analysis/vlie-analysis-hir-java" }
-vlie-analysis-compilation = { path = "../../../crates/analysis/vlie-analysis-compilation" }
+vlie-analysis-declarations-java = { path = "../../../crates/analysis/vlie-analysis-declarations-java", features = ["test-utils"] }
+vlie-analysis-hir-java = { path = "../../../crates/analysis/vlie-analysis-hir-java", features = ["test-utils"] }
+vlie-analysis-compilation = { path = "../../../crates/analysis/vlie-analysis-compilation", features = ["test-utils"] }
 vlie-analysis-modules = { path = "../../../crates/analysis/vlie-analysis-modules" }
 vlie-analysis-semantic-context = { path = "../../../crates/analysis/vlie-analysis-semantic-context" }
 vlie-analysis-documentation = { path = "../../../crates/analysis/vlie-analysis-documentation" }
 vlie-analysis-references = { path = "../../../crates/analysis/vlie-analysis-references" }
-vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols" }
+vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols", features = ["test-utils"] }
 vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
@@ -62,3 +62,9 @@ vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["analysis"] }
 vlie-analysis-suppression = { path = "../../../crates/analysis/vlie-analysis-suppression" }
+
+vlie-analysis-declarations-kotlin = { path = "../../../crates/analysis/vlie-analysis-declarations-kotlin", features = ["test-utils"] }
+
+vlie-analysis-inheritance-kotlin = { path = "../../../crates/analysis/vlie-analysis-inheritance-kotlin", features = ["test-utils"] }
+
+vlie-analysis-hir-kotlin = { path = "../../../crates/analysis/vlie-analysis-hir-kotlin", features = ["test-utils"] }

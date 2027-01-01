@@ -45,7 +45,7 @@ struct GraphView<'db> {
 /// with the directives of every module the file's checks never reach
 /// cleared, and the JDK's modules of the release and platform its
 /// compilation reads.
-pub(super) fn file_graph(db: &dyn Db, file: SourceFile) -> Arc<ModuleGraph> {
+pub fn file_graph(db: &dyn Db, file: SourceFile) -> Arc<ModuleGraph> {
     let archive = vlie_library_index::jdk_module_archive_for_file(db, file.file_id(db));
     let view = GraphView::new(db, file_graph_seeds(db, file), archive);
     projected_graph(db, view)

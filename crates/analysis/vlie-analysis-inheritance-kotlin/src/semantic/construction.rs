@@ -124,7 +124,8 @@ impl SemanticVisitor for KotlinCyclicConstructorDelegationVisitor {
 }
 
 /// Constructor delegation reports calls on the way into a cycle too.
-fn cyclic_delegations(edges: &[Option<usize>]) -> Vec<bool> {
+/// Nodes whose constructor delegation enters a cycle.
+pub fn cyclic_delegations(edges: &[Option<usize>]) -> Vec<bool> {
     vlie_analysis_declarations_kotlin::semantic::cyclic_nodes(
         edges,
         vlie_analysis_declarations_kotlin::semantic::CyclePolicy::IncludePaths,
@@ -643,26 +644,4 @@ fn kt_delegation(sec: &SyntaxNode) -> (Option<usize>, Option<SyntaxNode>) {
         .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
         .count();
     (Some(args), Some(call))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cyclic_delegations;
-
-    #[test]
-    fn constructor_delegation_long_chains_and_cycles() {
-        const LENGTH: usize = 100_000;
-        let mut edges: Vec<_> = (1..LENGTH).map(Some).collect();
-        edges.push(None);
-        assert!(cyclic_delegations(&edges).into_iter().all(|cyclic| !cyclic));
-
-        edges[LENGTH - 1] = Some(LENGTH / 2);
-        edges.push(Some(LENGTH - 1));
-        edges.push(None);
-        edges.push(Some(LENGTH + 1));
-        let cyclic = cyclic_delegations(&edges);
-        assert!(cyclic[..=LENGTH].iter().all(|flag| *flag));
-        assert!(!cyclic[LENGTH + 1]);
-        assert!(!cyclic[LENGTH + 2]);
-    }
 }

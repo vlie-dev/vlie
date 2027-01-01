@@ -234,7 +234,8 @@ fn index_file<'db>(
     index
 }
 
-fn sort_references(list: &mut [(TextRange, ReferenceKind)]) {
+/// Sort source occurrences by range and then reference kind.
+pub fn sort_references(list: &mut [(TextRange, ReferenceKind)]) {
     list.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
 }
 
@@ -737,6 +738,3 @@ fn documentation_references<'db>(
         index.documentation.entry(symbol).or_default().push(range);
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -10,16 +10,20 @@ use vlie_analysis_hir_context::HirFileCheck;
 mod annotation_values;
 mod anonymous_deprecation;
 mod construction;
-pub(crate) mod jdk_methods;
-mod library_calls;
+/// Jdk methods analysis.
+pub mod jdk_methods;
+/// Library calls analysis.
+pub mod library_calls;
 pub use library_calls::SimplifiableLibraryCalls;
 mod pattern_redeclaration;
 mod preview_use;
-mod string_limits;
+/// String limits analysis.
+pub mod string_limits;
 mod synthetic_names;
 mod this_escape;
 mod varargs;
-mod version_gates;
+/// Version gates analysis.
+pub mod version_gates;
 
 /// Every Java file-level HIR check, in the order the driver runs them.
 pub fn file_checks() -> &'static [&'static dyn HirFileCheck] {

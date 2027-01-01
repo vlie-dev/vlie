@@ -254,29 +254,3 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::super::CHAIN_VISITS;
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn kotlin_bound_walk_visits_each_parameter_once() {
-        let source = "class Chain<A : B, B : C, C : D, D : C>";
-        let (mut db, file) = TestDb::single_kotlin(source);
-        db.seal_workspace();
-        CHAIN_VISITS.set(0);
-        let mut positions: Vec<_> = crate::all_diagnostics(db.db(), file)
-            .iter()
-            .filter(|d| d.kind == DiagnosticKind::KCyclicUpperBound)
-            .map(|d| usize::from(d.range.start()))
-            .collect();
-        positions.sort_unstable();
-        assert_eq!(
-            positions,
-            [source.find("C :").unwrap(), source.find("D :").unwrap()]
-        );
-        assert_eq!(CHAIN_VISITS.get(), 4);
-    }
-}

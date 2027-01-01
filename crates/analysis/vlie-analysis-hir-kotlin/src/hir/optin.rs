@@ -359,7 +359,7 @@ fn meta_level_position<'db>(
 /// Whether the marker's level is ERROR, as an omitted level is. kotlinc reads
 /// the level by the name of the enum entry alone, whichever enum declares it,
 /// and an entry not named `WARNING` is an error level.
-fn optin_level_is_error(
+pub fn optin_level_is_error(
     db: &dyn Db,
     marker: &vlie_declaration_index::TypeDecl,
     annotation_index: usize,
@@ -398,7 +398,7 @@ fn resolved_source_level(
     annotation_index: usize,
     level_index: usize,
 ) -> Option<SmolStr> {
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     LEVEL_READS.with(|count| count.set(count.get() + 1));
     let loc = marker.source_location(db)?;
     let sf = db.lookup_file(loc.file)?;
@@ -622,10 +622,8 @@ fn collect_markers<'db>(
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static LEVEL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Per-thread marker-level read counter for opt-in analysis.
+    pub static LEVEL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
-
-#[cfg(test)]
-mod tests;

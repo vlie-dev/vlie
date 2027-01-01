@@ -23,7 +23,7 @@ use crate::navigation::{
 /// The declaration whose parameters a label is one of: a member of `owner`,
 /// or the primary constructor of `owner` itself.
 #[salsa::interned(debug)]
-struct Callee<'db> {
+pub struct Callee<'db> {
     #[returns(copy)]
     owner: TypeId<'db>,
     #[returns(copy)]
@@ -32,7 +32,8 @@ struct Callee<'db> {
     constructor: bool,
 }
 
-type Parameters<'db> = FxHashMap<SmolStr, DefKind<'db>>;
+/// The parameters resolved by argument name.
+pub type Parameters<'db> = FxHashMap<SmolStr, DefKind<'db>>;
 
 /// Keep at most `cap` callees' parameter indexes.
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
@@ -54,7 +55,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 // `PhantomData<fn() -> T>` with no borrow, every other part of a `DefKind` is
 // an interned handle or an index, and a `SmolStr` owns its bytes.
 #[salsa::tracked(lru = 512, returns(clone), unsafe(non_salsa_values))]
-fn parameters<'db>(db: &'db dyn Db, callee: Callee<'db>) -> Arc<Parameters<'db>> {
+pub fn parameters<'db>(db: &'db dyn Db, callee: Callee<'db>) -> Arc<Parameters<'db>> {
     let owner = callee.owner(db);
     let symbol = match callee.member(db) {
         None => DefKind::Type(owner),
@@ -129,14 +130,15 @@ fn parameter_names(declaration: &SyntaxNode) -> impl Iterator<Item = SyntaxToken
         .filter_map(|parameter| header_name(&parameter))
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static LABEL_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Per-thread work counter for the instrumented analysis.
+    pub static LABEL_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The parameter of `declared` that `label` names.
-fn named<'db>(declared: &Parameters<'db>, label: &str) -> Option<DefKind<'db>> {
-    #[cfg(test)]
+pub fn named<'db>(declared: &Parameters<'db>, label: &str) -> Option<DefKind<'db>> {
+    #[cfg(feature = "test-utils")]
     LABEL_PROBES.set(LABEL_PROBES.get() + 1);
     declared
         .get(vlie_parse_queries::identifier_name(label))
@@ -283,29 +285,4 @@ pub fn is_label(token: &SyntaxToken) -> bool {
         .and_then(|name| name.parent())
         .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
         .is_some_and(|argument| label_of(&argument).as_ref() == Some(token))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn named_arguments_probe_each_label_once() {
-        let names = (0..20).map(|i| format!("v{i}")).collect::<Vec<_>>();
-        let args = names
-            .iter()
-            .map(|name| format!("val {name}: Int"))
-            .collect::<Vec<_>>();
-        let (mut fixture, _) =
-            vlie_salsa::TestDb::single_kotlin(&format!("class C({})", args.join(", ")));
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let owner = vlie_declaration_index::resolve_type_id(db, "", "C").unwrap();
-        let declared = parameters(db, Callee::new(db, owner, None, true));
-        LABEL_PROBES.set(0);
-        for name in names.iter().rev() {
-            assert!(named(&declared, name).is_some());
-        }
-        assert_eq!(LABEL_PROBES.get(), names.len());
-    }
 }

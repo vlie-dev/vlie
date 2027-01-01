@@ -30,16 +30,15 @@
 //!   single-write locals and fields, collection mutations, and per-use
 //!   nullability flow.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod collection_mutation;
 mod effective_finality;
-mod exhaustiveness;
+/// Switch coverage analysis.
+pub mod exhaustiveness;
 mod field_init;
 #[path = "flow_diagnostics.rs"]
 mod flow;
-mod flow_body;
+/// Materialization of typed body control flow.
+pub mod flow_body;
 mod initializers;
 mod kotlin_flow;
 mod kotlin_jumps;

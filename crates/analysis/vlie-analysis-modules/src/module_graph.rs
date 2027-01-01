@@ -22,22 +22,21 @@ mod availability;
 mod build;
 mod descriptor_diagnostics;
 mod diagnostics;
-mod exports_leaks;
-#[cfg(test)]
-mod incremental_tests;
+/// Exports leaks queries.
+pub mod exports_leaks;
 mod member_access;
 mod membership;
-mod module_path;
+/// Module path queries.
+pub mod module_path;
 mod ownership;
-mod placement_checks;
-#[cfg(test)]
-mod placement_tests;
-mod projection;
+/// Placement checks queries.
+pub mod placement_checks;
+/// Projection queries.
+pub mod projection;
 mod services;
-mod sites;
+/// Sites queries.
+pub mod sites;
 mod syntax;
-#[cfg(test)]
-mod tests;
 mod visibility;
 mod visible_packages;
 mod warnings;
@@ -45,11 +44,11 @@ mod warnings;
 pub use availability::archive_module_named;
 pub use availability::classpath_module_names;
 pub use availability::module_exists;
-use build::graph_with_jdk;
+pub use build::graph_with_jdk;
 pub use build::module_graph;
 pub use diagnostics::module_diagnostics;
 pub use diagnostics::set_memo_capacity;
-use module_path::ModulePath;
+pub use module_path::ModulePath;
 pub use module_path::{OptionModules, option_modules};
 use placement_checks::placement;
 use syntax::{
@@ -214,7 +213,8 @@ impl ModuleGraph {
 
     /// The `requires` directives of the project or JDK module `name`, or
     /// `None` when the graph holds no descriptor for it.
-    fn requires_of(&self, name: &str) -> Option<&[RequiresDir]> {
+    /// Direct requirements of the named module.
+    pub fn requires_of(&self, name: &str) -> Option<&[RequiresDir]> {
         self.by_name(name)
             .map(|m| m.requires.as_slice())
             .or_else(|| self.jdk_module(name).map(|m| m.requires.as_slice()))

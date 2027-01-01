@@ -334,7 +334,7 @@ fn unswitchable_selectors<'db>(
 }
 
 /// The parenthesized selector of the switch whose text range is `switch`.
-pub(super) fn parenthesized_selector(
+pub fn parenthesized_selector(
     root: &SyntaxNode,
     switch: rowan::TextRange,
 ) -> Option<rowan::TextRange> {
@@ -424,40 +424,4 @@ fn unconditional_instanceof_keywords<'db>(
         })
         .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id, body_base))
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parenthesized_selector_returns_none_on_reversed_parens() {
-        // Recovery no longer creates a switch node for the reversed
-        // header. Exercise the helper's malformed-tree path directly.
-        let raw = |kind: SyntaxKind| rowan::SyntaxKind(kind as u16);
-        let mut builder = rowan::GreenNodeBuilder::new();
-        builder.start_node(raw(SyntaxKind::SWITCH_STMT));
-        builder.token(raw(SyntaxKind::SWITCH_KW), "switch");
-        builder.token(raw(SyntaxKind::R_PAREN), ")");
-        builder.token(raw(SyntaxKind::L_PAREN), "(");
-        builder.finish_node();
-        let malformed = SyntaxNode::new_root(builder.finish());
-        assert!(parenthesized_selector(&malformed, malformed.text_range()).is_none());
-
-        let (db, file) = vlie_salsa::TestDb::single_java(
-            "class A { void f(int x) { switch (x) { default: break; } } }",
-        );
-        let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
-        let switch = root
-            .descendants()
-            .find(|n| matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR))
-            .expect("valid switch node");
-        let valid = parenthesized_selector(&root, switch.text_range())
-            .expect("valid switch should have parenthesized selector");
-        let text = file.content(db.db());
-        assert_eq!(
-            &text[usize::from(valid.start())..usize::from(valid.end())],
-            "(x)"
-        );
-    }
 }

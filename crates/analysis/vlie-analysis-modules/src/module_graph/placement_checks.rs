@@ -126,7 +126,7 @@ fn on_class_output_dir(db: &dyn Db, file: SourceFile) -> bool {
 }
 
 /// Whether `/`-separated logical `path` lies inside `dir`.
-pub(super) fn path_under_dir(path: &str, dir: &std::path::Path) -> bool {
+pub fn path_under_dir(path: &str, dir: &std::path::Path) -> bool {
     use std::path::Component;
 
     if dir.as_os_str().is_empty() {

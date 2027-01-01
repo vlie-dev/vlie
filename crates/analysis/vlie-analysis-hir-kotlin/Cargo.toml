@@ -11,6 +11,9 @@ description = "Kotlin typed-model diagnostic checks for opt-in usage, literals, 
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }

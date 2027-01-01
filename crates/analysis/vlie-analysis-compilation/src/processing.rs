@@ -37,7 +37,7 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{Db, JavacOptions};
 
 /// The processor interface, which names the service a processor provides.
-const PROCESSOR: &str = "javax.annotation.processing.Processor";
+pub const PROCESSOR: &str = "javax.annotation.processing.Processor";
 
 /// The class whose `getSupported*` methods read the `@Supported*`
 /// annotations.
@@ -45,7 +45,7 @@ const ABSTRACT_PROCESSOR: &str = "javax.annotation.processing.AbstractProcessor"
 
 /// What javac's processor discovery finds for one compilation.
 #[derive(Debug, Default)]
-pub(crate) struct Processing {
+pub struct Processing {
     /// Each finding, as a code and its arguments.
     pub findings: Vec<(DiagnosticKind, Vec<SmolStr>)>,
     /// The answers decided from class files, each a code and the processor
@@ -128,7 +128,7 @@ pub(crate) fn operand_findings(
 /// rest names a member class of it, so a name is reported only when no
 /// class it could name exists. A class file counts when an archive the
 /// compilation `view` names reads holds it.
-fn class_exists(
+pub fn class_exists(
     sources: &vlie_declaration_index::TypeIndex<'_>,
     in_archive: impl Fn(&str) -> bool,
     name: &str,
@@ -267,7 +267,7 @@ pub(crate) fn diagnose(
 /// Javac initializes processors in order until one could claim a round's
 /// annotations. Later processors can still affect unmatched options, so
 /// read them only while there are options left to decide.
-fn check_processors(
+pub fn check_processors(
     javac: &JavacOptions,
     names: &[SmolStr],
     processors: impl IntoIterator<Item = Option<Supported>>,
@@ -338,10 +338,10 @@ fn check_processors(
 /// from the class's annotations; `None` where the processor overrides the
 /// method, so only running it tells.
 #[derive(Debug, Default)]
-struct Supported {
-    source_version: Option<SmolStr>,
-    annotation_types: Option<Vec<SmolStr>>,
-    options: Option<Vec<SmolStr>>,
+pub struct Supported {
+    pub source_version: Option<SmolStr>,
+    pub annotation_types: Option<Vec<SmolStr>>,
+    pub options: Option<Vec<SmolStr>>,
 }
 
 /// The answers of `stub`'s `getSupported*` methods that its class file
@@ -486,7 +486,7 @@ fn check_processor(
 
 /// Distinct annotation patterns in declaration order. At source level
 /// 8, AbstractProcessor strips module prefixes before deduplication.
-fn supported_strings(types: &[SmolStr], source: u32) -> impl Iterator<Item = &str> {
+pub fn supported_strings(types: &[SmolStr], source: u32) -> impl Iterator<Item = &str> {
     let mut seen = FxHashSet::default();
     types
         .iter()
@@ -499,7 +499,7 @@ fn supported_strings(types: &[SmolStr], source: u32) -> impl Iterator<Item = &st
 
 /// What a supported annotation type string matches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pattern {
+pub enum Pattern {
     /// Every name: `*`.
     All,
     /// Some names.
@@ -510,7 +510,7 @@ enum Pattern {
 }
 
 /// How JavacProcessingEnvironment.importStringToPattern reads one name.
-fn pattern(s: &str) -> Pattern {
+pub fn pattern(s: &str) -> Pattern {
     if s == "*" {
         return Pattern::All;
     }
@@ -619,7 +619,7 @@ impl<'db> Loader<'db> {
 /// The providers of `service` the `META-INF/services` entries of the
 /// archives the compilation `view` names reads list, in its search order,
 /// as `ServiceLoader` reads its class path.
-fn class_path_providers(db: &dyn Db, view: ClassViewKey<'_>, service: &str) -> Vec<SmolStr> {
+pub fn class_path_providers(db: &dyn Db, view: ClassViewKey<'_>, service: &str) -> Vec<SmolStr> {
     let Some(classpath) = db.classpath() else {
         return Vec::new();
     };
@@ -691,7 +691,7 @@ fn class_file(
 /// `None` when `load` doesn't have a supertype. The first supertype in
 /// declaration order that decides does so, and each is read once, since
 /// interfaces can share supertypes at every level.
-fn is_processor(stub: &ClassStub, load: impl Fn(&str) -> Option<Arc<ClassStub>>) -> Option<bool> {
+pub fn is_processor(stub: &ClassStub, load: impl Fn(&str) -> Option<Arc<ClassStub>>) -> Option<bool> {
     let supertypes = |class: &ClassStub| -> Vec<SmolStr> {
         let named = class.superclass.iter().chain(&class.interfaces);
         named.filter_map(type_name).collect()
@@ -740,264 +740,5 @@ fn service_instantiation_failure(stub: &ClassStub) -> &'static str {
         "it can't be instantiated"
     } else {
         "it has no public constructor that takes no argument"
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A compilation's service providers are those of the archives it reads,
-    /// in its order: `main` never reads the archive only `test` lists, and
-    /// `test` reads its own first, while a read no compilation makes takes
-    /// the pool. A provider that two archives list counts once, as
-    /// `ServiceLoader` loads it once.
-    #[test]
-    fn a_compilation_finds_the_providers_its_own_class_path_lists() {
-        use std::collections::BTreeMap;
-
-        use salsa::Setter as _;
-
-        let root = std::env::temp_dir().join(format!("vlie-providers-{}", std::process::id()));
-        let archive = |name: &str, provider: &str| {
-            let dir = root.join(name);
-            let services = dir.join("META-INF/services");
-            std::fs::create_dir_all(&services).unwrap();
-            std::fs::write(services.join(PROCESSOR), format!("{provider}\n")).unwrap();
-            let mut hash = [0u8; 16];
-            hash[..name.len()].copy_from_slice(name.as_bytes());
-            hash[15] = std::process::id() as u8;
-            vlie_salsa::JarEntry::new(dir, hash)
-        };
-        let (shared, tests_only) = (
-            archive("shared", "a.Shared"),
-            archive("tests", "b.Test\na.Shared"),
-        );
-        let (shared_path, tests_path) = (shared.path.clone(), tests_only.path.clone());
-        let mut db = vlie_salsa::TestDb::new();
-        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![shared, tests_only]);
-        let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), jars);
-        db.db_mut().set_classpath(classpath);
-        let (_, main_file) = db.add_java("class A {}");
-        let (_, test_file) = db.add_java("class ATest {}");
-        db.seal_workspace();
-        let id = |name: &str| vlie_salsa::CompilationId {
-            module: ":m".into(),
-            name: name.into(),
-        };
-        let compilation = |archives: Vec<std::path::PathBuf>| vlie_salsa::Compilation {
-            archives: Some(Arc::from(archives)),
-            depends_on: Vec::new(),
-            platform: None,
-            patches: Default::default(),
-            ..Default::default()
-        };
-        let by_file = BTreeMap::from([(main_file, id("main")), (test_file, id("test"))]);
-        let compilations = BTreeMap::from([
-            (id("main"), compilation(vec![shared_path.clone()])),
-            (
-                id("test"),
-                compilation(vec![tests_path.clone(), shared_path]),
-            ),
-        ]);
-        let input = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
-        db.db_mut().set_file_compilations(input);
-        let providers = |db: &vlie_salsa::TestDb, name: Option<&str>| {
-            let db = db.db();
-            let view = name.map_or(ClassViewKey::POOL, |name| {
-                ClassViewKey::of_compilation(db, id(name))
-            });
-            class_path_providers(db, view, PROCESSOR)
-        };
-        assert_eq!(providers(&db, Some("main")), strings(&["a.Shared"]));
-        assert_eq!(
-            providers(&db, Some("test")),
-            strings(&["b.Test", "a.Shared"])
-        );
-        assert_eq!(providers(&db, None), strings(&["a.Shared", "b.Test"]));
-
-        // A model that lists the other archive for `main` gives its providers.
-        input.set_compilations(db.db_mut()).to(BTreeMap::from([(
-            id("main"),
-            compilation(vec![tests_path]),
-        )]));
-        assert_eq!(
-            providers(&db, Some("main")),
-            strings(&["b.Test", "a.Shared"])
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// The interfaces of a processor can share supertypes at every level, so
-    /// a walk that reads one again on each path doubles at each level.
-    #[test]
-    fn shared_supertypes_are_read_once() {
-        use std::cell::Cell;
-
-        const LEVELS: usize = 60;
-        let class = |interfaces: &[String]| ClassStub {
-            interfaces: interfaces
-                .iter()
-                .map(|name| TypeRef::Single(SmolStr::new(name)))
-                .collect(),
-            ..ClassStub::default()
-        };
-        let loads = Cell::new(0);
-        let load = |top: &'static str| {
-            let loads = &loads;
-            move |name: &str| {
-                loads.set(loads.get() + 1);
-                let level: usize = name[1..].parse().ok()?;
-                let next = if level + 1 == LEVELS {
-                    vec![top.to_owned()]
-                } else {
-                    vec![format!("a{}", level + 1), format!("b{}", level + 1)]
-                };
-                Some(Arc::new(class(&next)))
-            }
-        };
-        let first = class(&["a0".to_owned(), "b0".to_owned()]);
-
-        assert_eq!(is_processor(&first, load("java.lang.Object")), Some(false));
-        assert_eq!(loads.get(), 2 * LEVELS);
-        assert_eq!(is_processor(&first, load(PROCESSOR)), Some(true));
-        assert_eq!(is_processor(&first, load("missing")), None);
-    }
-
-    fn strings(values: &[&str]) -> Vec<SmolStr> {
-        values.iter().copied().map(SmolStr::new).collect()
-    }
-
-    #[test]
-    fn a_supported_string_is_a_pattern_as_javac_reads_it() {
-        let read = |values: &[&str], source| {
-            supported_strings(&strings(values), source)
-                .map(pattern)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            read(&["*", "a.B", "a.*", "m/a.B"], 25),
-            [Pattern::All, Pattern::Some, Pattern::Some, Pattern::Some]
-        );
-        assert_eq!(
-            read(&["java.lang.*,javx.lang.*", "a*", "a.*.b", "class/a.B"], 25),
-            [Pattern::None; 4]
-        );
-        // A currency sign starts a Java identifier, and a circled letter,
-        // which Rust calls alphabetic, doesn't.
-        assert_eq!(
-            read(&["\u{20ac}.Price", "\u{24b6}.B"], 25),
-            [Pattern::Some, Pattern::None]
-        );
-        // At source level 8 the module prefix is stripped before the check.
-        assert_eq!(read(&["class/a.B"], 8), [Pattern::Some]);
-        assert_eq!(
-            supported_strings(&strings(&["m/*", "*"]), 8).collect::<Vec<_>>(),
-            ["*"]
-        );
-    }
-
-    #[test]
-    fn an_option_is_unmatched_only_where_no_processor_can_read_it() {
-        let javac = JavacOptions::parse(&["-AunknownOption=123".to_string()]);
-        let wildcard = || Supported {
-            source_version: None,
-            annotation_types: Some(strings(&["*"])),
-            options: Some(strings(&["supportedOption"])),
-        };
-        let mut out = Processing::default();
-        check_processors(&javac, &strings(&["P"]), [Some(wildcard())], 25, &mut out);
-        assert_eq!(out.findings.len(), 1);
-        assert!(out.findings[0].1[0].contains("[unknownOption]"));
-
-        let reads = JavacOptions::parse(&["-AsupportedOption".to_string()]);
-        let mut out = Processing::default();
-        check_processors(&reads, &strings(&["P"]), [Some(wildcard())], 25, &mut out);
-        assert!(out.findings.is_empty());
-        assert!(
-            out.decided
-                .contains(&(DiagnosticKind::ProcessorUnmatchedOptions, None))
-        );
-
-        // A processor that overrides `getSupportedOptions` may read it.
-        let overriding = Supported {
-            options: None,
-            ..wildcard()
-        };
-        let mut out = Processing::default();
-        check_processors(
-            &javac,
-            &strings(&["P", "Q"]),
-            [Some(wildcard()), Some(overriding)],
-            25,
-            &mut out,
-        );
-        assert!(
-            out.findings.is_empty()
-                && !out
-                    .decided
-                    .contains(&(DiagnosticKind::ProcessorUnmatchedOptions, None))
-        );
-    }
-
-    #[test]
-    fn operands_keep_binary_and_canonical_owner_prefixes() {
-        let mut db = vlie_salsa::TestDb::new();
-        db.add_java("package p$q; class $Owner$Type { class Member {} }");
-        db.seal_workspace();
-        let sources = vlie_declaration_index::workspace_type_index(db.db());
-        let archive = |name: &str| name == "l$ib.$Library$Nested";
-        for name in [
-            "p$q.$Owner$Type",
-            "p$q.$Owner$Type.Member",
-            "p$q.$Owner$Type$Member",
-            "l$ib.$Library$Nested",
-            "l$ib.$Library$Nested.Member",
-            "l$ib.$Library$Nested$Member",
-        ] {
-            assert!(class_exists(&sources, archive, name), "{name}");
-        }
-        assert!(!class_exists(&sources, archive, "p.q.$Owner$Type"));
-        assert!(!class_exists(&sources, archive, "l$ib.$Library.Missing"));
-    }
-
-    #[test]
-    fn a_decided_round_never_loads_another_processor() {
-        let javac = JavacOptions::parse(&["-Akey".to_string()]);
-        let first = Supported {
-            annotation_types: Some(strings(&["module/*", "*"])),
-            options: Some(strings(&["key"])),
-            ..Default::default()
-        };
-        let processors = std::iter::once(Some(first)).chain(std::iter::once_with(|| {
-            panic!("no further answer is needed")
-        }));
-        let mut out = Processing::default();
-        check_processors(&javac, &strings(&["P", "Q"]), processors, 8, &mut out);
-        assert!(out.findings.is_empty());
-        assert!(
-            out.decided
-                .contains(&(DiagnosticKind::ProcessorUnmatchedOptions, None))
-        );
-    }
-
-    #[test]
-    fn supported_strings_and_unmatched_options_keep_first_occurrence_order() {
-        let javac = JavacOptions::parse(&["-Az", "-Aa", "-Az", "-Aused"].map(String::from));
-        let first = Supported {
-            annotation_types: Some(strings(&["b*", "a*", "b*", "*"])),
-            options: Some(strings(&["used"])),
-            ..Default::default()
-        };
-        let mut out = Processing::default();
-        check_processors(&javac, &strings(&["P"]), [Some(first)], 25, &mut out);
-        assert_eq!(out.findings.len(), 4);
-        assert!(out.findings[0].1[0].contains("'b*'"));
-        assert!(out.findings[1].1[0].contains("'a*'"));
-        assert_eq!(
-            out.findings[2].0,
-            DiagnosticKind::ProcessorRedundantTypesWithWildcard
-        );
-        assert!(out.findings[3].1[0].contains("[z, a]"));
     }
 }

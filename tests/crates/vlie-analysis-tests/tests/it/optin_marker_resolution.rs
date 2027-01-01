@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Opt-in configuration, marker levels and incremental invalidation.
-
-use super::*;
+use vlie_analysis_hir_kotlin::hir::optin::{LEVEL_READS, optin_level_is_error};
+use vlie_diagnostics::DiagnosticKind;
 
 #[test]
 fn marker_level_is_shared_across_calls_and_follows_edits() {
@@ -18,7 +17,7 @@ fn marker_level_is_shared_across_calls_and_follows_edits() {
     db.seal_workspace();
     let check = |db: &vlie_salsa::TestDb, expected| {
         LEVEL_READS.with(|count| count.set(0));
-        let diagnostics = crate::hir::hir_diagnostics(db.db(), uses);
+        let diagnostics = vlie_analysis_hir_context::run_hir_checks(db.db(), uses, vlie_analysis_hir_kotlin::hir::body_checks(), vlie_analysis_hir_kotlin::hir::file_checks());
         assert_eq!(
             diagnostics
                 .iter()

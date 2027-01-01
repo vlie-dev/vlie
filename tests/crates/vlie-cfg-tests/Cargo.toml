@@ -38,3 +38,5 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }

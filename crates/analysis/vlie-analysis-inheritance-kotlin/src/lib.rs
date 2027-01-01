@@ -4,7 +4,4 @@
 //! Kotlin construction, inheritance cycles, expansive inheritance,
 //! overrides, and class-kind diagnostics.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod semantic;

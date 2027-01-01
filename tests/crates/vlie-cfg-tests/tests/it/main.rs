@@ -20,3 +20,5 @@ mod dataflow_solver;
 mod pattern_bindings;
 mod persistent_bitset;
 mod callback_assignment;
+mod typed_callback_paths;
+mod java_switch_coverage_bounds;

@@ -23,12 +23,21 @@ use super::base_type_id;
 /// Raising it increases worst-case per-switch latency and retained memory.
 const MAX_COVERAGE_WORK: usize = 100_000;
 
-struct CoverageBudget {
+/// Work allowance for a single matrix and hierarchy traversal.
+pub struct CoverageBudget {
     remaining: Option<usize>,
 }
 
+impl Default for CoverageBudget {
+    fn default() -> Self { Self::new() }
+}
+
 impl CoverageBudget {
-    fn new() -> Self {
+    /// Whether the matrix traversal has exhausted its work allowance.
+    pub fn exhausted(&self) -> bool { self.remaining.is_none() }
+
+    /// Start with the maximum supported switch coverage budget.
+    pub fn new() -> Self {
         Self {
             remaining: Some(MAX_COVERAGE_WORK),
         }
@@ -51,7 +60,7 @@ impl CoverageBudget {
 
 /// The types and patterns needed to prove Java switch coverage. The inputs
 /// belong to the same inferred body and class view.
-pub(super) struct Coverage<'a, 'db> {
+pub struct Coverage<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     fim: &'a FileImportMap<'db>,
@@ -67,23 +76,25 @@ pub(super) struct Coverage<'a, 'db> {
 /// A pattern row describes one product of values. `Any` covers the current
 /// component, while a record pattern can be expanded into further columns.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-enum Cell<'db> {
+pub enum Cell<'db> {
     Any,
     Type(Type<'db>),
     Record(PatId<'db>),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-struct Column<'db> {
+/// One column in the coverage matrix.
+pub struct Column<'db> {
     ty: Type<'db>,
     /// A sealed alternative has already been expanded into its leaf type.
     leaf: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Matrix<'db> {
-    columns: Vec<Column<'db>>,
-    rows: Vec<Vec<Cell<'db>>>,
+/// A product of type columns and pattern rows.
+pub struct Matrix<'db> {
+    pub columns: Vec<Column<'db>>,
+    pub rows: Vec<Vec<Cell<'db>>>,
 }
 
 impl Matrix<'_> {
@@ -95,7 +106,8 @@ impl Matrix<'_> {
 }
 
 impl<'db> Column<'db> {
-    fn new(ty: Type<'db>) -> Self {
+    /// An unexpanded column of this type.
+    pub fn new(ty: Type<'db>) -> Self {
         Self { ty, leaf: false }
     }
 }
@@ -104,7 +116,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
     /// Gather the class view and language level for this body's coverage pass,
     /// reusing the caller's lowered [`BodyWithSourceMap`] for guard and
     /// constant evaluation.
-    pub(super) fn with_body(
+    pub fn with_body(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         fim: &'a FileImportMap<'db>,
@@ -127,35 +139,10 @@ impl<'a, 'db> Coverage<'a, 'db> {
         }
     }
 
-    /// Gather the class view and language level for this body's coverage pass.
-    #[cfg(test)]
-    pub(super) fn new(
-        db: &'db dyn Db,
-        func: FunctionLoc<'db>,
-        fim: &'a FileImportMap<'db>,
-        body: &'a Body<'db>,
-        infer: &'a InferenceResult<'db>,
-        from: FileId,
-    ) -> Self {
-        let versions = vlie_salsa::resolve_target_versions(db, from);
-        Self {
-            db,
-            func,
-            fim,
-            bwsm: None,
-            body,
-            infer,
-            from,
-            view: ClassViewKey::of_file(db, from),
-            preview: versions.java_preview,
-            sealed_classes: vlie_core::JavaFeature::SealedClasses.parsed_in(&versions),
-        }
-    }
-
     /// Whether every value of the selector type is covered. `None` means
     /// that a required type, hierarchy or component could not be resolved,
     /// or the coverage work budget was exhausted.
-    pub(super) fn covers(&self, selector: Type<'db>, arms: &[MatchArm<'db>]) -> Option<bool> {
+    pub fn covers(&self, selector: Type<'db>, arms: &[MatchArm<'db>]) -> Option<bool> {
         let selector = self.column_type(selector)?;
         if !self.is_switch_type(selector) {
             return None;
@@ -202,7 +189,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
     /// Reduce complete enum-constant sets to their enum type and the two
     /// boolean values to a total pattern. Individual constants cannot cover
     /// an open type. A guarded label contributes only when its guard is true.
-    fn pattern_rows(
+    pub fn pattern_rows(
         &self,
         selector: Type<'db>,
         arms: &[MatchArm<'db>],
@@ -381,7 +368,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
     /// componentwise reduction without treating independent component unions
     /// as coverage of their Cartesian product. The worklist handles recursive
     /// record declarations without unfolding a record unless a pattern does.
-    fn covers_matrix(&self, matrix: Matrix<'db>, budget: &mut CoverageBudget) -> Option<bool> {
+    pub fn covers_matrix(&self, matrix: Matrix<'db>, budget: &mut CoverageBudget) -> Option<bool> {
         budget.matrix(matrix.columns.len(), matrix.rows.len())?;
         let mut pending = vec![matrix];
         let mut seen = FxHashSet::default();
@@ -494,7 +481,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
     /// Read a component type variable through its single upper bound. An
     /// intersection requires reasoning over each of its bounds, so an
     /// incomplete or compound bound cannot prove a missing value here.
-    fn column_type(&self, ty: Type<'db>) -> Option<Type<'db>> {
+    pub fn column_type(&self, ty: Type<'db>) -> Option<Type<'db>> {
         let mut ty = ty.capture_upper_bound(self.db);
         let mut seen = FxHashSet::default();
         while let TypeKind::TypeParam { owner, index } = ty.kind(self.db) {
@@ -526,11 +513,11 @@ impl<'a, 'db> Coverage<'a, 'db> {
     }
 
     /// Class identity used for coverage in the switching compilation.
-    fn canonical_id(&self, base: TypeId<'db>) -> TypeId<'db> {
+    pub fn canonical_id(&self, base: TypeId<'db>) -> TypeId<'db> {
         vlie_declaration_index::canonical_in_view(self.db, self.view, base)
     }
 
-    fn class_id(&self, ty: Type<'db>) -> Option<TypeId<'db>> {
+    pub fn class_id(&self, ty: Type<'db>) -> Option<TypeId<'db>> {
         base_type_id(self.db, ty).map(|base| self.canonical_id(base))
     }
 
@@ -538,7 +525,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
         vlie_inference_bodies::canonicalize_identities_in_view(self.db, self.view, ty)
     }
 
-    fn nominal(&self, base: TypeId<'db>) -> Type<'db> {
+    pub fn nominal(&self, base: TypeId<'db>) -> Type<'db> {
         Type::new(
             self.db,
             TypeKind::Applied {
@@ -552,7 +539,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
 
     /// Only complete, abstract sealed hierarchies may be split into their
     /// permitted alternatives. A concrete sealed class itself has values.
-    fn sealed_leaves(
+    pub fn sealed_leaves(
         &self,
         selector: Type<'db>,
         budget: &mut CoverageBudget,
@@ -714,6 +701,3 @@ impl<'a, 'db> Coverage<'a, 'db> {
         Some(matrix)
     }
 }
-
-#[cfg(test)]
-mod tests;

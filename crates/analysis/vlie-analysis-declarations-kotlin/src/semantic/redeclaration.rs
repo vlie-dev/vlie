@@ -4,7 +4,8 @@
 //! Kotlin redeclaration and conflict semantic checks (theme `K05`): two
 //! declarations that share a scope and a name or a JVM signature collide.
 
-mod package;
+/// Package-scoped declarations and redeclaration queries.
+pub mod package;
 
 use std::collections::hash_map::Entry;
 

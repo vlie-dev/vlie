@@ -14,6 +14,9 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
 vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }

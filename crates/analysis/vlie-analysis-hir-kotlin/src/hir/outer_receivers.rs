@@ -255,7 +255,7 @@ fn inaccessible_owner<'db>(
     // A function literal's receiver, as `with(outer) { name }` gives one, and
     // an extension's. One that is no class type can still have the member.
     let enclosing = receivers.enclosing.get_or_init(|| {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         RECEIVER_BUILDS.set(RECEIVER_BUILDS.get() + 1);
         vlie_inference_bodies::ImplicitReceivers::of_body(db, func)
     });
@@ -350,31 +350,8 @@ fn name_range<'db>(
         .then(|| written.text_range())
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static RECEIVER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn unknown_call_sibling_lambdas_suppress_outer_receiver_linearly() {
-        let mut body = String::from("class Outer { val x = 1; class Nested { fun f() {\n");
-        for _ in 0..100 {
-            body.push_str("    unknownCall { x }\n");
-        }
-        body.push_str("    val direct = x\n    val next = x\n} } }\n");
-        super::RECEIVER_BUILDS.set(0);
-        let (mut db, file) = TestDb::single_kotlin(&body);
-        db.seal_workspace();
-        let count = crate::hir::hir_diagnostics(db.db(), file)
-            .iter()
-            .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
-            .count();
-        assert_eq!(count, 2);
-        assert_eq!(super::RECEIVER_BUILDS.get(), 1);
-    }
+    /// Per-thread work counter for the instrumented analysis.
+    pub static RECEIVER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

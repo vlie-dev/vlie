@@ -3,9 +3,6 @@
 
 //! JPMS module graph, module visibility, and module descriptor checks.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod module_graph;
 
 pub mod modules;

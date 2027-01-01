@@ -8,7 +8,11 @@ use std::fmt::Write as _;
 use vlie_gold::{GoldWriter, hir::collect_java_functions};
 use vlie_salsa::FqName;
 
-use super::*;
+use vlie_cfg_queries::exhaustiveness::java::{Coverage, CoverageBudget, Matrix, Column, Cell};
+use vlie_core::Language;
+use vlie_hir_queries::{Expr, MatchArm};
+use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_type_model::{Type, TypeKind, Nullability};
 
 /// Each row constrains one pair of components. The first pair's four
 /// combinations establish exhaustiveness, but until its first component
@@ -73,7 +77,7 @@ fn with_switch(
         })
         .unwrap();
     let fim = vlie_name_resolution::import_map::file_import_map(db, file);
-    let coverage = Coverage::new(db, *func, &fim, &body.body, &infer, file.file_id(db));
+    let coverage = Coverage::with_body(db, *func, &fim, &body, &infer, file.file_id(db));
     test(
         &coverage,
         infer.expr_types.get(selector).unwrap(),
@@ -97,7 +101,7 @@ fn wide_record_product_exhausts_coverage_budget() {
                 &mut budget,
             );
             assert_eq!(result, expected, "{pairs} pairs");
-            assert_eq!(budget.remaining.is_none(), expected.is_none());
+            assert_eq!(budget.exhausted(), expected.is_none());
         });
     }
 }
@@ -123,14 +127,14 @@ int f(DayOfWeek day) {
 "#;
     with_switch(source, |coverage, _, arms, fixture| {
         let source_id = TypeId::new(
-            coverage.db,
-            DeclOrigin::Source(fixture.source_file(0).file_id(coverage.db)),
+            fixture.test_db().db(),
+            DeclOrigin::Source(fixture.source_file(0).file_id(fixture.test_db().db())),
             FqName::new("java.time".into(), Box::new(["DayOfWeek".into()])),
         );
         let platform = coverage.canonical_id(source_id);
         assert_ne!(source_id, platform);
         let selector = Type::new(
-            coverage.db,
+            fixture.test_db().db(),
             TypeKind::Applied {
                 base: source_id,
                 args: Box::new([]),
@@ -192,7 +196,7 @@ fn sealed_leaves_and_covers_follow_declaring_and_consuming_releases() {
             })
             .unwrap();
         let fim = vlie_name_resolution::import_map::file_import_map(db, reader_sf);
-        let coverage = Coverage::new(db, *func, &fim, &body.body, &infer, reader_file);
+        let coverage = Coverage::with_body(db, *func, &fim, &body, &infer, reader_file);
         let selector = coverage
             .column_type(infer.expr_types.get(selector).unwrap())
             .unwrap();

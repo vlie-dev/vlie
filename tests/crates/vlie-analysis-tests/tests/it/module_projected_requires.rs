@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 
 use vlie_core::Language;
 
-use super::module_path::unnamed_module_resolved;
-use super::*;
+use vlie_analysis_modules::module_graph::module_path::unnamed_module_resolved;
+use std::sync::Arc;
+use smol_str::SmolStr;
+use vlie_analysis_modules::module_graph::{ModulePath, graph_with_jdk, projection};
 
 /// REQ-5461, REQ-9422: `--limit-modules` names modules whose `requires`
 /// bound what the compilation observes, so a file's projection keeps

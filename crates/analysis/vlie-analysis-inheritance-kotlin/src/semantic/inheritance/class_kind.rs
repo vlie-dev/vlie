@@ -419,7 +419,7 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
             if written.contains(&index) {
                 continue;
             }
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             INHERITED_VISITS.set(INHERITED_VISITS.get() + 1);
             let inherited = &table.inherited[index];
             if inherited.is_final {
@@ -442,43 +442,8 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static INHERITED_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::INHERITED_VISITS;
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn generated_members_scan_inherited_methods_once() {
-        let scans = |properties: &str| {
-            let source = format!(
-                "open class Base {{ fun component1(): Int = 0 }}
-                 data class Derived({properties}) : Base()"
-            );
-            let (mut db, file) = TestDb::single_kotlin(&source);
-            db.seal_workspace();
-            INHERITED_VISITS.set(0);
-            let diagnostics = vlie_analysis_semantic_context::semantic::run_semantic_checks(
-                db.db(),
-                file,
-                &[Box::new(super::KotlinDataClassInheritedMemberCheck)],
-            );
-            assert_eq!(
-                diagnostics
-                    .iter()
-                    .filter(|d| d.kind == DiagnosticKind::KDataClassInheritedMemberConflict)
-                    .count(),
-                1
-            );
-            INHERITED_VISITS.get()
-        };
-        let single = scans("val a: Int");
-        assert!(single > 0);
-        assert_eq!(single, scans("val a: Int, val b: Int, val c: Int"));
-    }
+    /// Per-thread work counter for the instrumented analysis.
+    pub static INHERITED_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

@@ -4,9 +4,6 @@
 //! Symbol identity, navigation, spelling, scope, and reference type
 //! helpers.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod annotation_syntax;
 pub mod argument_labels;
 pub mod body_classes;

@@ -4,9 +4,6 @@
 //! Kotlin typed-model diagnostic checks for opt-in usage, literals,
 //! operators, receivers, tested types, and imports.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod hir;
 
 use vlie_analysis_symbols::{navigation, reference_types};

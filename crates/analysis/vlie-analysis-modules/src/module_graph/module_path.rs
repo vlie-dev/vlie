@@ -24,7 +24,7 @@ use super::{JdkModule, ModuleGraph, PackageDir, RequiresDir};
 /// A module of the module path a file's javac options name (ADR-0535): an
 /// archive holding a `module-info.class`, or an automatic module.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PathModule {
+pub struct PathModule {
     pub(crate) name: SmolStr,
     /// Where the module path names it: the index of its entry, then, for a
     /// directory entry's child, the child's path. Of two modules of one
@@ -50,7 +50,7 @@ impl PathModule {
 /// The modules of one module path, by the classpath index of the archive
 /// each one is, and in the order the module path names them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ModulePath {
+pub struct ModulePath {
     by_archive: BTreeMap<u32, PathModule>,
     /// The archive indexes of `by_archive` in module-path order.
     order: Vec<u32>,
@@ -100,7 +100,7 @@ struct ModulePathKey {
 
 /// The modules of `module_path`, shared by every file whose compilation
 /// names it.
-pub(crate) fn path_modules(db: &dyn Db, module_path: &[PathBuf]) -> Arc<ModulePath> {
+pub fn path_modules(db: &dyn Db, module_path: &[PathBuf]) -> Arc<ModulePath> {
     if module_path.is_empty() {
         return Arc::default();
     }
@@ -198,7 +198,7 @@ fn module_path_modules<'db>(db: &'db dyn Db, key: ModulePathKey<'db>) -> Arc<Mod
 /// `java.se` doesn't require, such as `java.xml.bind` at release 10, isn't
 /// read (`PackageNotReadFromUnnamed_release_10`); without `java.se` every
 /// observable system module is a root.
-pub(crate) fn unnamed_module_resolved(
+pub fn unnamed_module_resolved(
     graph: &ModuleGraph,
     options: &vlie_salsa::JavacOptions,
     path: &ModulePath,
@@ -360,51 +360,5 @@ pub fn option_modules(
         system,
         unnamed_clashes,
         automatic_clashes,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A `requires` closure the workspace's descriptors state is followed
-    /// from an `--add-modules` root, so a workspace module that a root
-    /// requires is resolved for the unnamed module, and one nothing requires
-    /// isn't.
-    #[test]
-    fn the_unnamed_modules_closure_follows_workspace_descriptors() {
-        let node = |name: &str, requires: &[&str]| super::super::ModuleNode {
-            name: SmolStr::new(name),
-            file: vlie_salsa::FileId::new(0),
-            requires: requires
-                .iter()
-                .map(|r| RequiresDir {
-                    name: SmolStr::new(r),
-                    transitive: false,
-                })
-                .collect(),
-            exports: Vec::new(),
-            provides: Vec::new(),
-            descriptors: Vec::new(),
-            packages: Vec::new(),
-            deprecation: None,
-        };
-        let graph = ModuleGraph {
-            modules: Arc::from([node("app", &["lib"]), node("lib", &[]), node("other", &[])]),
-            has_named_module: true,
-            jdk_modules: Arc::default(),
-        };
-        let options = vlie_salsa::JavacOptions {
-            add_modules: vec![SmolStr::new("app")],
-            ..Default::default()
-        };
-        let resolved = unnamed_module_resolved(
-            &graph,
-            &options,
-            &ModulePath::default(),
-            vlie_core::JavaVersion::LATEST,
-        );
-        assert!(resolved.contains("app") && resolved.contains("lib"));
-        assert!(!resolved.contains("other"), "resolved: {resolved:?}");
     }
 }

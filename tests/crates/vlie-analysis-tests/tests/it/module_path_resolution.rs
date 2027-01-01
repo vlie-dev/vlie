@@ -5,8 +5,10 @@
 
 use vlie_core::Language;
 
-use super::module_path::{path_modules, unnamed_module_resolved};
-use super::*;
+use vlie_analysis_modules::module_graph::module_path::{path_modules, unnamed_module_resolved};
+use std::sync::Arc;
+use smol_str::SmolStr;
+use vlie_analysis_modules::module_graph::{ModuleGraph, ModulePath, JdkModule, PackageDir, RequiresDir};
 
 /// Of two module-path archives that are both module `dup`, the unnamed
 /// module follows the `requires` of the one first on the module path,

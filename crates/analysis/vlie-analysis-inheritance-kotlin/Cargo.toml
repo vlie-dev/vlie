@@ -11,6 +11,9 @@ description = "Kotlin construction, inheritance cycles, expansive inheritance, o
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
 vlie-core = { path = "../../base/vlie-core" }
