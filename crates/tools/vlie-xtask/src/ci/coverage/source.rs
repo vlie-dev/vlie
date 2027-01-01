@@ -606,8 +606,9 @@ mod tests {
         let crates: Vec<_> = graph.crate_dirs().map(|(dir, _)| dir).collect();
         let counted = Counted::read(&root, &crates).expect("the sources");
         assert!(counted.has_code("crates/tools/vlie-xtask/"));
-        // A module that `#[cfg(test)] mod tests;` declares.
-        assert!(counted.excluded("crates/tools/vlie-xtask-core/src/report/tests.rs"));
+        // Shared test fixtures are excluded and the actual report implementation
+        // remains counted. Synthetic fixtures above cover cfg(test) modules.
+        assert!(counted.excluded("crates/base/vlie-salsa/src/test_db.rs"));
         assert!(!counted.excluded("crates/tools/vlie-xtask-core/src/report.rs"));
     }
 

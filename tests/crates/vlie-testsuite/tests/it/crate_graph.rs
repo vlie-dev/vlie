@@ -1074,7 +1074,7 @@ fn every_crate_has_one_responsibility_description() {
         };
         let (name, rest) = row.split_once('`').expect("crate name in a purpose row");
         let (_, description) = rest.split_once(" | ").expect("crate purpose column");
-        let description = description.strip_suffix(" |").expect("end of purpose row");
+        let description = description.strip_suffix(" |").expect("end of purpose row").trim();
         assert!(
             descriptions.insert(name, description).is_none(),
             "duplicate purpose for {name}"

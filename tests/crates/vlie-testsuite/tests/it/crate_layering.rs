@@ -76,6 +76,7 @@ fn the_parser_depends_on_no_model_builder() {
         "vlie-runtime",
         "vlie-salsa",
         "vlie-syntax-kind",
+        "vlie-lexing",
         "vlie-syntax",
         "vlie-ast-java",
         "vlie-ast-kotlin",

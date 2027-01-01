@@ -31,9 +31,5 @@ path = '^crates/base/vlie-salsa/src/test_db\.rs$'
 reason = "mock: the database that tests analyze in"
 
 [[exclude]]
-path = '^crates/tools/vlie-fixtures/src/testing\.rs$'
-reason = "test code: helpers that tests across the workspace share"
-
-[[exclude]]
 path = '^crates/tools/vlie-xtask/src/bin/xtask_test_stub\.rs$'
 reason = "mock: a program that stands for other programs in the tests"
