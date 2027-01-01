@@ -315,7 +315,9 @@ fn the_most_specific_extension_overload_finds_its_entry() {
 
 #[test]
 fn cyclic_type_parameter_upper_bounds_resolve_to_any() {
-    use vlie_binary_declarations::{KotlinClassifier, KotlinFunction, KotlinType, KotlinTypeParameter};
+    use vlie_binary_declarations::kotlin_model::{
+        KotlinClassifier, KotlinFunction, KotlinType, KotlinTypeParameter,
+    };
 
     let param_ty = |id| KotlinType {
         classifier: KotlinClassifier::TypeParameter {
