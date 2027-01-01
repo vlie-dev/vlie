@@ -274,7 +274,7 @@ pub fn declared_below<'db>(
         if !seen.insert(next) || lookup.binary_name(next) == owner {
             continue;
         }
-        let declares = vlie_declaration_index::type_decl_in(db, view, next)
+        let declares = vlie_declaration_index::type_decl_in(db, lookup.view, next)
             .members_by_name(db, &name)
             .iter()
             .any(|decl| matches!(decl.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))
@@ -286,7 +286,7 @@ pub fn declared_below<'db>(
         if declares {
             return true;
         }
-        stack.extend(vlie_inference_bodies::direct_supertypes(db, view, next));
+        stack.extend(vlie_inference_bodies::direct_supertypes(db, lookup.view, next));
     }
     false
 }
