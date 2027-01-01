@@ -147,7 +147,7 @@ fn wire_changes_require_a_bump() {
             r#""vlie-source";"#,
         ),
         (
-            "ide/vlie-ide-extract-local/src/fixes/registry.rs",
+            "ide/vlie-ide-quick-fixes/src/fixes/registry.rs",
             "kinds.push(provider.kind())",
             "kinds.push(ActionKind::QuickFix)",
         ),
