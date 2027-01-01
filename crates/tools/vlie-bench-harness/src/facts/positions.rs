@@ -129,7 +129,6 @@ pub enum Category {
 
 impl Category {
     /// Every category, in declaration order.
-    #[cfg(test)]
     pub const ALL: [Category; 35] = [
         Category::MemberSelect,
         Category::StaticSelect,

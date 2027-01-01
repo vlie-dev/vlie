@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 use vlie_bench_harness::record::workspace_root;
 use vlie_bench_harness::servers::{
     Description, Import, LaunchContext, Matcher, Milestone, Source, Transport, load_all,
-    minimal_description, servers_dir,
+    servers_dir,
 };
 use vlie_test_support as _;
+use vlie_bench_harness_tests::minimal_description;
 
 const MINIMAL: &str = include_str!("fixtures/minimal_server.toml");
 

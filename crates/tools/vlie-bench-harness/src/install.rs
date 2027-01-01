@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::servers::{Description, Download, Source, validate_download};
 
 /// The shared JDK's pin, compiled in so every run reads the same one.
-const JDK_PIN: &str = include_str!("../servers/jdk.toml");
+pub const JDK_PIN: &str = include_str!("../servers/jdk.toml");
 
 /// The directory the JDK installs under, beside the servers' identifiers.
 const JDK_DIR: &str = "jdk";
@@ -36,41 +36,41 @@ const JDK_DIR: &str = "jdk";
 const MARKER: &str = ".vlie-bench-installed";
 
 /// The install cache size above which a run prints a notice.
-const NOTICE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+pub const NOTICE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 
 /// The pinned JDK, as `servers/jdk.toml` holds it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct JdkPin {
+pub struct JdkPin {
     /// The vendor and build, such as `Eclipse Temurin`.
-    vendor: String,
+    pub vendor: String,
     /// The release name, such as `jdk-25.0.5.1+2`.
-    release: String,
+    pub release: String,
     /// Where the pins were read from.
-    #[expect(
-        dead_code,
-        reason = "`deny_unknown_fields` needs the key declared; it records provenance for the reader of jdk.toml, and no code reads it"
-    )]
-    source: String,
+    pub source: String,
     /// The download for each `<os>-<arch>`.
-    platforms: BTreeMap<String, JdkPlatform>,
+    pub platforms: BTreeMap<String, JdkPlatform>,
 }
 
 /// One platform's JDK download.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct JdkPlatform {
-    url: String,
-    sha256: Option<String>,
+pub struct JdkPlatform {
+    /// Archive download URL.
+    pub url: String,
+    /// Expected SHA-256 checksum.
+    pub sha256: Option<String>,
     #[serde(default)]
-    strip: u32,
+    /// Leading archive components to discard.
+    pub strip: u32,
     /// The JDK home inside the unpacked archive: `Contents/Home` on macOS.
     #[serde(default)]
-    home: String,
+    pub home: String,
 }
 
 impl JdkPlatform {
-    fn download(&self) -> Download {
+    /// Converts the platform archive to the common download description.
+    pub fn download(&self) -> Download {
         Download {
             url: self.url.clone(),
             sha256: self.sha256.clone(),
@@ -91,7 +91,8 @@ pub fn ensure(desc: &Description, repo_root: &Path, jdk: Option<&Path>) -> Resul
     ensure_in(&root(), desc, repo_root, jdk)
 }
 
-fn ensure_in(
+/// Installs or reuses a described server under an explicit cache root.
+pub fn ensure_in(
     root: &Path,
     desc: &Description,
     repo_root: &Path,
@@ -142,7 +143,8 @@ pub fn ensure_jdk() -> Result<PathBuf> {
     ensure_jdk_in(&root(), &jdk_pin()?)
 }
 
-fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
+/// Installs or reuses a pinned JDK under an explicit cache root.
+pub fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
     let key = platform_key();
     let platform = pin.platforms.get(&key).with_context(|| {
         format!(
@@ -181,13 +183,15 @@ pub fn jdk_release() -> Result<String> {
     Ok(jdk_pin()?.release)
 }
 
-fn jdk_pin() -> Result<JdkPin> {
+/// Reads the workspace-pinned shared JDK distribution.
+pub fn jdk_pin() -> Result<JdkPin> {
     toml::from_str(JDK_PIN).context("parsing servers/jdk.toml")
 }
 
 /// This machine as `servers/jdk.toml` keys its platforms, such as
 /// `macos-aarch64` or `linux-x64`.
-fn platform_key() -> String {
+/// Current host OS and architecture key used by JDK pins.
+pub fn platform_key() -> String {
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x64",
         other => other,
@@ -202,7 +206,8 @@ pub fn prune(descs: &[Description]) -> Result<u64> {
     prune_in(&root(), descs, &release)
 }
 
-fn prune_in(root: &Path, descs: &[Description], jdk_release: &str) -> Result<u64> {
+/// Removes unpinned versions from the selected install cache.
+pub fn prune_in(root: &Path, descs: &[Description], jdk_release: &str) -> Result<u64> {
     let mut pinned: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for desc in descs {
         if desc.install.source.download().is_some() {
@@ -314,14 +319,16 @@ fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Resul
 /// file, and the Visual Studio Marketplace sends a package gzip-encoded. A
 /// host that doesn't answer, or sends nothing for [`STALL_SECONDS`], fails
 /// the download; a slow one may take as long as it needs.
-fn fetch(url: &str, to: &Path) -> Result<()> {
+/// Downloads an archive into a local file.
+pub fn fetch(url: &str, to: &Path) -> Result<()> {
     fetch_within(url, to, STALL_SECONDS)
 }
 
 /// How long a download may stand still.
 const STALL_SECONDS: u32 = 60;
 
-fn fetch_within(url: &str, to: &Path, stall: u32) -> Result<()> {
+/// Downloads an archive with a maximum stall interval in seconds.
+pub fn fetch_within(url: &str, to: &Path, stall: u32) -> Result<()> {
     let _ = writeln!(std::io::stderr(), "Downloading {url}");
     let stall = stall.to_string();
     let status = Command::new("curl")
@@ -342,7 +349,8 @@ fn fetch_within(url: &str, to: &Path, stall: u32) -> Result<()> {
 }
 
 /// The lowercase hex SHA-256 of the file at `path`.
-fn sha256_file(path: &Path) -> Result<String> {
+/// Computes the SHA-256 digest of a local file.
+pub fn sha256_file(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 20];
@@ -507,7 +515,8 @@ fn remove(path: &Path) -> Result<u64> {
 }
 
 /// The bytes the files under `path` hold.
-fn size(path: &Path) -> u64 {
+/// Total bytes of files under a cache path.
+pub fn size(path: &Path) -> u64 {
     walkdir::WalkDir::new(path)
         .into_iter()
         .filter_map(|entry| entry.ok())
@@ -515,257 +524,4 @@ fn size(path: &Path) -> u64 {
         .filter_map(|entry| entry.metadata().ok())
         .map(|meta| meta.len())
         .sum()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A description of a server shipped as the archive at `archive`, a
-    /// `file://` URL, pinned to `sha256`.
-    fn description(archive: &Path, sha256: &str) -> Description {
-        let text = format!(
-            r#"
-            name = "Fake"
-            version = "1.0.0"
-            license = "MIT"
-            jvm = false
-            diagnostics_delay = "none"
-            [install]
-            kind = "archive"
-            url = "file://{}"
-            sha256 = "{sha256}"
-            strip = 1
-            entry = "bin/fake-*"
-            [launch]
-            args = ["{{install}}/bin/fake"]
-            [transport]
-            kind = "stdio"
-            [settings]
-            [state]
-            persists = false
-            [import]
-            kind = "self"
-            "#,
-            archive.display()
-        );
-        Description::parse("fake", &text).unwrap()
-    }
-
-    /// A `.tar.gz` holding `fake/bin/fake-1`, built in `dir`.
-    fn archive(dir: &Path) -> PathBuf {
-        let source = dir.join("source");
-        fs::create_dir_all(source.join("fake/bin")).unwrap();
-        fs::write(source.join("fake/bin/fake-1"), "#!/bin/sh\n").unwrap();
-        let archive = dir.join("fake.tar.gz");
-        let status = Command::new("tar")
-            .arg("-czf")
-            .arg(&archive)
-            .arg("-C")
-            .arg(&source)
-            .arg("fake")
-            .status()
-            .unwrap();
-        assert!(status.success());
-        archive
-    }
-
-    /// A host that takes the connection and says nothing would hold the run
-    /// up for ever.
-    #[test]
-    fn a_download_that_stands_still_fails() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/server.tar.gz", listener.local_addr().unwrap());
-        let dir = tempfile::tempdir().unwrap();
-        let to = dir.path().join("server.tar.gz");
-        assert!(fetch_within(&url, &to, 1).is_err());
-        assert!(!to.exists());
-    }
-
-    /// BUG-0960: a body the server sends gzip-encoded, as the Visual Studio
-    /// Marketplace sends a package, is saved decoded.
-    #[test]
-    fn a_gzip_encoded_download_is_saved_decoded() {
-        use std::io::{BufRead, BufReader, Write};
-        let dir = tempfile::tempdir().unwrap();
-        let plain = dir.path().join("package");
-        fs::write(&plain, "the package").unwrap();
-        let encoded = Command::new("gzip").arg("-c").arg(&plain).output().unwrap();
-        assert!(encoded.status.success());
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            while request.read_line(&mut line).unwrap() > 2 {
-                line.clear();
-            }
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                encoded.stdout.len()
-            );
-            stream.write_all(head.as_bytes()).unwrap();
-            stream.write_all(&encoded.stdout).unwrap();
-        });
-        let saved = dir.path().join("saved");
-        fetch(&format!("http://{address}/vspackage"), &saved).unwrap();
-        server.join().unwrap();
-        assert_eq!(fs::read(&saved).unwrap(), b"the package");
-    }
-
-    #[test]
-    fn a_checksum_mismatch_is_refused_and_the_download_deleted() {
-        let dir = tempfile::tempdir().unwrap();
-        let archive = archive(dir.path());
-        let wrong = "1".repeat(64);
-        let root = dir.path().join("install");
-        let error = ensure_in(&root, &description(&archive, &wrong), dir.path(), None)
-            .unwrap_err()
-            .to_string();
-        let actual = sha256_file(&archive).unwrap();
-        assert!(error.contains(&wrong) && error.contains(&actual), "{error}");
-        assert!(!root.join("fake/1.0.0.download").exists());
-        assert!(!root.join("fake/1.0.0").exists());
-    }
-
-    #[test]
-    fn an_installed_version_is_not_downloaded_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let archive = archive(dir.path());
-        let sha = sha256_file(&archive).unwrap();
-        let root = dir.path().join("install");
-        let desc = description(&archive, &sha);
-        let installed = ensure_in(&root, &desc, dir.path(), None).unwrap();
-        assert_eq!(installed, root.join("fake/1.0.0"));
-        assert!(installed.join("bin/fake-1").is_file());
-        assert_eq!(
-            desc.entry(&installed).unwrap(),
-            installed.join("bin/fake-1")
-        );
-        // With the archive gone, only the marker can make this succeed.
-        fs::remove_file(&archive).unwrap();
-        assert_eq!(
-            ensure_in(&root, &desc, dir.path(), None).unwrap(),
-            installed
-        );
-    }
-
-    #[test]
-    fn a_failed_build_leaves_no_installation() {
-        let dir = tempfile::tempdir().unwrap();
-        let archive = archive(dir.path());
-        let sha = sha256_file(&archive).unwrap();
-        let root = dir.path().join("install");
-        let mut desc = description(&archive, &sha);
-        desc.install.build = vec![vec!["false".to_string()]];
-        assert!(ensure_in(&root, &desc, dir.path(), None).is_err());
-        assert!(!root.join("fake/1.0.0").exists());
-    }
-
-    #[test]
-    fn prune_removes_versions_no_description_pins() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for path in [
-            "fake/1.0.0",
-            "fake/0.9.0",
-            "gone/2.0.0",
-            "jdk/jdk-25+1",
-            "jdk/jdk-24+1",
-        ] {
-            fs::create_dir_all(root.join(path)).unwrap();
-            fs::write(root.join(path).join("file"), "12345").unwrap();
-        }
-        let desc = description(Path::new("/nowhere.tar.gz"), &"0".repeat(64));
-        let removed = prune_in(root, &[desc], "jdk-25+1").unwrap();
-        assert_eq!(removed, 15);
-        assert!(root.join("fake/1.0.0").exists());
-        assert!(!root.join("fake/0.9.0").exists());
-        assert!(!root.join("gone").exists());
-        assert!(root.join("jdk/jdk-25+1").exists());
-        assert!(!root.join("jdk/jdk-24+1").exists());
-        assert_eq!(size(root), 10);
-    }
-
-    #[test]
-    fn the_jdk_pin_covers_every_platform_with_a_checksum() {
-        let pin = jdk_pin().unwrap();
-        for key in ["macos-aarch64", "macos-x64", "linux-x64", "linux-aarch64"] {
-            let platform = &pin.platforms[key];
-            validate_download(key, &platform.download()).unwrap();
-        }
-        assert_eq!(pin.platforms["macos-aarch64"].home, "Contents/Home");
-        assert!(platform_key().contains('-'));
-        assert!(jdk_release().unwrap().starts_with("jdk-25"));
-    }
-
-    #[test]
-    fn a_pinned_jdk_installs_from_its_archive() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source");
-        fs::create_dir_all(source.join("jdk-25/bin")).unwrap();
-        fs::write(source.join("jdk-25/bin/java"), "").unwrap();
-        let archive = dir.path().join("jdk.tar.gz");
-        assert!(
-            Command::new("tar")
-                .arg("-czf")
-                .arg(&archive)
-                .arg("-C")
-                .arg(&source)
-                .arg("jdk-25")
-                .status()
-                .unwrap()
-                .success()
-        );
-        let pin = JdkPin {
-            vendor: "Test".to_string(),
-            release: "jdk-25+0".to_string(),
-            source: String::new(),
-            platforms: BTreeMap::from([(
-                platform_key(),
-                JdkPlatform {
-                    url: format!("file://{}", archive.display()),
-                    sha256: Some(sha256_file(&archive).unwrap()),
-                    strip: 1,
-                    home: String::new(),
-                },
-            )]),
-        };
-        let root = dir.path().join("install");
-        let home = ensure_jdk_in(&root, &pin).unwrap();
-        assert!(home.join("bin/java").is_file());
-        assert_eq!(ensure_jdk_in(&root, &pin).unwrap(), home);
-        // A JDK whose files were removed is installed again, not returned.
-        fs::remove_file(home.join("bin/java")).unwrap();
-        assert_eq!(ensure_jdk_in(&root, &pin).unwrap(), home);
-        assert!(home.join("bin/java").is_file());
-    }
-
-    #[test]
-    fn an_unknown_key_of_a_jdk_platform_is_refused() {
-        let pin = JDK_PIN.replacen("sha256 =", "sha265 = \"\"\nsha256 =", 1);
-        assert_ne!(pin, JDK_PIN);
-        let error = toml::from_str::<JdkPin>(&pin).err().unwrap().to_string();
-        assert!(error.contains("sha265"), "{error}");
-    }
-
-    /// A cache that can't be read isn't one with nothing to remove.
-    #[test]
-    fn pruning_a_cache_that_cannot_be_read_fails() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("install");
-        assert_eq!(prune_in(&file, &[], "jdk-25+1").unwrap(), 0);
-        fs::write(&file, "").unwrap();
-        assert!(prune_in(&file, &[], "jdk-25+1").is_err());
-    }
-
-    #[test]
-    fn the_install_root_is_under_the_user_cache() {
-        assert!(root().ends_with("vlie/bench/install"));
-        // Only a cache above 10 GB gets a notice, and reading its size
-        // changes nothing.
-        let notice = size_notice();
-        assert_eq!(notice.is_some(), cache_size() > NOTICE_BYTES);
-    }
 }

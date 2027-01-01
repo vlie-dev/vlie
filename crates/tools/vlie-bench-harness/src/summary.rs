@@ -21,29 +21,11 @@ pub fn emit(markdown: &str) -> Result<()> {
 
 /// Append `markdown` to the summary at `path`, which earlier steps of the job
 /// may have written to.
-fn append(path: &Path, markdown: &str) -> Result<()> {
+pub fn append(path: &Path, markdown: &str) -> Result<()> {
     OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
         .and_then(|mut file| file.write_all(markdown.as_bytes()))
         .with_context(|| format!("writing the job summary {}", path.display()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_summary_keeps_what_earlier_steps_wrote() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("summary.md");
-        append(&path, "## First\n").unwrap();
-        append(&path, "## Second\n").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "## First\n## Second\n"
-        );
-        assert!(append(&dir.path().join("missing/summary.md"), "").is_err());
-    }
 }

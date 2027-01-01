@@ -82,6 +82,11 @@ impl Sampler {
         read(&self.samples.lock())
     }
 
+    /// Whether the sampling worker is still running.
+    pub fn is_running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|thread| !thread.is_finished())
+    }
+
     /// Stop sampling and return every sample.
     pub fn stop(mut self) -> Vec<Sample> {
         self.stop.store(true, Ordering::Relaxed);
@@ -99,7 +104,7 @@ impl Drop for Sampler {
 }
 
 /// Reads one process tree, remembering what it saw of it.
-struct Reader {
+pub struct Reader {
     system: System,
     root: Pid,
     /// The tree, from the first reading on.
@@ -110,9 +115,14 @@ struct Reader {
 }
 
 impl Reader {
+    /// Last CPU time in milliseconds of each observed process identity.
+    pub fn cpu_times(&self) -> impl Iterator<Item = ((Pid, u64), u64)> + '_ {
+        self.cpu.iter().map(|(&identity, &ms)| (identity, ms))
+    }
+
     /// A reader of the tree under `root`, or `None` on a platform whose
     /// processes can't be read.
-    fn new(root: u32) -> Option<Self> {
+    pub fn new(root: u32) -> Option<Self> {
         Some(Self {
             system: System::new_with_specifics(RefreshKind::nothing()).ok()?,
             root: Pid::from_u32(root),
@@ -123,7 +133,7 @@ impl Reader {
 
     /// Read the tree once, or return `None` when its root has exited, also
     /// when nobody has waited for it yet.
-    fn read(&mut self) -> Option<Sample> {
+    pub fn read(&mut self) -> Option<Sample> {
         let running = refresh(
             &mut self.system,
             ProcessRefreshKind::nothing().with_memory().with_cpu(),
@@ -152,7 +162,7 @@ impl Reader {
         Some(Sample {
             at: Instant::now(),
             resident,
-            cpu_ms: self.cpu.values().sum(),
+            cpu_ms: self.cpu_times().map(|(_, ms)| ms).sum(),
         })
     }
 }
@@ -225,135 +235,4 @@ pub fn stable_after(samples: &[Sample], from: Instant) -> Option<u64> {
         held.last().is_some_and(|s| s.at >= end)
     });
     settled.map(|(_, start)| start.resident)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_sampler_reads_its_own_process_tree() {
-        let sampler = Sampler::start(std::process::id());
-        // A loaded machine can delay the sampler by any amount, so wait for
-        // the readings themselves; the test runner's time limit bounds this.
-        while sampler.samples().len() < 2 {
-            let running = sampler.thread.as_ref().is_some_and(|t| !t.is_finished());
-            assert!(running, "the sampler thread ended early");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let samples = sampler.stop();
-        assert!(samples.len() >= 2, "{} samples", samples.len());
-        assert!(samples.iter().all(|s| s.resident > 0));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_child_process_counts_in_the_tree() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let resident = |root| Reader::new(root).unwrap().read().unwrap().resident;
-        let alone = resident(child.id());
-        let tree = resident(std::process::id());
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(alone > 0);
-        assert!(tree > alone);
-    }
-
-    /// The kernel lists each thread beside the processes, with the memory
-    /// of the whole process, so a reading that takes a thread for a child
-    /// counts that memory once per thread. The child is this test again.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_threads_of_a_process_add_nothing_to_its_memory() {
-        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-        use std::process::{Command, Stdio};
-
-        const CHILD: &str = "VLIE_BENCH_SAMPLER_THREADS";
-        const THREADS: usize = 16;
-        if std::env::var_os(CHILD).is_some() {
-            for _ in 0..THREADS {
-                std::thread::spawn(std::thread::park);
-            }
-            writeln!(std::io::stdout(), "\nthreads started").unwrap();
-            // The parent closes the input when it has its reading.
-            let _ = std::io::stdin().read(&mut [0]);
-            return;
-        }
-        let name = std::thread::current().name().unwrap().to_string();
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &name, "--nocapture"])
-            .env(CHILD, "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let started = BufReader::new(child.stdout.take().unwrap())
-            .lines()
-            .map_while(Result::ok)
-            .any(|line| line == "threads started");
-        assert!(started, "the child ended before it started its threads");
-        let sampled = Reader::new(child.id()).unwrap().read().unwrap().resident;
-        let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
-        let field = |name: &str| -> u64 {
-            let line = status.lines().find_map(|l| l.strip_prefix(name)).unwrap();
-            line.split_whitespace().next().unwrap().parse().unwrap()
-        };
-        drop(child.stdin.take());
-        child.wait().unwrap();
-        assert!(field("Threads:") > THREADS as u64, "{status}");
-        let resident = field("VmRSS:") * 1024;
-        assert!(
-            sampled < 2 * resident,
-            "sampled {sampled} bytes of a process that holds {resident}"
-        );
-    }
-
-    /// A crashed server that nobody waited for is still listed, with no
-    /// memory, which isn't a reading of a server that gave its memory back.
-    #[cfg(unix)]
-    #[test]
-    fn a_root_that_exited_has_no_reading() {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let mut reader = Reader::new(child.id()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut reading = reader.read();
-        while reading.is_some() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-            reading = reader.read();
-        }
-        child.wait().unwrap();
-        assert_eq!(reading, None);
-    }
-
-    /// A build tool that has exited used its processor time all the same, so
-    /// the total never falls below what was read.
-    #[cfg(unix)]
-    #[test]
-    fn the_time_a_child_used_stays_after_it_exits() {
-        let mut child = std::process::Command::new("sh")
-            .args(["-c", "while :; do :; done"])
-            .spawn()
-            .unwrap();
-        let mut reader = Reader::new(std::process::id()).unwrap();
-        let used = |reader: &Reader| -> u64 {
-            let of_child = |(pid, _): &(Pid, u64)| pid.as_u32() == child.id();
-            reader
-                .cpu
-                .iter()
-                .filter(|(k, _)| of_child(k))
-                .map(|(_, ms)| *ms)
-                .sum()
-        };
-        while used(&reader) < 200 {
-            reader.read().unwrap();
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let while_running = reader.read().unwrap().cpu_ms;
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(reader.read().unwrap().cpu_ms >= while_running);
-    }
 }

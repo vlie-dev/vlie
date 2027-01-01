@@ -79,16 +79,19 @@ fn read_frames(mut reader: impl Read, mut deliver: impl FnMut(Result<Frame, Wait
 
 /// One message's bytes and the instants its first and last one arrived.
 #[derive(Debug)]
-struct Frame {
-    body: Vec<u8>,
-    first: Instant,
-    last: Instant,
+pub struct Frame {
+    /// Message body bytes.
+    pub body: Vec<u8>,
+    /// Arrival instant of the first frame byte.
+    pub first: Instant,
+    /// Arrival instant of the last frame byte.
+    pub last: Instant,
 }
 
 /// Splits a byte stream into LSP frames, remembering the instant of the read
 /// that delivered each frame's first byte.
 #[derive(Default)]
-struct Framer {
+pub struct Framer {
     buffer: Vec<u8>,
     first: Option<Instant>,
 }
@@ -97,7 +100,7 @@ impl Framer {
     /// Add one read's bytes, stamped `at`, and append every frame they
     /// complete to `frames`. A header that doesn't say where its body ends
     /// is an error: nothing after it can be told apart.
-    fn feed(
+    pub fn feed(
         &mut self,
         chunk: &[u8],
         at: Instant,
@@ -133,7 +136,7 @@ impl Framer {
 
 /// The end of a complete header block at the start of `buffer` and the body
 /// length it declares, or `None` before the block is complete.
-fn frame_header(buffer: &[u8]) -> Result<Option<(usize, usize)>, WaitError> {
+pub fn frame_header(buffer: &[u8]) -> Result<Option<(usize, usize)>, WaitError> {
     let head = &buffer[..buffer.len().min(MAX_HEADER)];
     let Some(end) = head.windows(4).position(|w| w == b"\r\n\r\n") else {
         return if head.len() < MAX_HEADER {
@@ -162,87 +165,4 @@ fn frame_header(buffer: &[u8]) -> Result<Option<(usize, usize)>, WaitError> {
     }
     let length = length.ok_or(WaitError::Malformed)?;
     Ok(Some((end, length)))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use serde_json::json;
-
-    use super::*;
-    use crate::lsp_client::test_support::frame;
-
-    fn fed(framer: &mut Framer, chunk: &[u8], at: Instant) -> Vec<Frame> {
-        let mut frames = Vec::new();
-        framer.feed(chunk, at, &mut frames).unwrap();
-        frames
-    }
-
-    #[test]
-    fn a_frame_split_across_reads_takes_its_first_and_last_read_instants() {
-        let mut framer = Framer::default();
-        let bytes = frame(&json!({"id": 1, "result": "x"}));
-        let start = Instant::now();
-        let later = start + Duration::from_millis(30);
-        assert!(fed(&mut framer, &bytes[..5], start).is_empty());
-        let frames = fed(&mut framer, &bytes[5..], later);
-        assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].first, start);
-        assert_eq!(frames[0].last, later);
-    }
-
-    #[test]
-    fn two_frames_in_one_read_both_take_that_reads_instant() {
-        let mut framer = Framer::default();
-        let mut bytes = frame(&json!({"id": 1}));
-        bytes.extend(frame(&json!({"id": 2})));
-        let at = Instant::now();
-        let frames = fed(&mut framer, &bytes, at);
-        assert_eq!(frames.len(), 2);
-        assert!(frames.iter().all(|f| f.first == at && f.last == at));
-    }
-
-    /// However the stream is cut, it holds the same bodies, and a frame that
-    /// starts in the read that ends another takes that read's instant.
-    #[test]
-    fn every_cut_of_a_stream_yields_the_same_frames() {
-        let bodies = [json!({"id": 1}), json!({"id": 2, "result": "\u{e9}"})];
-        let first = frame(&bodies[0]);
-        let bytes = [first.clone(), frame(&bodies[1])].concat();
-        let start = Instant::now();
-        let later = start + Duration::from_millis(30);
-        for cut in 1..bytes.len() {
-            let mut framer = Framer::default();
-            let mut frames = fed(&mut framer, &bytes[..cut], start);
-            frames.extend(fed(&mut framer, &bytes[cut..], later));
-            let read: Vec<serde_json::Value> = frames
-                .iter()
-                .map(|f| serde_json::from_slice(&f.body).unwrap())
-                .collect();
-            assert_eq!(read, bodies, "cut at {cut}");
-            let second = if cut <= first.len() { later } else { start };
-            assert_eq!(frames[1].first, second, "cut at {cut}");
-        }
-    }
-
-    #[test]
-    fn a_header_name_matches_in_any_case() {
-        assert_eq!(
-            frame_header(b"content-length: 2\r\n\r\n{}"),
-            Ok(Some((21, 2)))
-        );
-        assert_eq!(frame_header(b"Content-Length: 2\r\n"), Ok(None));
-    }
-
-    /// The frames before a broken header still answer their requests.
-    #[test]
-    fn the_frames_before_a_broken_header_are_delivered() {
-        let mut bytes = frame(&json!({"id": 1}));
-        bytes.extend(b"Content-Length: x\r\n\r\n{}");
-        let mut frames = Vec::new();
-        let framing = Framer::default().feed(&bytes, Instant::now(), &mut frames);
-        assert_eq!(framing, Err(WaitError::Malformed));
-        assert_eq!(frames.len(), 1);
-    }
 }

@@ -15,7 +15,7 @@ use super::WaitError;
 /// Frames queued for the thread that writes them. The thread stamps each
 /// frame as it starts to write it, and a server that stops reading blocks
 /// that thread and not the client's.
-pub(super) struct Outbox {
+pub struct Outbox {
     frames: Sender<Vec<u8>>,
     written: Receiver<std::io::Result<Instant>>,
     /// The frames queued and not yet known to be written.
@@ -23,7 +23,8 @@ pub(super) struct Outbox {
 }
 
 impl Outbox {
-    pub(super) fn new(mut writer: impl Write + Send + 'static) -> Self {
+    /// Starts a writer for framed messages.
+    pub fn new(mut writer: impl Write + Send + 'static) -> Self {
         let (frames, queued) = channel::<Vec<u8>>();
         let (done, written) = channel();
         std::thread::spawn(move || {
@@ -43,7 +44,7 @@ impl Outbox {
     }
 
     /// Queue `message`, framed, behind the ones not written yet.
-    pub(super) fn queue(&mut self, message: &Value) {
+    pub fn queue(&mut self, message: &Value) {
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
         // The writer outlives the outbox, so the queue is always open.
@@ -55,7 +56,7 @@ impl Outbox {
     /// Wait up to `limit` until every queued frame is written, and return the
     /// instant the last one's first byte went out. A write fails only when
     /// the server's input is closed.
-    pub(super) fn flush(&mut self, limit: Duration) -> Result<Instant, WaitError> {
+    pub fn flush(&mut self, limit: Duration) -> Result<Instant, WaitError> {
         let deadline = Instant::now() + limit;
         let mut last = Err(WaitError::Exited);
         while self.unwritten > 0 {
@@ -68,57 +69,5 @@ impl Outbox {
             self.unwritten -= 1;
         }
         last
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    /// A server that reads nothing holds a send up to its limit and no
-    /// longer, and the message it left unread still goes first.
-    #[test]
-    fn a_message_a_server_never_reads_ends_at_the_limit() {
-        struct Held {
-            release: Receiver<()>,
-            taken: Sender<Vec<u8>>,
-        }
-
-        impl Write for Held {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                let _ = self.release.recv();
-                let _ = self.taken.send(bytes.to_vec());
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-
-        let (open, release) = channel();
-        let (taken, written) = channel();
-        let mut outbox = Outbox::new(Held { release, taken });
-        outbox.queue(&json!("one"));
-        let short = Duration::from_millis(20);
-        assert_eq!(outbox.flush(short), Err(WaitError::Timeout));
-        outbox.queue(&json!("two"));
-        assert_eq!(outbox.flush(short), Err(WaitError::Timeout));
-        // Taken first: the writer may stamp "two" as soon as `open` is gone.
-        let unblocked = Instant::now();
-        drop(open);
-        assert!(outbox.flush(Duration::from_secs(5)).unwrap() >= unblocked);
-        let bodies: Vec<String> = written
-            .try_iter()
-            .map(|frame| String::from_utf8(frame).unwrap())
-            .collect();
-        assert_eq!(
-            bodies,
-            [
-                "Content-Length: 5\r\n\r\n\"one\"",
-                "Content-Length: 5\r\n\r\n\"two\""
-            ]
-        );
     }
 }

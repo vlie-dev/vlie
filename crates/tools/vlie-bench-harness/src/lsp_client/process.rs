@@ -205,37 +205,3 @@ impl Client {
         anyhow::bail!("LSP server did not exit after shutdown");
     }
 }
-
-#[cfg(all(test, unix))]
-mod tests {
-    use std::io::{BufReader, Write};
-    use std::thread;
-
-    use serde_json::json;
-
-    use super::*;
-    use crate::lsp_client::test_support::{connected, frame, read_frame};
-
-    #[test]
-    fn finish_checked_reports_a_nonzero_exit_after_shutdown() {
-        let (mut client, server) = connected();
-        let mut command = Command::new("sh");
-        command.args(["-c", "exit 7"]);
-        client.server = Some(Server::start(command, Stdio::null(), Stdio::null(), None).unwrap());
-        let worker = thread::spawn(move || {
-            let mut input = BufReader::new(server);
-            let request = read_frame(&mut input).unwrap();
-            assert_eq!(request["method"], "shutdown");
-            let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": null});
-            input.get_mut().write_all(&frame(&response)).unwrap();
-            assert_eq!(read_frame(&mut input).unwrap()["method"], "exit");
-        });
-        let error = client.finish_checked(Duration::from_secs(2)).unwrap_err();
-        worker.join().unwrap();
-        assert!(
-            error
-                .to_string()
-                .contains("LSP server exited with exit status: 7")
-        );
-    }
-}

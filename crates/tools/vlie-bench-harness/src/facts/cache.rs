@@ -21,7 +21,7 @@ const FORMAT: &[u8] = b"vlie-bench facts 3\0";
 /// its model, which state each compilation's sources, classpath and options,
 /// the bytes of each archive or class directory on a classpath, or that it's
 /// absent, the `java -version` text and the oracle program.
-pub(super) fn key(
+pub fn key(
     project: &Path,
     config: &ProjectConfig,
     java_version: &str,
@@ -110,7 +110,7 @@ fn files_under(dir: &Path) -> Result<Vec<PathBuf>> {
 
 /// The Java files the oracle compiles: every `.java` file but `module-info.java`
 /// under a Java source root of a compilation, each once, in path order.
-fn java_sources(project: &Path, config: &ProjectConfig) -> Result<BTreeSet<PathBuf>> {
+pub fn java_sources(project: &Path, config: &ProjectConfig) -> Result<BTreeSet<PathBuf>> {
     let mut seen = BTreeSet::new();
     let mut files = BTreeSet::new();
     for module in &config.modules {
@@ -135,122 +135,4 @@ fn java_sources(project: &Path, config: &ProjectConfig) -> Result<BTreeSet<PathB
         }
     }
     Ok(files)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn project() -> (tempfile::TempDir, ProjectConfig) {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src/p")).unwrap();
-        std::fs::write(dir.path().join("src/p/A.java"), "class A {}").unwrap();
-        std::fs::write(dir.path().join("src/module-info.java"), "module m {}").unwrap();
-        std::fs::write(dir.path().join("Oracle.java"), "class Oracle {}").unwrap();
-        let config: ProjectConfig = serde_json::from_str(
-            r#"{"version": 2, "modules": [{"id": ":app", "source_roots": [
-                {"path": "src", "kind": "source", "language": "java"}]}]}"#,
-        )
-        .unwrap();
-        (dir, config)
-    }
-
-    #[test]
-    fn the_key_changes_when_a_source_byte_changes() {
-        let (dir, config) = project();
-        let oracle = dir.path().join("Oracle.java");
-        let before = key(dir.path(), &config, "25", &oracle).unwrap();
-        assert_eq!(key(dir.path(), &config, "25", &oracle).unwrap(), before);
-        std::fs::write(dir.path().join("src/p/A.java"), "class B {}").unwrap();
-        assert_ne!(key(dir.path(), &config, "25", &oracle).unwrap(), before);
-    }
-
-    #[test]
-    fn the_key_changes_with_the_jdk_and_the_classpath() {
-        let (dir, mut config) = project();
-        let oracle = dir.path().join("Oracle.java");
-        let before = key(dir.path(), &config, "25", &oracle).unwrap();
-        assert_ne!(key(dir.path(), &config, "21", &oracle).unwrap(), before);
-        config.modules[0].dependencies = vec![
-            serde_json::from_str(
-                r#"{"id": "g:a:1", "group": "g", "artifact": "a", "version": "1",
-                    "path": "/a.jar"}"#,
-            )
-            .unwrap(),
-        ];
-        assert_ne!(key(dir.path(), &config, "25", &oracle).unwrap(), before);
-    }
-
-    /// javac compiles for the release the model states, so facts derived for
-    /// another one don't stand.
-    #[test]
-    fn the_key_changes_with_the_release_a_module_compiles_for() {
-        let (dir, mut config) = project();
-        let oracle = dir.path().join("Oracle.java");
-        let before = key(dir.path(), &config, "25", &oracle).unwrap();
-        config.modules[0].compiler =
-            Some(serde_json::from_value(serde_json::json!({"java_release": 17})).unwrap());
-        assert_ne!(key(dir.path(), &config, "25", &oracle).unwrap(), before);
-    }
-
-    /// An archive javac couldn't read, and one rebuilt at the same path,
-    /// change what each name on the classpath resolves to.
-    #[test]
-    fn the_key_changes_when_an_archive_appears_or_its_bytes_change() {
-        let (dir, mut config) = project();
-        let oracle = dir.path().join("Oracle.java");
-        let jar = dir.path().join("a.jar");
-        config.modules[0].dependencies = vec![
-            serde_json::from_value(serde_json::json!({"id": "g:a:1", "group": "g",
-                "artifact": "a", "version": "1", "path": jar}))
-            .unwrap(),
-        ];
-        let absent = key(dir.path(), &config, "25", &oracle).unwrap();
-        std::fs::write(&jar, "one").unwrap();
-        let first = key(dir.path(), &config, "25", &oracle).unwrap();
-        assert_ne!(first, absent);
-        std::fs::write(&jar, "two").unwrap();
-        assert_ne!(key(dir.path(), &config, "25", &oracle).unwrap(), first);
-    }
-
-    /// A class directory on the classpath is read as an archive is.
-    #[test]
-    fn the_key_changes_when_a_class_directory_changes() {
-        let (dir, mut config) = project();
-        let oracle = dir.path().join("Oracle.java");
-        let classes = dir.path().join("classes");
-        std::fs::create_dir(&classes).unwrap();
-        config.modules[0].dependencies = vec![
-            serde_json::from_value(serde_json::json!({"id": "g:a:1", "group": "g",
-                "artifact": "a", "version": "1", "path": classes}))
-            .unwrap(),
-        ];
-        let before = key(dir.path(), &config, "25", &oracle).unwrap();
-        std::fs::write(classes.join("A.class"), "a").unwrap();
-        assert_ne!(key(dir.path(), &config, "25", &oracle).unwrap(), before);
-    }
-
-    /// A source tree that can't be read isn't one without files.
-    #[test]
-    fn an_unreadable_source_root_fails_and_an_absent_one_is_empty() {
-        let (dir, mut config) = project();
-        let oracle = dir.path().join("Oracle.java");
-        config.modules[0].source_roots[0].path = "absent".into();
-        assert!(key(dir.path(), &config, "25", &oracle).is_ok());
-        // Windows reports a path through a file as one that doesn't exist.
-        #[cfg(unix)]
-        {
-            config.modules[0].source_roots[0].path = "src/p/A.java/nested".into();
-            let error = key(dir.path(), &config, "25", &oracle).unwrap_err();
-            assert!(format!("{error:#}").contains("nested"), "{error:#}");
-        }
-    }
-
-    #[test]
-    fn module_info_is_not_a_source_the_oracle_compiles() {
-        let (dir, config) = project();
-        let files = java_sources(dir.path(), &config).unwrap();
-        assert_eq!(files.len(), 1);
-        assert!(files.iter().all(|f| f.ends_with("src/p/A.java")));
-    }
 }

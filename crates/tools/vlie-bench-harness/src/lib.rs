@@ -8,9 +8,6 @@
 //! language-server descriptions and installation, process sampling, answer
 //! judging, result recording, and regression comparison.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod budgets;
 pub mod compare;
 pub mod facts;

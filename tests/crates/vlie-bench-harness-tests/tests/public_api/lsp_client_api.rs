@@ -7,7 +7,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vlie_bench_harness::lsp_client::test_support::{connected, frame, read_frame};
+use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
 use vlie_bench_harness::lsp_client::{Client, WaitError};
 
 fn connected_streams() -> (TcpStream, TcpStream) {

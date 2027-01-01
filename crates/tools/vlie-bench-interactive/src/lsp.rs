@@ -59,11 +59,16 @@ pub struct LspHooks {
     pub kotlin_sites: fn(&Path, &str) -> Vec<Site>,
 }
 
-mod gate;
-mod report;
-mod sample;
-mod sources;
-mod tokens;
+/// Release budget evaluation and soak editing schedule.
+pub mod gate;
+/// Human-readable latency and budget reports.
+pub mod report;
+/// Request sampling and per-method measurements.
+pub mod sample;
+/// Measured source selection and unavailable figures.
+pub mod sources;
+/// Semantic token request sampling.
+pub mod tokens;
 
 pub use gate::{SoakTarget, completion_site};
 use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
@@ -82,51 +87,57 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 pub const KEYSTROKES: usize = 25;
 
 /// Largest document covered by the formatting goal (REQ-3902).
-const SHORT_DOCUMENT_LINES: usize = 1000;
+pub const SHORT_DOCUMENT_LINES: usize = 1000;
 
 /// Arguments for `cargo xtask bench lsp`.
 #[derive(Args)]
 pub struct LspArgs {
     /// Measure one corpus project, by name, instead of the probe set.
     #[arg(long)]
-    project: Option<String>,
+    pub project: Option<String>,
     /// The corpus directory, when it isn't this checkout's
     /// `tests/.cache/check-corpus`.
     #[arg(long)]
-    corpus: Option<PathBuf>,
+    pub corpus: Option<PathBuf>,
     /// Also measure the large workspace `bench workspace` assembled here.
     #[arg(long)]
-    workspace: Option<PathBuf>,
+    pub workspace: Option<PathBuf>,
     /// Measure these directories in place of the probe set, such as a
     /// local project outside the downloaded corpus.
     #[arg(long)]
-    dir: Vec<PathBuf>,
+    pub dir: Vec<PathBuf>,
     /// Runs of the whole session; the minimum is reported.
     #[arg(long, default_value_t = 3)]
-    runs: usize,
+    pub runs: usize,
     /// Positions each method is asked at in one run.
     #[arg(long, default_value_t = 20)]
-    positions: usize,
+    pub positions: usize,
     /// The unresolved-symbol errors javac may report before a project's
     /// facts, which choose the private-symbol positions, are refused.
     #[arg(long, default_value_t = 0)]
-    max_unresolved: usize,
+    pub max_unresolved: usize,
     /// The name the results are saved under in `target/bench/`.
     #[arg(long)]
-    label: Option<String>,
+    pub label: Option<String>,
     /// Enforce release latency budgets and run the 5,000-edit soak.
     #[arg(long, requires = "project")]
-    gate: bool,
+    pub gate: bool,
 }
 
 /// A request class and its budget at p95 (ADR-0442).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Class {
+pub enum Class {
+    /// Document syntax requests.
     Syntax,
+    /// Document semantic requests.
     Semantics,
+    /// Typing-sensitive requests.
     Typing,
+    /// References to a private symbol in the same file.
     PrivateReferences,
+    /// Whole document formatting.
     Formatting,
+    /// Requests spanning the workspace.
     Workspace,
 }
 
@@ -143,7 +154,7 @@ impl Class {
     }
 
     /// The p95's budget; the workspace class streams and has none.
-    fn budget(self) -> Option<Bound> {
+    pub fn budget(self) -> Option<Bound> {
         match self {
             Class::Syntax => Some(Budget::Syntax.bound()),
             Class::PrivateReferences => Some(Budget::PrivateReferences.bound()),
@@ -164,12 +175,14 @@ const COLD_START_BUDGET: Bound = Budget::ColdStart.bound();
 pub const KEYSTROKE_BUDGET: Bound = Budget::Keystroke.bound();
 
 /// A project to measure.
-struct Target {
-    name: String,
-    dir: PathBuf,
+pub struct Target {
+    /// Project label.
+    pub name: String,
+    /// Project directory.
+    pub dir: PathBuf,
     /// Whether the command names it. A probe that isn't there is left out, and
     /// a project asked for by name fails the run.
-    named: bool,
+    pub named: bool,
 }
 
 /// The projects `args` asks for, under `corpus` when it names no directory.
@@ -178,7 +191,7 @@ struct Target {
 ///
 /// Returns `Err` when a project the command names isn't there, before anything
 /// is measured. The gate records it as a failure of the run instead.
-fn targets(args: &LspArgs, corpus: &Path, default_probes: &[&str]) -> Result<Vec<Target>> {
+pub fn targets(args: &LspArgs, corpus: &Path, default_probes: &[&str]) -> Result<Vec<Target>> {
     let target = |name: String, dir: PathBuf, named: bool| Target { name, dir, named };
     let mut targets: Vec<Target> = match &args.project {
         Some(name) => vec![target(name.clone(), corpus.join(name), true)],
@@ -408,20 +421,25 @@ fn java_sites(
 }
 
 /// One run's latencies: each method's samples and the cold start's.
-struct Run {
-    sampled: Sampled,
-    cold_start: f64,
-    warm_up: f64,
+pub struct Run {
+    /// Per-method samples and error counts.
+    pub sampled: Sampled,
+    /// Seconds to the first syntax answer.
+    pub cold_start: f64,
+    /// Seconds to the warm document answer.
+    pub warm_up: f64,
     /// From `initialized` to the index: the first run indexes cold and
     /// writes the store, and each later run reads the store the first run
     /// wrote, so it's a warm start.
-    index: f64,
+    pub index: f64,
     /// One keystroke's edit and the syntax answer that needs the new tree.
-    keystrokes: Vec<f64>,
+    pub keystrokes: Vec<f64>,
     /// The semantic-tokens requests, none when no file has the size.
-    tokens: tokens::Samples,
-    soak: Vec<Figure>,
-    failures: Vec<String>,
+    pub tokens: tokens::Samples,
+    /// Completed editing-soak window figures.
+    pub soak: Vec<Figure>,
+    /// Session failures.
+    pub failures: Vec<String>,
 }
 
 /// The files of one language a session opens.
@@ -614,7 +632,7 @@ fn session(
 }
 
 /// Wait for the document's diagnostic answer before taking measurements.
-fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Response> {
+pub fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Response> {
     let deadline = Instant::now() + timeout;
     let mut last_cancellation = None;
     loop {
@@ -702,7 +720,7 @@ fn seconds(end: Instant, start: Instant) -> f64 {
 /// so a reader of the record sees that it's missing. Only the semantic-tokens
 /// rows are left out then, because a project may have no file to ask for them.
 /// The soak has its figures in the record of a `gate` alone, which runs it.
-fn figures(runs: &[Run], language: &str, gate: bool) -> Vec<Figure> {
+pub fn figures(runs: &[Run], language: &str, gate: bool) -> Vec<Figure> {
     let mut figures = vec![
         Figure::new(
             "cold start: syntax answer",
@@ -839,5 +857,3 @@ pub fn reply_to(request: &Value) -> Value {
     }
 }
 
-#[cfg(test)]
-mod tests;

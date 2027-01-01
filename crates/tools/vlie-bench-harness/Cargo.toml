@@ -32,8 +32,3 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 toml = "1"
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
-
-[dev-dependencies]
-tempfile = "3"
-vlie-fixtures = { path = "../vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }

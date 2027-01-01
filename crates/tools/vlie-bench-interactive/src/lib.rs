@@ -3,7 +3,4 @@
 
 //! Interactive LSP latency, memory, and soak budgets.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod lsp;

@@ -25,11 +25,14 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-mod framing;
+/// Incremental byte framing with first and last byte arrival timestamps.
+pub mod framing;
 mod in_flight;
-mod outbox;
+/// Queued and deadline-bounded framed message writer.
+pub mod outbox;
 mod process;
-mod tree;
+/// Process tree discovery and tracking.
+pub mod tree;
 
 pub use in_flight::InFlight;
 use outbox::Outbox;

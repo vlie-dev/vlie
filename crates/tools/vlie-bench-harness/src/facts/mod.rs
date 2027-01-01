@@ -6,16 +6,14 @@
 //! `tools/javac-oracle/JavacOracle.java`, the positions each scenario draws from
 //! them (REQ-3951), and the checks that judge an answer against them.
 
-mod cache;
+/// Inputs and cache keys of compiler-derived facts.
+pub mod cache;
 pub mod check;
 pub mod documents;
 mod edits;
 pub mod positions;
 mod rename;
 pub mod schema;
-
-#[cfg(test)]
-mod oracle_tests;
 
 use std::io::Write as _;
 use std::ops::Deref;
@@ -73,6 +71,78 @@ pub struct FactSet {
     labels: Vec<Label>,
     diags: Vec<Diag>,
     summary: Summary,
+}
+
+impl FactSet {
+    /// Compiled files.
+    pub fn files(&self) -> &[FileFact] {
+        &self.files
+    }
+
+    /// Source declarations.
+    pub fn decls(&self) -> &[Decl] {
+        &self.decls
+    }
+
+    /// Executable bodies and blocks.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// Source comments.
+    pub fn comments(&self) -> &[Comment] {
+        &self.comments
+    }
+
+    /// Resolved symbol references.
+    pub fn refs(&self) -> &[Ref] {
+        &self.refs
+    }
+
+    /// Member selections.
+    pub fn selects(&self) -> &[Select] {
+        &self.selects
+    }
+
+    /// Lexical scope facts.
+    pub fn scopes(&self) -> &[ScopeFact] {
+        &self.scopes
+    }
+
+    /// Supertype relationships.
+    pub fn supers(&self) -> &[SuperFact] {
+        &self.supers
+    }
+
+    /// Method and constructor calls.
+    pub fn calls(&self) -> &[Call] {
+        &self.calls
+    }
+
+    /// Source imports.
+    pub fn imports(&self) -> &[Import] {
+        &self.imports
+    }
+
+    /// Literal expressions.
+    pub fn lits(&self) -> &[Lit] {
+        &self.lits
+    }
+
+    /// Documentation tags.
+    pub fn tags(&self) -> &[Tag] {
+        &self.tags
+    }
+
+    /// Statement labels.
+    pub fn labels(&self) -> &[Label] {
+        &self.labels
+    }
+
+    /// Compiler diagnostics.
+    pub fn diags(&self) -> &[Diag] {
+        &self.diags
+    }
 }
 
 impl Facts {
@@ -191,12 +261,12 @@ impl Facts {
     }
 
     /// A facts-relative path as an absolute one.
-    fn absolute(&self, file: &str) -> PathBuf {
+    pub fn absolute(&self, file: &str) -> PathBuf {
         self.root.join(file)
     }
 
     /// An absolute path as the facts spell it, relative to the project.
-    fn relative(&self, file: &Path) -> String {
+    pub fn relative(&self, file: &Path) -> String {
         file.strip_prefix(&self.root)
             .unwrap_or(file)
             .to_string_lossy()
@@ -204,8 +274,7 @@ impl Facts {
     }
 
     /// The facts file's text, one line per fact, in the order the oracle writes.
-    #[cfg(test)]
-    fn to_jsonl(&self) -> String {
+    pub fn to_jsonl(&self) -> String {
         let mut out = String::new();
         let mut push = |fact: Fact| {
             out.push_str(&serde_json::to_string(&fact).unwrap());
@@ -266,7 +335,7 @@ pub fn derive(project: &Path, jdk_home: &Path, max_unresolved: usize) -> Result<
 }
 
 /// [`derive()`], caching under `dir`.
-fn derive_into(
+pub fn derive_into(
     project: &Path,
     jdk_home: &Path,
     max_unresolved: usize,
@@ -384,125 +453,4 @@ fn run_oracle(java: &Path, project: &Path, out: &Path, max_unresolved: usize) ->
         );
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::schema::{Pos, Span};
-    use super::*;
-
-    /// One fact of every kind, as the oracle writes them.
-    const SAMPLE: &str = include_str!(
-        "../../../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/facts-sample.jsonl"
-    );
-
-    #[test]
-    fn a_facts_file_round_trips_through_its_json_lines() {
-        let root = Path::new("/project");
-        let facts = Facts::parse(root, SAMPLE).unwrap();
-        assert_eq!(facts.files.len(), 1);
-        assert_eq!(facts.decls[0].name_range, Span(2, 13, 2, 14));
-        assert_eq!(
-            facts.refs[0].class_name.as_deref(),
-            Some("java.lang.String")
-        );
-        assert_eq!(facts.selects[0].pos, Pos(5, 10));
-        assert_eq!(facts.calls[0].paren, Some(Pos(5, 17)));
-        assert_eq!(facts.summary().counts.get("compilations"), Some(&1));
-        assert_eq!(facts.summary().unresolved, 1);
-        assert_eq!(facts.root(), root);
-        let again = Facts::parse(root, &facts.to_jsonl()).unwrap();
-        assert_eq!(again, facts);
-    }
-
-    /// The JDK whose `java` copies the project's `oracle-output.jsonl` in
-    /// place of running the oracle, and adds a line to its `oracle-runs`. It's
-    /// a shell script, so the tests that use it run on Unix.
-    #[cfg(unix)]
-    fn stub_jdk() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/stub-jdk")
-    }
-
-    /// A synced project without sources, whose stub oracle writes `output`.
-    #[cfg(unix)]
-    fn stub_project(output: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join(".vlie")).unwrap();
-        std::fs::write(
-            dir.path().join(".vlie/project.json"),
-            r#"{"version": 2, "modules": []}"#,
-        )
-        .unwrap();
-        std::fs::write(dir.path().join("oracle-output.jsonl"), output).unwrap();
-        dir
-    }
-
-    /// How often the stub oracle ran for `project`.
-    #[cfg(unix)]
-    fn runs(project: &Path) -> usize {
-        std::fs::read_to_string(project.join("oracle-runs")).map_or(0, |text| text.lines().count())
-    }
-
-    #[cfg(unix)]
-    const ONE_FILE: &str = r#"{"k":"file","file":"A.java","module":":app","compilation":"main","lines":1,"chars":10}
-{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"file":1,"errors":0,"unresolved":0,"max_unresolved":0}
-"#;
-
-    #[cfg(unix)]
-    #[test]
-    fn cached_facts_are_read_again_and_damaged_ones_are_derived_again() {
-        let project = stub_project(ONE_FILE);
-        let cache = tempfile::tempdir().unwrap();
-        let derive = || derive_into(project.path(), &stub_jdk(), 0, cache.path());
-        let first = derive().unwrap();
-        assert_eq!(derive().unwrap(), first);
-        assert_eq!(runs(project.path()), 1);
-        let file = std::fs::read_dir(cache.path())
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        let summary = ONE_FILE.lines().last().unwrap();
-        for damaged in ["{\"k\":\"fi", "", summary] {
-            std::fs::write(&file, damaged).unwrap();
-            assert_eq!(derive().unwrap(), first, "{damaged:?}");
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), ONE_FILE);
-        }
-        assert_eq!(runs(project.path()), 4);
-    }
-
-    /// With no compiled file every category has no site, and a comparison
-    /// would report nothing wrong.
-    #[cfg(unix)]
-    #[test]
-    fn a_project_javac_compiles_no_file_of_is_rejected() {
-        let project = stub_project(
-            r#"{"k":"summary","project":"p","jdk":"25","files":0,"errors":0,"unresolved":0,"max_unresolved":0}"#,
-        );
-        let cache = tempfile::tempdir().unwrap();
-        let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
-        assert!(error.to_string().contains("no Java source"), "{error}");
-    }
-
-    /// A file whose scan stopped leaves its later facts out, so its answers
-    /// would be judged against a part of them.
-    #[cfg(unix)]
-    #[test]
-    fn facts_with_a_stopped_scan_are_rejected() {
-        let output = ONE_FILE.replace(r#""file":1"#, r#""file":1,"scan_failures":1"#);
-        let project = stub_project(&output);
-        let cache = tempfile::tempdir().unwrap();
-        let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
-        assert!(error.to_string().contains("the scan of 1 file"), "{error}");
-    }
-
-    #[test]
-    fn a_path_converts_between_absolute_and_relative() {
-        let facts = Facts::parse(Path::new("/project"), SAMPLE).unwrap();
-        let absolute = facts.absolute("src/A.java");
-        assert_eq!(absolute, Path::new("/project/src/A.java"));
-        assert_eq!(facts.relative(&absolute), "src/A.java");
-    }
 }

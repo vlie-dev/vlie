@@ -25,16 +25,18 @@ fn completion_figure(window: usize) -> String {
     format!("soak completion p95 window {window}")
 }
 
-fn memory_figure(window: usize) -> String {
+/// Name of the resident-memory figure for a soak window.
+pub fn memory_figure(window: usize) -> String {
     format!("soak RSS window {window}")
 }
 
-const GROWTH: &str = "soak RSS growth";
+/// Name of the soak memory-growth figure.
+pub const GROWTH: &str = "soak RSS growth";
 
 /// How far the last RSS window of one session's soak is above its first, in
 /// percent, or `None` when the session lacks a window. Only the windows of one
 /// session compare, because each starts a server of its own.
-pub(super) fn growth(figures: &[Figure]) -> Option<Figure> {
+pub fn growth(figures: &[Figure]) -> Option<Figure> {
     let windows: Option<Vec<f64>> = (1..=EDITS / WINDOW)
         .map(|window| {
             let name = memory_figure(window);
@@ -47,7 +49,8 @@ pub(super) fn growth(figures: &[Figure]) -> Option<Figure> {
     Some(growth_figure(vec![100.0 * (last - first) / first]))
 }
 
-fn growth_figure(samples: Vec<f64>) -> Figure {
+/// Builds the budgeted soak growth figure from recorded session samples.
+pub fn growth_figure(samples: Vec<f64>) -> Figure {
     Figure::new(GROWTH, Unit::Percent, samples).with_budget(Budget::MemoryGrowth.bound())
 }
 
@@ -153,7 +156,7 @@ pub fn completion_site(
 
 /// Record each completed RSS window immediately and retain completed latency
 /// windows even if a later request or memory reading fails.
-fn soak_edits(
+pub fn soak_edits(
     client: &mut Client,
     target: &SoakTarget,
     pace: Duration,
@@ -219,7 +222,8 @@ fn soak_edits(
     Ok(())
 }
 
-fn collect_completions(
+/// Records valid completion latencies by window, reporting the first failure.
+pub fn collect_completions(
     samples: &mut [Vec<f64>],
     answers: Vec<(usize, Result<Response>)>,
     label: &str,
@@ -266,7 +270,8 @@ pub(super) fn check(record: &Record, gaps: &Gaps) -> Result<()> {
     Ok(())
 }
 
-fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> (bool, String) {
+/// Evaluates the recorded budgets and returns the verdict and summary.
+pub fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> (bool, String) {
     let mut passed = failures.is_empty() && !record.projects.is_empty();
     let mut summary = String::new();
     let _ = writeln!(
@@ -358,5 +363,3 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
     (passed, summary)
 }
 
-#[cfg(test)]
-mod tests;

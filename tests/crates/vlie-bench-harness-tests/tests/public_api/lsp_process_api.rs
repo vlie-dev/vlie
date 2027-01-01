@@ -16,7 +16,7 @@ use serde_json::Value;
 use serde_json::json;
 #[cfg(unix)]
 use sysinfo::{Pid, ProcessRefreshKind, System};
-use vlie_bench_harness::lsp_client::test_support::{connected, frame, read_frame};
+use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
 #[cfg(unix)]
 use vlie_bench_harness::lsp_client::{Client, WaitError};
 

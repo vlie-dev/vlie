@@ -14,22 +14,24 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[dependencies]
+serde_json = { workspace = true }
+vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness" }
+
 [dev-dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = { workspace = true }
 sha2 = "0.10"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile = "3"
 toml = "1"
-vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness", features = ["test-utils"] }
 vlie-bench-servers = { path = "../../../crates/tools/vlie-bench-servers" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

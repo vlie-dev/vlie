@@ -382,7 +382,8 @@ impl Stats {
 /// The commit the checkout of `dir` is at, marked `-dirty` when the tree has
 /// uncommitted changes, so a figure taken on a working tree says so. It's this
 /// checkout's whatever directory the benchmark runs from.
-fn revision(dir: &Path) -> String {
+/// Git revision of the given checkout, or unknown.
+pub fn revision(dir: &Path) -> String {
     let head = Command::new("git")
         .current_dir(dir)
         .args(["rev-parse", "--short=12", "HEAD"])
@@ -425,18 +426,4 @@ fn processor_model() -> Option<String> {
         .find(|line| line.starts_with("model name"))
         .and_then(|line| line.split_once(':'))
         .map(|(_, model)| model.trim().to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The revision is that of the directory asked for, not of the one the
-    /// benchmark runs from, which can be another project's checkout.
-    #[test]
-    fn a_revision_is_that_of_the_checkout_asked_for() {
-        let outside = tempfile::tempdir().unwrap();
-        assert_eq!(revision(outside.path()), "unknown");
-        assert_ne!(revision(Path::new(env!("CARGO_MANIFEST_DIR"))), "unknown");
-    }
 }

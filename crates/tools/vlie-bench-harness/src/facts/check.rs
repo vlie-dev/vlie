@@ -171,7 +171,7 @@ fn completion_items(answer: &Value) -> &[Value] {
 
 /// A label without its decoration: the leading identifier after any `@`, so
 /// `get(int index) : E`, `get` and `@param` give `get`, `get` and `param`.
-fn bare(label: &str) -> &str {
+pub fn bare(label: &str) -> &str {
     let label = label.trim_start().trim_start_matches('@');
     let end = label
         .char_indices()
@@ -359,7 +359,7 @@ fn hover_text(answer: &Value) -> String {
 /// prints for a variable arity parameter as the `[]` it stands for, so
 /// `java.util.List<java.lang.String>...` gives `List`, `<`, `String`, `>`,
 /// `[` and `]`.
-fn type_tokens(text: &str) -> Vec<String> {
+pub fn type_tokens(text: &str) -> Vec<String> {
     let text = text.replace("...", "[]");
     let mut out = Vec::new();
     let mut word = String::new();
@@ -595,5 +595,3 @@ pub fn inline_values_cover(answer: &Value, text: &str, names: &[String]) -> Subs
     }
 }
 
-#[cfg(test)]
-mod tests;

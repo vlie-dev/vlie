@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use super::tokens;
 
 /// The most lines of a document the requests are measured on.
-pub(super) const LARGEST_DOCUMENT_LINES: usize = 5000;
+pub const LARGEST_DOCUMENT_LINES: usize = 5000;
 
 /// The largest source file of `language` under `dir` with at most
 /// `LARGEST_DOCUMENT_LINES` lines. `Ok(None)` when every source was read and
@@ -23,7 +23,7 @@ pub fn measured_file(dir: &Path, language: &str) -> Result<Option<PathBuf>> {
 
 /// The largest of `sources` with at most `max_lines` lines, ties broken by
 /// path, so two runs measure the same file.
-pub(super) fn largest_up_to(sources: &[(usize, PathBuf)], max_lines: usize) -> Option<&Path> {
+pub fn largest_up_to(sources: &[(usize, PathBuf)], max_lines: usize) -> Option<&Path> {
     sources
         .iter()
         .filter(|(lines, _)| *lines <= max_lines)
@@ -38,13 +38,13 @@ pub(super) fn largest_up_to(sources: &[(usize, PathBuf)], max_lines: usize) -> O
 ///
 /// Returns `Err` when a directory or a file can't be read, because a choice
 /// from the others could measure another file, or none.
-pub(super) fn source_files(dir: &Path, language: &str) -> Result<Vec<(usize, PathBuf)>> {
+pub fn source_files(dir: &Path, language: &str) -> Result<Vec<(usize, PathBuf)>> {
     source_files_with(dir, language, |path| std::fs::read_to_string(path))
 }
 
 /// [`source_files`], with each file's text from `read`. A file that isn't
 /// UTF-8 is left out, as a session opens a document with its text.
-pub(super) fn source_files_with(
+pub fn source_files_with(
     dir: &Path,
     language: &str,
     read: impl Fn(&Path) -> std::io::Result<String>,
@@ -76,19 +76,19 @@ pub(super) fn source_files_with(
 
 /// Why figures of a run are missing.
 #[derive(Default)]
-pub(super) struct Gaps {
+pub struct Gaps {
     /// What went wrong. Any fails the gate.
-    pub(super) failures: Vec<String>,
+    pub failures: Vec<String>,
     /// The projects whose sources were all read and none has the size the
     /// semantic-tokens rows are measured on, so the gate omits those rows.
-    pub(super) without_tokens: Vec<String>,
+    pub without_tokens: Vec<String>,
 }
 
 impl Gaps {
     /// What a selection of `project`'s source files found. One that failed
     /// tells nothing of what is there, so under the `gate` it counts as a
     /// failure and gives `None`, and otherwise it ends the command.
-    pub(super) fn selected<T>(
+    pub fn selected<T>(
         &mut self,
         project: &str,
         gate: bool,
@@ -107,7 +107,7 @@ impl Gaps {
     /// The file `project`'s semantic-tokens rows are measured on. `sources` is
     /// every source file of the project, so finding none exempts it from the
     /// rows.
-    pub(super) fn tokens_file<'a>(
+    pub fn tokens_file<'a>(
         &mut self,
         project: &str,
         sources: &'a [(usize, PathBuf)],

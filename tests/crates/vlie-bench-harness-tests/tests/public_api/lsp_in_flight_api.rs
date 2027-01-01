@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use vlie_bench_harness::lsp_client::test_support::{connected, frame};
+use vlie_bench_harness_tests::lsp::{connected, frame};
 use vlie_bench_harness::lsp_client::{Client, InFlight, WaitError};
 
 /// One harvest returns the answer that arrived, keeps the request that

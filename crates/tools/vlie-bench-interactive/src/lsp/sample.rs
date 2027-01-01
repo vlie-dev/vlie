@@ -15,7 +15,7 @@ use vlie_bench_harness::lsp_client::Client;
 
 /// How one method's request is built.
 #[derive(Copy, Clone)]
-pub(super) enum Shape {
+pub enum Shape {
     /// The document alone.
     Document,
     /// The document and a position.
@@ -30,14 +30,14 @@ pub(super) enum Shape {
 }
 
 /// The name of the references request on a private symbol in the figures.
-pub(super) const PRIVATE_REFERENCES: &str = "textDocument/references (private)";
+pub const PRIVATE_REFERENCES: &str = "textDocument/references (private)";
 
 /// The figure counting, over all runs, the private-references requests that
 /// got no valid answer.
-pub(super) const FAILED_LOOKUPS: &str = "failed lookups textDocument/references (private)";
+pub const FAILED_LOOKUPS: &str = "failed lookups textDocument/references (private)";
 
 /// Every request measured, named by its method, with its class and shape.
-pub(super) const METHODS: &[(&str, Class, Shape)] = &[
+pub const METHODS: &[(&str, Class, Shape)] = &[
     (
         "textDocument/documentSymbol",
         Class::Syntax,
@@ -115,7 +115,7 @@ pub(super) const METHODS: &[(&str, Class, Shape)] = &[
 
 /// What one session's requests measured.
 #[derive(Default)]
-pub(super) struct Sampled {
+pub struct Sampled {
     /// Each method's latencies in seconds.
     pub samples: BTreeMap<&'static str, Vec<f64>>,
     /// Unexpected error replies of each method, which are left
@@ -129,7 +129,7 @@ impl Sampled {
     /// Keeps one request's latency. A private-references answer must also be
     /// a list of places in the asked document, `uri`, that holds `here`: javac
     /// resolved a use there, so any other answer is wrong, however fast.
-    pub(super) fn keep(
+    pub fn keep(
         &mut self,
         (name, class): (&'static str, Class),
         took: f64,
@@ -180,7 +180,7 @@ fn expected_refusal(method: &str, error: &Value) -> bool {
 
 /// Send every method's requests for the open document `uri`, asking for
 /// references to a private symbol at each of `private`.
-pub(super) fn sample(
+pub fn sample(
     client: &mut Client,
     uri: &str,
     text: &str,
@@ -286,7 +286,7 @@ pub(super) fn sample(
 }
 
 /// Up to `count` offsets of identifiers spread evenly through `text`.
-fn identifiers(text: &str, count: usize) -> Vec<usize> {
+pub fn identifiers(text: &str, count: usize) -> Vec<usize> {
     const SKIP: &[&str] = &[
         "import",
         "package",
@@ -342,7 +342,8 @@ fn identifiers(text: &str, count: usize) -> Vec<usize> {
         .collect()
 }
 
-fn word_at(text: &str, offset: usize) -> String {
+/// The identifier at a byte offset.
+pub fn word_at(text: &str, offset: usize) -> String {
     text[offset..]
         .chars()
         .take_while(|c| c.is_alphanumeric() || *c == '_')
@@ -350,155 +351,11 @@ fn word_at(text: &str, offset: usize) -> String {
 }
 
 /// The protocol position of byte `offset`, in UTF-16 code units.
-pub(super) fn position(text: &str, offset: usize) -> Value {
+pub fn position(text: &str, offset: usize) -> Value {
     let end = text.floor_char_boundary(offset.min(text.len()));
     let before = &text[..end];
     let line = before.matches('\n').count();
     let start = before.rfind('\n').map_or(0, |n| n + 1);
     let character: usize = before[start..].chars().map(char::len_utf16).sum();
     json!({"line": line, "character": character})
-}
-
-#[cfg(test)]
-pub(super) mod tests {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::{TcpListener, TcpStream};
-
-    use super::*;
-
-    /// A server over a socket that answers hover with an error when `fail`
-    /// is set, and every other request with null.
-    fn server(fail: bool) -> Client {
-        test_server(move |request| {
-            if fail && request["method"] == "textDocument/hover" {
-                Err(json!({"code": -32603, "message": "failed"}))
-            } else {
-                Ok(Value::Null)
-            }
-        })
-    }
-
-    /// Serve deterministic responses to the benchmark client over a socket.
-    pub(in crate::lsp) fn test_server(
-        mut respond: impl FnMut(&Value) -> Result<Value, Value> + Send + 'static,
-    ) -> Client {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (mut stream, _) = listener.accept().unwrap();
-        std::thread::spawn(move || {
-            let mut input = BufReader::new(stream.try_clone().unwrap());
-            loop {
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    if input.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    if line == "\r\n" {
-                        break;
-                    }
-                    if let Some(value) = line.strip_prefix("Content-Length: ") {
-                        length = value.trim().parse().unwrap();
-                    }
-                }
-                let mut body = vec![0; length];
-                input.read_exact(&mut body).unwrap();
-                let request: Value = serde_json::from_slice(&body).unwrap();
-                if request.get("id").is_none() {
-                    continue;
-                }
-                let mut reply = json!({"jsonrpc": "2.0", "id": request["id"]});
-                match respond(&request) {
-                    Ok(value) => reply["result"] = value,
-                    Err(error) => reply["error"] = error,
-                }
-                let reply = reply.to_string();
-                let frame = format!("Content-Length: {}\r\n\r\n{reply}", reply.len());
-                if stream.write_all(frame.as_bytes()).is_err() {
-                    return;
-                }
-            }
-        });
-        Client::over(
-            client.try_clone().unwrap(),
-            client,
-            Box::new(|_| Value::Null),
-        )
-    }
-
-    /// Hover's answers are timed and its error replies only counted, for a
-    /// Java and a Kotlin document.
-    #[test]
-    fn a_hover_error_is_counted_and_never_timed() {
-        for (uri, text) in [
-            ("file:///Box.java", "class Box { int size; }"),
-            ("file:///Crate.kt", "class Crate { val weight = 1 }"),
-        ] {
-            let asked = identifiers(text, 20).len();
-            let answered = sample(&mut server(false), uri, text, 20, &[], Some(uri)).unwrap();
-            assert_eq!(answered.samples["textDocument/hover"].len(), asked, "{uri}");
-            assert!(answered.errors.is_empty(), "{uri}");
-
-            let failed = sample(&mut server(true), uri, text, 20, &[], Some(uri)).unwrap();
-            assert!(!failed.samples.contains_key("textDocument/hover"), "{uri}");
-            assert_eq!(failed.errors["textDocument/hover"], asked, "{uri}");
-            assert_eq!(
-                failed.samples["textDocument/definition"].len(),
-                asked,
-                "{uri}"
-            );
-        }
-    }
-
-    #[test]
-    fn formatting_uses_short_document_and_editor_options() {
-        let short = "file:///Short.java";
-        let mut client = test_server(move |request| {
-            if request["method"] == "textDocument/formatting" {
-                assert_eq!(request["params"]["textDocument"]["uri"], short);
-                assert_eq!(
-                    request["params"]["options"],
-                    json!({"tabSize":4,"insertSpaces":true})
-                );
-                Ok(json!([]))
-            } else {
-                Ok(Value::Null)
-            }
-        });
-        let result = sample(
-            &mut client,
-            "file:///Large.java",
-            "class Box {}",
-            20,
-            &[],
-            Some(short),
-        )
-        .unwrap();
-        assert_eq!(result.samples["textDocument/formatting"].len(), 5);
-    }
-
-    #[test]
-    fn identifiers_skip_keywords_and_short_names() {
-        let text = "class Box { int size; void put(int n) { size = n; } }";
-        let words: Vec<String> = identifiers(text, 10)
-            .into_iter()
-            .map(|at| word_at(text, at))
-            .collect();
-        assert_eq!(words, ["Box", "size", "put", "size"]);
-    }
-
-    #[test]
-    fn a_position_counts_utf16_units() {
-        let text = "a\nxé𝄞b";
-        assert_eq!(
-            position(text, text.find('b').unwrap()),
-            json!({"line": 1, "character": 4})
-        );
-        // An offset inside a multi-byte character snaps down without panicking.
-        let inside_emoji = text.find('𝄞').unwrap() + 1;
-        assert_eq!(
-            position(text, inside_emoji),
-            json!({"line": 1, "character": 2})
-        );
-    }
 }

@@ -29,7 +29,7 @@ pub(super) fn budget(method: &str, class: Class) -> Option<Bound> {
 }
 
 /// The name of the figure that counts `method`'s error replies in each run.
-pub(super) fn errors_figure(method: &str) -> String {
+pub fn errors_figure(method: &str) -> String {
     format!("errors {method}")
 }
 
@@ -45,7 +45,7 @@ fn verdict(p95: f64, budget: Option<Bound>, limit: Option<Bound>) -> String {
 }
 
 /// The verdict on `p95` seconds against one budget.
-fn judged(p95: f64, budget: Bound) -> String {
+pub fn judged(p95: f64, budget: Bound) -> String {
     let word = if budget.admits(p95) { "within" } else { "OVER" };
     format!("{word} {:.0}ms", budget.limit * 1000.0)
 }
@@ -129,7 +129,7 @@ pub(super) fn print(record: &Record) {
 }
 
 /// The report's row for each method `project` has figures or errors for.
-fn method_rows(project: &ProjectRecord) -> Vec<String> {
+pub fn method_rows(project: &ProjectRecord) -> Vec<String> {
     let mut rows = Vec::new();
     for &(method, class, _) in METHODS {
         let stats = |label: &str| {
@@ -186,7 +186,7 @@ fn method_rows(project: &ProjectRecord) -> Vec<String> {
 
 /// The report's row for each semantic-tokens request `project` has figures
 /// for, with a verdict against its budget.
-fn token_rows(project: &ProjectRecord) -> Vec<String> {
+pub fn token_rows(project: &ProjectRecord) -> Vec<String> {
     tokens::ROWS
         .iter()
         .filter_map(|&(row, budget)| {
@@ -208,117 +208,4 @@ fn token_rows(project: &ProjectRecord) -> Vec<String> {
             ))
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_bench_harness::record::Unit;
-
-    /// Hover's p95 between the warm target and the hard limit meets one and
-    /// misses the other; a method with no hard limit keeps one verdict.
-    #[test]
-    fn a_hover_row_gives_a_verdict_against_each_limit() {
-        let row = |p95: f64| {
-            let figures = ["textDocument/hover", "textDocument/definition"]
-                .iter()
-                .flat_map(|method| {
-                    [("p50", 0.010), ("p95", p95)].map(|(label, value)| {
-                        Figure::new(format!("{label} {method}"), Unit::Seconds, vec![value])
-                    })
-                })
-                .collect();
-            method_rows(&ProjectRecord {
-                language: None,
-                invalid_reason: None,
-                name: "probe (java)".to_string(),
-                figures,
-            })
-        };
-
-        let between = row(0.070);
-        assert!(
-            between[0].ends_with("  OVER 50ms, within 100ms"),
-            "{between:?}"
-        );
-        assert!(between[1].ends_with("  OVER"), "{between:?}");
-        let fast = row(0.040);
-        assert!(fast[0].ends_with("  within 50ms, within 100ms"), "{fast:?}");
-        assert!(fast[1].ends_with('%'), "{fast:?}");
-        let slow = row(0.120);
-        assert!(slow[0].ends_with("  OVER 50ms, OVER 100ms"), "{slow:?}");
-        let at_target = row(0.050);
-        assert!(
-            at_target[0].ends_with("  OVER 50ms, within 100ms"),
-            "{at_target:?}"
-        );
-        assert!(at_target[1].ends_with('%'), "{at_target:?}");
-        let at_limit = row(0.100);
-        assert!(
-            at_limit[0].ends_with("  OVER 50ms, within 100ms"),
-            "{at_limit:?}"
-        );
-    }
-
-    /// A cold full request gets a verdict against REQ-1380, its computation
-    /// one against REQ-8385, and a row with no budget none.
-    #[test]
-    fn a_budgeted_token_row_gives_a_verdict() {
-        let figures = [tokens::FULL_COLD, tokens::COMPUTE_COLD, tokens::FULL_WARM]
-            .iter()
-            .flat_map(|row| {
-                [("p50", 0.004), ("p95", 0.025)].map(|(label, value)| {
-                    Figure::new(format!("{label} {row}"), Unit::Seconds, vec![value])
-                })
-            })
-            .collect();
-        let rows = token_rows(&ProjectRecord {
-            language: None,
-            invalid_reason: None,
-            name: "probe (kt)".to_string(),
-            figures,
-        });
-        assert_eq!(rows.len(), 3);
-        assert!(rows[0].ends_with("  within 30ms"), "{rows:?}");
-        assert!(rows[1].ends_with("  OVER 20ms"), "{rows:?}");
-        assert!(rows[2].ends_with("%  "), "{rows:?}");
-    }
-
-    /// A latency budget includes its bound; the computation's doesn't.
-    #[test]
-    fn a_token_budget_is_judged_at_its_boundary() {
-        let budget = |row: &str| {
-            tokens::ROWS
-                .iter()
-                .find(|(name, _)| *name == row)
-                .and_then(|&(_, budget)| budget)
-                .unwrap()
-        };
-        let full = |p95| judged(p95, budget(tokens::FULL_COLD));
-        assert_eq!(full(0.030), "within 30ms");
-        assert_eq!(full(0.0301), "OVER 30ms");
-        let computation = |p95| judged(p95, budget(tokens::COMPUTE_COLD));
-        assert_eq!(computation(0.0199), "within 20ms");
-        assert_eq!(computation(0.020), "OVER 20ms");
-    }
-
-    /// A hover that only ever failed gets a row that says so and no verdict.
-    #[test]
-    fn a_hover_that_only_failed_has_no_verdict() {
-        let rows = method_rows(&ProjectRecord {
-            language: None,
-            invalid_reason: None,
-            name: "probe (kt)".to_string(),
-            figures: vec![Figure::new(
-                errors_figure("textDocument/hover"),
-                Unit::Count,
-                vec![2.0, 3.0],
-            )],
-        });
-        assert_eq!(rows.len(), 1);
-        assert!(
-            rows[0].ends_with("no answer to time  5 error replies, not timed"),
-            "{rows:?}"
-        );
-    }
 }
