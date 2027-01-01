@@ -34,7 +34,8 @@ use clap::Args;
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use regex::Regex;
 
-mod support;
+/// Supported-platform and editor-page consistency checks.
+pub mod support;
 
 use vlie_xtask_core::filesystem::copy_tree;
 use vlie_xtask_core::process::{is_executable, wait_until};
@@ -77,22 +78,24 @@ pub struct GuideTestArgs {
 
 /// One verified block of a page.
 #[derive(Debug, PartialEq, Eq)]
-struct Block {
+pub struct Block {
     /// The line of the opening fence, from 1.
-    line: usize,
+    pub line: usize,
     /// The exit status of the last command.
-    exit: i32,
+    pub exit: i32,
     /// The programs the block runs besides the shell and `vlie`.
-    needs: Vec<String>,
-    commands: Vec<Step>,
+    pub needs: Vec<String>,
+    /// Commands in execution order.
+    pub commands: Vec<Step>,
 }
 
 /// One command of a verified block.
 #[derive(Debug, PartialEq, Eq)]
-struct Step {
-    command: String,
+pub struct Step {
+    /// The shell command as written.
+    pub command: String,
     /// The marked output, one entry per line.
-    output: Vec<String>,
+    pub output: Vec<String>,
 }
 
 /// Runs the verified shell blocks from the user guide.
@@ -111,7 +114,7 @@ pub fn run(args: GuideTestArgs) -> Result<()> {
 
 /// Builds each of `projects`, then runs every verified page of the guide under
 /// `root` in each of them, with `binary` as `vlie`.
-fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)], required: bool) -> Result<()> {
+pub fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)], required: bool) -> Result<()> {
     let pages = verified_pages(&root.join("guide/src"))?;
     ensure!(!pages.is_empty(), "no guide page has a verified block");
 
@@ -179,7 +182,7 @@ fn user_files_kept(home: &Path) -> Result<()> {
 
 /// `pages` without the blocks whose programs `path` lacks, each reported, and
 /// without the pages left with none. With `required`, a lacking program fails.
-fn runnable(
+pub fn runnable(
     root: &Path,
     pages: Vec<(PathBuf, Vec<Block>)>,
     required: bool,
@@ -221,7 +224,7 @@ fn runnable(
 /// The absolute form of `binary`, which the pages reach by the name `vlie`:
 /// it must be an executable of that name with `vlied` beside it, or a command
 /// would find another `vlie` on `PATH`.
-fn checked_binary(binary: &Path) -> Result<PathBuf> {
+pub fn checked_binary(binary: &Path) -> Result<PathBuf> {
     let binary = std::path::absolute(binary)?;
     let name = exe_name("vlie");
     ensure!(
@@ -310,7 +313,8 @@ fn verified_pages(directory: &Path) -> Result<Vec<(PathBuf, Vec<Block>)>> {
     Ok(pages)
 }
 
-fn verified_blocks(markdown: &str) -> Result<Vec<Block>> {
+/// Parse the verified console blocks of a Markdown page.
+pub fn verified_blocks(markdown: &str) -> Result<Vec<Block>> {
     let mut blocks = Vec::new();
     let mut open: Option<(usize, Marker, String)> = None;
     for (event, range) in Parser::new(markdown).into_offset_iter() {
@@ -420,7 +424,8 @@ fn commands(body: &str) -> Result<Vec<Step>> {
     Ok(steps)
 }
 
-fn run_page(blocks: &[Block], project: &Path, environment: &[(&str, OsString)]) -> Result<()> {
+/// Execute the verified blocks of a page against a prepared project.
+pub fn run_page(blocks: &[Block], project: &Path, environment: &[(&str, OsString)]) -> Result<()> {
     for block in blocks {
         for (index, step) in block.commands.iter().enumerate() {
             let expected = if index + 1 == block.commands.len() {
@@ -436,7 +441,7 @@ fn run_page(blocks: &[Block], project: &Path, environment: &[(&str, OsString)]) 
                     context()
                 );
             }
-            if !step.output.is_empty() && !output_matches(&step.output, &output)? {
+            if !step.output.is_empty() && !step.matches_output(&output)? {
                 bail!(
                     "{}: the output changed\n--- marked\n{}\n--- printed\n{output}",
                     context(),
@@ -485,6 +490,13 @@ fn execute(
     Ok((status.code(), String::from_utf8_lossy(&output).into_owned()))
 }
 
+impl Step {
+    /// Whether `printed` matches this command's marked output, including elisions.
+    pub fn matches_output(&self, printed: &str) -> Result<bool> {
+        output_matches(&self.output, printed)
+    }
+}
+
 fn output_matches(marked: &[String], printed: &str) -> Result<bool> {
     let mut pattern = String::from(r"\A");
     for line in marked {
@@ -503,261 +515,4 @@ fn output_matches(marked: &[String], printed: &str) -> Result<bool> {
         .map(|line| format!("{}\n", line.trim_end()))
         .collect();
     Ok(Regex::new(&pattern)?.is_match(&printed))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-
-    use anyhow::Result;
-
-    use super::*;
-
-    fn lines(text: &[&str]) -> Vec<String> {
-        text.iter().map(|line| (*line).to_owned()).collect()
-    }
-
-    fn block(exit: i32, command: &str, output: &[&str]) -> Block {
-        Block {
-            line: 1,
-            exit,
-            needs: Vec::new(),
-            commands: vec![Step {
-                command: command.to_owned(),
-                output: lines(output),
-            }],
-        }
-    }
-
-    #[test]
-    fn reads_the_commands_and_marked_output_of_verified_blocks_only() -> Result<()> {
-        let page = "# Page\n\n```sh\nrm -rf /\n```\n\n\
-                    ```console verified exit=1\n$ echo a \\\n  b\n$ vlie check\nfinding\n```\n";
-        assert_eq!(
-            verified_blocks(page)?,
-            [Block {
-                line: 7,
-                exit: 1,
-                needs: Vec::new(),
-                commands: vec![
-                    Step {
-                        command: "echo a \\\n  b".to_owned(),
-                        output: Vec::new(),
-                    },
-                    Step {
-                        command: "vlie check".to_owned(),
-                        output: lines(&["finding"]),
-                    },
-                ],
-            }]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_a_block_that_would_silently_not_run_as_written() {
-        for page in [
-            "```sh verified\n$ true\n```\n",
-            "```console verifed exit=1\n$ true\n```\n",
-            "```console verifed\n$ true\n```\n",
-            "```sh verifed\n$ true\n```\n",
-            "```console verified exit=one\n$ true\n```\n",
-            "```console verified quiet\n$ true\n```\n",
-            "```console needs=nvim\n$ true\n```\n",
-            "```console verified needs=\n$ true\n```\n",
-            "```console verified\noutput\n```\n",
-            "```console verified\n```\n",
-        ] {
-            assert!(verified_blocks(page).is_err(), "{page}");
-        }
-    }
-
-    #[test]
-    fn matches_marked_output_in_full_with_elisions() -> Result<()> {
-        let marked = lines(&["vlie ...", "...", "done (1)"]);
-        assert!(output_matches(&marked, "vlie 1.2.3\ndone (1)\n")?);
-        assert!(output_matches(&marked, "vlie 1.2.3\na\nb\ndone (1)\n")?);
-        assert!(!output_matches(&marked, "vlie 1.2.3\ndone (1)\nmore\n")?);
-        assert!(!output_matches(&marked, "other\nvlie 1.2.3\ndone (1)\n")?);
-        assert!(!output_matches(&marked, "vlie 1.2.3\ndone 1\n")?);
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn fails_on_a_changed_exit_status_or_marked_output() -> Result<()> {
-        let project = tempfile::tempdir()?;
-        let environment: [(&str, OsString); 0] = [];
-        let run = |block: Block| run_page(&[block], project.path(), &environment);
-
-        run(block(3, "echo out; echo err >&2; exit 3", &["out", "err"]))?;
-        let status = run(block(0, "exit 3", &[])).map_err(|error| error.to_string());
-        assert!(status.is_err_and(|error| error.contains("expected 0")));
-        let output = run(block(0, "echo new", &["old"])).map_err(|error| error.to_string());
-        assert!(output.is_err_and(|error| error.contains("the output changed")));
-        Ok(())
-    }
-
-    #[test]
-    fn a_guide_with_no_verified_block_fails() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let pages = root.path().join("guide/src");
-        fs::create_dir_all(&pages)?;
-        fs::write(pages.join("page.md"), "```sh\ntrue\n```\n")?;
-        let error =
-            run_guide(root.path(), Path::new("vlie"), &[], false).map_err(|e| e.to_string());
-        assert_eq!(error, Err("no guide page has a verified block".to_owned()));
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    fn script(path: &Path, body: &str) -> Result<()> {
-        Ok(vlie_test_support::write_executable(
-            path,
-            format!("#!/bin/sh\n{body}\n"),
-        )?)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn builds_each_project_then_runs_every_page_in_order_in_a_fresh_copy_and_home() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let pages = root.path().join("guide/src");
-        fs::create_dir_all(pages.join("nested"))?;
-        for project in ["maven", "gradle"] {
-            let dir = root.path().join("guide/projects").join(project);
-            fs::create_dir_all(&dir)?;
-            fs::write(dir.join("kind"), project)?;
-        }
-        let bin = root.path().join("bin");
-        fs::create_dir(&bin)?;
-        script(&bin.join("vlie"), "echo under test")?;
-        script(&bin.join("vlied"), "true")?;
-        let log = root.path().join("log");
-        let record =
-            |step: &str| format!("echo \"{step} $(cat kind) $HOME\" >> '{}'", log.display());
-        // Each run's first block finds no file a former run left, and its second
-        // finds the first block's.
-        let page = format!(
-            "```console verified\n$ test ! -e used && touch used\n$ {}\n```\n\
-             ```console verified\n$ test -e used && {}\n$ vlie\nunder test\n```\n\
-             ```console verified\n$ test \"$VLIE_SOURCE\" = '{}'\n```\n",
-            record("first"),
-            record("second"),
-            root.path().display(),
-        );
-        fs::write(pages.join("b.md"), page)?;
-        let nested = format!("```console verified\n$ {}\n```\n", record("nested"));
-        fs::write(pages.join("nested/a.md"), nested)?;
-        let build = record("build");
-        let projects = [("maven", build.as_str()), ("gradle", build.as_str())];
-
-        run_guide(
-            root.path(),
-            &checked_binary(&bin.join("vlie"))?,
-            &projects,
-            false,
-        )?;
-
-        let log = fs::read_to_string(&log)?;
-        let (steps, homes): (Vec<&str>, Vec<&str>) =
-            log.lines().filter_map(|line| line.rsplit_once(' ')).unzip();
-        assert_eq!(
-            steps,
-            [
-                "build maven",
-                "build gradle",
-                "first maven",
-                "second maven",
-                "first gradle",
-                "second gradle",
-                "nested maven",
-                "nested gradle",
-            ]
-        );
-        // One home for each build and each run of a page, shared by its blocks.
-        let distinct: std::collections::BTreeSet<&str> = homes.iter().copied().collect();
-        assert_eq!(distinct.len(), 6);
-        assert_eq!(homes.get(2), homes.get(3));
-
-        let failed = run_guide(
-            root.path(),
-            &bin.join("vlie"),
-            &[("maven", "exit 9")],
-            false,
-        )
-        .map_err(|error| error.to_string());
-        assert!(failed.is_err_and(|error| error.contains("the maven project does not build")));
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_block_whose_program_is_absent_is_skipped_unless_required() -> Result<()> {
-        let bin = tempfile::tempdir()?;
-        script(&bin.path().join("present"), "true")?;
-        let page = "```console verified needs=present\n$ present\n```\n\
-                    ```console verified needs=absent\n$ absent\n```\n";
-        let pages = || -> Result<_> { Ok(vec![(PathBuf::from("a.md"), verified_blocks(page)?)]) };
-        let path = bin.path().as_os_str();
-
-        let kept = runnable(Path::new(""), pages()?, false, path)?;
-        let needs: Vec<_> = kept
-            .iter()
-            .flat_map(|(_, blocks)| blocks)
-            .map(|b| &b.needs)
-            .collect();
-        assert_eq!(needs, [&["present"]]);
-        let error = runnable(Path::new(""), pages()?, true, path).map_err(|e| e.to_string());
-        assert_eq!(error, Err("a.md: line 4: `absent` is required".to_owned()));
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_page_that_overwrites_the_users_configuration_fails() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let pages = root.path().join("guide/src");
-        fs::create_dir_all(&pages)?;
-        fs::create_dir_all(root.path().join("guide/projects/maven"))?;
-        let bin = root.path().join("bin");
-        fs::create_dir(&bin)?;
-        script(&bin.join("vlie"), "true")?;
-        let run = |command: &str| -> Result<()> {
-            let page = format!("```console verified\n$ {command}\n```\n");
-            fs::write(pages.join("page.md"), page)?;
-            run_guide(root.path(), &bin.join("vlie"), &[("maven", "true")], false)
-        };
-
-        for (file, _) in USER_FILES {
-            run(&format!("echo added >> ~/{file}"))?;
-            let error = run(&format!("echo added > ~/{file}")).map_err(|e| e.to_string());
-            assert!(
-                error.is_err_and(|error| error.contains("overwrites")),
-                "{file}"
-            );
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_binary_under_test_is_a_runnable_vlie_beside_vlied() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let vlie = dir.path().join("vlie");
-        let rejected = |path: &Path| checked_binary(path).is_err();
-
-        script(&dir.path().join("other"), "true")?;
-        script(&dir.path().join("vlied"), "true")?;
-        assert!(rejected(&dir.path().join("other")));
-        assert!(rejected(dir.path()));
-        assert!(rejected(&vlie));
-        fs::write(&vlie, "not a program")?;
-        assert!(rejected(&vlie));
-        script(&vlie, "true")?;
-        assert_eq!(checked_binary(&vlie)?, vlie);
-        fs::remove_file(dir.path().join("vlied"))?;
-        assert!(rejected(&vlie));
-        Ok(())
-    }
 }

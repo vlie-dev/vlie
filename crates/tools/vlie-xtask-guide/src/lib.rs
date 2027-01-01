@@ -3,7 +3,4 @@
 
 //! User-guide example extraction and executable project verification.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod guide;

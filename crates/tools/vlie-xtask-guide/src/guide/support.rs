@@ -26,7 +26,7 @@ type Table = Vec<Vec<String>>;
 /// Fails when an editor client has no guide page, a guide page is missing from
 /// `SUMMARY.md`, or a table of the supported platforms page differs from what
 /// its sources give.
-pub(super) fn check(root: &Path) -> Result<()> {
+pub fn check(root: &Path) -> Result<()> {
     editor_pages(root)?;
     summary_pages(root)?;
     let page = read(root, PAGE)?;
@@ -299,7 +299,7 @@ fn editors(root: &Path) -> Result<Table> {
 
 /// Every directory under `editors/` has the guide page
 /// `editors/<name>.md`, listed in `SUMMARY.md` and linked from its README.
-fn editor_pages(root: &Path) -> Result<()> {
+pub fn editor_pages(root: &Path) -> Result<()> {
     let summary = links(&read(root, "guide/src/SUMMARY.md")?);
     let mut missing = BTreeSet::new();
     for entry in fs::read_dir(root.join("editors")).context("reading editors/")? {
@@ -434,191 +434,4 @@ fn render(table: &Table) -> String {
         .map(|row| format!("| {} |", row.join(" | ")))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::Path;
-
-    use anyhow::Result;
-
-    use super::*;
-    use vlie_xtask_core::workspace::workspace_root;
-
-    const WORKFLOW: &str = ".github/workflows/release-build.yml";
-    const OLDEST: &str = "tests/toolchains/sync/mise.toml";
-    const VERSIONS: &str = "crates/base/vlie-core/src/version.rs";
-    const CLIENTS: &[&str] = &[
-        "emacs", "helix", "neovim", "sublime", "vim", "vscode", "zed",
-    ];
-    const SOURCES: &[&str] = &[
-        PAGE,
-        "SECURITY.md",
-        "guide/src/SUMMARY.md",
-        "mise.toml",
-        WORKFLOW,
-        OLDEST,
-        VERSIONS,
-        "editors/vscode/package.json",
-        "editors/neovim/plugin/vlie.lua",
-        "editors/vim/coc-vlie/package.json",
-    ];
-
-    #[test]
-    fn the_support_page_matches_its_sources() -> Result<()> {
-        check(&workspace_root()?)
-    }
-
-    /// A directory holding a copy of every source, on which the check passes.
-    fn copy_sources() -> Result<tempfile::TempDir> {
-        let root = workspace_root()?;
-        let copy = tempfile::tempdir()?;
-        let pages = CLIENTS.iter().flat_map(|client| {
-            [
-                format!("editors/{client}/README.md"),
-                format!("guide/src/editors/{client}.md"),
-            ]
-        });
-        for file in SOURCES.iter().map(|file| (*file).to_owned()).chain(pages) {
-            let target = copy.path().join(&file);
-            fs::create_dir_all(target.parent().context("a source has a directory")?)?;
-            fs::copy(root.join(&file), target)?;
-        }
-        check(copy.path())?;
-        Ok(copy)
-    }
-
-    fn replace(root: &Path, file: &str, from: &str, to: &str) -> Result<()> {
-        let text = read(root, file)?;
-        ensure!(text.contains(from), "{file} lacks `{from}`");
-        fs::write(root.join(file), text.replacen(from, to, 1))?;
-        Ok(())
-    }
-
-    #[test]
-    fn a_changed_source_fails_the_check() -> Result<()> {
-        let flow_entry = "include:\n          - { platform: linux-x64-glibc, \
-                          target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }\n";
-        for (file, from, to) in [
-            (WORKFLOW, "platform: win32-arm64", "platform: win32-x86"),
-            (
-                WORKFLOW,
-                "target: aarch64-apple-darwin",
-                "target: x86_64-apple-darwin",
-            ),
-            (WORKFLOW, "include:\n", flow_entry),
-            (WORKFLOW, "runner: ubuntu-22.04\n", "runner: ubuntu-24.04\n"),
-            (WORKFLOW, r#"TARGET: "11.0""#, r#"TARGET: "12.0""#),
-            (VERSIONS, "JavaVersion(8)", "JavaVersion(7)"),
-            (
-                VERSIONS,
-                "LATEST: JavaVersion = JavaVersion(27)",
-                "LATEST: JavaVersion = JavaVersion(28)",
-            ),
-            (
-                VERSIONS,
-                "MIN: KotlinVersion = KotlinVersion::new(2, 0)",
-                "MIN: KotlinVersion = KotlinVersion::new(2, 1)",
-            ),
-            (
-                VERSIONS,
-                "V2_5: KotlinVersion = KotlinVersion::new(2, 5)",
-                "V2_5: KotlinVersion = KotlinVersion::new(2, 6)",
-            ),
-            ("mise.toml", "temurin-27.", "temurin-28."),
-            ("mise.toml", "gradle = \"", "gradle = \"1"),
-            ("mise.toml", "maven = \"", "maven = \"1"),
-            (OLDEST, "gradle = \"5.5.1", "gradle = \"5.6"),
-            (OLDEST, "temurin-11.", "temurin-17."),
-            (
-                "editors/vscode/package.json",
-                r#""vscode": "^"#,
-                r#""vscode": "^9"#,
-            ),
-            ("editors/neovim/plugin/vlie.lua", "nvim-0.11", "nvim-0.12"),
-            (
-                "editors/vim/coc-vlie/package.json",
-                r#""coc": "^"#,
-                r#""coc": "^9"#,
-            ),
-            (
-                "SECURITY.md",
-                "including pre-releases",
-                "except pre-releases",
-            ),
-        ] {
-            let copy = copy_sources()?;
-            replace(copy.path(), file, from, to)?;
-            assert!(check(copy.path()).is_err(), "{file}: `{to}` passed");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn a_client_without_its_guide_page_fails_the_check() -> Result<()> {
-        let added = copy_sources()?;
-        fs::create_dir(added.path().join("editors/kate"))?;
-        let error = editor_pages(added.path()).map_err(|error| error.to_string());
-        assert!(error.is_err_and(|error| error.contains("guide/src/editors/kate.md")));
-
-        let summary = "guide/src/SUMMARY.md";
-        let readme = "editors/vim/README.md";
-        let entry = "  - [Zed](editors/zed.md)";
-        let link = "[setup page](https://vlie.dev/editors/vim)";
-        for (file, from, to) in [
-            (summary, "(editors/zed.md)", "(zed.md)"),
-            (summary, entry, "<!-- - [Zed](editors/zed.md) -->"),
-            (summary, entry, "\n```\n- [Zed](editors/zed.md)\n```\n"),
-            (readme, "vlie.dev/editors/vim", "vlie.dev/vim"),
-            (readme, "vlie.dev/editors/vim", "vlie.dev/editors/vimium"),
-            (
-                readme,
-                "vlie.dev/editors/vim",
-                "vlie.dev/editors/vim/unrelated",
-            ),
-            (
-                readme,
-                link,
-                "<!-- [setup page](https://vlie.dev/editors/vim) -->",
-            ),
-            (readme, link, "`[setup page](https://vlie.dev/editors/vim)`"),
-        ] {
-            let copy = copy_sources()?;
-            replace(copy.path(), file, from, to)?;
-            assert!(editor_pages(copy.path()).is_err(), "{file}: `{to}` passed");
-        }
-
-        let removed = copy_sources()?;
-        fs::remove_file(removed.path().join("guide/src/editors/helix.md"))?;
-        assert!(
-            editor_pages(removed.path()).is_err(),
-            "a removed page passed"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn an_added_or_removed_editor_client_fails_the_check() -> Result<()> {
-        let added = copy_sources()?;
-        fs::create_dir(added.path().join("editors/kate"))?;
-        fs::write(added.path().join("editors/kate/README.md"), "# Kate\n")?;
-        assert!(check(added.path()).is_err(), "an added client passed");
-
-        for client in CLIENTS {
-            let removed = copy_sources()?;
-            fs::remove_file(removed.path().join(format!("editors/{client}/README.md")))?;
-            assert!(check(removed.path()).is_err(), "removing {client} passed");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn an_unlisted_guide_page_fails_the_check() -> Result<()> {
-        let copy = copy_sources()?;
-        fs::write(copy.path().join("guide/src/orphan.md"), "# Orphan\n")?;
-        let error = check(copy.path()).map_err(|error| error.to_string());
-        assert!(error.is_err_and(|error| error.contains("orphan.md")));
-        Ok(())
-    }
 }
