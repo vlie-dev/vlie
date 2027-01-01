@@ -15,7 +15,8 @@ use vlie_library_index::MergedClassIndex;
 
 use super::{Resolved, matches_name, matching, name_base, qualify};
 use crate::symbol::{member_symbol, owner_of};
-use crate::{LibrarySymbol, SymbolKind};
+use crate::SymbolKind;
+use vlie_ide_symbol_search::workspace_symbols::LibrarySymbol;
 
 fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
     if owner.origin(db) != DeclOrigin::Bytecode {

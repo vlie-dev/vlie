@@ -149,6 +149,7 @@ members = [
     "tests/crates/vlie-gold",
     "tests/crates/vlie-hir-tests",
     "tests/crates/vlie-inference-tests",
+    "tests/crates/vlie-ide-text-search-tests",
     "tests/crates/vlie-ipc-tests",
     "tests/crates/vlie-lsp-tests",
     "tests/crates/vlie-mcp-tests",

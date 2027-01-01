@@ -543,5 +543,3 @@ fn search_library_sources(
     }
 }
 
-#[cfg(test)]
-mod tests;

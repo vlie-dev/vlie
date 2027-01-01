@@ -1,62 +1,76 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rowan::TextRange;
+use rustc_hash::FxHashSet;
+use vlie_core::FileId;
+use vlie_ide_core::scope::SearchScope;
+use vlie_ide_text_search::text_search::{LibraryTextMatch, TextMatch, TextSearch, TextSearchError, text_search};
 use vlie_salsa::TestDb;
+use vlie_test_support as _;
 
-use super::*;
-
-fn query(pattern: &str) -> Query {
-    plan(&regex_syntax::Parser::new().parse(pattern).unwrap())
+fn search_files(pattern: &str, texts: &[&str]) -> (TextSearch, Vec<FileId>) {
+    let mut db = TestDb::new();
+    let files = texts.iter().map(|text| db.add_java(text).1).collect();
+    db.seal_workspace();
+    let search = text_search(db.db(), pattern, usize::MAX, &SearchScope::Workspace)
+        .expect("a valid search pattern");
+    (search, files)
 }
 
-fn t(s: &str) -> Query {
-    Query::Trigram(pack(s.as_bytes()))
-}
-
+/// Every trigram of a literal must occur in a candidate file. The index may
+/// admit a file with those grams in separate words, but the regex rejects it.
 #[test]
 fn a_literal_requires_each_of_its_trigrams() {
-    assert_eq!(
-        query("Clock"),
-        Query::And(vec![t("clo"), t("loc"), t("ock")])
-    );
+    let (search, files) = search_files("Clock", &["Clock", "clo", "loc", "ock", "clo loc ock"]);
+    assert_eq!(search.files_read, 2);
+    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0]]);
 }
 
 #[test]
 fn an_alternation_requires_one_branch() {
-    assert_eq!(
-        query("abcd|wxyz"),
-        Query::Or(vec![
-            Query::And(vec![t("abc"), t("bcd")]),
-            Query::And(vec![t("wxy"), t("xyz")]),
-        ])
-    );
+    let (search, files) = search_files("abcd|wxyz", &["abcd", "wxyz", "abc", "xyz", "abc bcd"]);
+    assert_eq!(search.files_read, 3);
+    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0], files[1]]);
 }
 
 #[test]
 fn an_optional_part_or_a_short_literal_requires_nothing() {
-    assert_eq!(query("ab"), Query::All);
-    assert_eq!(query("(abc)?"), Query::All);
-    assert_eq!(query(".*"), Query::All);
-    assert_eq!(query("abc|x"), Query::All);
+    for pattern in ["ab", "(abc)?", ".*", "abc|x"] {
+        let texts = ["abc", "x", "unrelated"];
+        let (search, files) = search_files(pattern, &texts);
+        assert_eq!(search.files_read, texts.len(), "{pattern}");
+        let regex = regex::Regex::new(pattern).unwrap();
+        let expected = files.iter().zip(texts).flat_map(|(&file, text)| {
+            regex.find_iter(text).map(move |hit| TextMatch {
+                file,
+                range: TextRange::new((hit.start() as u32).into(), (hit.end() as u32).into()),
+            })
+        }).collect::<Vec<_>>();
+        assert_eq!(search.matches, expected, "{pattern}");
+    }
 }
 
-/// ASCII case folds to the index's lower case, so `(?i)` still narrows
-/// the files; Unicode's extra case forms, such as the Kelvin sign for
-/// `k`, add alternatives rather than dropping the constraint.
+/// ASCII case folds to the index's lower case. Kelvin sign is a Unicode
+/// alternate spelling of k, whose UTF-8 bytes must also be considered.
 #[test]
 fn a_case_insensitive_literal_still_requires_trigrams() {
-    assert_eq!(query("(?i)clue"), query("clue"));
-    let folded = query("(?i)clock");
-    assert_ne!(folded, Query::All);
-    let Query::Or(alternatives) = folded else {
-        panic!("expected one alternative per case form of k");
-    };
-    assert!(alternatives.contains(&query("clock")));
+    let texts = ["clue", "CLUE", "clu", "lue", "unrelated"];
+    for pattern in ["clue", "(?i)clue"] {
+        let (search, _) = search_files(pattern, &texts);
+        assert_eq!(search.files_read, 2, "{pattern}");
+        assert_eq!(search.matches.len(), if pattern == "clue" { 1 } else { 2 });
+    }
+    let (search, files) = search_files("(?i)clock", &["Clock", "CLOCK", "ClocK", "cloc", "unrelated"]);
+    assert_eq!(search.files_read, 3);
+    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0], files[1], files[2]]);
 }
 
 #[test]
 fn a_wildcard_between_literals_requires_both() {
-    assert_eq!(query("abc.*xyz"), Query::And(vec![t("abc"), t("xyz")]));
+    let (search, files) = search_files("abc.*xyz", &["abc and xyz", "abc", "xyz", "xyz and abc"]);
+    assert_eq!(search.files_read, 2);
+    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0]]);
 }
 
 /// SPC-0270: a search returns exactly what a scan of every file finds,
@@ -159,7 +173,7 @@ fn the_dependency_scope_searches_attached_sources() {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("api/Api.class", options).unwrap();
     zip.write_all(include_bytes!(
-        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
+        "../../vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
     ))
     .unwrap();
     zip.finish().unwrap();
@@ -226,7 +240,7 @@ fn release_scoped_library_source_match_keeps_release_in_document_path() {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("api/Api.class", options).unwrap();
     zip.write_all(include_bytes!(
-        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
+        "../../vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
     ))
     .unwrap();
     zip.finish().unwrap();
@@ -267,7 +281,7 @@ fn a_library_source_in_another_encoding_is_searched() {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("api/Api.class", options).unwrap();
     zip.write_all(include_bytes!(
-        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
+        "../../vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
     ))
     .unwrap();
     zip.finish().unwrap();

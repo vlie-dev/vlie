@@ -434,7 +434,7 @@ fn source_matches<'db>(
 ) {
     let base = name_base(query);
     let leaf = base.rsplit(['.', '#', '$']).next().unwrap_or(base);
-    for symbol in crate::file_symbols(db, file).iter() {
+    for symbol in vlie_ide_symbol_search::workspace_symbols::file_symbols(db, file).iter() {
         let constructor = leaf == vlie_item_tree::CONSTRUCTOR_NAME;
         if !constructor
             && symbol.name != leaf

@@ -6295,7 +6295,6 @@ dependencies = [
  "smol_str",
  "tempfile",
  "vlie-core",
- "vlie-fixtures",
  "vlie-ide-core",
  "vlie-item-tree",
  "vlie-library-index",
@@ -6303,7 +6302,6 @@ dependencies = [
  "vlie-salsa",
  "vlie-store",
  "vlie-test-support",
- "zip",
 ]
 
 [[package]]
@@ -6318,15 +6316,29 @@ dependencies = [
  "rustc-hash 2.1.4",
  "salsa",
  "serde",
- "tempfile",
  "thiserror",
  "vlie-core",
  "vlie-ide-core",
  "vlie-ide-view",
  "vlie-item-tree",
  "vlie-salsa",
- "vlie-service-tests",
  "vlie-store",
+]
+
+[[package]]
+name = "vlie-ide-text-search-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "regex",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "tempfile",
+ "vlie-core",
+ "vlie-ide-core",
+ "vlie-ide-text-search",
+ "vlie-ide-view",
+ "vlie-salsa",
+ "vlie-service-tests",
  "vlie-test-support",
  "zip",
 ]
@@ -6338,10 +6350,6 @@ dependencies = [
  "fst",
  "parking_lot 0.13.0",
  "pulldown-cmark",
- "regex",
- "regex-syntax",
- "rkyv",
- "roaring",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
@@ -7845,7 +7853,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "vlie-compiler-options",
  "vlie-core",
  "vlie-diagnostics",
@@ -7885,13 +7892,10 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "dashmap",
  "parking_lot 0.13.0",
- "proc-macro2",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
  "smol_str",
- "tempfile",
- "toml",
  "tracing",
  "vlie-compiler-options",
  "vlie-core",

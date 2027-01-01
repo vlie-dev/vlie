@@ -8,9 +8,6 @@ repository.workspace = true
 publish.workspace = true
 description = "Workspace text trigrams, regex filtering, and attached source search"
 
-[package.metadata.vlie]
-test-tools = ["jdk"]
-
 [lints]
 workspace = true
 
@@ -30,10 +27,3 @@ vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-ide-view = { path = "../vlie-ide-view" }
-
-[dev-dependencies]
-vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-tempfile = "3"
-zip = { workspace = true }

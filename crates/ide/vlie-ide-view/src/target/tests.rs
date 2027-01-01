@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use crate::{LibrarySymbol, SymbolKind};
+use crate::SymbolKind;
+use vlie_ide_symbol_search::workspace_symbols::LibrarySymbol;
 use vlie_salsa::{Language, TestDb};
 
 #[test]
@@ -177,7 +178,7 @@ fn source_records_and_extension_properties_have_distinct_targets() {
 
 fn assert_source_declarations_round_trip(db: &VlieDatabase) {
     for file in files(db) {
-        for symbol in crate::file_symbols(db, file).iter() {
+        for symbol in vlie_ide_symbol_search::workspace_symbols::file_symbols(db, file).iter() {
             let decl = crate::symbol_at(db, file, symbol.selection_range.start()).unwrap();
             let target = canonical_target(db, decl).unwrap();
             assert!(resolve_target(db, &target).unwrap() == decl, "{target}");
