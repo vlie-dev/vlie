@@ -393,7 +393,7 @@ done"#;
         ("textDocument/hover", false),
         ("shutdown", false),
     ] {
-        let answer = scenarios::ask(&mut server, method, &serde_json::json!({}));
+        let answer = vlie_xtask_release::release::pgo_train::scenarios::ask(&mut server, method, &serde_json::json!({}));
         assert_eq!(answer.is_ok(), accepted, "{method}: {answer:?}");
     }
     Ok(())

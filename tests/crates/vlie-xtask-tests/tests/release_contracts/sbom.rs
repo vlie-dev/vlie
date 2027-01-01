@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_xtask_release::release::sbom::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vlie_xtask_release::release::output;
