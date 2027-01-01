@@ -13,7 +13,7 @@ pub fn translate(text: &str, map: &PathMap) -> String {
     if map.is_empty() {
         return text.to_owned();
     }
-    let roots = mapped_roots(map);
+    let translator = PathTranslator::from_map(map);
     let mut output = String::with_capacity(text.len());
     let mut consumed = 0;
     while consumed < text.len() {
@@ -26,7 +26,7 @@ pub fn translate(text: &str, map: &PathMap) -> String {
         if trimmed.starts_with(['{', '[', '"']) {
             match serde_json::from_str::<Value>(line) {
                 Ok(mut value) => {
-                    translate_value(&mut value, &roots);
+                    translator.json(&mut value);
                     output.push_str(&value.to_string());
                     let whitespace = &line[line.trim_end().len()..];
                     output.push_str(whitespace);
@@ -42,7 +42,7 @@ pub fn translate(text: &str, map: &PathMap) -> String {
                         let tail_end = tail.find('\n').map_or(tail.len(), |index| index + 1);
                         let whitespace = &tail[..tail_end];
                         if whitespace.trim().is_empty() {
-                            translate_value(&mut value, &roots);
+                            translator.json(&mut value);
                             if remaining[..end].contains('\n') {
                                 output.push_str(
                                     &serde_json::to_string_pretty(&value)
@@ -60,7 +60,7 @@ pub fn translate(text: &str, map: &PathMap) -> String {
                 Err(_) => {}
             }
         }
-        output.push_str(&translate_text(line, &roots));
+        output.push_str(&translator.text(line));
         consumed += line_end;
     }
     output
@@ -69,11 +69,64 @@ pub fn translate(text: &str, map: &PathMap) -> String {
 /// Translate path-bearing values before an enclosing protocol frame is serialized.
 pub fn translate_json(value: &mut Value, map: &PathMap) {
     if !map.is_empty() {
-        translate_value(value, &mapped_roots(map));
+        PathTranslator::from_map(map).json(value);
     }
 }
 
-/// Precomputed classification of a [`MappedRoot`]'s daemon prefix so
+/// Prepared path substitutions in one output stream. Textual path prefixes
+/// can be supplied independently of the current platform, and a session map
+/// also supplies the corresponding URI spellings.
+#[derive(Default)]
+pub struct PathTranslator {
+    roots: Vec<MappedRoot>,
+}
+
+impl PathTranslator {
+    /// Prepare substitutions for daemon-side and client-side prefix spellings.
+    pub fn from_spellings<'a>(prefixes: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut roots: Vec<_> = prefixes
+            .into_iter()
+            .flat_map(|(daemon, client)| MappedRoot::of(daemon, client))
+            .collect();
+        sort(&mut roots);
+        Self { roots }
+    }
+
+    /// Prepare all path and URI spellings from the authorized session map.
+    pub fn from_map(map: &PathMap) -> Self {
+        let mut roots = Vec::new();
+        for (client, daemon) in map.prefixes() {
+            roots.extend(MappedRoot::of(
+                &daemon.to_string_lossy(),
+                &client.to_string_lossy(),
+            ));
+            roots.push(MappedRoot::new(
+                vlie_lsp_protocol::uri::from_path(daemon).0,
+                vlie_lsp_protocol::uri::from_path(client).0,
+                Backslash::Plain,
+            ));
+        }
+        sort(&mut roots);
+        Self { roots }
+    }
+
+    /// Whether this translator has no mapped prefixes.
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+    }
+
+    /// Translate the contents of a single string or plain-text record.
+    pub fn text(&self, text: &str) -> String {
+        translate_text(text, &self.roots)
+    }
+
+    /// Translate path-bearing values and keys in a structured output record.
+    pub fn json(&self, value: &mut Value) {
+        translate_value(value, &self.roots);
+    }
+}
+
+/// Precomputed classification of a `MappedRoot`'s daemon prefix so
 /// `translate_text` does not re-parse [`RootSpelling`] at every word boundary.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RootKind {
@@ -83,7 +136,7 @@ enum RootKind {
 }
 
 /// One mapped directory in one of the forms in which output may name it.
-pub(super) struct MappedRoot {
+struct MappedRoot {
     /// The canonical directory of the daemon, or its URI. One of Unix is spelled as the text
     /// spells it, since it has no other spelling there.
     daemon: String,
@@ -104,24 +157,6 @@ struct Named<'t> {
     /// Whether the backslashes in the rest of the path are separators that the
     /// client doesn't know.
     foreign: bool,
-}
-
-/// Prepare the substitutions shared by text and JSON rendering, the deepest directory first.
-pub(super) fn mapped_roots(map: &PathMap) -> Vec<MappedRoot> {
-    let mut roots = Vec::new();
-    for (client, daemon) in map.prefixes() {
-        roots.extend(MappedRoot::of(
-            &daemon.to_string_lossy(),
-            &client.to_string_lossy(),
-        ));
-        roots.push(MappedRoot::new(
-            vlie_lsp_protocol::uri::from_path(daemon).0,
-            vlie_lsp_protocol::uri::from_path(client).0,
-            Backslash::Plain,
-        ));
-    }
-    sort(&mut roots);
-    roots
 }
 
 fn sort(roots: &mut [MappedRoot]) {
@@ -337,7 +372,7 @@ fn translate_value_in(value: &mut Value, roots: &[MappedRoot], parent_key: Optio
 }
 
 /// Translate the contents of a single JSON string or plain-text record.
-pub(super) fn translate_text(text: &str, roots: &[MappedRoot]) -> String {
+fn translate_text(text: &str, roots: &[MappedRoot]) -> String {
     let mut output = String::with_capacity(text.len());
     let mut offset = 0;
     let mut boundary = true;
@@ -442,5 +477,3 @@ pub fn in_worker(text: &str) -> std::io::Result<String> {
     }
 }
 
-#[cfg(test)]
-mod tests;

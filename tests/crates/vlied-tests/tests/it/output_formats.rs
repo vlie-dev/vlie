@@ -1065,7 +1065,7 @@ fn text_format_prints_fix_lines_with_overflow_and_shell_quoting_while_compact_om
         lines[3],
         " fix: vlie fix 'src/my dir/Foo.java:2:3' --fix add-import:c.List"
     );
-    assert_eq!(lines[4], " (2 more fixes: --format json lists them)");
+    assert_eq!(lines[4], " (2 more code actions: --format json lists them)");
     assert!(
         !format_compact(std::slice::from_ref(&spaced)).contains("fix:"),
         "compact must omit fix lines"
@@ -1075,7 +1075,7 @@ fn text_format_prints_fix_lines_with_overflow_and_shell_quoting_while_compact_om
     spaced.fixes.pop();
     let out = format_text(std::slice::from_ref(&spaced), false);
     assert!(
-        out.ends_with(" (1 more fix: --format json lists them)\n"),
+        out.ends_with(" (1 more code action: --format json lists them)\n"),
         "expected singular overflow, got:\n{out}"
     );
 

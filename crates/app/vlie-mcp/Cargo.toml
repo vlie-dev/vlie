@@ -12,7 +12,7 @@ description = "Stream-based Model Context Protocol adapter behind EvalHost with 
 workspace = true
 
 [features]
-## Expose result encoding work counters to tests.
+## Expose result encoding work counters and the test admission clock.
 test-utils = []
 
 [dependencies]
@@ -22,6 +22,3 @@ thiserror = "2"
 tracing = { workspace = true }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 
-[dev-dependencies]
-tracing-subscriber = { workspace = true }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

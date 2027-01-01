@@ -1,35 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use serde_json::Value;
+use vlied_output::output::path_translation::PathTranslator;
 
-fn roots(mappings: &[(&str, &str)]) -> Vec<MappedRoot> {
-    let mut roots: Vec<_> = mappings
-        .iter()
-        .flat_map(|(daemon, client)| MappedRoot::of(daemon, client))
-        .collect();
-    sort(&mut roots);
-    roots
+fn roots(mappings: &[(&str, &str)]) -> PathTranslator {
+    PathTranslator::from_spellings(mappings.iter().copied())
 }
 
 /// Checks `cases` as a bare path, within text, within escaped text and as a JSON value.
 fn check(daemon: &str, client: &str, cases: &[(&str, &str)]) {
     let roots = roots(&[(daemon, client)]);
     for (path, expected) in cases {
-        assert_eq!(translate_text(path, &roots), *expected, "{path}");
+        assert_eq!(roots.text(path), *expected, "{path}");
         assert_eq!(
-            translate_text(&format!("can't read {path}: denied"), &roots),
+            roots.text(&format!("can't read {path}: denied")),
             format!("can't read {expected}: denied")
         );
         let quoted = |text: &str| format!("read {} twice\n", Value::from(text));
-        assert_eq!(translate_text(&quoted(path), &roots), quoted(expected));
+        assert_eq!(roots.text(&quoted(path)), quoted(expected));
         let record = |path: &str| {
             serde_json::json!({
                 "file": path, "newText": path, "message": format!("in '{path}'"),
             })
         };
         let mut value = record(path);
-        translate_value(&mut value, &roots);
+        roots.json(&mut value);
         let mut wanted = record(expected);
         wanted["newText"] = Value::from(*path);
         assert_eq!(value, wanted);
@@ -114,7 +110,7 @@ fn a_posix_client_keeps_backslashes_outside_the_path() {
         ),
         (r"E:\\nD:\\w", r"E:\\nD:\\w"),
     ] {
-        assert_eq!(translate_text(text, &roots), expected);
+        assert_eq!(roots.text(text), expected);
     }
 }
 
@@ -157,8 +153,8 @@ fn a_whole_drive_is_joined_with_one_separator() {
         ],
     );
     let nested = roots(&[(r"\\?\D:\", "/ws"), (r"\\?\D:\lib", "/m2")]);
-    assert_eq!(translate_text(r"D:\lib\a.jar", &nested), "/m2/a.jar");
-    assert_eq!(translate_text(r"D:\libs\a.jar", &nested), "/ws/libs/a.jar");
+    assert_eq!(nested.text(r"D:\lib\a.jar"), "/m2/a.jar");
+    assert_eq!(nested.text(r"D:\libs\a.jar"), "/ws/libs/a.jar");
 }
 
 /// A Unix daemon keeps the backslashes of its names, also below `/`.
@@ -176,20 +172,14 @@ fn a_unix_root_keeps_its_names() {
     check(r"/w\x", "/ws", &[(r"/w\x/b\c", r"/ws/b\c")]);
     let whole = roots(&[("/", "/ws")]);
     for text in ["see https://example.com/a", "int a; // note"] {
-        assert_eq!(translate_text(text, &whole), text);
+        assert_eq!(whole.text(text), text);
     }
 }
 
 /// The URI of a drive or of `/` ends in the separator that its paths go on with.
 #[test]
 fn a_whole_drive_is_translated_in_uris() {
-    let uri = |daemon: &str, client: &str| {
-        [MappedRoot::new(
-            daemon.into(),
-            client.into(),
-            Backslash::Plain,
-        )]
-    };
+    let uri = |daemon: &str, client: &str| PathTranslator::from_spellings([(daemon, client)]);
     for (daemon, client, text, expected) in [
         (
             "file:///D:/",
@@ -216,6 +206,6 @@ fn a_whole_drive_is_translated_in_uris() {
             "file:///E:/A.java",
         ),
     ] {
-        assert_eq!(translate_text(text, &uri(daemon, client)), expected);
+        assert_eq!(uri(daemon, client).text(text), expected);
     }
 }

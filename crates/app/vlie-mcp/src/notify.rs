@@ -77,7 +77,7 @@ impl Listener {
 
 /// The script set the listeners know of, and the wait for the next one.
 #[derive(Default)]
-pub(crate) struct Watch {
+pub struct ResourceWatch {
     state: Mutex<WatchState>,
     changed: Condvar,
 }
@@ -91,20 +91,36 @@ struct WatchState {
     generation: u64,
 }
 
-impl Watch {
+impl ResourceWatch {
     /// Watches from the set there is now, unless a watch is under way.
     pub(crate) fn start(&self, host: &dyn EvalHost, root: &Path) -> Result<(), RpcError> {
         if self.state.lock().known.is_some() {
             return Ok(());
         }
         let scripts = resource_value(|| host.scripts(root))?;
-        self.state.lock().known.get_or_insert(scripts);
-        self.changed.notify_all();
+        self.start_snapshot(scripts);
         Ok(())
     }
 
+    /// Start listening from an already read resource snapshot. A second
+    /// listener shares the first listener's active snapshot.
+    pub fn start_snapshot(&self, scripts: Vec<PackagedScript>) {
+        self.state.lock().known.get_or_insert(scripts);
+        self.changed.notify_all();
+    }
+
+    /// The latest announced script set, if any listener is active.
+    pub fn snapshot(&self) -> Option<Vec<PackagedScript>> {
+        self.state.lock().known.clone()
+    }
+
+    /// Capture the active listener generation before starting a read.
+    pub fn generation(&self) -> u64 {
+        self.state.lock().generation
+    }
+
     /// Release the known set and suspend polling until another listener starts.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         let mut state = self.state.lock();
         if state.known.take().is_some() {
             state.generation = state.generation.wrapping_add(1);
@@ -112,12 +128,14 @@ impl Watch {
         }
     }
 
-    fn refresh(
+    /// Read and publish a fresh snapshot only if the listening generation
+    /// still holds. A failed provider leaves the previous snapshot in place.
+    pub fn refresh(
         &self,
         generation: u64,
-        read: impl FnOnce() -> Result<Vec<PackagedScript>, RpcError>,
+        read: impl FnOnce() -> Vec<PackagedScript>,
     ) -> bool {
-        let Ok(scripts) = read() else {
+        let Ok(scripts) = resource_value(read) else {
             return false;
         };
         let mut state = self.state.lock();
@@ -133,7 +151,7 @@ impl Watch {
 
     /// Ends [`Self::run`] when the returned value is dropped.
     pub(crate) fn end_on_drop(&self) -> impl Drop + '_ {
-        struct End<'a>(&'a Watch);
+        struct End<'a>(&'a ResourceWatch);
         impl Drop for End<'_> {
             fn drop(&mut self) {
                 self.0.state.lock().ended = true;
@@ -161,55 +179,10 @@ impl Watch {
             }
             let generation = state.generation;
             drop(state);
-            if self.refresh(generation, || resource_value(|| host.scripts(root))) {
+            if self.refresh(generation, || host.scripts(root)) {
                 announce(RESOURCES_CHANGED);
             }
             state = self.state.lock();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_refresh_preserves_the_snapshot_until_a_successful_read() {
-        let watch = Watch::default();
-        let script = |name: &str| PackagedScript {
-            name: name.into(),
-            description: String::new(),
-            arguments: json!({}),
-        };
-        watch.state.lock().known = Some(vec![script("before")]);
-        let generation = watch.state.lock().generation;
-        assert!(!watch.refresh(generation, || resource_value(|| panic!("provider failed"))));
-        assert_eq!(watch.state.lock().known, Some(vec![script("before")]));
-        assert!(watch.refresh(generation, || Ok(vec![script("after")])));
-        assert_eq!(watch.state.lock().known, Some(vec![script("after")]));
-    }
-
-    #[test]
-    fn stopped_watch_releases_its_snapshot_even_during_a_refresh() {
-        let watch = Watch::default();
-        watch.state.lock().known = Some(Vec::new());
-        let generation = watch.state.lock().generation;
-        assert!(!watch.refresh(generation, || {
-            watch.stop();
-            Ok(vec![PackagedScript {
-                name: "old".into(),
-                description: String::new(),
-                arguments: json!({}),
-            }])
-        }));
-        assert!(watch.state.lock().known.is_none());
-        // A new subscriber may install a fresh snapshot before the old read ends.
-        watch.state.lock().known = Some(Vec::new());
-        assert!(!watch.refresh(generation, || Ok(vec![PackagedScript {
-            name: "stale".into(),
-            description: String::new(),
-            arguments: json!({}),
-        }])));
-        assert_eq!(watch.state.lock().known, Some(Vec::new()));
     }
 }

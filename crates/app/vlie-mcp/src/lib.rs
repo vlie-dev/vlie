@@ -31,11 +31,11 @@
 //! | Even unsupported subscription filters have their schema types checked. | configuration, project-model or command-line parsing | REQ-0671, REQ-0663 | `tests/it/scripts.rs::subscriptions_validate_unoffered_filters_before_acknowledgement` |
 //! | Modern progress tokens are strings or integers; a fractional token is refused before evaluation. | configuration, project-model or command-line parsing | REQ-0750 | `tests/it/call_lifecycle.rs::modern_progress_tokens_must_be_strings_or_integers` |
 //! | Subscription IDs remain occupied until cancelled, including empty filters, with a bounded number of streams. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::subscriptions_keep_request_ids_and_bound_active_streams` |
-//! | Stopping the last resource watch releases the snapshot and an in-flight read cannot restore it. | concurrency or cancellation | REQ-0663 | `notify::tests::stopped_watch_releases_its_snapshot_even_during_a_refresh` |
+//! | Stopping the last resource watch releases the snapshot and an in-flight read cannot restore it. | concurrency or cancellation | REQ-0663 | `tests/crates/vlie-mcp-tests/tests/it/resource_watch.rs::stopped_watch_releases_its_snapshot_even_during_a_refresh` |
 //! | Trimming introduced diagnostics preserves the longest fitting ordered prefix with a bounded number of full encodings. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::trimming_diagnostics_does_not_reserialize_the_remaining_evaluation` |
 //! | Progress tokens belong to one active request, including subscriptions, until completion or cancellation. | concurrency or cancellation | REQ-0750 | `tests/it/call_lifecycle.rs::active_requests_reserve_progress_tokens_until_completion_or_cancellation` |
-//! | A progress burst is bounded per request without regressing sent values. | a pure data structure or algorithm | REQ-0750 | `session::tests::progress_window_limits_a_burst_and_preserves_monotonic_values` |
-//! | Accepted cancellation emits debug categories without untrusted request IDs or reason text. | concurrency or cancellation | REQ-0749 | `session::tests::cancellation_debug_records_exclude_untrusted_ids_and_reasons` |
+//! | A progress burst is bounded per request without regressing sent values. | a pure data structure or algorithm | REQ-0750 | `tests/crates/vlie-mcp-tests/tests/it/rate_limits.rs::progress_window_limits_a_burst_and_preserves_monotonic_values` |
+//! | Accepted cancellation emits debug categories without untrusted request IDs or reason text. | concurrency or cancellation | REQ-0749 | `tests/crates/vlie-mcp-tests/tests/it/session_admission.rs::cancellation_debug_records_exclude_untrusted_ids_and_reasons` |
 //! | Sessions preserve per-call options and progress. | concurrency or cancellation | REQ-0750 | `tests/it/conformance.rs::call_state_and_progress_are_request_local` |
 //! | Invalid JSON, protocol parameters, and correctable tool failures use their respective error forms. | configuration, project-model or command-line parsing | REQ-0660 | `tests/it/conformance.rs::validation_distinguishes_protocol_errors_from_correctable_calls` |
 //! | Over-limit frames are drained and later requests remain readable. | error path that no source file can reach | REQ-0659 | `tests/it/call_lifecycle.rs::frame_limit_preserves_framing_and_uses_a_custom_error` |
@@ -44,10 +44,10 @@
 //! | EOF cancels active and queued calls. | concurrency or cancellation | REQ-0749 | `tests/it/call_lifecycle.rs::eof_cancels_running_and_queued_calls` |
 //! | A failed output writer cancels running work before the input closes. | error path that no source file can reach | REQ-0749 | `tests/it/call_lifecycle.rs::output_failure_cancels_evaluation_while_input_is_open` |
 //! | A failed evaluator answers each non-cancelled active and queued request with a correlated internal error and releases reservations. | concurrency or cancellation | REQ-0671, REQ-0749 | `tests/it/call_lifecycle.rs::evaluator_panic_replies_to_active_and_queued_requests` |
-//! | Completed evaluations still consume admission attempts until the fixed window renews, independently of discovery. | a pure data structure or algorithm | REQ-0659 | `session::tests::completed_calls_still_count_toward_the_invocation_limit` |
+//! | Completed evaluations still consume admission attempts until the fixed window renews, independently of discovery. | a pure data structure or algorithm | REQ-0659 | `tests/crates/vlie-mcp-tests/tests/it/session_admission.rs::completed_calls_still_count_toward_the_invocation_limit` |
 //! | The advertised tool schema declares the mutually exclusive script/name choice and base constraints. | configuration, project-model or command-line parsing | REQ-0660 | `tests/it/conformance.rs::tool_declaration_expresses_the_script_choice_and_base_constraints` |
 //! | Resource provider failure returns a correlated internal error without stopping discovery or later reads. | error path that no source file can reach | REQ-0671 | `tests/it/conformance.rs::resource_provider_failures_are_correlated_internal_errors` |
-//! | A failed resource-list refresh retains the last successful snapshot. | error path that no source file can reach | REQ-0663 | `notify::tests::failed_refresh_preserves_the_snapshot_until_a_successful_read` |
+//! | A failed resource-list refresh retains the last successful snapshot. | error path that no source file can reach | REQ-0663 | `tests/crates/vlie-mcp-tests/tests/it/resource_watch.rs::failed_refresh_preserves_the_snapshot_until_a_successful_read` |
 //! | Modern envelopes match the published request, error, and result ID and member shapes. | configuration, project-model or command-line parsing | REQ-0671, REQ-0742 | `tests/it/wire_metadata.rs::modern_wire_envelopes_correlate_valid_ids_and_reject_invalid_messages` |
 //! | Every offered modern method requires its own valid metadata envelope before any dispatch. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::every_modern_method_requires_its_own_metadata_envelope` |
 //! | Modern offered result, tool, resource, and text payloads match the published fields. | configuration, project-model or command-line parsing | REQ-0662, REQ-0742 | `tests/it/bounded_results.rs::modern_offered_results_carry_the_published_payload_shapes` |
@@ -75,12 +75,10 @@
 //! | The introduced-diagnostic list fits with the transaction status and counts. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::transaction_result_bounds_introduced_diagnostics_delta_under_limit` |
 //! | An oversized value is dropped before trimming introduced errors. | a pure data structure or algorithm | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::bound_evaluation_drops_oversized_result_before_trimming_introduced_errors` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod notify;
+pub mod notify;
 mod protocol;
 pub mod result;
+pub mod rate_limits;
 mod session;
 
 use std::path::{Path, PathBuf};

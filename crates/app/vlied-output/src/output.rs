@@ -9,7 +9,7 @@
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
 mod baseline;
-mod fix_lines;
+pub mod fix_lines;
 mod gitlab;
 pub mod limit;
 pub mod path_translation;

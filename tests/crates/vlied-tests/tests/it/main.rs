@@ -23,6 +23,8 @@ mod logging_contract;
 mod logging_runtime;
 mod rotating_log;
 mod output_formats;
+mod output_path_spellings;
+mod output_fix_lines;
 mod output_limit;
 mod output_streams;
 mod overlay_engine;

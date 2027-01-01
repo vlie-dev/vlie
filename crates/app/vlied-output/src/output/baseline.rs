@@ -20,7 +20,7 @@ pub fn suppress_baseline(
     baseline: &vlie_workspace::Baseline,
 ) -> std::io::Result<()> {
     let roots = vlie_sync_dispatch::path_map::SessionPaths::in_worker()?
-        .map(|session| path_translation::mapped_roots(session.map()))
+        .map(|session| path_translation::PathTranslator::from_map(session.map()))
         .unwrap_or_default();
     let mut remaining = baseline.clone();
     diagnostics.sort_by(limit::report_order);
@@ -29,8 +29,8 @@ pub fn suppress_baseline(
         if roots.is_empty() {
             !remaining.suppress(&d.path, d.diagnostic.code(), &message)
         } else {
-            let file = path_translation::translate_text(&path_to_json_string(&d.path), &roots);
-            let message = path_translation::translate_text(&message, &roots);
+            let file = roots.text(&path_to_json_string(&d.path));
+            let message = roots.text(&message);
             !remaining.suppress(Path::new(&file), d.diagnostic.code(), &message)
         }
     });

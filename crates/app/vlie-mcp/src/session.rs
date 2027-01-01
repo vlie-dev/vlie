@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use vlie_runtime::context;
 
-use crate::notify::{Listener, SUBSCRIPTION_ID, Watch};
+use crate::notify::{Listener, SUBSCRIPTION_ID, ResourceWatch};
+use crate::rate_limits::{RateWindow, ProgressWindow, admission_now};
 use crate::protocol::{Action, PRINT_LEVEL, Protocol, RpcError, is_id, server_metadata, success};
 use crate::{Code, EvalContext, EvalError, EvalHost, EvalOptions, result};
 
@@ -29,9 +30,6 @@ const MAX_FRAME_BYTES: u64 = 1_048_576;
 const MAX_QUEUED_CALLS: usize = 8;
 /// Bounds admissions even when a client repeatedly finishes cheap evaluations.
 const MAX_CALLS_PER_WINDOW: usize = 64;
-const RATE_WINDOW: Duration = Duration::from_secs(1);
-/// Request-local progress may be frequent inside a file or query loop.
-const MAX_PROGRESS_PER_WINDOW: usize = 16;
 /// Bound retained request IDs and fan-out from unsolicited subscription opens.
 const MAX_SUBSCRIPTIONS: usize = 32;
 const INVALID_REQUEST: RpcError = RpcError::new(-32600, "Invalid Request");
@@ -87,7 +85,7 @@ pub fn serve_with_shutdown(
         listeners: BTreeMap::new(),
         failure: None,
     });
-    let watch = Watch::default();
+    let watch = ResourceWatch::default();
     let (sender, receiver) = mpsc::sync_channel(MAX_QUEUED_CALLS);
     let (evaluated, read) = thread::scope(|scope| {
         let worker_state = &state;
@@ -140,7 +138,7 @@ pub fn serve_with_shutdown(
             root,
             version,
             protocol: Protocol::default(),
-            invocations: RateWindow::new(Instant::now()),
+            invocations: RateWindow::new(admission_now()),
         };
         // The watch ends with the session, a panic of the reader included.
         let end = watch.end_on_drop();
@@ -283,36 +281,9 @@ struct Job {
     modern: bool,
 }
 
-/// A fixed notification or admission window, independent of pending calls.
-#[derive(Clone, Copy)]
-struct RateWindow {
-    started: Instant,
-    attempts: usize,
-}
-
-impl RateWindow {
-    fn new(now: Instant) -> Self {
-        Self {
-            started: now,
-            attempts: 0,
-        }
-    }
-
-    fn take(&mut self, now: Instant, capacity: usize) -> bool {
-        if now.duration_since(self.started) >= RATE_WINDOW {
-            *self = Self::new(now);
-        }
-        if self.attempts >= capacity {
-            return false;
-        }
-        self.attempts += 1;
-        true
-    }
-}
-
 struct Session<'a, W> {
     state: &'a Mutex<State<W>>,
-    watch: &'a Watch,
+    watch: &'a ResourceWatch,
     sender: SyncSender<Job>,
     host: &'a dyn EvalHost,
     root: &'a Path,
@@ -347,7 +318,7 @@ impl<W: Write> Session<'_, W> {
                 continue;
             }
             match serde_json::from_slice::<Value>(&line) {
-                Ok(frame) => self.handle(&frame, Instant::now()),
+                Ok(frame) => self.handle(&frame, admission_now()),
                 Err(_) => self
                     .state
                     .lock()
@@ -541,43 +512,6 @@ impl<W: Write> Session<'_, W> {
     }
 }
 
-/// Progress from a single evaluation. Only transmitted values advance
-/// the monotonic cursor.
-#[derive(Clone, Copy)]
-struct ProgressWindow {
-    previous: Option<u64>,
-    rate: RateWindow,
-}
-
-impl ProgressWindow {
-    fn new(now: Instant) -> Self {
-        Self {
-            previous: None,
-            rate: RateWindow::new(now),
-        }
-    }
-
-    fn frame(
-        &mut self,
-        token: &Value,
-        completed: u64,
-        total: Option<u64>,
-        now: Instant,
-    ) -> Option<Value> {
-        if self.previous.is_some_and(|last| completed <= last)
-            || !self.rate.take(now, MAX_PROGRESS_PER_WINDOW)
-        {
-            return None;
-        }
-        self.previous = Some(completed);
-        let mut params = json!({"progressToken":token,"progress":completed});
-        if let Some(total) = total {
-            params["total"] = json!(total);
-        }
-        Some(json!({"jsonrpc":"2.0","method":"notifications/progress","params":params}))
-    }
-}
-
 fn evaluate(job: &Job, host: &dyn EvalHost, state: &Mutex<State<impl Write>>, version: &str) {
     let notifications = Cell::new(ProgressWindow::new(Instant::now()));
     let progress = |completed, total| {
@@ -651,222 +585,4 @@ fn evaluate(job: &Job, host: &dyn EvalHost, state: &Mutex<State<impl Write>>, ve
         state.send(&reply);
     }
     state.pending.remove(&job.key);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct NoEval;
-
-    impl EvalHost for NoEval {
-        fn api_reference(&self) -> &str {
-            ""
-        }
-        fn scripts(&self, _: &Path) -> Vec<crate::PackagedScript> {
-            Vec::new()
-        }
-        fn script_output(&self, _: &str) {
-            panic!("the test examines admission without evaluating")
-        }
-        fn eval(
-            &self,
-            _: &Code,
-            _: &EvalOptions,
-            _: &EvalContext<'_>,
-        ) -> Result<crate::EvalOutcome, EvalError> {
-            panic!("the test examines admission without evaluating")
-        }
-    }
-
-    #[test]
-    fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
-        #[derive(Clone)]
-        struct Capture(Arc<Mutex<Vec<u8>>>);
-        impl Write for Capture {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                self.0.lock().extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let capture = Capture(Arc::new(Mutex::new(Vec::new())));
-        let writer = capture.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .without_time()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::DEBUG)
-            .with_writer(move || writer.clone())
-            .finish();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let id = json!("private-request-id");
-        let state = Mutex::new(State {
-            output: Vec::new(),
-            pending: BTreeMap::from([(
-                id.to_string(),
-                Pending {
-                    cancelled: Arc::clone(&cancelled),
-                    progress_token: Some(json!("token")),
-                },
-            )]),
-            listeners: BTreeMap::from([(
-                "9".to_owned(),
-                Listener::Subscription {
-                    id: json!(9),
-                    resources: false,
-                    progress_token: None,
-                },
-            )]),
-            failure: None,
-        });
-        let watch = Watch::default();
-        let (sender, _queue) = mpsc::sync_channel(MAX_QUEUED_CALLS);
-        let start = Instant::now();
-        let mut session = Session {
-            state: &state,
-            watch: &watch,
-            sender,
-            host: &NoEval,
-            root: Path::new("."),
-            version: "test",
-            protocol: Protocol::default(),
-            invocations: RateWindow::new(start),
-        };
-        let cancel = |request_id, reason| {
-            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{
-                "requestId":request_id, "reason":reason
-            }})
-        };
-        let valid = cancel(id.clone(), json!("private-password=secret\nsecond line"));
-        tracing::subscriber::with_default(subscriber, || {
-            session.handle(&cancel(id.clone(), json!(17)), start);
-            session.handle(&cancel(json!("unknown"), json!("unknown reason")), start);
-            session.handle(&valid, start);
-            session.handle(&valid, start);
-            session.handle(&json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}}), start);
-        });
-        assert!(cancelled.load(Ordering::Acquire));
-        assert!(
-            state.lock().pending[&id.to_string()]
-                .progress_token
-                .is_none()
-        );
-        assert!(state.lock().listeners.is_empty());
-        assert!(state.lock().output.is_empty());
-        let log = String::from_utf8(capture.0.lock().clone()).unwrap();
-        assert_eq!(log.lines().count(), 2, "{log}");
-        assert_eq!(
-            log.matches("cause=\"client cancellation\"").count(),
-            2,
-            "{log}"
-        );
-        assert!(log.contains("reason_supplied=true"), "{log}");
-        assert!(log.contains("reason_supplied=false"), "{log}");
-        assert!(log.contains("subscription=true"), "{log}");
-        assert!(log.contains("subscription=false"), "{log}");
-        for private in [
-            "private-request-id",
-            "private-password",
-            "secret",
-            "second line",
-            "unknown reason",
-        ] {
-            assert!(!log.contains(private), "{log}");
-        }
-    }
-
-    #[test]
-    fn progress_window_limits_a_burst_and_preserves_monotonic_values() {
-        let start = Instant::now();
-        let token = json!("p");
-        let mut progress = ProgressWindow::new(start);
-        for completed in 1..=MAX_PROGRESS_PER_WINDOW as u64 {
-            assert_eq!(
-                progress.frame(&token, completed, Some(99), start).unwrap(),
-                json!({
-                    "jsonrpc":"2.0", "method":"notifications/progress", "params":{
-                        "progressToken":"p", "progress":completed, "total":99
-                    }
-                })
-            );
-        }
-        assert!(progress.frame(&token, 17, None, start).is_none());
-        assert!(
-            progress
-                .frame(&token, 18, None, start + Duration::from_millis(999))
-                .is_none()
-        );
-        let renewed = start + Duration::from_secs(1);
-        assert!(progress.frame(&token, 16, None, renewed).is_none());
-        assert_eq!(
-            progress.frame(&token, 99, None, renewed).unwrap()["params"],
-            json!({"progressToken":"p","progress":99})
-        );
-        assert!(progress.frame(&token, 99, None, renewed).is_none());
-        // Each evaluation gets its own window, including on the same transport.
-        assert!(
-            ProgressWindow::new(start)
-                .frame(&token, 1, None, start)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn completed_calls_still_count_toward_the_invocation_limit() {
-        let state = Mutex::new(State {
-            output: Vec::new(),
-            pending: BTreeMap::new(),
-            listeners: BTreeMap::new(),
-            failure: None,
-        });
-        let watch = Watch::default();
-        let (sender, queue) = mpsc::sync_channel(MAX_QUEUED_CALLS);
-        let start = Instant::now();
-        let mut session = Session {
-            state: &state,
-            watch: &watch,
-            sender,
-            host: &NoEval,
-            root: Path::new("."),
-            version: "test",
-            protocol: Protocol::default(),
-            invocations: RateWindow::new(start),
-        };
-        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-            "name":"vlie_eval","arguments":{"script":"1"},
-            "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities":{}}}});
-        for _ in 0..MAX_CALLS_PER_WINDOW {
-            session.handle(&call, start);
-            let job = queue.try_recv().expect("accepted work");
-            state.lock().pending.remove(&job.key);
-        }
-        let before_renewal = start + RATE_WINDOW - Duration::from_millis(1);
-        session.handle(&call, before_renewal);
-        assert!(matches!(queue.try_recv(), Err(mpsc::TryRecvError::Empty)));
-        {
-            let mut state = state.lock();
-            let reply: Value = serde_json::from_slice(&state.output).unwrap();
-            assert_eq!(reply["id"], 1, "{reply}");
-            assert_eq!(reply["error"]["code"], -32001, "{reply}");
-            assert_eq!(
-                reply["error"]["message"], "Evaluation rate limit reached",
-                "{reply}"
-            );
-            state.output.clear();
-        }
-        let mut discovery = call.clone();
-        discovery["method"] = json!("server/discover");
-        session.handle(&discovery, before_renewal);
-        {
-            let mut state = state.lock();
-            let reply: Value = serde_json::from_slice(&state.output).unwrap();
-            assert_eq!(reply["result"]["resultType"], "complete", "{reply}");
-            state.output.clear();
-        }
-        session.handle(&call, start + RATE_WINDOW);
-        assert!(queue.try_recv().is_ok(), "a new window admits calls again");
-    }
 }
