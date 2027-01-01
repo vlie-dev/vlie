@@ -6,10 +6,10 @@
 
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
-use vlie_def::ClassViewKey;
-use vlie_hir::DefKind;
-use vlie_parser::positioning::token_at_offset;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::positioning::token_at_offset;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 

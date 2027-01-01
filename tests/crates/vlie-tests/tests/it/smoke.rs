@@ -94,7 +94,7 @@ pub(crate) fn configured_java_project() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let model = serde_json::json!({
-        "version": 2, "model_features": vlie_project::MODEL_FEATURES,
+        "version": 2, "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {}, "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "java"}], "dependencies": []
     }]});
@@ -305,7 +305,7 @@ fn check_reports_only_the_working_set_and_resolves_past_it() {
     };
     let model = serde_json::json!({
         "version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [module(":core", "core"), module(":web", "web")],
         "working_set": [":core"]
@@ -369,8 +369,8 @@ fn check_compilation_diagnostics_respect_working_set() {
     let write_model = |working_set: &[&str], core_args: &[&str], web_args: &[&str]| {
         let model = serde_json::json!({
             "version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
-            "build_files": vlie_project::collect_build_file_hashes(root, None),
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
+            "build_files": vlie_sync_dispatch::collect_build_file_hashes(root, None),
             "build_system": "maven",
             "working_set": working_set,
             "modules": [
@@ -515,7 +515,7 @@ fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
     let missing = root.join("libs/missing-1.0.jar");
     let model = serde_json::json!({
         "version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
             "id": ":app",
@@ -834,7 +834,7 @@ pub(crate) fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
     std::fs::write(root.join("A.java"), "class A { Single s; }\n").unwrap();
     std::fs::write(root.join(".vlie.toml"), vlie_toml).unwrap();
     let model = serde_json::json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -939,7 +939,7 @@ fn check_json_import_work(qualify: bool) {
         source.push_str("}\n");
         std::fs::write(root.join(format!("A.{extension}")), &source).unwrap();
         let model = serde_json::json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".",
@@ -1931,7 +1931,7 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
         .expect("failed to run vlie fmt --changed-since");
     assert_eq!(untrusted.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&untrusted.stderr).contains("workspace is not trusted"));
-    vlie_project::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
     let out = crate::vlie_command()
         .env("XDG_CONFIG_HOME", config.path())
         .args(["fmt", "--changed-since", "main", root.to_str().unwrap()])
@@ -2544,14 +2544,14 @@ fn check_watch_reports_a_stale_model_once() {
     std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
     let wrapper = root.join("gradlew");
     vlie_test_support::write_executable(&wrapper, "#!/bin/sh\ntouch ran.marker\n").unwrap();
-    let mut model: vlie_project::ProjectConfig = serde_json::from_str(
+    let mut model: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(
         r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".",
             "source_roots":[{"path":".","kind":"source","language":"java"}]}]}"#,
     )
     .unwrap();
-    model.model_features = vlie_project::MODEL_FEATURES;
-    model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
-    vlie_project::write_project_config(root, &model).unwrap();
+    model.model_features = vlie_sync_dispatch::MODEL_FEATURES;
+    model.build_files = Some(vlie_sync_dispatch::collect_build_file_hashes(root, Some(&model)));
+    vlie_sync_dispatch::write_project_config(root, &model).unwrap();
     std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
 
     let stale = |d: &&serde_json::Value| d["code"] == "J33063";
@@ -2904,7 +2904,7 @@ fn project_with_missing_archive() -> (tempfile::TempDir, std::path::PathBuf) {
     write_jar(&present, 0);
     let model = serde_json::json!({
         "version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
             "id": ":app",
@@ -4079,7 +4079,7 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
         let root = workspace.path();
         write_unsynced_build_sources(root);
         let dependency = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../vlie-stubs-tests/tests/fixtures/java-fixtures.jar");
+            .join("../vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
         fs::copy(dependency, root.join("dependency.jar")).unwrap();
         let script = first_sync_test_wrapper(root, tool, descriptor);
         let wrapper = root.join(wrapper);
@@ -4136,7 +4136,7 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
         assert!(!root.join(".vlie/sync.lock").exists());
         assert!(!root.join("runs.log").exists());
 
-        vlie_project::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
+        vlie_sync_dispatch::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
         let output = check(&["--no-sync"]);
         assert_clean(&output);
         assert!(!String::from_utf8_lossy(&output.stderr).contains(&hint));
@@ -4144,7 +4144,7 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
 
         let output = check(&[]);
         assert_clean(&output);
-        let model = vlie_project::load_project_config(root).unwrap().unwrap();
+        let model = vlie_sync_dispatch::load_project_config(root).unwrap().unwrap();
         assert_eq!(
             model.build_system.as_deref(),
             Some(tool.to_lowercase().as_str())
@@ -4541,7 +4541,7 @@ fn check_whole_workspace_fallbacks_print_reason_on_stderr() {
     let kt_tmp = tempfile::tempdir().unwrap();
     let kt_root = kt_tmp.path();
     let model = serde_json::json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "kotlin"}], "dependencies": []
@@ -4848,7 +4848,7 @@ fn check_bare_intersects_dependents_with_working_set() {
     let root = tmp.path();
     let model = serde_json::json!({
         "version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "working_set": [":a"],
         "modules": [

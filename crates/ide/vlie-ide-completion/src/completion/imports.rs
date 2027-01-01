@@ -6,7 +6,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::ImportItem;
+use vlie_item_tree::ImportItem;
 use vlie_salsa::{Db, SourceFile};
 
 use super::types::workspace_type_item;
@@ -29,7 +29,7 @@ pub(super) fn imports(
     let mut out = Vec::new();
     let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
     if let Some(classpath) = db.classpath() {
-        let index = vlie_stubs::classpath_class_index(db, classpath);
+        let index = vlie_library_index::classpath_class_index(db, classpath);
         for package in cancellable(db, index.packages()) {
             if let Some((next, _)) = next_segment(package, qualifier)
                 && keep(next)
@@ -128,8 +128,8 @@ pub(super) struct Imports {
 
 impl Imports {
     pub(super) fn of(db: &dyn Db, file: SourceFile) -> Imports {
-        let tree = vlie_def::queries::item_tree(db, file);
-        let dotted = |path: &[vlie_def::Name]| {
+        let tree = vlie_item_tree::queries::item_tree(db, file);
+        let dotted = |path: &[vlie_item_tree::Name]| {
             path.iter()
                 .map(|n| n.as_str())
                 .collect::<Vec<_>>()

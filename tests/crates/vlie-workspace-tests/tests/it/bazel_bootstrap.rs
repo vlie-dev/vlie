@@ -237,7 +237,7 @@ impl Drop for BazelShutdown {
     }
 }
 
-/// REQ-9519, REQ-9520: end-to-end `vlie_project::sync_bazel` followed by
+/// REQ-9519, REQ-9520: end-to-end `vlie_sync_dispatch::sync_bazel` followed by
 /// `vlie_workspace::bootstrap_workspace` indexes hand-written and generated
 /// Bazel Java sources, wires inter-target module edges, and threads Bazel's
 /// `javac` options into Salsa.
@@ -320,7 +320,7 @@ java_library(
     let options = vlie_sync_core::SyncOptions::new(root.clone())
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted)
         .with_cache_root(cache_dir.path().to_path_buf());
-    let synced = vlie_project::sync_bazel(&root, &options).expect("real Bazel sync");
+    let synced = vlie_sync_dispatch::sync_bazel(&root, &options).expect("real Bazel sync");
     assert!(synced.is_complete());
 
     let mut db = VlieDatabase::default();

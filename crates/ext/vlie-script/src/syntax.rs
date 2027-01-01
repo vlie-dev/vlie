@@ -18,7 +18,7 @@ use starlark::values::list::AllocList;
 use starlark::values::structs::AllocStruct;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use vlie_core::FileId;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -66,7 +66,7 @@ impl std::fmt::Display for NodeValue {
 }
 
 fn root(db: &VlieDatabase, file: SourceFile) -> SyntaxNode {
-    SyntaxNode::new_root(vlie_parser::queries::full_cst(db, file).green().clone())
+    SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, file).green().clone())
 }
 
 impl NodeValue {
@@ -104,7 +104,7 @@ impl NodeValue {
         file: SourceFile,
         offset: TextSize,
     ) -> Option<NodeValue> {
-        let node = vlie_parser::positioning::token_at_offset(&root(db, file), offset)
+        let node = vlie_parse_queries::positioning::token_at_offset(&root(db, file), offset)
             .right_biased()?
             .parent()?;
         let mut way: Vec<u32> = node

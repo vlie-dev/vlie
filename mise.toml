@@ -178,7 +178,7 @@ description = "Run all tests: nextest, the doctests, the combined layer gold sui
 
 [tasks.maven-test-repository]
 run = "{{vars.xtask}} maven-test-repository"
-description = "Download the Maven plugins the offline Maven sync tests of vlie-project build with"
+description = "Download the Maven plugins the offline Maven sync tests of vlie-sync-dispatch build with"
 
 [tasks.gradle-test-store]
 usage = 'arg "<output>" help="Directory to populate with the prepared read-only Gradle store"'
@@ -298,7 +298,7 @@ run = "{{vars.xtask}} corpus download kotlin"
 description = "Download Kotlin source corpus"
 
 [tasks.fixtures-jar]
-run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file tests/crates/vlie-stubs-tests/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
+run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
 description = "Rebuild the committed Java test library jar from tools/test-fixtures/java-lib"
 
 [tasks.corpus-dump]

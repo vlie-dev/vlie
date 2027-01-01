@@ -222,8 +222,8 @@ fn the_report_and_artifact_name_why_a_project_has_no_model() {
 
     // What a sync that built that model ends with, having written nothing.
     std::fs::remove_file(dir.path().join(".vlie/project.json")).unwrap();
-    let model: vlie_project::ProjectConfig = serde_json::from_str(invalid).unwrap();
-    let error = vlie_project::write_project_config(dir.path(), &model)
+    let model: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(invalid).unwrap();
+    let error = vlie_sync_dispatch::write_project_config(dir.path(), &model)
         .unwrap_err()
         .to_string();
     for load_fails in [false, true] {

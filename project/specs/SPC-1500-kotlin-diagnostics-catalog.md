@@ -15,7 +15,7 @@ states:
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Declared codes (`kind.rs`) | **360** total (**337** `Error`, **22** `Warning`, **1** `Information`, **0** `Hint`): 356 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), 1 in advisory theme `50` (`K50001`), and 2 in internal band `90` (`K90001`, `K90002`) |
 | Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory themes `46` (`K46001`) and `50` (`K50001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `51`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                                        |
-| Emitting crates            | `vlie-diagnostics` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                                                             |
+| Emitting crates            | `vlie-diagnostics` (descriptor table and theme map), `vlie-parse-queries`, `vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`, `vlie-analysis`                                                                                                                                                                                                                                                                                             |
 
 All 360 Kotlin descriptors are declared in `diagnostics!` in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. All 356
@@ -220,21 +220,21 @@ The catalog allocates no code for an obsolete K1 factory name:
 
 Each card names the single stage that owns and emits it (`SPC-0230`):
 
-- **Lexer (`vlie-parser`)**: `lexer_diagnostics` (composed into
+- **Lexer (`vlie-parse-queries`)**: `lexer_diagnostics` (composed into
   `syntax_diagnostics`).
-- **Parser (`vlie-parser`)** publishes `diet_cst.errors` through
+- **Parser (`vlie-parse-queries`)** publishes `diet_cst.errors` through
   `parser_diagnostics` and composes `full_cst.errors` into
   `syntax_diagnostics`.
-- **Syntax analysis (`vlie-parser`)**: `syntax_check_diagnostics` over
+- **Syntax analysis (`vlie-parse-queries`)**: `syntax_check_diagnostics` over
   the CST (composed into `syntax_diagnostics`).
-- **Import map (`vlie-resolve`)**: `resolution_diagnostics`, reading
+- **Import map (`vlie-name-resolution`)**: `resolution_diagnostics`, reading
   `file_import_map`.
-- **Type inference (`vlie-infer`)**: `type_diagnostics`, covering
+- **Type inference (`vlie-inference-bodies`)**: `type_diagnostics`, covering
   per-body `inference`, implicit-return checks, type-parameter misuse,
   member delegate checks, and `K90001` (`KInternalError`) emitted once
   per invocation when constraint incorporation does not settle
   (`SPC-0570`).
-- **Flow analysis (`vlie-cfg`)**: `file_flow_diagnostics` /
+- **Flow analysis (`vlie-cfg-queries`)**: `file_flow_diagnostics` /
   `flow_diagnostics` over the CFG.
 - **Semantic and HIR analysis (`vlie-analysis`)**:
   `semantic_diagnostics` over resolved declarations and
@@ -769,7 +769,7 @@ compatibility, six inference, and three nullability lines.
   `K14028`, `K14029`, `K14032`, `K14036`).
 - An analysis panic in a Kotlin unit is isolated as `K90001`
   (`KInternalError`), constraint incorporation that does not settle in
-  `vlie-infer` emits `K90001` once per invocation (`SPC-0570`), and
+  `vlie-inference-bodies` emits `K90001` once per invocation (`SPC-0570`), and
   nesting beyond `vlie_runtime::depth::MAX_DEPTH` emits `K90002`
   (`KInternalLimit`) while preserving other diagnostics in the file
   (`SPC-0230`).

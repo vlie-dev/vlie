@@ -15,10 +15,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use vlie_def::persist::PerFileIndex;
-use vlie_def::{SymbolUnit, symbol_units, unit_files};
-use vlie_parser::SyntaxNode;
-use vlie_resolve::{DeclarationPart, walk_declarations};
+use vlie_item_tree::persist::PerFileIndex;
+use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
+use vlie_parse_queries::SyntaxNode;
+use vlie_source_index::{DeclarationPart, walk_declarations};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 use vlie_syntax_kind::SyntaxKind;
@@ -55,13 +55,13 @@ pub struct DeclarationHash(pub u64);
 #[salsa::tracked(returns(clone))]
 pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
     if let Some(hash) =
-        vlie_def::persist::with_archived::<DeclarationHashIndex, _>(db, file, |hash| {
+        vlie_item_tree::persist::with_archived::<DeclarationHashIndex, _>(db, file, |hash| {
             DeclarationHash(hash.0.to_native())
         })
     {
         return hash;
     }
-    let parse = vlie_parser::queries::diet_cst(db, file);
+    let parse = vlie_parse_queries::queries::diet_cst(db, file);
     hash_declarations(&SyntaxNode::new_root(parse.green().clone()))
 }
 
@@ -84,8 +84,8 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
 /// reads both.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> each::HashedDeclarations {
-    let root = vlie_parser::queries::diet_cst(db, file).cst();
-    let tree = vlie_def::queries::item_tree(db, file);
+    let root = vlie_parse_queries::queries::diet_cst(db, file).cst();
+    let tree = vlie_item_tree::queries::item_tree(db, file);
     each::hash_each_with_headers(&root, tree, file.language(db))
 }
 
@@ -107,7 +107,7 @@ pub fn declaration_hash_of_text(
     if language != Language::Java && !language.is_kotlin() {
         return DeclarationHash(Xxh3::new().digest());
     }
-    let parsed = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Diet);
+    let parsed = vlie_parse_queries::parse_text(path, text, language, vlie_parse_queries::ParseMode::Diet);
     hash_declarations(&parsed.cst())
 }
 
@@ -128,7 +128,7 @@ fn hashed<'t>(part: &DeclarationPart<'t>) -> Option<[&'t [u8]; 2]> {
             Some([token.text().as_bytes(), b"\0"])
         }
         DeclarationPart::Token(token) => (token.kind() == SyntaxKind::DOC_COMMENT
-            && vlie_parser::doc_comment::has_deprecated_tag(token.text()))
+            && vlie_parse_queries::doc_comment::has_deprecated_tag(token.text()))
         .then_some([DEPRECATED_MARKER, b""]),
     }
 }
@@ -267,7 +267,7 @@ mod tests {
     use std::cell::RefCell;
 
     use smol_str::SmolStr;
-    use vlie_ext_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+    use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
     use vlie_salsa::TestDb;
 
     use super::*;
@@ -350,8 +350,8 @@ mod tests {
                     A() { this.count = 2; }\n  int f(int x) { return x + 1; }\n  \
                     enum E { X { void h() {} }; void h() {} }\n}\n";
         let (db, file) = TestDb::single_java(text);
-        let full = vlie_parser::queries::full_cst(db.db(), file);
-        let diet = vlie_parser::queries::diet_cst(db.db(), file);
+        let full = vlie_parse_queries::queries::full_cst(db.db(), file);
+        let diet = vlie_parse_queries::queries::diet_cst(db.db(), file);
         assert_eq!(
             hash_declarations(&SyntaxNode::new_root(full.green().clone())),
             hash_declarations(&SyntaxNode::new_root(diet.green().clone()))
@@ -407,8 +407,8 @@ mod tests {
             }
         "#;
         let (mut db, file) = TestDb::single_kotlin(text);
-        let full = vlie_parser::queries::full_cst(db.db(), file);
-        let diet = vlie_parser::queries::diet_cst(db.db(), file);
+        let full = vlie_parse_queries::queries::full_cst(db.db(), file);
+        let diet = vlie_parse_queries::queries::diet_cst(db.db(), file);
         assert_eq!(
             hash_declarations(&full.cst()),
             hash_declarations(&diet.cst())

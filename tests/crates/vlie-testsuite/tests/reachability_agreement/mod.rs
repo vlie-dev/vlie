@@ -13,17 +13,17 @@
 //! completion.
 
 use rustc_hash::FxHashSet;
-use vlie_cfg::{Cfg, CfgOp, Terminator};
+use vlie_cfg_queries::{Cfg, CfgOp, Terminator};
 use vlie_core::Language;
-use vlie_def::InvocationKind;
+use vlie_binary_declarations::InvocationKind;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::GoldWriter;
 use vlie_gold::diag::FileText;
-use vlie_hir::flow::{FlowControl, FlowEdgeKind, FlowPoint, FlowSkeleton, WhenCoverage};
-use vlie_hir::{
+use vlie_hir_queries::flow::{FlowControl, FlowEdgeKind, FlowPoint, FlowSkeleton, WhenCoverage};
+use vlie_hir_queries::{
     BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InferenceResult, Stmt, StmtId,
 };
-use vlie_resolve::completion::body_walks;
+use vlie_name_resolution::completion::body_walks;
 
 /// Check the stages using the database already attributed by the fixture.
 /// The result names every disagreement in a deterministic order.
@@ -39,7 +39,7 @@ pub(super) fn stage_disagreement(writer: &GoldWriter, java_completion: bool) -> 
         }
         let sf = writer.source_file(index);
         let misplaced_jump = file.language == Language::Java
-            && vlie_parser::queries::syntax_check_diagnostics(db, sf)
+            && vlie_parse_queries::queries::syntax_check_diagnostics(db, sf)
                 .iter()
                 .any(|d| {
                     matches!(
@@ -61,11 +61,11 @@ pub(super) fn stage_disagreement(writer: &GoldWriter, java_completion: bool) -> 
                 first_line: file.first_line,
             },
         };
-        for func in vlie_hir::file_functions(db, sf) {
-            let skeleton = vlie_hir::flow::flow_skeleton(db, func);
-            let infer = vlie_infer::inference(db, func);
+        for func in vlie_hir_queries::file_functions(db, sf) {
+            let skeleton = vlie_hir_queries::flow::flow_skeleton(db, func);
+            let infer = vlie_inference_bodies::inference(db, func);
             check_typed_edges(&skeleton, &infer, &mut failures);
-            let source = vlie_hir::function_body(db, func);
+            let source = vlie_hir_queries::function_body(db, func);
             if misplaced_jump
                 || source.body.body_expr.is_none()
                 || source
@@ -76,13 +76,13 @@ pub(super) fn stage_disagreement(writer: &GoldWriter, java_completion: bool) -> 
             {
                 continue;
             }
-            let Some(graph) = vlie_cfg::body_flow_graph(db, func) else {
+            let Some(graph) = vlie_cfg_queries::body_flow_graph(db, func) else {
                 failures.push(format!(
                     "{func:?}: attributed body has no materialized flow graph"
                 ));
                 continue;
             };
-            let base = vlie_hir::body_base_offset(db, func);
+            let base = vlie_hir_queries::body_base_offset(db, func);
             let check = BodyCheck {
                 source: &source,
                 skeleton: &skeleton,
@@ -94,7 +94,7 @@ pub(super) fn stage_disagreement(writer: &GoldWriter, java_completion: bool) -> 
             };
             check_materialized(&check, &mut failures);
             if java_completion && file.language == Language::Java {
-                let fim = vlie_resolve::file_import_map(db, sf);
+                let fim = vlie_name_resolution::file_import_map(db, sf);
                 check_java_completion(db, &fim, func, &check, &mut failures);
             }
         }
@@ -294,8 +294,8 @@ fn check_materialized(check: &BodyCheck<'_, '_>, failures: &mut Vec<String>) {
         ..
     } = *check;
     let typed_dead: FxHashSet<_> = infer.dead_normal_exits().iter().copied().collect();
-    for graph in vlie_cfg::graphs_with_lambdas(graph) {
-        let reached = vlie_cfg::reachable_blocks(graph);
+    for graph in vlie_cfg_queries::graphs_with_lambdas(graph) {
+        let reached = vlie_cfg_queries::reachable_blocks(graph);
         for (index, nested) in graph.nested.iter().enumerate() {
             let lambda = nested.lambda;
             if !infer.is_called_in_place(lambda) {
@@ -467,7 +467,7 @@ struct Place<'a> {
 
 fn check_java_completion<'db>(
     db: &'db dyn vlie_salsa::Db,
-    fim: &vlie_resolve::FileImportMap<'db>,
+    fim: &vlie_name_resolution::FileImportMap<'db>,
     func: FunctionLoc<'db>,
     check: &BodyCheck<'_, 'db>,
     out: &mut Vec<String>,
@@ -485,9 +485,9 @@ fn check_java_completion<'db>(
 
     let mut mapped: FxHashSet<ExprId<'db>> = FxHashSet::default();
     let mut dead: FxHashSet<ExprId<'db>> = FxHashSet::default();
-    for g in vlie_cfg::graphs_with_lambdas(graph) {
+    for g in vlie_cfg_queries::graphs_with_lambdas(graph) {
         mapped.extend(g.expr_block_map.keys().copied());
-        dead.extend(vlie_cfg::unreachable_code(g).exprs);
+        dead.extend(vlie_cfg_queries::unreachable_code(g).exprs);
     }
 
     let walks = body_walks(db, fim, func, bwsm, &exhaustive);
@@ -528,9 +528,9 @@ fn check_java_completion<'db>(
         }
     }
 
-    let reachable = vlie_cfg::reachable_blocks(graph);
+    let reachable = vlie_cfg_queries::reachable_blocks(graph);
     let graph_completes = reachable.iter().any(
-        |&b| matches!(graph.blocks[b].terminator, vlie_cfg::Terminator::Goto(t) if t == graph.exit),
+        |&b| matches!(graph.blocks[b].terminator, vlie_cfg_queries::Terminator::Goto(t) if t == graph.exit),
     );
     if graph_completes != reach.can_complete_normally {
         let root = body.body_expr.expect("checked above");

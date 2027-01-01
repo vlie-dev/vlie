@@ -15,9 +15,9 @@
 use std::borrow::Cow;
 
 use rowan::TextSize;
-use vlie_def::{FunctionItem, MemberItem, Modifiers, TypeRef, Visibility};
-use vlie_hir::{DefKind, MemberId};
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, TypeRef, Visibility};
+use vlie_hir_queries::{DefKind, MemberId};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 mod erasure;
@@ -73,7 +73,7 @@ pub fn moniker(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<
         symbol => symbol,
     };
     let (identifier, visibility) = identity(db, crate::navigation::symbol_view(db, file), &symbol)?;
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let token = use_at(&root, offset)?;
     let at_declaration = def_target(db, &symbol).is_some_and(|t| {
@@ -99,7 +99,7 @@ pub fn moniker(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<
 /// (ADR-0620).
 pub fn identity<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Option<(String, Visibility)> {
     let (owner, member) = match symbol {
@@ -121,7 +121,7 @@ pub fn identity<'db>(
         visibility = found.visibility;
         identifier.push('#');
         match symbol {
-            DefKind::Constructor(_) => identifier.push_str(vlie_def::CONSTRUCTOR_NAME),
+            DefKind::Constructor(_) => identifier.push_str(vlie_item_tree::CONSTRUCTOR_NAME),
             _ => identifier.push_str(found.name.as_str()),
         }
         if matches!(symbol, DefKind::Function(_) | DefKind::Constructor(_)) {
@@ -151,7 +151,7 @@ fn platform_binary_name(
     } else {
         format!("{}.{}", fqn.package, fqn.class_path.join("."))
     };
-    let mapped = vlie_def::jvm_mapped_name(&dotted, platform);
+    let mapped = vlie_declaration_types::jvm_mapped_name(&dotted, platform);
     if mapped != dotted {
         return jvm_binary_name(mapped);
     }
@@ -191,7 +191,7 @@ pub fn jvm_binary_name(dotted: &str) -> String {
 /// its first parameter.
 pub fn param_type_refs<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<TypeRef> {
@@ -206,8 +206,8 @@ pub fn param_type_refs<'db>(
     let Some(source) = db.lookup_file(file) else {
         return Vec::new();
     };
-    let tree = vlie_def::queries::item_tree(db, source);
-    let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(db));
+    let tree = vlie_item_tree::queries::item_tree(db, source);
+    let class = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(db));
     match class.and_then(|class| class.members.get(index as usize)) {
         Some(MemberItem::Constructor(c)) => c.params.iter().map(|p| p.type_ref.clone()).collect(),
         _ => Vec::new(),
@@ -219,7 +219,7 @@ pub fn param_type_refs<'db>(
 /// function has its context parameters there and what the compiler adds.
 pub fn jvm_param_type_refs<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<TypeRef> {
@@ -246,11 +246,11 @@ pub fn declared_function<'db>(
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
     };
-    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+    let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
     let index = member.index as usize;
-    let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) else {
+    let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) else {
         return match tree.items.get(index)? {
-            vlie_def::Item::Function(function) => Some(Cow::Borrowed(function)),
+            vlie_item_tree::Item::Function(function) => Some(Cow::Borrowed(function)),
             _ => None,
         };
     };
@@ -278,7 +278,7 @@ pub fn written_types(function: &FunctionItem) -> Vec<TypeRef> {
 /// function in a body, whose class has no JVM projection.
 pub fn compiler_types<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     function: &FunctionItem,
 ) -> Vec<TypeRef> {
@@ -291,8 +291,8 @@ pub fn compiler_types<'db>(
         let DeclOrigin::Source(file) = owner.origin(db) else {
             return None;
         };
-        let tree = vlie_def::declarations_in(db, view.jvm(), db.lookup_file(file)?);
-        let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?;
+        let tree = vlie_declaration_index::declarations_in(db, view.jvm(), db.lookup_file(file)?);
+        let class = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(db))?;
         // The overloads of `@JvmOverloads` follow the method they copy.
         class.members.iter().find_map(|member| match member {
             MemberItem::Method(method) if method.ast_id == function.ast_id => Some(method),

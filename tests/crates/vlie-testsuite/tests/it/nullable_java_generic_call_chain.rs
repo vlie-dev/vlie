@@ -6,21 +6,21 @@
 
 use vlie_core::Language;
 use vlie_gold::{GoldWriter, infer::format_type};
-use vlie_hir::Expr;
+use vlie_hir_queries::Expr;
 
 fn assert_or_empty_resolves(writer: &GoldWriter, function: &str) {
     let db = writer.test_db().db();
     let file = writer.primary_file();
-    let tree = vlie_def::queries::item_tree(db, file);
-    let func = vlie_hir::file_functions(db, file)
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    let func = vlie_hir_queries::file_functions(db, file)
         .into_iter()
         .find(|func| {
             func.function_item(db, tree)
                 .is_some_and(|item| item.name.as_str() == function)
         })
         .expect("fixture function");
-    let body = vlie_hir::function_body(db, func);
-    let result = vlie_infer::inference(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
+    let result = vlie_inference_bodies::inference(db, func);
     let (call, receiver) = body
         .body
         .exprs
@@ -81,16 +81,16 @@ fn explicit_nullable_witness_survives_future_get() {
     );
     let db = writer.test_db().db();
     let file = writer.primary_file();
-    let tree = vlie_def::queries::item_tree(db, file);
-    let func = vlie_hir::file_functions(db, file)
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    let func = vlie_hir_queries::file_functions(db, file)
         .into_iter()
         .find(|func| {
             func.function_item(db, tree)
                 .is_some_and(|item| item.name.as_str() == "readMap")
         })
         .expect("fixture function");
-    let body = vlie_hir::function_body(db, func);
-    let result = vlie_infer::inference(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
+    let result = vlie_inference_bodies::inference(db, func);
     let call_type = |name| {
         let call = body
             .body

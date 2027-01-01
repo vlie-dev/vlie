@@ -13,7 +13,7 @@ fn capped_views_are_incomplete_for_the_fixpoint() {
         tmp.path().join("A.java"),
         format!(
             "class A {{ void f() {{ {} }} }}",
-            "int x = ; ".repeat(vlie_parser::MAX_ERRORS_PER_FILE + 1)
+            "int x = ; ".repeat(vlie_parse_queries::MAX_ERRORS_PER_FILE + 1)
         ),
     )
     .unwrap();
@@ -21,7 +21,7 @@ fn capped_views_are_incomplete_for_the_fixpoint() {
         tmp.path().join("B.kt"),
         format!(
             "class B {{ fun f() {{ {} }} }}",
-            "val x = ; ".repeat(vlie_parser::MAX_ERRORS_PER_FILE + 1)
+            "val x = ; ".repeat(vlie_parse_queries::MAX_ERRORS_PER_FILE + 1)
         ),
     )
     .unwrap();

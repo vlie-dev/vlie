@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::Language;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TestDb;
 
 /// The Markdown of the doc comment `raw` on a class of `language`.
@@ -11,9 +11,9 @@ fn shown(language: Language, raw: &str) -> String {
     let mut db = TestDb::new();
     let file = db.add_file_lang(&text, language).0;
     db.seal_workspace();
-    let parse = vlie_parser::queries::diet_cst(db.db(), file);
+    let parse = vlie_parse_queries::queries::diet_cst(db.db(), file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let nodes = vlie_def::declaration_nodes(&root, language);
+    let nodes = vlie_item_tree::declaration_nodes(&root, language);
     super::node_documentation(&nodes[0], language).unwrap_or_default()
 }
 

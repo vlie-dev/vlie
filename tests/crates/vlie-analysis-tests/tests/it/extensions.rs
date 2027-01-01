@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use vlie_ext_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 use vlie_salsa::TestDb;
 
 use vlie_analysis::semantic::semantic_diagnostics;
@@ -141,7 +141,7 @@ fn unsupported_kotlin_outputs_report_extension_failure() {
             .unwrap();
         assert!(failure.args[2].contains(expected));
         assert!(
-            vlie_def::extensions::java_declarations(db.db(), file)
+            vlie_extension_declarations::extensions::java_declarations(db.db(), file)
                 .synthetic_members()
                 .is_empty()
         );

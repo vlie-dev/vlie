@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use vlie_stubs::TypeRef;
+use vlie_binary_declarations::TypeRef;
 
 pub(super) fn member(
     name: &str,
@@ -15,7 +15,7 @@ pub(super) fn member(
     MemberStub {
         name: name.into(),
         kind,
-        signature: vlie_stubs::MemberSignature {
+        signature: vlie_binary_declarations::MemberSignature {
             param_types: params,
             return_type: ret,
             ..Default::default()
@@ -141,7 +141,7 @@ fn a_rendered_kotlin_stub_shows_properties_without_accessors() {
             method("grow", vec![TypeRef::simple("int")], None),
         ],
     );
-    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    class.kotlin_info = Some(vlie_binary_declarations::KotlinClassInfo::default());
     let doc = document(render_kotlin(&class, &[]), Language::Kotlin);
     assert!(doc.text.contains("var size: Int"), "{}", doc.text);
     assert!(!doc.text.contains("getSize"), "{}", doc.text);
@@ -154,8 +154,8 @@ fn a_rendered_kotlin_stub_shows_properties_without_accessors() {
 /// 17, as a project with a build model reads it, or `None` on a machine
 /// without one.
 fn ct_sym_db(text: &str) -> Option<(vlie_salsa::TestDb, vlie_salsa::SourceFile)> {
-    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
-    let ct_sym = vlie_stubs::jdk_release_view(&image, 17)?;
+    let image = vlie_binary_archives::detect_jdk().path()?.to_path_buf();
+    let ct_sym = vlie_library_index::jdk_release_view(&image, 17)?;
     let mut db = vlie_salsa::TestDb::new();
     let (file, _) = db.add_java(text);
     let entry = vlie_salsa::JarEntry::at_release(ct_sym, [7u8; 16], 17);
@@ -225,7 +225,7 @@ fn a_library_hierarchy_item_names_its_symbol_again() {
     let id = value_of.symbol.clone().unwrap();
     let symbol = id.resolve(db.db()).unwrap();
     assert_eq!(
-        library_location_in(db.db(), vlie_def::ClassViewKey::POOL, &symbol),
+        library_location_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, &symbol),
         Some(value_of.clone())
     );
     let gone = crate::symbol::SymbolId {
@@ -259,7 +259,7 @@ fn a_library_document_answers_from_the_library() {
     let (symbol, range) = library_symbol_at(db.db(), document, format.focus_range.start()).unwrap();
     assert_eq!(range, format.focus_range);
     assert_eq!(
-        library_location_in(db.db(), vlie_def::ClassViewKey::POOL, &symbol),
+        library_location_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, &symbol),
         Some(format.clone())
     );
     let hover = library_hover(db.db(), document, format.focus_range.start()).unwrap();
@@ -570,7 +570,7 @@ fn a_multi_release_definition_opens_its_compilations_view() {
 #[test]
 fn a_composite_source_set_definition_opens_its_own_document() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/kmplib-metadata-1.0.jar");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kmplib-metadata-1.0.jar");
     let mut db = vlie_salsa::TestDb::new();
     let text = "import fixture.lib.CommonApi\nimport fixture.lib.WebApi\n\nfun f(a: CommonApi, b: WebApi) {}\n";
     let (file, file_id) = db.add_file_at("/w/common/A.kt", text, Language::Kotlin);
@@ -628,7 +628,7 @@ fn a_composite_source_set_definition_opens_its_own_document() {
 #[test]
 fn a_changed_source_set_selection_is_read_again() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/kmplib-metadata-1.0.jar");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kmplib-metadata-1.0.jar");
     let mut db = vlie_salsa::TestDb::new();
     let text = "import fixture.lib.CommonApi\nimport fixture.lib.WebApi\n\nfun f(a: CommonApi, b: WebApi) {}\n";
     let (file, file_id) = db.add_file_at("/w/common/A.kt", text, Language::Kotlin);
@@ -690,7 +690,7 @@ fn matched_names(text: &str, name: &str, params: Vec<TypeRef>) -> Option<String>
     let doc = document(text.to_owned(), Language::Java);
     let parsed = Parsed::of(&doc);
     let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
-    let class = vlie_def::class_item_for_fqn(&parsed.tree, &fqn).unwrap();
+    let class = vlie_declaration_index::class_item_for_fqn(&parsed.tree, &fqn).unwrap();
     let member = method(name, params, None);
     let names = parameters::matching_parameter_names(class, &[member], Language::Java);
     names[0].as_ref().map(|names| names.join(","))
@@ -742,7 +742,7 @@ fn a_rendered_kotlin_stub_quotes_a_keyword_parameter_name() {
     let mut grow = method("grow", vec![TypeRef::simple("int")], None);
     grow.signature.param_names = Box::new([Some("in".into())]);
     let mut class = stub("p.Box", vec![grow]);
-    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    class.kotlin_info = Some(vlie_binary_declarations::KotlinClassInfo::default());
     let text = render_kotlin(&class, &[]);
     assert!(text.contains("fun grow(`in`: Int)"), "{text}");
 }
@@ -756,7 +756,7 @@ fn a_facade_declaration_goes_to_its_attached_source() {
     use std::io::Write as _;
 
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
     let source =
         |name: &str| std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();
     let user = "package u\nimport lib.calls.shout\nimport lib.calls.partTwo\n\
@@ -844,7 +844,7 @@ fn kotlin_metadata_signatures_are_shared_by_editor_services() {
     let mut db = TestDb::new();
     let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
     let mut jars = vec![JarEntry::new(jar, hash)];
-    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
+    if let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() {
         let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
         jars.push(JarEntry::new(stdlib, hash));
     }
@@ -1065,7 +1065,7 @@ fn library_overloads_match_kotlin_and_annotated_java_parameters() {
 #[test]
 fn a_nested_library_type_alias_has_a_location_and_target() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
     let mut fixture = vlie_salsa::TestDb::new();
     fixture.add_kotlin("package p\nval n = 1\n");
     fixture.seal_workspace();
@@ -1075,14 +1075,14 @@ fn a_nested_library_type_alias_has_a_location_and_target() {
     let DefKind::TypeAlias(loc) = alias else {
         panic!("expected type alias");
     };
-    let model = vlie_def::alias_declaration(db, vlie_def::ClassViewKey::POOL, loc).unwrap();
+    let model = vlie_extension_declarations::alias_declaration(db, vlie_declaration_index::ClassViewKey::POOL, loc).unwrap();
     assert!(
         model
             .annotations
             .iter()
             .any(|annotation| annotation.name == "Deprecated")
     );
-    let location = library_location_in(db, vlie_def::ClassViewKey::POOL, &alias).unwrap();
+    let location = library_location_in(db, vlie_declaration_index::ClassViewKey::POOL, &alias).unwrap();
     assert_eq!(&location.document.text[location.focus_range], "Text");
     assert!(location.document.text[location.full_range].contains("typealias Text = String"));
     assert!(
@@ -1091,13 +1091,13 @@ fn a_nested_library_type_alias_has_a_location_and_target() {
     );
     let target = crate::target::canonical_target(db, alias).unwrap();
     assert!(crate::target::resolve_target(db, &target).ok() == Some(alias));
-    let DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library { facade, .. }) = alias else {
+    let DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { facade, .. }) = alias else {
         panic!("expected library alias");
     };
-    let owner = vlie_def::class_declaration(db, vlie_def::ClassViewKey::POOL, facade).unwrap();
+    let owner = vlie_extension_declarations::class_declaration(db, vlie_declaration_index::ClassViewKey::POOL, facade).unwrap();
     assert!(
         owner.nested.iter().any(
-            |nested| nested.name == "Text" && nested.kind == vlie_ext_abi::ClassKind::TypeAlias
+            |nested| nested.name == "Text" && nested.kind == vlie_extension_abi::ClassKind::TypeAlias
         )
     );
 }
@@ -1162,7 +1162,7 @@ fn a_rendered_document_holds_classes_nested_at_any_depth() {
     );
     let deep = type_in_archive(db.db(), 0, "p", &["A".into(), "B".into(), "C".into()]).unwrap();
     let symbol = DefKind::Type(deep);
-    let found = library_location_in(db.db(), vlie_def::ClassViewKey::POOL, &symbol).unwrap();
+    let found = library_location_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, &symbol).unwrap();
     assert_eq!(&found.document.text[found.focus_range], "C");
     let at = library_symbol_at(db.db(), &found.document, found.focus_range.start());
     assert!(at.is_some_and(|(there, _)| there == symbol));
@@ -1207,8 +1207,8 @@ fn a_rendered_java_stub_keeps_records_and_sealed_types() {
     let text = render_java(&empty, &[]);
     assert!(text.contains("record Empty() {"), "{text}");
     let mut shape = stub("p.Shape", vec![]);
-    shape.kind = vlie_stubs::ClassKind::Interface;
-    shape.modality = vlie_stubs::Modality::Sealed;
+    shape.kind = vlie_binary_declarations::ClassKind::Interface;
+    shape.modality = vlie_binary_declarations::Modality::Sealed;
     shape.permitted_subclasses = vec![TypeRef::simple("p.Square"), TypeRef::simple("p.Circle")];
     let text = render_java(&shape, &[]);
     assert!(
@@ -1229,8 +1229,8 @@ fn a_rendered_kotlin_stub_quotes_names_and_declares_entries() {
             method("mix", vec![], None),
         ],
     );
-    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo {
-        kind: vlie_stubs::KotlinClassKind::EnumClass,
+    class.kotlin_info = Some(vlie_binary_declarations::KotlinClassInfo {
+        kind: vlie_binary_declarations::KotlinClassKind::EnumClass,
         ..Default::default()
     });
     let doc = document(render_kotlin(&class, &[]), Language::Kotlin);
@@ -1253,7 +1253,7 @@ fn a_rendered_kotlin_stub_quotes_a_keyword_in_a_type_name() {
         "p.Box",
         vec![method("open", vec![TypeRef::simple("in.co.object")], None)],
     );
-    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    class.kotlin_info = Some(vlie_binary_declarations::KotlinClassInfo::default());
     let text = render_kotlin(&class, &[]);
     assert!(text.contains("fun open(arg0: `in`.co.`object`)"), "{text}");
 }
@@ -1272,7 +1272,7 @@ fn a_rendered_stub_quotes_a_type_parameter_where_it_is_used() {
         )],
     );
     class.type_params = ["object", "T"]
-        .map(|name| vlie_stubs::TypeParam {
+        .map(|name| vlie_binary_declarations::TypeParam {
             name: name.into(),
             bounds: vec![],
         })
@@ -1282,7 +1282,7 @@ fn a_rendered_stub_quotes_a_type_parameter_where_it_is_used() {
         java.contains("public object swap(object arg0, T arg1)"),
         "{java}"
     );
-    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    class.kotlin_info = Some(vlie_binary_declarations::KotlinClassInfo::default());
     let kotlin = render_kotlin(&class, &[]);
     assert!(kotlin.contains("class Box<`object`, T>"), "{kotlin}");
     assert!(
@@ -1312,7 +1312,7 @@ fn a_source_file_that_declares_another_class_is_passed_over() {
     let document = library_document(db.db(), 0, "p.Box").unwrap();
     assert_eq!(&*document.text, vlie_service_tests::test_jar::BOX_SOURCE);
     let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
-    let view = vlie_def::ClassViewKey::POOL;
+    let view = vlie_declaration_index::ClassViewKey::POOL;
     assert!(library_location_in(db.db(), view, &DefKind::Type(owner)).is_some());
 }
 
@@ -1351,8 +1351,8 @@ fn a_later_java_declarator_has_its_own_place() {
     );
     let db = archive_db(entry);
     let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
-    let field = DefKind::Field(vlie_hir::MemberId::new(owner, 0));
-    let view = vlie_def::ClassViewKey::POOL;
+    let field = DefKind::Field(vlie_hir_queries::MemberId::new(owner, 0));
+    let view = vlie_declaration_index::ClassViewKey::POOL;
     let found = library_location_in(db.db(), view, &field).unwrap();
     assert_eq!(&source[found.focus_range], "value");
     let at = |name: &str| TextSize::from(source.find(name).unwrap() as u32);
@@ -1368,7 +1368,7 @@ fn a_later_java_declarator_has_its_own_place() {
 #[test]
 fn declaration_symbols_follow_the_text() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
     let jar = fixtures.join("kotlin-callables.jar");
     let hash = vlie_runtime::hash_archive(&jar).unwrap();
     let db = archive_db(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()));

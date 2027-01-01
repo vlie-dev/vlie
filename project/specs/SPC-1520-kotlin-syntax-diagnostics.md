@@ -87,7 +87,7 @@ states:
 | Field                         | Value                                                                                                                                     |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **73** (`72 Error`, `1 Warning` default / feature-gated `K01066`, `0 Information`, `0 Hint`): `K01001`–`K01073`                           |
-| Emitting crate                | `vlie-parser` (`parser/kotlin/` and `parser/core/errors.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
+| Emitting crate                | `vlie-parse-queries` (`parser/kotlin/` and `parser/core/errors.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
 
 All 73 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -292,7 +292,7 @@ during `syntax_check_diagnostics`:
   node, in any number of parentheses, is not the receiver of a member
   call. A receiver is the first child of a `KT_DOT_EXPR`
   (`super.member`) or `KT_SAFE_ACCESS_EXPR` (`super?.member`, which
-  defers to `K12003` in `vlie-infer`) with a member after it (`super.`
+  defers to `K12003` in `vlie-inference-bodies`) with a member after it (`super.`
   has none), of an index or range expression, or of an arithmetic or
   ordering binary expression; the operand of a unary operator; or the
   right operand of `in` and `!in`. Message:

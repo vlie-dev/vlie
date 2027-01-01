@@ -155,7 +155,7 @@ fn fixture_encoding(bytes: &[u8]) -> Option<String> {
         .map(|pair| pair[1].to_string())
 }
 
-pub use vlie_stubs::jdk_jar_entry;
+pub use vlie_binary_archives::jdk_jar_entry;
 
 /// The detected Kotlin standard-library JAR, resolved once per process.
 ///
@@ -168,11 +168,11 @@ fn kotlin_stdlib_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
     static STDLIB: OnceLock<Option<vlie_salsa::JarEntry>> = OnceLock::new();
     STDLIB
         .get_or_init(|| {
-            let path = vlie_stubs::detect_kotlin_stdlib()?;
+            let path = vlie_binary_archives::detect_kotlin_stdlib()?;
             // A regular JAR: fingerprint it the same cheap way as the JDK image
             // (byte length + mtime) so distinct stdlib versions get distinct
             // disk-cache entries while a single version's cache is shared.
-            let fingerprint = vlie_stubs::archive_version_fingerprint(&path);
+            let fingerprint = vlie_binary_archives::archive_version_fingerprint(&path);
             Some(vlie_salsa::JarEntry::new(path, fingerprint))
         })
         .as_ref()
@@ -242,7 +242,7 @@ fn find_reference_jdk(version: &str, feature: u8) -> Option<PathBuf> {
         release.lines().any(|line| {
             line.strip_prefix("JAVA_VERSION=")
                 .is_some_and(|value| value.trim_matches('"') == version)
-        }) && vlie_stubs::jdk_at(home).is_known()
+        }) && vlie_binary_archives::jdk_at(home).is_known()
             && home
                 .join("bin")
                 .join(format!("javac{}", std::env::consts::EXE_SUFFIX))
@@ -291,8 +291,8 @@ fn jdk_release_entry(image: &vlie_salsa::JarEntry, release: u16) -> Option<vlie_
     static VIEWS: ResolvedOnce<(PathBuf, u16), vlie_salsa::JarEntry> =
         parking_lot::Mutex::new(BTreeMap::new());
     resolve_once(&VIEWS, (image.path.clone(), release), || {
-        let ct_sym = vlie_stubs::jdk_release_view(&image.path, release)?;
-        let fingerprint = vlie_stubs::archive_version_fingerprint(&ct_sym);
+        let ct_sym = vlie_library_index::jdk_release_view(&image.path, release)?;
+        let fingerprint = vlie_binary_archives::archive_version_fingerprint(&ct_sym);
         Some(vlie_salsa::JarEntry::at_release(
             ct_sym,
             fingerprint,
@@ -321,17 +321,17 @@ fn set_jdk_classpath(
 
     // The library cache opens outside every query, as the bootstrap opens
     // it, and stays leased on the database while the fixture's queries run.
-    let library_cache = vlie_stubs::open_stub_cache();
+    let library_cache = vlie_library_index::open_stub_cache();
     db.db_mut()
         .set_library_cache_lease(library_cache.map(|lease| {
             std::sync::Arc::new(lease) as std::sync::Arc<dyn std::any::Any + Send + Sync>
         }));
     let image = if let Some(home) = jdk_home {
-        let source = vlie_stubs::jdk_at(home);
+        let source = vlie_binary_archives::jdk_at(home);
         source.path().map(|path| {
             vlie_salsa::JarEntry::new(
                 path.to_path_buf(),
-                vlie_stubs::archive_version_fingerprint(path),
+                vlie_binary_archives::archive_version_fingerprint(path),
             )
         })
     } else {
@@ -403,7 +403,7 @@ fn check_embedded_files(files: &[FixtureFile]) -> Result<(), String> {
 /// its import lines name among the others, relative to its directory, as
 /// the bootstrap reads them from a project (ADR-0687, ADR-0688).
 fn project_config_files(files: &[FixtureFile]) -> Vec<vlie_salsa::ExtensionConfigFile> {
-    let keywords: Vec<smol_str::SmolStr> = vlie_ext_starlark::bundled()
+    let keywords: Vec<smol_str::SmolStr> = vlie_extension_starlark::bundled()
         .iter()
         .filter_map(|e| e.config_import().cloned())
         .collect();
@@ -749,7 +749,7 @@ impl GoldWriter {
             .chain(&class_path)
             .chain(patch_archives.iter().map(|(_, jar)| jar))
             .map(|jar| {
-                if vlie_stubs::is_multi_release_jar(&jar.path) {
+                if vlie_binary_archives::is_multi_release_jar(&jar.path) {
                     vlie_salsa::JarEntry::at_release(jar.path.clone(), jar.hash, archive_release)
                 } else {
                     jar.clone()
@@ -775,8 +775,8 @@ impl GoldWriter {
                 .filter(|jar| match fault {
                     "no-jdk" => !jar.jdk_platform,
                     "no-stdlib" => {
-                        vlie_stubs::inspect_kotlin_stdlib(&jar.path)
-                            != vlie_stubs::StdlibAvailability::Readable
+                        vlie_binary_archives::inspect_kotlin_stdlib(&jar.path)
+                            != vlie_binary_archives::StdlibAvailability::Readable
                     }
                     _ => true,
                 })
@@ -1326,7 +1326,7 @@ impl GoldWriter {
     /// tokens and passes when the token on either side is significant, or
     /// when it is the end of the file.
     pub fn starts_on_significant_token(&self, diag: &Diagnostic) -> bool {
-        let root = vlie_parser::queries::full_cst(self.db.db(), self.primary_file()).cst();
+        let root = vlie_parse_queries::queries::full_cst(self.db.db(), self.primary_file()).cst();
         let range = diag.range;
         if range.end() > root.text_range().end() {
             return false;
@@ -1337,7 +1337,7 @@ impl GoldWriter {
             if range.start() == root.text_range().end() {
                 return true;
             }
-            return match vlie_parser::positioning::token_at_offset(&root, range.start()) {
+            return match vlie_parse_queries::positioning::token_at_offset(&root, range.start()) {
                 TokenAtOffset::None => true,
                 TokenAtOffset::Single(token) => !token.kind().is_trivia(),
                 TokenAtOffset::Between(left, right) => {
@@ -1345,7 +1345,7 @@ impl GoldWriter {
                 }
             };
         }
-        vlie_parser::positioning::significant_range(&root, range).start() == range.start()
+        vlie_parse_queries::positioning::significant_range(&root, range).start() == range.start()
     }
 
     /// A `## <heading>` block for `diags`, all of the primary file: the count,
@@ -1552,7 +1552,7 @@ class B
             .iter()
             .find(|jar| jar.path.file_name().unwrap() == "helper.jar")
             .unwrap();
-        let mut jar = vlie_stubs::JarReader::from_path(&archive.path).unwrap();
+        let mut jar = vlie_binary_archives::JarReader::from_path(&archive.path).unwrap();
         let helper = jar.read_class_bytes("Helper.class").unwrap();
         assert_eq!(u16::from_be_bytes([helper[6], helper[7]]), 69);
     }

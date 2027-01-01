@@ -107,7 +107,7 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/app/vlied-engine/src/check/toolchain_tests.rs,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java,
@@ -135,7 +135,7 @@ against the compilation's compiling JDK matches the target build's own
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
-  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Vlie MUST continue resolving every other valid class in a classpath
 archive when one or more class files in that archive are malformed or
@@ -491,9 +491,9 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_structured_target.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,
-  tests/crates/vlie-infer-tests/tests/it/java_callback_captures.rs,
+  tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_kotlin_subtype_overload_specificity_negative.java,
-  tests/crates/vlie-infer-tests/tests/it/java_kotlin_overload.rs,
+  tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_missing_member.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_recursive_capture_projection_shapes_negative.java,
@@ -546,18 +546,18 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverloadInvalid.kt,
   tests/crates/vlie-service-tests/tests/it/mapped_member_completion.rs,
-  crates/frontend/vlie-stubs/src/kotlin_builtins.rs,
-  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/frontend/vlie-stubs/src/kotlin_project_structure.rs,
-  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-testsuite/tests/it/compilation_views.rs,
-  crates/infer/vlie-infer/src/lib.rs,
-  tests/crates/vlie-infer-tests/tests/it/companion_value_properties.rs,
-  tests/crates/vlie-infer-tests/tests/it/dataframe_refinement.rs,
+  crates/infer/vlie-inference-bodies/src/lib.rs,
+  tests/crates/vlie-inference-tests/tests/it/companion_value_properties.rs,
+  tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiverInvalid.kt,
-  crates/frontend/vlie-resolve/src/resolve/tests.rs,
+  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
@@ -798,7 +798,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_hidden-callable-source-extrema.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_iterable-extrema-nullability.kt,
-  tests/crates/vlie-infer-tests/tests/it/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
   crates/workspace/vlie-sync-gradle/src/kotlin_settings_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_generation_tests.rs,
@@ -861,9 +861,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/crates/vlie-tests/tests/it/multiplatform.rs,
   tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs,
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
-  tests/crates/vlie-infer-tests/tests/it/kotlin_constructors.rs,
-  tests/crates/vlie-infer-tests/tests/it/kotlin_imports.rs,
-  tests/crates/vlie-infer-tests/tests/it/kotlin_multifile_overload.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_imports.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalProperty.kt,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
@@ -965,7 +965,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/ExplicitReceiverIgnoresEnclosingValues.kt,
   tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_function_names_hide_no_package.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOnNestedPlatformResultIsClean.kt,
-  tests/crates/vlie-infer-tests/tests/it/java_kotlin_overload.rs]
+  tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -1344,9 +1344,9 @@ every expression whose type is parameterized with a wildcard, so that
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
-  tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 The least upper bound of Java reference types MUST be computed as JLS
 4.10.4 defines it, an intersection type where several minimal supertypes
@@ -1376,7 +1376,7 @@ local declarations.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-infer/src/lib.rs,
+- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_renamed.java,
@@ -1516,7 +1516,7 @@ require.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-def-tests/tests/it/warm_types.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   tests/layers/items/java/CompactMembers.java,
   tests/layers/items/java/query_headers/Script.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java,
@@ -1547,8 +1547,8 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/syntax/vlie-ast-java/src/lib.rs,
-  crates/frontend/vlie-def-model/src/module_imports.rs,
-  crates/frontend/vlie-resolve/src/import_map.rs,
+  crates/frontend/vlie-declaration-index/src/module_imports.rs,
+  crates/frontend/vlie-name-resolution/src/import_map.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
 A single-module-import declaration MUST make visible, on demand, every
@@ -1616,8 +1616,8 @@ whether the class declares that constructor or gets a default one.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
 Vlie MUST treat a Java type as a subtype of a type variable that isn't
@@ -1805,7 +1805,7 @@ analysis too.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/infer/vlie-infer-solver/src/java.rs]
+- tests: [crates/infer/vlie-inference-constraints-java/src/lib.rs]
 
 In a Java call, an inference variable with no proper lower bound and no
 error-typed constraint MUST resolve to the greatest lower bound of its
@@ -1836,8 +1836,8 @@ solves it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/infer/vlie-infer-solver-kt/src/lib.rs,
-  tests/crates/vlie-infer-tests/tests/restored/walk_func.rs]
+- tests: [crates/infer/vlie-inference-constraints-kotlin/src/lib.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk_func.rs]
 
 A Java-only inference rule MUST be reachable only through the Java
 inference policy, never from a call in a Kotlin file.
@@ -1871,7 +1871,7 @@ real errors unreported.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Vlie MUST type every classpath class, method and field from its
 `Signature` attribute when it has one, including the type arguments of
@@ -1888,7 +1888,7 @@ Errors javac reports and reports Errors on code javac accepts.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/infer/vlie-infer/src/lib.rs]
+- tests: [crates/infer/vlie-inference-bodies/src/lib.rs]
 
 Java name resolution MUST NOT reach a classpath member that is synthetic
 or a bridge, or one whose access, read from the member's flags and, for
@@ -1905,10 +1905,10 @@ compiles under Vlie today and fails under javac.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_provider.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk.java,
-  crates/infer/vlie-infer/src/lib.rs]
+  crates/infer/vlie-inference-bodies/src/lib.rs]
 
 Every Java check that uses a fact of a source type MUST get the same
 fact from a classpath type, read from its `Exceptions`,
@@ -1926,8 +1926,8 @@ library is source and nothing when the same library is a jar.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/base/vlie-core/src/version.rs,
-  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+- tests: [tests/crates/vlie-core-tests/tests/versions.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   crates/app/vlied-engine/src/check/toolchain_tests.rs]
@@ -2029,9 +2029,9 @@ static field initializer and a static nested class, so
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-jpms/src/module_graph/tests.rs,
-  crates/frontend/vlie-stubs/src/jdk_modules.rs,
-  crates/frontend/vlie-stubs/src/jdk_modules/descriptor.rs,
+- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  crates/frontend/vlie-library-index/src/jdk_modules.rs,
+  crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_negative_002.java,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
@@ -2120,8 +2120,8 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-jpms/src/module_graph/tests.rs,
-  crates/frontend/vlie-stubs/src/jdk_modules.rs]
+- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  crates/frontend/vlie-library-index/src/jdk_modules.rs]
 
 When a module rule needs a fact Vlie doesn't have, a file with no
 logical path, a name that doesn't resolve or a module whose descriptor
@@ -2138,7 +2138,7 @@ path lacks a known module membership.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-jpms/src/module_graph/tests.rs,
+- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java,
@@ -2479,7 +2479,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
   crates/tools/vlie-oracle/src/oracle/project.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   crates/workspace/vlie-sync-maven/src/toolchain.rs,

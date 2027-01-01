@@ -851,8 +851,8 @@ excluded files do not leak into Salsa as false diagnostics:
   handler on Unix, and a console control handler for Ctrl+C and
   Ctrl+Break on Windows; the watch then stops the scanner and watcher,
   flushes the stub cache once the loop has run, and exits `0`.
-- **`vlie-lsp-runtime`
-  (`crates/app/vlie-lsp-runtime/src/{watch,disk_sync}.rs`)**: Handles
+- **`vlie-lsp-session`
+  (`crates/app/vlie-lsp-session/src/{watch,disk_sync}.rs`)**: Handles
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
   client file watchers (with LSP 3.18 relative patterns when supported)
@@ -1072,7 +1072,7 @@ transaction staging requires the working-tree snapshot (`SPC-0750`).
   `git ls-files --others --ignored --exclude-standard --full-name -z`),
   refuses any ref whose build or configuration inputs (`.vlie.toml`,
   `.vlie/project.json`, `is_build_delta_path`, inputs named by
-  `vlie_project::referenced_build_inputs`, `.vlie/extensions/**`, and
+  `vlie_sync_dispatch::referenced_build_inputs`, `.vlie/extensions/**`, and
   extension configuration files such as `lombok.config` and their
   imports) differ from the working tree with
   `GitFallback::BuildFilesChanged` naming every differing path in sorted

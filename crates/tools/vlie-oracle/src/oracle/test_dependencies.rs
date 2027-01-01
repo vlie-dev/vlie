@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use vlie_fixtures::KotlinTestBundle;
-use vlie_project::sync::DependencyConfig;
+use vlie_sync_dispatch::sync::DependencyConfig;
 
 use super::KotlinStdlib;
 

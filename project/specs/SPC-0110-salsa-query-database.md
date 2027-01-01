@@ -95,16 +95,16 @@ implements `Deref` and `DerefMut` to it for tests.
 ### Dependencies
 
 `vlie-salsa` depends only on `salsa` (`0.28`), `vlie-core`,
-`vlie-ext-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
+`vlie-extension-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
 `smol_str`, and `tracing` (`crates/base/vlie-salsa/Cargo.toml`). It
 depends on no parser, HIR, or semantic crate (`REQ-9101`). Domain
-tracked queries (`lexed`, `diet_cst`, `full_cst` in `vlie-parser`,
-`item_tree` in `vlie-def`, and later-stage queries in their owning
+tracked queries (`lexed`, `diet_cst`, `full_cst` in `vlie-parse-queries`,
+`item_tree` in `vlie-declaration-index`, and later-stage queries in their owning
 crates) live outside `vlie-salsa` to prevent upward dependencies from
 the database crate onto domain types. The trade-off is that
-`vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
+`vlie-parse-queries` depends directly on `vlie-salsa` and `salsa`, so the
 parser cannot be built or reused without Salsa and callers needing
-database-backed parses must depend on `vlie-parser` rather than
+database-backed parses must depend on `vlie-parse-queries` rather than
 `vlie-salsa` alone.
 
 ### Inputs and interned types
@@ -166,7 +166,7 @@ the declaring-file query both use it (SPC-0700).
   (`base_content_hash`, `content_hash`, `language`, `source`,
   `tokens: Arc<[vlie_diagnostics::Token]>`, `offsets`, `diagnostics`,
   and opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
-  `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parser`
+  `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parse-queries`
   (`REQ-9101`, `REQ-6215`). `VlieDatabase::rebuild_into` preserves
   `text` (keeping `Lazy` inputs unloaded), `reparse_base`,
   `raw_undecodable`, and `shared` alongside the other per-file fields.
@@ -320,7 +320,7 @@ Only the LSP main loop or the CLI main thread mutates inputs via
 bootstrap, and project reloads); read-only request handlers clone
 `VlieDatabase` directly rather than using a `Snapshot<T>` wrapper
 (`REQ-1031`, `REQ-8302`). LSP request handlers
-(`crates/app/vlie-lsp-runtime/src/executor/requests.rs::on_snapshot`
+(`crates/app/vlie-lsp-session/src/executor/requests.rs::on_snapshot`
 taking `Fn(&VlieDatabase)`) and service functions (`vlie-service` taking
 `&VlieDatabase` where the answer depends on the availability level, and
 `&dyn Db` elsewhere) receive immutable references, enforcing `REQ-1031`
@@ -424,16 +424,16 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
 - **Dependency tracking**: Every query records every input and tracked
   query it reads (`REQ-0400`).
 - **No syntax nodes or non-thread-safe cells**: Salsa stores
-  `rowan::GreenNode` (`ParseResult` in `vlie-parser`), never
+  `rowan::GreenNode` (`ParseResult` in `vlie-parse-queries`), never
   `SyntaxNode` (`REQ-1034`). No Salsa input, interned type, tracked
   struct, or tracked query return holds a `rowan::SyntaxNode`,
   `rowan::SyntaxToken`, or typed-AST wrapper (`REQ-0401`), because Rowan
   red nodes and wrappers are `Rc`-backed (`!Send + !Sync`) and unstable
   across revisions; Salsa 0.28's `Send + Sync` storage bounds enforce
   this transitively at compile time. Queries instead return owned data
-  and stable pointers — `CstPtr` (owned identity in `vlie-hir`, resolved
+  and stable pointers — `CstPtr` (owned identity in `vlie-hir-queries`, resolved
   in `O(depth)` via `CstPtr::node_in_file` with the owning body's base
-  offset), `FileAstId` (`vlie-def`, resolved via `declaration_node`),
+  offset), `FileAstId` (`vlie-declaration-index`, resolved via `declaration_node`),
   `Arc<rowan::GreenNode>` (re-rooted via `ParseResult::cst`), and
   `TextRange`/`SyntaxKind` — paying the cost of re-resolving nodes in
   consuming queries. Consumers materialize a transient `SyntaxNode` view
@@ -505,7 +505,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   invalidates while equal slots share one hash-verified text.
   `PathGlobs` compares the patterns its compiled matcher is a pure
   function of, because the matcher type has no equality to derive from.
-  `BitSet`, the dataflow state of `vlie-cfg`, compares its width and its
+  `BitSet`, the dataflow state of `vlie-cfg-queries`, compares its width and its
   whole canonical tree, as a derive would, and is hand-written only to
   count the nodes a comparison visits in `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
@@ -515,7 +515,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   to a superclass, an interface, or a method's type-parameter bounds
   invalidate `type_decl` (`REQ-7927`). The test
   `editing_a_supertype_invalidates_the_memo` in
-  `crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs` verifies that
+  `crates/infer/vlie-type-hierarchy/src/supertypes/mod.rs` verifies that
   `parameterized_supertypes` reflects an edited hierarchy (`REQ-7404`).
 - **Pointer-identity fallback.** `Persisted` holds a type-erased item
   tree. It compares the content hash and `Arc::ptr_eq`, so a new
@@ -550,7 +550,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `TypeKind::TypeParam` prints its owner's origin, name and index,
   together with tracked probe outputs for its declared type parameters
   and bounds (reading `type_decl` directly for `Source` and
-  `MethodTypeParams` owners, and `vlie_hir::inner_method_type_params`
+  `MethodTypeParams` owners, and `vlie_hir_queries::inner_method_type_params`
   for `InnerMethodTypeParams` owners), so a stale method type-parameter
   owner or bound changes the observable. Cases edit a generic method by
   shifting its `member_index` (inserting and removing a sibling member),
@@ -600,7 +600,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `TextRange`, `TextSize` and `SmolStr` values), `flow_plan`
   (`la_arena::Idx<T>` keys in owned control instructions), and
   `flow_skeleton` (`la_arena::Idx<T>` keys in owned control-flow points
-  and edges) in `vlie-hir`; `inference_acyclic`,
+  and edges) in `vlie-hir-queries`; `inference_acyclic`,
   `inference_cyclic_inner` (behind `inference_cyclic`),
   `inference_complete_inner` (behind `inference_complete`),
   `body_inference_with_facts` (behind `body_lowering_facts`, storing
@@ -608,17 +608,17 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `InferenceResult`, `InferenceExtras`, and `BodyLoweringFacts`, plus
   the `BindingId` of a local's `DefId`), and
   `completed_capture_relation` (owned capture relations with
-  `BindingId`, `ExprId`, and `ScopeIdx` indices) in `vlie-infer`;
+  `BindingId`, `ExprId`, and `ScopeIdx` indices) in `vlie-inference-bodies`;
   `body_constants` (`ExprId` and `BindingId` keys),
   `visible_names_in_scope` (its interned `ScopeIdx` argument and the
   `BindingId` of a local or captured candidate), `body_uses` (`ScopeIdx`
   keys and `SmolStr` names) and `scope_answers` (its `ScopeIdx`
-  argument, `BindingId` answers and `SmolStr` keys) in `vlie-resolve`;
+  argument, `BindingId` answers and `SmolStr` keys) in `vlie-name-resolution`;
   `body_flow_graph` (`la_arena::Idx<T>` keys in owned graph blocks,
   nested graphs and operations), `not_effectively_final_locals`
   (`BindingId` keys), `single_write_analysis` (`BindingId` and
   `MemberId` keys), `collection_mutation_analysis` (`BindingId` keys),
-  and `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg`;
+  and `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg-queries`;
   `file_references` (the `BindingId` of a `DefKind::Local` key and
   `TextRange` values) in `vlie-analysis`; and `confirmed_references`
   (`OnceLock<Box<[KeyedReference]>>` with owned stable keys and ranges),
@@ -681,8 +681,8 @@ state to the worker.
   unwind-safe (see `CODING_GUIDELINES.md`). Cargo's profile setting
   prevents Rust panics from aborting, though it does not prevent
   native/FFI dependencies from aborting directly.
-- **LSP handling (`crates/app/vlie-lsp-proto/src/cancellation.rs`,
-  `crates/app/vlie-lsp-runtime/src/executor/reruns.rs`, `SPC-0260`)**:
+- **LSP handling (`crates/app/vlie-lsp-protocol/src/cancellation.rs`,
+  `crates/app/vlie-lsp-session/src/executor/reruns.rs`, `SPC-0260`)**:
   The request executor classifies revision cancellations by request kind
   and change source (`Reruns`). Server-cancellable requests
   (`textDocument/diagnostic`, `workspace/diagnostic`, and
@@ -744,11 +744,11 @@ state to the worker.
   least twice (seed plus recovered pass) and cyclic-dependent types
   collapse to `Error`. Cycle recovery interacting with cross-thread
   blocking is the primary source of potential parallel/serial result
-  divergence, monitored via `vlie_infer::cycle_initials`
+  divergence, monitored via `vlie_inference_bodies::cycle_initials`
   (`counters::CYCLE_SEEDS`, which must remain invariant across worker
   counts) and
   `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`. The
-  declaration hierarchy in `vlie-resolve` also uses the uncapped
+  declaration hierarchy in `vlie-name-resolution` also uses the uncapped
   fixed-point query `source_supertypes`. A supertype name whose lookup
   returns to the class it is written on starts from no supertypes, and
   one that settles on no answer keeps none (SPC-0600).

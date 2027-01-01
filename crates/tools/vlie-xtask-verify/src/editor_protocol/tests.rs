@@ -47,7 +47,7 @@ fn wire_changes_require_a_bump() {
             r#""vlie/tree""#,
         ),
         (
-            "app/vlie-lsp-proto/src/protocol.rs",
+            "app/vlie-lsp-protocol/src/protocol.rs",
             r#""vlie/syntaxTree""#,
             r#""vlie/tree""#,
         ),
@@ -57,7 +57,7 @@ fn wire_changes_require_a_bump() {
             r#""vlie.refresh""#,
         ),
         (
-            "app/vlie-lsp-proto/src/settings.rs",
+            "app/vlie-lsp-protocol/src/settings.rs",
             r#"key: "telemetry""#,
             r#"key: "metrics""#,
         ),
@@ -67,12 +67,12 @@ fn wire_changes_require_a_bump() {
             "pub pattern: Vec<String>",
         ),
         (
-            "app/vlie-lsp-runtime/src/sync.rs",
+            "app/vlie-lsp-session/src/sync.rs",
             "    Incomplete,",
             "    Partial,",
         ),
         (
-            "app/vlie-lsp-proto/src/protocol/initialization.rs",
+            "app/vlie-lsp-protocol/src/protocol/initialization.rs",
             r#"key: "jobs""#,
             r#"key: "threads""#,
         ),
@@ -82,7 +82,7 @@ fn wire_changes_require_a_bump() {
             r#"ActionKind::QuickFix => "quickFix""#,
         ),
         (
-            "app/vlie-lsp-proto/src/registration_features.rs",
+            "app/vlie-lsp-protocol/src/registration_features.rs",
             r#""arguments": [kind.as_str()]"#,
             r#""arguments": ["other"]"#,
         ),
@@ -127,27 +127,27 @@ fn wire_changes_require_a_bump() {
             "ActionKind::QuickFix",
         ),
         (
-            "app/vlie-lsp-runtime/src/server.rs",
+            "app/vlie-lsp-session/src/server.rs",
             "self.client_trust = options.trust",
-            "self.client_trust = vlie_project::TrustPolicy::UserList",
+            "self.client_trust = vlie_sync_dispatch::TrustPolicy::UserList",
         ),
         (
-            "app/vlie-lsp-proto/src/resolve.rs",
+            "app/vlie-lsp-protocol/src/resolve.rs",
             "found.version == VERSION",
             "found.version <= VERSION",
         ),
         (
-            "app/vlie-lsp-proto/src/resolve.rs",
+            "app/vlie-lsp-protocol/src/resolve.rs",
             "serde_json::to_value(self).ok()",
             "Some(Value::Null)",
         ),
         (
-            "app/vlie-lsp-proto/src/uri.rs",
+            "app/vlie-lsp-protocol/src/uri.rs",
             r#""vlie-lib";"#,
             r#""vlie-source";"#,
         ),
         (
-            "ide/vlie-ide-refactor/src/fixes/registry.rs",
+            "ide/vlie-ide-extract-local/src/fixes/registry.rs",
             "kinds.push(provider.kind())",
             "kinds.push(ActionKind::QuickFix)",
         ),
@@ -261,7 +261,7 @@ fn protocol_version_and_wire_ranges_survive_a_crate_move() {
         format!("{explain}{explanation}{options}{actions_tail}"),
     );
     current.insert(
-        "crates/app/vlie-lsp-proto/src/registration_features.rs".to_owned(),
+        "crates/app/vlie-lsp-protocol/src/registration_features.rs".to_owned(),
         format!(
             "{explain}{}",
             options.replace("fn options", "fn actions_options")
@@ -275,7 +275,7 @@ fn protocol_version_and_wire_ranges_survive_a_crate_move() {
     check(&old, &current).unwrap();
     let changed = replaced(
         &current,
-        "crates/app/vlie-lsp-proto/src/registration_features.rs",
+        "crates/app/vlie-lsp-protocol/src/registration_features.rs",
         "\"argument\"",
         "\"other\"",
     );
@@ -297,7 +297,7 @@ fn protocol_version_and_wire_ranges_survive_a_crate_move() {
     // The registry has its own file after the split; the synthetic old
     // source contains none of those ranges.
     current.insert(
-        "crates/ide/vlie-ide-refactor/src/fixes.rs".to_owned(),
+        "crates/ide/vlie-ide-quick-fixes/src/fixes.rs".to_owned(),
         String::new(),
     );
     check(&old, &current).unwrap();

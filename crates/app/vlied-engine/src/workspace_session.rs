@@ -169,7 +169,7 @@ pub struct QueryResult {
 #[derive(Debug, thiserror::Error)]
 pub enum QueryError {
     #[error(transparent)]
-    Config(#[from] vlie_project::ConfigError),
+    Config(#[from] vlie_sync_dispatch::ConfigError),
     #[error("the query needs a source file")]
     MissingFile,
     #[error("the file is not indexed")]
@@ -393,7 +393,7 @@ impl WorkspaceSession {
         min_severity: Option<Severity>,
         sources: Sources,
         on_warning: &mut dyn FnMut(&str),
-    ) -> Result<Prepared<'_>, vlie_project::ConfigError> {
+    ) -> Result<Prepared<'_>, vlie_sync_dispatch::ConfigError> {
         self.prepare_with_baseline(
             root,
             crate::LoadOptions {
@@ -520,14 +520,14 @@ impl WorkspaceSession {
             loaded.warnings.retain(|warning| {
                 !warning.starts_with("extension ")
                     && !warning.starts_with("Workspace extensions skipped until trusted:")
-                    && warning != vlie_project::config::WORKSPACE_DAEMON_WARNING
+                    && warning != vlie_sync_dispatch::config::WORKSPACE_DAEMON_WARNING
             });
             let resolved_config_path = config
                 .map(Path::to_path_buf)
-                .or_else(|| vlie_project::find_config_file(root));
+                .or_else(|| vlie_sync_dispatch::find_config_file(root));
             let config = match &resolved_config_path {
-                Some(path) => vlie_project::load(path)?,
-                None => vlie_project::Config::default(),
+                Some(path) => vlie_sync_dispatch::load(path)?,
+                None => vlie_sync_dispatch::Config::default(),
             };
             let effective_baseline = crate::load_effective_baseline(
                 root,
@@ -538,7 +538,7 @@ impl WorkspaceSession {
             if config.daemon_ignored {
                 loaded
                     .warnings
-                    .push(vlie_project::config::WORKSPACE_DAEMON_WARNING.into());
+                    .push(vlie_sync_dispatch::config::WORKSPACE_DAEMON_WARNING.into());
             }
             let (resolved, source) = vlie_analysis::resolve_jobs(jobs, config.analysis.jobs);
             let budget = vlie_core::MemoBudget::Pool {
@@ -579,7 +579,7 @@ impl WorkspaceSession {
                 on_warning(warning);
             }
             vlie_workspace::apply_refactor_options(&mut loaded.db, &config);
-            let report = vlie_workspace_ext::apply_extensions(
+            let report = vlie_workspace_extensions::apply_extensions(
                 &mut loaded.db,
                 &config,
                 root,

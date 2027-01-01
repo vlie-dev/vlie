@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-hir"
+description = "Integration tests for vlie-hir-queries"
 
 [lints]
 workspace = true
@@ -21,18 +21,20 @@ smallvec = "1"
 smol_str = { workspace = true }
 text-size = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-def = { path = "../../../crates/frontend/vlie-def" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
-vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
-vlie-hir-def = { path = "../../../crates/frontend/vlie-hir-def", features = ["test-utils"] }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-hir-model = { path = "../../../crates/frontend/vlie-hir-model", features = ["test-utils"] }
 vlie-hir-lower-java = { path = "../../../crates/frontend/vlie-hir-lower-java" }
 vlie-hir-lower-kotlin = { path = "../../../crates/frontend/vlie-hir-lower-kotlin" }
-vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
-vlie-types = { path = "../../../crates/frontend/vlie-types" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 
 [[test]]
 name = "it"

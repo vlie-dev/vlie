@@ -26,12 +26,14 @@ vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-test-support = { path = "../vlie-test-support" }
-vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
-vlie-def = { path = "../../../crates/frontend/vlie-def" }
-vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
-vlie-resolve = { path = "../../../crates/frontend/vlie-resolve" }
-vlie-infer = { path = "../../../crates/infer/vlie-infer" }
-vlie-cfg = { path = "../../../crates/analysis/vlie-cfg" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" , features = ["test-utils"] }

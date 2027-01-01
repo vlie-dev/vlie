@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 use vlie_core::{Backslash, RootSpelling};
-use vlie_project::path_map::PathMap;
+use vlie_sync_dispatch::path_map::PathMap;
 
 /// Translate path prefixes in CLI text, JSON and URI representations. Work on the original text
 /// once, so a client prefix that overlaps another daemon prefix is never translated twice.
@@ -115,8 +115,8 @@ pub(super) fn mapped_roots(map: &PathMap) -> Vec<MappedRoot> {
             &client.to_string_lossy(),
         ));
         roots.push(MappedRoot::new(
-            vlie_lsp_proto::uri::from_path(daemon).0,
-            vlie_lsp_proto::uri::from_path(client).0,
+            vlie_lsp_protocol::uri::from_path(daemon).0,
+            vlie_lsp_protocol::uri::from_path(client).0,
             Backslash::Plain,
         ));
     }
@@ -436,7 +436,7 @@ fn csi_length(text: &str) -> Option<usize> {
 /// # Errors
 /// Returns an error when the worker policy cannot be decoded.
 pub fn in_worker(text: &str) -> std::io::Result<String> {
-    match vlie_project::path_map::SessionPaths::in_worker()? {
+    match vlie_sync_dispatch::path_map::SessionPaths::in_worker()? {
         Some(session) => Ok(translate(text, session.map())),
         None => Ok(text.to_owned()),
     }

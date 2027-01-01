@@ -18,7 +18,7 @@ use gen_lsp_types::{
 };
 use rowan::TextRange;
 use vlie_core::{IndentStyle, Language};
-use vlie_project::FormatOverrides;
+use vlie_sync_dispatch::FormatOverrides;
 use vlie_service::formatting::{FormatOptions, ImportLayout};
 
 use crate::executor::on_document;
@@ -26,7 +26,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
 
-pub use vlie_lsp_proto::format_configs::{WorkspaceFormats, import_layout};
+pub use vlie_lsp_protocol::format_configs::{WorkspaceFormats, import_layout};
 
 /// What a formatting request needs to resolve its document's settings.
 /// Building it reads nothing; [`FormatRequest::options`] reads the
@@ -81,7 +81,7 @@ impl FormatRequest {
         let Some(path) = &self.path else {
             return FormatOptions::default();
         };
-        let path = vlie_project::normalize_path(path);
+        let path = vlie_sync_dispatch::normalize_path(path);
         let section = self.configs.section_for(&path).unwrap_or_default();
         let settings = section.resolve(self.language, &path, self.editor);
         FormatOptions {

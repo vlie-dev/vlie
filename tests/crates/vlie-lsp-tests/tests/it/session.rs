@@ -8,7 +8,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-use vlie_def::persist::{StoreEntry, present_masks};
+use vlie_item_tree::persist::{StoreEntry, present_masks};
 use vlie_fixtures::testing::lacks;
 
 mod changes;
@@ -693,7 +693,7 @@ async fn missing_platform_is_reported_on_the_build_descriptor() {
         std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
         let descriptor = workspace.path().join(".vlie/project.json");
         let model = json!({"version": 3,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".",
@@ -789,7 +789,7 @@ async fn a_compilation_diagnostic_is_published_on_the_build_descriptor() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -1693,7 +1693,7 @@ fn in_restart_child(test: &str) -> bool {
 }
 
 fn parses() -> u64 {
-    vlie_parser::counters::snapshot()
+    vlie_parse_queries::counters::snapshot()
         .iter()
         .filter(|c| matches!(c.name, "diet_parses" | "full_parses"))
         .map(|c| c.value)
@@ -1728,7 +1728,7 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     let root = folder.canonicalize().unwrap();
     let indexes = vlie_service::workspace_indexes();
     let store =
-        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+        vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
@@ -1805,7 +1805,7 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
 }
 
 fn syntax_check_files() -> u64 {
-    vlie_parser::counters::snapshot()
+    vlie_parse_queries::counters::snapshot()
         .iter()
         .filter(|c| c.name == "syntax_check_files")
         .map(|c| c.value)
@@ -1900,7 +1900,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     }
     let indexes = vlie_service::workspace_indexes();
     let store =
-        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+        vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
     let key = |path: &std::path::Path, text: &str| store_entry(&root, path, text);
     let keys = [key(&a, original), key(&b, "class B {}")];
@@ -2090,7 +2090,7 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
     std::fs::write(&script, "plugins { java }").unwrap();
     let indexes = vlie_service::workspace_indexes();
     let store =
-        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+        vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let key = |path: &std::path::Path, text: &str| store_entry(&root, path, text);
@@ -2194,7 +2194,7 @@ async fn syntax_requests_answer_while_a_peer_holds_the_library_writer() {
     let path = workspace.path().join("A.java");
     let text = "class A {\n  void f() {\n  }\n}\n";
     std::fs::write(&path, text).unwrap();
-    let store = vlie_store::Store::shared(&vlie_stubs::default_cache_dir(None)).unwrap();
+    let store = vlie_store::Store::shared(&vlie_library_index::default_cache_dir(None)).unwrap();
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let hold = std::time::Duration::from_secs(30);
@@ -2956,7 +2956,7 @@ fn hold_classpath(workspace: &std::path::Path) -> std::path::PathBuf {
         .unwrap();
     assert!(made.success());
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -3447,11 +3447,11 @@ const SOLO: [(&str, &str, &str, &str, &str); 2] = [
 /// Whether this machine lacks the platform a `language` document resolves
 /// against: the JDK, and for Kotlin its standard library too.
 fn lacks_platform(language: &str) -> bool {
-    lacks("a JDK", vlie_stubs::detect_jdk().path().is_some())
+    lacks("a JDK", vlie_binary_archives::detect_jdk().path().is_some())
         || (language == "kotlin"
             && lacks(
                 "the Kotlin standard library",
-                vlie_stubs::detect_kotlin_stdlib().is_some(),
+                vlie_binary_archives::detect_kotlin_stdlib().is_some(),
             ))
 }
 
@@ -5137,7 +5137,7 @@ async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
     ] {
         let workspace = tempfile::tempdir().unwrap();
         let model = json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".",
@@ -5393,7 +5393,7 @@ async fn every_request_answers_on_a_library_document(
 
 #[tokio::test]
 async fn every_request_answers_on_a_jdk_document() {
-    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+    if lacks("a JDK", vlie_binary_archives::detect_jdk().path().is_some()) {
         return;
     }
     let user = ("A.java", "class A { String s; }\n");
@@ -5402,7 +5402,7 @@ async fn every_request_answers_on_a_jdk_document() {
 
 #[tokio::test]
 async fn every_request_answers_on_an_extracted_jdk_copy() {
-    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+    if lacks("a JDK", vlie_binary_archives::detect_jdk().path().is_some()) {
         return;
     }
     let user = ("A.java", "class A { String s; }\n");
@@ -5414,7 +5414,7 @@ async fn every_request_answers_on_an_extracted_jdk_copy() {
 async fn every_request_answers_on_a_kotlin_library_document() {
     if lacks(
         "the Kotlin standard library",
-        vlie_stubs::detect_kotlin_stdlib().is_some(),
+        vlie_binary_archives::detect_kotlin_stdlib().is_some(),
     ) {
         return;
     }
@@ -5427,7 +5427,7 @@ async fn every_request_answers_on_a_kotlin_library_document() {
 /// the returned range. A machine without a JDK has no `String` to go to.
 #[tokio::test]
 async fn definition_into_the_jdk_opens_library_content() {
-    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+    if lacks("a JDK", vlie_binary_archives::detect_jdk().path().is_some()) {
         return;
     }
     let workspace = tempfile::tempdir().unwrap();
@@ -5617,7 +5617,7 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
     std::fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../vlie-stubs-tests/tests/fixtures/java-fixtures.jar"
+            "/../vlie-binary-library-tests/tests/fixtures/java-fixtures.jar"
         ),
         &jar,
     )
@@ -5625,7 +5625,7 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
     // Gradle keeps a sources jar in another directory than its binary.
     let sources = workspace.path().join("elsewhere").join("fixtures-src.jar");
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app",
@@ -5930,7 +5930,7 @@ impl ActionSession {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
         let model = json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".",
@@ -6929,7 +6929,7 @@ async fn a_kotlin_type_hierarchy_crosses_into_the_jdk() {
 /// Prepare the hierarchy of `A`, declared in `file` as `a_text`, and walk
 /// up through its JDK supertype.
 async fn type_hierarchy_crosses_into_the_jdk(file: &str, a_text: &str) {
-    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+    if lacks("a JDK", vlie_binary_archives::detect_jdk().path().is_some()) {
         return;
     }
     let capabilities = json!({"workspace": {"textDocumentContent": {}}});
@@ -6969,7 +6969,7 @@ async fn type_hierarchy_crosses_into_the_jdk(file: &str, a_text: &str) {
 /// its own supertype, `Object`, rather than nothing.
 #[tokio::test]
 async fn a_kotlin_builtin_supertype_expands_in_the_type_hierarchy() {
-    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+    if lacks("a JDK", vlie_binary_archives::detect_jdk().path().is_some()) {
         return;
     }
     let a_text = "class A : Comparable<A> {\n    override fun compareTo(other: A) = 0\n}\n";
@@ -7462,7 +7462,7 @@ async fn completion_ranks_by_usage_after_the_background_collection() {
     }
     assert_eq!(ranked, ["beta", "alpha"]);
     assert!(
-        vlie_def::persist::workspace_store_dir_in(workspace.path(), &crate::workspace_cache_dir())
+        vlie_item_tree::persist::workspace_store_dir_in(workspace.path(), &crate::workspace_cache_dir())
             .exists(),
         "the collection writes the usage lists to the workspace store"
     );
@@ -10031,16 +10031,16 @@ async fn pulled_codes(client: &mut TestClient, id: i64, path: &std::path::Path) 
 /// `vlie sync` does. Its module claims the sources, so the classpath is
 /// complete and the stale notice is the only thing on a build file.
 fn publish_model(root: &std::path::Path) -> Value {
-    let mut model: vlie_project::ProjectConfig = serde_json::from_value(json!({
+    let mut model: vlie_sync_dispatch::ProjectConfig = serde_json::from_value(json!({
         "version": 3, "build_system": "gradle", "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": ".", "kind": "source", "language": "java"}]
         }]
     }))
     .unwrap();
-    model.model_features = vlie_project::MODEL_FEATURES;
-    model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
-    vlie_project::write_project_config(root, &model).unwrap();
+    model.model_features = vlie_sync_dispatch::MODEL_FEATURES;
+    model.build_files = Some(vlie_sync_dispatch::collect_build_file_hashes(root, Some(&model)));
+    vlie_sync_dispatch::write_project_config(root, &model).unwrap();
     json!({"changes": [{
         "uri": vlie_lsp::uri::from_path(&root.join(".vlie/project.json")).0, "type": 2
     }]})
@@ -10097,7 +10097,7 @@ async fn an_old_feature_level_is_reported_in_an_untrusted_folder() {
     let path = root.join(".vlie/project.json");
     let change = publish_model(root);
     let mut model: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    model["model_features"] = json!(vlie_project::MODEL_FEATURES - 1);
+    model["model_features"] = json!(vlie_sync_dispatch::MODEL_FEATURES - 1);
     std::fs::write(&path, serde_json::to_vec(&model).unwrap()).unwrap();
     client
         .notify("workspace/didChangeWatchedFiles", change)
@@ -10384,7 +10384,7 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
     }
 
     // At most one checkpoint interval (128) before the edit plus MAX_RESYNC_TOKENS (256) after.
-    const RELEX_WINDOW_BUDGET: u64 = (vlie_parser::token_cache::CHECKPOINT_INTERVAL + 256) as u64;
+    const RELEX_WINDOW_BUDGET: u64 = (vlie_parse_queries::token_cache::CHECKPOINT_INTERVAL + 256) as u64;
 
     let java_source = {
         let mut text = String::from("class Big {\n");
@@ -10415,7 +10415,7 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
         let file = sources.join(file_name);
         std::fs::write(&file, &initial_text).unwrap();
         let model = json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".", "dependencies": [],

@@ -24,7 +24,7 @@ states:
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **6** descriptors (**6** `Error`, **0** `Warning`): `J03001`–`J03003`, `J03005`–`J03007`                              |
 | Unassigned sequence holes     | `J03004` (`javac` accepts two single-static imports of one name and reports ambiguity at the use site under `J06003`) |
-| Emitting crates               | `vlie-resolve` (`import_map.rs`)                                                                                      |
+| Emitting crates               | `vlie-name-resolution` (`import_map.rs`)                                                                                      |
 
 All 6 descriptors in theme `03` have `Counterpart::Javac` mappings in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in
@@ -45,7 +45,7 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
 
 - **Import-map model by-products**: Every code is emitted while
   `build_file_import_map`
-  (`crates/frontend/vlie-resolve/src/import_map.rs`) builds
+  (`crates/frontend/vlie-name-resolution/src/import_map.rs`) builds
   `FileImportMap` for the `file_import_map` Salsa query, and surfaced
   through `resolution_diagnostics`. Import diagnostics are emitted
   during `build_file_import_map` rather than in a separate post-map

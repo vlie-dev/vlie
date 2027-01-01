@@ -67,12 +67,12 @@ fn assert_kotlin_backtracking_is_cheap(fixture: &Path) {
     let mut paths = Vec::new();
     sources(fixture, &mut paths);
     paths.retain(|path| path.extension().is_some_and(|e| e == "kt"));
-    let before = vlie_parser::counters::snapshot();
+    let before = vlie_parse_queries::counters::snapshot();
     for path in &paths {
         let text = std::fs::read_to_string(path).unwrap();
-        vlie_parser::parse_kotlin(&text, vlie_parser::ParseMode::Full);
+        vlie_parse_queries::parse_kotlin(&text, vlie_parse_queries::ParseMode::Full);
     }
-    let work = vlie_runtime::counters::delta(&before, &vlie_parser::counters::snapshot());
+    let work = vlie_runtime::counters::delta(&before, &vlie_parse_queries::counters::snapshot());
     let value = |name: &str| work.iter().find(|c| c.name == name).unwrap().value;
     let (kept, discarded) = (value("parse_events"), value("events_discarded"));
     assert!(

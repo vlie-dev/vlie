@@ -5,8 +5,8 @@
 //! steps for [`KtLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{
@@ -73,7 +73,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                         .or_else(|| named_type_operand(&first))
                         .unwrap_or(TypeRef::Error)
                 };
-                Some(ty.or_nullable(vlie_types::Nullability::Nullable))
+                Some(ty.or_nullable(vlie_type_model::Nullability::Nullable))
             } else if is_kt_type(first.kind()) {
                 Some(kt_type_ref(&first))
             } else if let Some(type_ref) = generic_type_operand(&first) {
@@ -123,7 +123,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
     }
 
     pub(super) fn start_string_template(&mut self, node: SyntaxNode) {
-        use vlie_parser::lexer::kotlin_literal::kotlin_template_is_raw;
+        use vlie_parse_queries::lexer::kotlin_literal::kotlin_template_is_raw;
         let raw = node
             .children_with_tokens()
             .filter_map(|e| e.into_token())
@@ -141,7 +141,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
     }
 
     fn step_string_template_loop(&mut self, mut state: Box<KtStringTemplateState<'db>>) {
-        use vlie_parser::lexer::kotlin_literal::{
+        use vlie_parse_queries::lexer::kotlin_literal::{
             kotlin_string_ref_name, kotlin_template_part_value,
         };
         while state.index < state.items.len() {

@@ -6,9 +6,9 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use salsa::Database as _;
-use vlie_def::ClassViewKey;
-use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::VlieDatabase;
 
 use crate::navigation::{declared_here, def_target, header_name};
@@ -64,10 +64,10 @@ pub fn incoming_calls_in<'db>(
                 continue;
             }
             let declarations = declarations.get_or_insert_with(|| {
-                let parse = vlie_parser::queries::diet_cst(db, source);
+                let parse = vlie_parse_queries::queries::diet_cst(db, source);
                 let root = SyntaxNode::new_root(parse.green().clone());
                 RangeTree::new(
-                    vlie_def::declaration_nodes(&root, source.language(db))
+                    vlie_item_tree::declaration_nodes(&root, source.language(db))
                         .into_iter()
                         .map(|node| (node.text_range(), node))
                         .collect(),

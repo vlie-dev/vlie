@@ -5,7 +5,7 @@
 //! fault in an annotated type reports (`REQ-8110`, `REQ-8158`).
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_kotlin};
+use vlie_parse_queries::{AstNode, ParseMode, SyntaxNode, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
 fn parse(source: &str) -> (SyntaxNode, Vec<DiagnosticKind>) {

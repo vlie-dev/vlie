@@ -303,7 +303,7 @@ fn assert_copy_lenses<'db>(
 }
 
 fn require_stdlib() -> Option<std::path::PathBuf> {
-    let found = vlie_stubs::detect_kotlin_stdlib();
+    let found = vlie_binary_archives::detect_kotlin_stdlib();
     assert!(
         found.is_some() || std::env::var_os("CI").is_none(),
         "Kotlin stdlib required"
@@ -438,11 +438,11 @@ fn mapped_builtins_across_stdlib_copies() {
     let Some(stdlib) = require_stdlib() else {
         return;
     };
-    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };
-    let Some(ct_sym) = vlie_stubs::jdk_release_view(&image, 17) else {
+    let Some(ct_sym) = vlie_library_index::jdk_release_view(&image, 17) else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };

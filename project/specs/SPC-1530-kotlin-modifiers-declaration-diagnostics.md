@@ -45,7 +45,7 @@ states:
 | Field                         | Value                                                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **29** (`29 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K02001`–`K02029`                                                              |
-| Emitting crate                | `vlie-parser` (9 parser codes in `parser/kotlin/`; 20 syntax-analysis codes in `analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`) |
+| Emitting crate                | `vlie-parse-queries` (9 parser codes in `parser/kotlin/`; 20 syntax-analysis codes in `analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`) |
 
 All 29 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with

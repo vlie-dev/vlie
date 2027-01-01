@@ -84,11 +84,11 @@ workers refuse `--changed-since` because it executes Git (`SPC-0755`).
 
 - **Strictly outside Salsa (`SPC-0110`)**:
   `crates/syntax/vlie-formatter` depends only on `vlie-core`,
-  `vlie-parser`, `rowan`, `rustc-hash`, `smol_str`, `text-size`, and
+  `vlie-parse-queries`, `rowan`, `rustc-hash`, `smol_str`, `text-size`, and
   `thiserror`. It defines no Salsa queries and never stores `rowan`
   nodes across query boundaries.
 - **CST input from a snapshot**: `vlie-service` builds the root from the
-  tracked `vlie_parser::queries::full_cst` result of a database snapshot
+  tracked `vlie_parse_queries::queries::full_cst` result of a database snapshot
   and passes it to the formatter, a plain function. Formatting is not
   memoized as a tracked query, so `vlie lsp` formats the file again on
   each request and keeps no formatting cache in Salsa (`REQ-1425`).
@@ -326,7 +326,7 @@ even when the parser wraps it in an `ERROR` node.
 
 `vlie-formatter` receives plain `FormatOptions` and reads no
 configuration.
-`vlie_project::FormatConfigs::resolve(language, path, editor)` produces
+`vlie_sync_dispatch::FormatConfigs::resolve(language, path, editor)` produces
 them for one file from the built-in defaults, the editor's request
 options, `.editorconfig`, `.vlie.toml` `[format]`, and the file's
 language table, in that increasing order of precedence (`SPC-0770`

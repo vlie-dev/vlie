@@ -11,7 +11,7 @@ use rowan::{NodeOrToken, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::same_compilation;
+use vlie_item_tree::same_compilation;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage, Severity};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
@@ -62,7 +62,7 @@ pub(super) fn missing_semicolons(
     db: &dyn Db,
     file: SourceFile,
 ) -> rustc_hash::FxHashMap<rowan::TextSize, rowan::TextSize> {
-    let errors = vlie_parser::queries::full_parser_diagnostics(db, file);
+    let errors = vlie_parse_queries::queries::full_parser_diagnostics(db, file);
     let mut missing = errors
         .iter()
         .filter(|d| d.kind == vlie_diagnostics::DiagnosticKind::JExpectedSemicolon)
@@ -71,10 +71,10 @@ pub(super) fn missing_semicolons(
     if missing.peek().is_none() {
         return Default::default();
     }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     missing
         .filter_map(|at| {
-            let after = vlie_parser::positioning::token_at_offset(&root, at).right_biased()?;
+            let after = vlie_parse_queries::positioning::token_at_offset(&root, at).right_biased()?;
             let next = std::iter::successors(Some(after), |t| t.next_token())
                 .find(|t| t.text_range().start() >= at && !t.kind().is_trivia())?;
             Some((next.text_range().start(), at))
@@ -231,7 +231,7 @@ pub(super) fn place_not_a_statement(
     if !out[..syntax_len].iter().any(|d| d.kind == JNotAStatement) {
         return;
     }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     for d in out[..syntax_len]
         .iter_mut()
         .filter(|d| d.kind == JNotAStatement)
@@ -249,7 +249,7 @@ pub(super) fn place_not_a_statement(
                 _ => (n.parent()?.kind() == SyntaxKind::FOR_STMT).then_some(n),
             });
         if let Some(expr) = expr {
-            let at = vlie_parser::positioning::javac_expression_position(&expr);
+            let at = vlie_parse_queries::positioning::javac_expression_position(&expr);
             *d = d.clone().with_reported_at(at);
         }
     }
@@ -260,7 +260,7 @@ pub(super) fn place_not_a_statement(
 /// compilation.
 #[salsa::tracked(returns(clone))]
 fn source_path_misses(db: &dyn Db, file: SourceFile) -> Arc<[SmolStr]> {
-    let mut classes: Vec<SmolStr> = vlie_infer::type_diagnostics(db, file)
+    let mut classes: Vec<SmolStr> = vlie_inference_bodies::type_diagnostics(db, file)
         .iter()
         .chain(semantic_diagnostics(db, file).iter())
         .filter(|d| d.kind == DiagnosticKind::SourceFileWithoutClass)
@@ -305,7 +305,7 @@ pub(super) fn keep_first_source_path_miss(
     if !out.iter().any(|d| d.kind == SourceFileWithoutClass) {
         return;
     }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     // javac's `MemberEnter` completes the types of a member's signature, and
     // `Attr` later reaches the bodies and the field initializers.
     let in_body = |d: &Diagnostic| {

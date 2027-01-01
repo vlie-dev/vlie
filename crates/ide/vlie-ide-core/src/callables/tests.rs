@@ -11,15 +11,15 @@ use vlie_salsa::{
 };
 
 use smol_str::SmolStr;
-use vlie_def::TypeAliasLoc;
+use vlie_declaration_index::TypeAliasLoc;
 use vlie_salsa::{FileId, SourceFile};
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use super::*;
 
 fn fixture(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures")
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures")
         .join(name)
 }
 
@@ -89,16 +89,16 @@ fn shown(db: &TestDb, file: SourceFile, lookup: CallableLookup<'_, '_>) -> Vec<S
 /// The declared type of the property `name` of `file`.
 fn type_of<'db>(db: &'db TestDb, file: SourceFile, name: &str) -> Type<'db> {
     let db = db.db();
-    let declared = vlie_def::queries::item_tree(db, file)
+    let declared = vlie_item_tree::queries::item_tree(db, file)
         .items
         .iter()
         .find_map(|item| match item {
-            vlie_def::Item::Property(p) if p.name.as_str() == name => p.type_ref.as_ref(),
+            vlie_item_tree::Item::Property(p) if p.name.as_str() == name => p.type_ref.as_ref(),
             _ => None,
         })
         .expect("a property with a declared type");
-    let imports = vlie_resolve::file_import_map(db, file);
-    vlie_infer::resolve_type_ref_with_owner(db, &imports, declared, None)
+    let imports = vlie_name_resolution::file_import_map(db, file);
+    vlie_inference_bodies::resolve_type_ref_with_owner(db, &imports, declared, None)
 }
 
 /// One lookup by name reads the workspace and every archive, in any package,
@@ -392,7 +392,7 @@ fn a_facade_two_archives_hold_is_found_in_the_copy_that_is_read() {
 /// only the JVM class of a builtin has.
 #[test]
 fn a_receiver_finds_the_extensions_on_its_jvm_names() {
-    let Some(jdk) = vlie_stubs::jdk_jar_entry().cloned() else {
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry().cloned() else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };

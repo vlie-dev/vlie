@@ -31,7 +31,7 @@ fn render_items(writer: &GoldWriter) -> String {
     (0..writer.files().len())
         .map(|index| {
             let tree =
-                vlie_def::queries::item_tree(writer.test_db().db(), writer.source_file(index));
+                vlie_item_tree::queries::item_tree(writer.test_db().db(), writer.source_file(index));
             match writer.label(index) {
                 Some(label) => format!("\n## ItemTree [{label}]\n{tree:#?}\n"),
                 None => format!("\n## ItemTree\n{tree:#?}\n"),
@@ -71,8 +71,8 @@ fn render_types(writer: &GoldWriter) -> String {
     sections.concat()
 }
 
-fn flow_point(point: vlie_hir::flow::FlowPoint<'_>) -> String {
-    use vlie_hir::{HirNode, flow::FlowPoint};
+fn flow_point(point: vlie_hir_queries::flow::FlowPoint<'_>) -> String {
+    use vlie_hir_queries::{HirNode, flow::FlowPoint};
     let (node, suffix) = match point {
         FlowPoint::Enter(node) => (node, "in"),
         FlowPoint::Exit(node) => (node, "out"),
@@ -110,12 +110,12 @@ fn flow_point(point: vlie_hir::flow::FlowPoint<'_>) -> String {
 
 fn render_flow_stages<'db>(
     db: &'db dyn vlie_salsa::Db,
-    func: vlie_hir::FunctionLoc<'db>,
+    func: vlie_hir_queries::FunctionLoc<'db>,
     label: &str,
 ) -> String {
     use std::fmt::Write;
-    let skeleton = vlie_hir::flow::flow_skeleton(db, func);
-    let infer = vlie_infer::inference(db, func);
+    let skeleton = vlie_hir_queries::flow::flow_skeleton(db, func);
+    let infer = vlie_inference_bodies::inference(db, func);
     let mut points: Vec<_> = skeleton
         .edges()
         .map(|(from, _)| from)
@@ -123,7 +123,7 @@ fn render_flow_stages<'db>(
             infer
                 .dead_normal_exits()
                 .iter()
-                .map(|&expr| vlie_hir::flow::FlowPoint::Exit(vlie_hir::HirNode::Expr(expr))),
+                .map(|&expr| vlie_hir_queries::flow::FlowPoint::Exit(vlie_hir_queries::HirNode::Expr(expr))),
         )
         .map(|from| (flow_point(from), from))
         .collect();
@@ -167,11 +167,11 @@ fn render_flow(writer: &GoldWriter) -> String {
             // Print the same diagnostic graph for each language, including
             // the cached structural plan and the scopes in force. A
             // declaration without a body has only its entry and exit.
-            let graph = match vlie_cfg::body_flow_graph(db.db(), *function) {
+            let graph = match vlie_cfg_queries::body_flow_graph(db.db(), *function) {
                 Some(graph) => graph,
                 None => {
-                    let body = vlie_hir::function_body(db.db(), *function);
-                    std::sync::Arc::new(vlie_cfg::cfg(
+                    let body = vlie_hir_queries::function_body(db.db(), *function);
+                    std::sync::Arc::new(vlie_cfg_queries::cfg(
                         &body.body,
                         &body.scopes,
                         &Default::default(),

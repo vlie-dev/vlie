@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Host-layer bridge between [`vlie_service::transaction::RefactoringTransaction`]
-//! and [`vlie_workspace::write::WriteBatch`], plus the shared unified-diff
+//! and [`vlie_workspace_writes::write::WriteBatch`], plus the shared unified-diff
 //! preview (`REQ-8755`, `SPC-0350`).
 
 use std::fmt::Write as _;
@@ -13,7 +13,7 @@ use vlie_core::{ContentHash, FileId, path_from_logical};
 use vlie_salsa::Db;
 use vlie_service::transaction::{RefactoringTransaction, apply};
 use vlie_vfs::DiskReader;
-use vlie_workspace::write::{
+use vlie_workspace_writes::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteError, WriteOptions,
     WriteOutcome,
 };
@@ -22,7 +22,7 @@ use crate::editor_session::unsaved_buffers;
 use crate::fmt::{write_unified_diff, write_unified_diff_headers};
 
 /// Apply `batch` to disk under `workspace_root`, as
-/// [`vlie_workspace::write::write_batch`] does, refusing a file an editor
+/// [`vlie_workspace_writes::write::write_batch`] does, refusing a file an editor
 /// session of this user's daemon holds with unsaved changes (`REQ-0650`).
 ///
 /// # Errors
@@ -246,7 +246,7 @@ mod tests {
     use vlie_core::Language;
     use vlie_salsa::TestDb;
     use vlie_vfs::{SourceEncoding, Vfs};
-    use vlie_workspace::write::{WriteError, WriteOptions};
+    use vlie_workspace_writes::write::{WriteError, WriteOptions};
 
     use super::*;
 

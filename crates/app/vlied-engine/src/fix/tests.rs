@@ -31,23 +31,23 @@ fn single_fix_refuses_capped_java_and_kotlin_analysis() {
     let root = directory.path();
     let java = format!(
         "import java.util.List;\nclass A {{ void f() {{ {} }} }}",
-        "int x = ; ".repeat(vlie_parser::MAX_ERRORS_PER_FILE + 1)
+        "int x = ; ".repeat(vlie_parse_queries::MAX_ERRORS_PER_FILE + 1)
     );
     let kotlin = format!(
         "import kotlin.collections.List\nclass B {{ fun f() {{ {} }} }}",
-        "val x = ; ".repeat(vlie_parser::MAX_ERRORS_PER_FILE + 1)
+        "val x = ; ".repeat(vlie_parse_queries::MAX_ERRORS_PER_FILE + 1)
     );
     assert_eq!(
-        vlie_parser::parse_java(&java, vlie_parser::ParseMode::Full)
+        vlie_parse_queries::parse_java(&java, vlie_parse_queries::ParseMode::Full)
             .errors()
             .len(),
-        vlie_parser::MAX_ERRORS_PER_FILE
+        vlie_parse_queries::MAX_ERRORS_PER_FILE
     );
     assert_eq!(
-        vlie_parser::parse_kotlin(&kotlin, vlie_parser::ParseMode::Full)
+        vlie_parse_queries::parse_kotlin(&kotlin, vlie_parse_queries::ParseMode::Full)
             .errors()
             .len(),
-        vlie_parser::MAX_ERRORS_PER_FILE
+        vlie_parse_queries::MAX_ERRORS_PER_FILE
     );
     for (name, source) in [("A.java", java), ("B.kt", kotlin)] {
         let path = root.join(name);

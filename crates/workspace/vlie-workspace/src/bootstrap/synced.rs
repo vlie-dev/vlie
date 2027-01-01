@@ -252,13 +252,13 @@ pub(super) fn synced_modules(
                     .filter(|kp| Some(kp) != platform.as_ref());
                     if let Some(ref plat) = platform {
                         archives = after_boot_companions(
-                            vlie_stubs::jdk_boot_companion_jars(&plat.path),
+                            vlie_binary_archives::jdk_boot_companion_jars(&plat.path),
                             archives,
                         );
                     }
                     if let Some(ref plat) = kotlin_platform {
                         archives = after_boot_companions(
-                            vlie_stubs::jdk_boot_companion_jars(&plat.path),
+                            vlie_binary_archives::jdk_boot_companion_jars(&plat.path),
                             archives,
                         );
                     }

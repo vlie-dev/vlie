@@ -8,14 +8,15 @@ use std::sync::Arc;
 
 use rowan::{NodeOrToken, TextRange};
 use vlie_core::Language;
-use vlie_def::{DeclKind, LastArgument, MemberDeclKind, TypeRef, map_kotlin_arguments};
-use vlie_hir::{
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_item_tree::{LastArgument, TypeRef, map_kotlin_arguments};
+use vlie_hir_queries::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId,
 };
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 use crate::access::Access;
 use crate::implementation::{all_supertypes, class_of};
@@ -61,7 +62,7 @@ pub(super) struct CallExpr<'db> {
 pub(super) fn call_expr<'db>(access: &Access<'db>, range: TextRange) -> Option<CallExpr<'db>> {
     let db = access.db;
     let file = access.file;
-    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     if !root.text_range().contains_range(range) {
         return None;
     }
@@ -72,8 +73,8 @@ pub(super) fn call_expr<'db>(access: &Access<'db>, range: TextRange) -> Option<C
     crate::cursor_scope::bodies_around(db, file, &node)
         .into_iter()
         .find_map(|func| {
-            let body = vlie_hir::function_body(db, func);
-            let body_base = vlie_hir::body_base_offset(db, func);
+            let body = vlie_hir_queries::function_body(db, func);
+            let body_base = vlie_hir_queries::body_base_offset(db, func);
             let (_, &expr) = body
                 .source_map
                 .expr_sources()
@@ -86,7 +87,7 @@ pub(super) fn call_expr<'db>(access: &Access<'db>, range: TextRange) -> Option<C
             Some(CallExpr {
                 func,
                 body,
-                inference: vlie_infer::inference(db, func),
+                inference: vlie_inference_bodies::inference(db, func),
                 expr,
                 safe,
             })
@@ -180,7 +181,7 @@ pub fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Option<Ca
             instantiation.written = type_args.clone();
             let mut created = inference.expr_types.get(expr)?;
             if matches!(data, Expr::NewAnonymous { .. }) {
-                created = vlie_infer::parameterized_supertypes(db, access.view, created)
+                created = vlie_inference_bodies::parameterized_supertypes(db, access.view, created)
                     .first()
                     .copied()?;
             }
@@ -264,7 +265,7 @@ pub(super) fn classes_around<'db>(
         let outer = func.parent(db);
         (outer != func).then_some(outer)
     })
-    .map_while(|func| vlie_hir::inner_class_type_id(db, func))
+    .map_while(|func| vlie_hir_queries::inner_class_type_id(db, func))
     .collect();
     classes.extend(&access.classes);
     classes
@@ -283,15 +284,15 @@ pub(super) fn constructed<'db>(
         .first()
         .map(|class| class.fqn(db).class_path.to_vec())
         .unwrap_or_default();
-    vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+    vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
         db,
-        &vlie_resolve::file_import_map(db, access.file),
+        &vlie_name_resolution::file_import_map(db, access.file),
         &TypeRef::named(
             qualifier
                 .iter()
-                .map(|&name| vlie_def::Name::new(name))
+                .map(|&name| vlie_item_tree::Name::new(name))
                 .collect::<Box<[_]>>(),
-            vlie_def::Name::new(name),
+            vlie_item_tree::Name::new(name),
         ),
         &path,
     )
@@ -352,7 +353,7 @@ impl<'db> CallSite<'_, 'db> {
         let named = self.receiver.and_then(|id| self.inference.named_type(id));
         let companion = named
             .filter(|_| kotlin)
-            .and_then(|class| vlie_def::companion_type_id_in(db, access.view, class));
+            .and_then(|class| vlie_declaration_index::companion_type_id_in(db, access.view, class));
         let value = match companion {
             Some(companion) => Some(applied(db, companion)),
             None => self.value(),
@@ -425,7 +426,7 @@ impl<'db> CallSite<'_, 'db> {
         let class = declared_type(db, view, *self.classes.first()?);
         match self.name {
             "this" => Some(class),
-            "super" => vlie_infer::parameterized_supertypes(db, view, class)
+            "super" => vlie_inference_bodies::parameterized_supertypes(db, view, class)
                 .iter()
                 .copied()
                 .find(|&ty| {
@@ -554,7 +555,7 @@ impl<'db> CallSite<'_, 'db> {
                 .get(self.args[index])
                 .is_some_and(|actual| {
                     !actual.has_error(db)
-                        && vlie_infer::SubtypeChecker::new(db, access.view).is_subtype(actual, ty)
+                        && vlie_inference_bodies::SubtypeChecker::new(db, access.view).is_subtype(actual, ty)
                 })
     }
 }
@@ -570,7 +571,7 @@ fn add_extensions<'db>(
     told: &mut Instantiation<'db>,
 ) {
     let top_level = extensions_in_scope(access, value, name);
-    for extension in vlie_infer::extension_overloads(access.db, func, expr, name, value, top_level)
+    for extension in vlie_inference_bodies::extension_overloads(access.db, func, expr, name, value, top_level)
     {
         if !out.contains(&extension.member) {
             out.push(extension.member);
@@ -603,7 +604,7 @@ pub(super) fn invoke_call<'db>(
     if !value.has_error(access.db) {
         add_extensions(access, site, value, INVOKE, &mut overloads, &mut told);
     }
-    let operators = vlie_infer::operator_functions(access.db, call.func, &overloads);
+    let operators = vlie_inference_bodies::operator_functions(access.db, call.func, &overloads);
     let mut operators = operators.into_iter();
     overloads.retain(|_| operators.next().unwrap_or(false));
     let resolved = call
@@ -646,12 +647,12 @@ fn receiver_class<'db>(access: &Access<'db>, ty: Type<'db>) -> Option<TypeId<'db
     } else {
         ("kotlin", "Array")
     };
-    vlie_def::resolve_type_id_from(db, access.file.file_id(db), package, name)
+    vlie_declaration_index::resolve_type_id_from(db, access.file.file_id(db), package, name)
 }
 
 fn is_static<'db>(access: &Access<'db>, id: MemberId<'db>) -> bool {
     member(access.db, access.view, id)
-        .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
+        .is_some_and(|m| m.modifiers.contains(vlie_item_tree::Modifiers::STATIC))
 }
 
 fn is_constructor<'db>(access: &Access<'db>, id: MemberId<'db>) -> bool {
@@ -732,7 +733,7 @@ pub(super) fn dotted_name<'a, 'db>(body: &'a Body<'db>, expr: ExprId<'db>) -> Op
 /// supertypes, the closest of those that override each other.
 fn methods<'db>(access: &Access<'db>, root: TypeId<'db>, name: &str, out: &mut Vec<MemberId<'db>>) {
     let (db, view) = (access.db, access.view);
-    let name = vlie_def::Name::new(name);
+    let name = vlie_item_tree::Name::new(name);
     let mut seen = rustc_hash::FxHashSet::default();
     for owner in std::iter::once(root).chain(all_supertypes(db, view, root)) {
         for m in members_named(db, view, owner, &name) {
@@ -742,7 +743,7 @@ fn methods<'db>(access: &Access<'db>, root: TypeId<'db>, name: &str, out: &mut V
             // Erase in the receiver's view, after substituting inherited type
             // arguments. An unresolved parameter cannot prove an override.
             if let Some(erased) =
-                vlie_infer::erased_parameter_names(db, view, root, owner, m.member_index)
+                vlie_inference_bodies::erased_parameter_names(db, view, root, owner, m.member_index)
                 && !seen.insert(erased)
             {
                 continue;

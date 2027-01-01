@@ -1,0 +1,47 @@
+[package]
+name = "vlie-inference-functional"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Java functional interfaces, lambda attribution, method references, and conversions"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-type-display = { path = "../vlie-type-display" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-type-overrides = { path = "../vlie-type-overrides" }
+vlie-inference-constraints = { path = "../vlie-inference-constraints" }
+vlie-inference-constraints-kotlin = { path = "../vlie-inference-constraints-kotlin" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

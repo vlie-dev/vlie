@@ -233,7 +233,7 @@ fn a_preparation_needs_versions_notes_ci_and_a_closed_milestone() -> Result<()> 
     let runs = format!(
         r#"{{"workflow_runs": [{{"id": 7, "event": "merge_group", "head_branch": "queue", "head_sha": "{head}", "conclusion": "success"}}]}}"#
     );
-    let jobs = r#"[{"jobs": [{"name": "Code checks / Clippy", "conclusion": "success"}, {"name": "Tests / vlie-hir", "conclusion": "success"}]}]"#;
+    let jobs = r#"[{"jobs": [{"name": "Code checks / Clippy", "conclusion": "success"}, {"name": "Tests / vlie-hir-queries", "conclusion": "success"}]}]"#;
     let closed = r#"[[{"title": "v0.0.2-pre-alpha", "state": "closed", "open_issues": 0}]]"#;
     let check = |env: &[(&str, &str)]| -> Result<(Output, String)> {
         fs::write(&outputs, "")?;

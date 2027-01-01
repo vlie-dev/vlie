@@ -395,7 +395,7 @@ fn kotlin_object_expression_generic_method_shifted_and_bound_changed() {
 }
 
 /// A body-only edit in the declaring file backdates both `type_decl` and a
-/// cross-file caller's `vlie_infer::inference` memo (0 re-executions); adding
+/// cross-file caller's `vlie_inference_bodies::inference` memo (0 re-executions); adding
 /// a member to an unrelated class in the declaring file changes its `ItemTree`
 /// yet backdates `MethodTypeParamsDecl` so a tracked `type_decl` reader does
 /// not re-execute; and editing the method's declared bound invalidates both
@@ -409,15 +409,15 @@ fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edi
     fn method_type_param_summary<'db>(
         db: &'db dyn vlie_salsa::Db,
         owner: vlie_salsa::TypeId<'db>,
-    ) -> std::sync::Arc<[vlie_def::TypeParamDecl]> {
-        vlie_def::type_decl(db, owner).type_params(db)
+    ) -> std::sync::Arc<[vlie_declaration_types::TypeParamDecl]> {
+        vlie_declaration_index::type_decl(db, owner).type_params(db)
     }
 
-    let bound_names = |tps: &[vlie_def::TypeParamDecl]| -> Vec<String> {
+    let bound_names = |tps: &[vlie_declaration_types::TypeParamDecl]| -> Vec<String> {
         tps.iter()
             .flat_map(|tp| tp.bounds.iter())
             .filter_map(|b| match b.unannotated() {
-                vlie_def::TypeRef::Named { name, .. } => Some(name.as_str().to_string()),
+                vlie_item_tree::TypeRef::Named { name, .. } => Some(name.as_str().to_string()),
                 _ => None,
             })
             .collect()
@@ -462,17 +462,17 @@ fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edi
     fn b_func<'db>(
         db: &'db dyn vlie_salsa::Db,
         b_file: vlie_salsa::FileId,
-    ) -> vlie_hir::FunctionLoc<'db> {
-        vlie_hir::FunctionLoc::of_member(db, b_file, vlie_def::ItemLoc::top_level(0), 0)
+    ) -> vlie_hir_queries::FunctionLoc<'db> {
+        vlie_hir_queries::FunctionLoc::of_member(db, b_file, vlie_declaration_types::ItemLoc::top_level(0), 0)
     }
     fn id_owner<'db>(
         db: &'db dyn vlie_salsa::Db,
         a_file: vlie_salsa::FileId,
     ) -> vlie_salsa::TypeId<'db> {
-        vlie_def::source_method_type_param_owner(
+        vlie_declaration_index::source_method_type_param_owner(
             db,
             a_file,
-            &vlie_def::ItemLoc::top_level(2),
+            &vlie_declaration_types::ItemLoc::top_level(2),
             0,
             "id",
         )
@@ -502,7 +502,7 @@ fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edi
         ));
         let params = method_type_param_summary(db.db(), owner);
         assert_eq!(bound_names(&params), vec!["P"]);
-        let initial_res = vlie_infer::inference(db.db(), b_func(db.db(), b_file));
+        let initial_res = vlie_inference_bodies::inference(db.db(), b_func(db.db(), b_file));
         assert!(initial_res.diagnostics.is_empty());
         assert_eq!(
             take_exec_counts(),
@@ -519,7 +519,7 @@ fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edi
         let owner = id_owner(db.db(), a_file);
         let params = method_type_param_summary(db.db(), owner);
         assert_eq!(bound_names(&params), vec!["P"]);
-        let res = vlie_infer::inference(db.db(), b_func(db.db(), b_file));
+        let res = vlie_inference_bodies::inference(db.db(), b_func(db.db(), b_file));
         assert!(res.diagnostics.is_empty());
         assert_eq!(
             take_exec_counts(),
@@ -552,7 +552,7 @@ fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edi
         let owner = id_owner(db.db(), a_file);
         let params = method_type_param_summary(db.db(), owner);
         assert_eq!(bound_names(&params), vec!["Q"]);
-        let after_rebound = vlie_infer::inference(db.db(), b_func(db.db(), b_file));
+        let after_rebound = vlie_inference_bodies::inference(db.db(), b_func(db.db(), b_file));
         assert_eq!(
             take_exec_counts(),
             (1, 1),

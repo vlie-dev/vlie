@@ -580,14 +580,14 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
     )
     .with_build_properties(&[
         super::BuildProperty {
-            tool: vlie_project::BuildPropertyTool::Gradle,
+            tool: vlie_sync_dispatch::BuildPropertyTool::Gradle,
             name: "skipCodegen",
             value: "true",
             reason: "Use checked-in generated protobuf sources instead of native C++ \
                      code generators (COMPILING.md).",
         },
         super::BuildProperty {
-            tool: vlie_project::BuildPropertyTool::Gradle,
+            tool: vlie_sync_dispatch::BuildPropertyTool::Gradle,
             name: "skipAndroid",
             value: "true",
             reason: "Build the upstream non-Android configuration without SDK-dependent \
@@ -665,7 +665,7 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
         Language::Java,
     )
     .with_build_properties(&[super::BuildProperty {
-        tool: vlie_project::BuildPropertyTool::Gradle,
+        tool: vlie_sync_dispatch::BuildPropertyTool::Gradle,
         name: "jdkVersion",
         value: "17",
         reason: "Select the upstream Java 17 toolchain for Gradle compilation and javac capture.",

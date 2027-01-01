@@ -5,7 +5,7 @@
 //! files and reports where they disagree (ADR-0395).
 //!
 //! It drives the `vlie` binary as a user does and links only `vlie-common`, for
-//! the descriptor table, `vlie-project`, for the project file it writes and
+//! the descriptor table, `vlie-sync-dispatch`, for the project file it writes and
 //! reads, `vlie-salsa`, for the javac options a build passes, and `vlie-stubs`,
 //! for the module each archive is.
 //! Run it through `cargo xtask oracle`, which forwards its arguments here

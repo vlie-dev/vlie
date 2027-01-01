@@ -11,8 +11,8 @@
 //! matches equivalent members across copies.
 
 use smol_str::SmolStr;
-use vlie_def::ClassViewKey;
-use vlie_hir::DefKind;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 /// What ends the usage key of a library type, whichever archive holds it.
@@ -52,15 +52,15 @@ impl SymbolId {
     ) -> Option<Self> {
         if let DefKind::TypeAlias(loc) = symbol {
             let name = crate::navigation::def_name(db, view, symbol)?;
-            if let vlie_def::TypeAliasLoc::Library { facade, .. } = loc {
-                let copy = vlie_def::class_copy_in(db, view, *facade)?;
+            if let vlie_declaration_index::TypeAliasLoc::Library { facade, .. } = loc {
+                let copy = vlie_declaration_index::class_copy_in(db, view, *facade)?;
                 return Some(Self {
                     key: smol_str::format_smolstr!("{}#alias:{name}", binary_owner(db, *facade)),
                     archive: Some(crate::archive::archive_hex(db, copy.jar_index)?),
                     usage: None,
                 });
             }
-            let (file, _) = vlie_def::source_alias_item(db, *loc)?;
+            let (file, _) = vlie_declarations_kotlin::source_alias_item(db, *loc)?;
             let path = db.lookup_file(file)?.path(db);
             let name = crate::archive::source_alias_name(db, *loc)?;
             let key = smol_str::format_smolstr!("alias:{path}::{name}");
@@ -82,7 +82,7 @@ impl SymbolId {
                 | DefKind::Constructor(m) => *m,
                 _ => return None,
             };
-            let copy = vlie_def::type_decl_in(db, view, owner).class_copy()?;
+            let copy = vlie_declaration_index::type_decl_in(db, view, owner).class_copy()?;
             let stub = crate::archive::class_stub(db, copy.jar_index, &copy.class_path)?;
             let (key, usage) = library_key::keys(&stub, &binary_owner(db, owner), member.index)?;
             return Some(Self {
@@ -101,7 +101,7 @@ impl SymbolId {
         // A Kotlin built-in, such as `kotlin.Any`, is keyed by the JVM class
         // it maps to, so its archive is that class's, where `resolve` finds
         // it again; any other owner is in its own archive or the workspace.
-        let mapped = vlie_def::jvm_mapped_name(
+        let mapped = vlie_declaration_types::jvm_mapped_name(
             &dotted,
             match owner.origin(db) {
                 DeclOrigin::Source(file) => vlie_salsa::target_platform_of(db, file),
@@ -113,7 +113,7 @@ impl SymbolId {
         } else {
             match owner.origin(db) {
                 DeclOrigin::Bytecode => {
-                    let copy = vlie_def::class_copy_in(db, view, owner)?;
+                    let copy = vlie_declaration_index::class_copy_in(db, view, owner)?;
                     Some(crate::archive::archive_hex(db, copy.jar_index)?)
                 }
                 _ => None,
@@ -132,8 +132,8 @@ impl SymbolId {
     /// candidates through it, so their ids resolve in the requesting
     /// compilation's `view` and match the usage index's keys.
     pub fn of_classpath_name_in(db: &dyn Db, view: ClassViewKey<'_>, fqn: &str) -> Option<Self> {
-        let mapped = vlie_def::jvm_mapped_name(fqn, view.target_platform(db));
-        let location = vlie_def::class_copy_named(db, view, &class_index_name(mapped))?;
+        let mapped = vlie_declaration_types::jvm_mapped_name(fqn, view.target_platform(db));
+        let location = vlie_declaration_index::class_copy_named(db, view, &class_index_name(mapped))?;
         Some(SymbolId {
             key: crate::moniker::jvm_binary_name(mapped).into(),
             archive: Some(crate::archive::archive_hex(db, location.jar_index)?),
@@ -225,11 +225,11 @@ impl SymbolId {
             return Some(DefKind::Type(owner));
         };
         if let Some(name) = member.strip_prefix("alias:") {
-            return vlie_def::declared_type_alias(db, view, owner, name).map(DefKind::TypeAlias);
+            return vlie_declarations_kotlin::declared_type_alias(db, view, owner, name).map(DefKind::TypeAlias);
         }
-        let decl = vlie_def::type_decl_in(db, view, owner);
+        let decl = vlie_declaration_index::type_decl_in(db, view, owner);
         let key = self.index_key();
-        let matches = |found: &vlie_def::MemberDecl| {
+        let matches = |found: &vlie_declaration_types::MemberDecl| {
             let symbol = member_symbol(owner, found);
             Self::of_in(db, view, &symbol)
                 .is_some_and(|id| {
@@ -248,7 +248,7 @@ impl SymbolId {
             .split_once(':')
             .or_else(|| member.split_once('('))
             .map_or(member, |(name, _)| name);
-        let named = decl.members_by_name(db, &vlie_def::Name::new(name));
+        let named = decl.members_by_name(db, &vlie_item_tree::Name::new(name));
         let found = named.iter().find_map(matches);
         if found.is_some()
             || exact
@@ -285,13 +285,13 @@ impl SymbolId {
         // A `$` can be part of a Java class's own name, so `Foo$Bar` is also
         // looked up as a top-level class; the caller keeps the type whose id
         // is this one.
-        let index = vlie_def::workspace_type_index(db);
+        let index = vlie_declaration_index::workspace_type_index(db);
         let mut found: Vec<TypeId<'db>> = index
             .lookup(&package, top)
             .iter()
             .filter_map(|&top| {
                 nested.iter().try_fold(top, |tid, name| {
-                    vlie_def::declared_nested_type_id(db, tid, name)
+                    vlie_declaration_index::declared_nested_type_id(db, tid, name)
                 })
             })
             .collect();
@@ -324,7 +324,7 @@ pub fn type_index_key<'db>(
 
 /// The archive, as a hex hash, that holds the JVM class `mapped`.
 fn jvm_class_archive(db: &dyn Db, view: ClassViewKey<'_>, mapped: &str) -> Option<SmolStr> {
-    let copy = vlie_def::class_copy_named(db, view, &class_index_name(mapped))?;
+    let copy = vlie_declaration_index::class_copy_named(db, view, &class_index_name(mapped))?;
     crate::archive::archive_hex(db, copy.jar_index)
 }
 
@@ -387,11 +387,11 @@ fn binary_owner(db: &dyn Db, owner: TypeId<'_>) -> String {
 /// owner as a classpath type; the reader still picks its own archive copy.
 pub fn equivalent_owners<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Vec<TypeId<'db>> {
     let dotted = binary_owner(db, owner).replace(['/', '$'], ".");
-    let mapped = vlie_def::jvm_mapped_name(&dotted, vlie_core::TargetPlatform::Jvm);
+    let mapped = vlie_declaration_types::jvm_mapped_name(&dotted, vlie_core::TargetPlatform::Jvm);
     let mut owners = vec![owner];
     for name in std::iter::once(mapped)
-        .chain(vlie_def::kotlin_mapped_name(mapped))
-        .chain(vlie_def::kotlin_inherited_name(mapped))
+        .chain(vlie_metadata_kotlin::kotlin_mapped_name(mapped))
+        .chain(vlie_metadata_kotlin::kotlin_inherited_name(mapped))
     {
         if name == dotted {
             continue;
@@ -406,9 +406,9 @@ pub fn equivalent_owners<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Vec<TypeId
         let Some(top) = classes.next() else {
             continue;
         };
-        let Some(tid) = vlie_def::classpath_type_id(db, &package, top).and_then(|top| {
+        let Some(tid) = vlie_declaration_index::classpath_type_id(db, &package, top).and_then(|top| {
             classes.try_fold(top, |tid, name| {
-                vlie_def::declared_nested_type_id(db, tid, &SmolStr::new(name))
+                vlie_declaration_index::declared_nested_type_id(db, tid, &SmolStr::new(name))
             })
         }) else {
             continue;
@@ -489,10 +489,10 @@ mod tests {
     /// Skipped on a machine without a JDK.
     #[test]
     fn a_builtin_mapped_to_a_nested_jdk_class_gets_its_id() {
-        let Some(image) = vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()) else {
+        let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
             return;
         };
-        let Some(ct_sym) = vlie_stubs::jdk_release_view(&image, 17) else {
+        let Some(ct_sym) = vlie_library_index::jdk_release_view(&image, 17) else {
             return;
         };
         let (mut db, _) = TestDb::single_java("class A {}");
@@ -618,7 +618,7 @@ mod tests {
             include_bytes!("../../../../tests/crates/vlie-service-tests/tests/fixtures/library-copies/metadata.klib"),
         )
         .unwrap();
-        let index = vlie_stubs::JarClassIndex::build_from_path(&path, None).unwrap();
+        let index = vlie_binary_archives::JarClassIndex::build_from_path(&path, None).unwrap();
         let stub = index
             .iter()
             .filter_map(|(name, _)| index.builtin_stub(name))
@@ -636,7 +636,7 @@ mod tests {
         };
         assert!(left.jvm_descriptor.is_empty() && right.jvm_descriptor.is_empty());
         assert_ne!(left.signature.param_types, right.signature.param_types);
-        let id = |stub: &vlie_stubs::ClassStub, slot, archive: &str| {
+        let id = |stub: &vlie_binary_declarations::ClassStub, slot, archive: &str| {
             let (key, usage) = library_key::keys(stub, &owner, slot).unwrap();
             SymbolId {
                 key,
@@ -664,25 +664,25 @@ mod tests {
 
     #[test]
     fn library_usage_keys_distinguish_jvm_and_metadata_overloads() {
-        let member = |name: &str, descriptor: &str| vlie_stubs::MemberStub {
+        let member = |name: &str, descriptor: &str| vlie_binary_declarations::MemberStub {
             name: name.into(),
             jvm_descriptor: descriptor.into(),
             ..Default::default()
         };
-        let choose = |arg: &str| vlie_stubs::MemberStub {
-            signature: vlie_stubs::MemberSignature {
-                param_types: vec![vlie_stubs::TypeRef::generic(
+        let choose = |arg: &str| vlie_binary_declarations::MemberStub {
+            signature: vlie_binary_declarations::MemberSignature {
+                param_types: vec![vlie_binary_declarations::TypeRef::generic(
                     "kotlin.collections.List",
-                    vec![vlie_stubs::TypeArg::Type(vlie_stubs::TypeRef::Single(
+                    vec![vlie_binary_declarations::TypeArg::Type(vlie_binary_declarations::TypeRef::Single(
                         arg.into(),
                     ))],
                 )],
-                return_type: Some(vlie_stubs::TypeRef::Single("kotlin.Int".into())),
+                return_type: Some(vlie_binary_declarations::TypeRef::Single("kotlin.Int".into())),
                 ..Default::default()
             },
             ..member("choose", "")
         };
-        let stub = vlie_stubs::ClassStub {
+        let stub = vlie_binary_declarations::ClassStub {
             fqn: "p.OverloadsKt".into(),
             members: vec![
                 member("hit-pBEZErg", "(I)I"),

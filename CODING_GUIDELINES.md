@@ -388,7 +388,7 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
 - Key a process-global memo on a fingerprint of everything that decides
   its value, and read no Salsa input inside it, because Salsa can't
   track a value it never sees. The stub memos in
-  `crates/vlie-stubs/src/queries.rs` are the model.
+  `crates/frontend/vlie-library-index/src/queries.rs` are the model.
 - Clone one database handle per worker on the parent thread and move it
   in, and never share `&db` with a worker, because the database is never
   `Sync`.

@@ -1,0 +1,41 @@
+[package]
+name = "vlie-declarations-kotlin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Kotlin type aliases, expanded types, JVM projection, and override visibility for the Vlie platform"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+md-5 = { workspace = true }
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-declaration-index = { path = "../vlie-declaration-index" }
+vlie-declaration-types = { path = "../vlie-declaration-types" }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
+vlie-binary-archives = { path = "../vlie-binary-archives" }
+vlie-library-index = { path = "../vlie-library-index" }
+vlie-type-model = { path = "../vlie-type-model" }
+inventory = "0.3"
+smol_str = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = "1"
+salsa = "0.28"
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+tempfile = "3"
+zip = { workspace = true }
+vlie-fixtures = { path = "../../tools/vlie-fixtures" }

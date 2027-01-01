@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-parser"
+description = "Integration tests for vlie-parse-queries"
 
 [lints]
 workspace = true
@@ -24,8 +24,8 @@ vlie-ast-java = { path = "../../../crates/syntax/vlie-ast-java" }
 vlie-ast-kotlin = { path = "../../../crates/syntax/vlie-ast-kotlin" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
-vlie-doc-comment = { path = "../../../crates/syntax/vlie-doc-comment" }
-vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
+vlie-documentation-comment = { path = "../../../crates/syntax/vlie-documentation-comment" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-parser-java = { path = "../../../crates/syntax/vlie-parser-java" }
 vlie-parser-kotlin = { path = "../../../crates/syntax/vlie-parser-kotlin" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }

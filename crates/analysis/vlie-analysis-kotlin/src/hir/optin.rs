@@ -8,18 +8,20 @@ mod aliases;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_def::decl_syntax::kotlin_node_annotations;
-use vlie_def::{Annotation, ClassViewKey, DeclKind, TypeRef, queries::item_tree};
+use vlie_item_tree::decl_syntax::kotlin_node_annotations;
+use vlie_item_tree::{Annotation, TypeRef, queries::item_tree};
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::DeclKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir::{DefKind, Expr, ExprId, HirNode};
-use vlie_parser::AstNode;
-use vlie_parser::ast::kotlin::KtName;
-use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
+use vlie_hir_queries::{DefKind, Expr, ExprId, HirNode};
+use vlie_parse_queries::AstNode;
+use vlie_parse_queries::ast::kotlin::KtName;
+use vlie_name_resolution::{FileImportMap, resolve_type_ref_to_id};
 use vlie_salsa::{Db, DeclOrigin, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::TypeKind;
+use vlie_type_model::TypeKind;
 
-use vlie_analysis_java_hir::{HirCheck, HirContext, HirVisitor, OptInFacts};
+use vlie_analysis_hir_java::{HirCheck, HirContext, HirVisitor, OptInFacts};
 
 /// K15001 — a resolved use requires an error-level opt-in marker.
 pub struct KotlinOptInUsageCheck;
@@ -78,11 +80,11 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             return;
         };
         let mut facts = cx.opt_in_facts().borrow_mut();
-        let decl = vlie_def::type_decl_in(db, view, owner);
+        let decl = vlie_declaration_index::type_decl_in(db, view, owner);
         let declaring_fim = match owner.origin(db) {
             DeclOrigin::Source(file) => db
                 .lookup_file(file)
-                .map(|sf| vlie_resolve::file_import_map(db, sf)),
+                .map(|sf| vlie_name_resolution::file_import_map(db, sf)),
             _ => None,
         };
         let own = index.and_then(|index| decl.member(db, index));
@@ -176,16 +178,16 @@ fn class_marker_owner<'db>(
     use_id: ExprId<'db>,
     kind: DefKind<'db>,
     owner: TypeId<'db>,
-    member: Option<&vlie_def::MemberDecl>,
+    member: Option<&vlie_declaration_types::MemberDecl>,
 ) -> Option<(TypeId<'db>, Option<ExprId<'db>>)> {
     let db = cx.db();
     let view = ClassViewKey::of_file(db, cx.file().file_id(db));
     if matches!(kind, DefKind::Constructor(_) | DefKind::Type(_))
-        || member.is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
+        || member.is_some_and(|m| m.modifiers.contains(vlie_item_tree::Modifiers::STATIC))
     {
         return Some((owner, None));
     }
-    if vlie_def::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
+    if vlie_declaration_index::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
         return None;
     }
     let written = match cx.expr(use_id) {
@@ -193,7 +195,7 @@ fn class_marker_owner<'db>(
         Expr::FieldAccess { receiver, .. } => Some(*receiver),
         _ => None,
     };
-    let class_of = |ty: vlie_types::Type<'db>| match ty.kind(db) {
+    let class_of = |ty: vlie_type_model::Type<'db>| match ty.kind(db) {
         TypeKind::Applied { base, .. } => Some(*base),
         _ => None,
     };
@@ -225,10 +227,10 @@ fn class_markers<'db>(
     let imports = match class.origin(db) {
         DeclOrigin::Source(file) => db
             .lookup_file(file)
-            .map(|sf| vlie_resolve::file_import_map(db, sf)),
+            .map(|sf| vlie_name_resolution::file_import_map(db, sf)),
         _ => None,
     };
-    let annotations = vlie_def::type_decl_in(db, view, class).annotations(db);
+    let annotations = vlie_declaration_index::type_decl_in(db, view, class).annotations(db);
     error_markers(db, view, &annotations, imports.as_deref(), class, levels)
 }
 
@@ -247,13 +249,13 @@ fn annotation_type<'db>(
             name: ann.name.clone(),
             type_args: Box::new([]),
             qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
+            nullable: vlie_type_model::Nullability::NotNull,
         };
-        if vlie_def::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
+        if vlie_declaration_index::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
             return resolve_type_ref_to_id(db, fim, &type_ref)
-                .map(|marker| vlie_def::canonical_in_view(db, view, marker));
+                .map(|marker| vlie_declaration_index::canonical_in_view(db, view, marker));
         }
-        return vlie_resolve::resolve_type_ref_in_class_in(db, view, owner, &type_ref);
+        return vlie_name_resolution::resolve_type_ref_in_class_in(db, view, owner, &type_ref);
     }
     let package = ann
         .qualifier
@@ -263,7 +265,7 @@ fn annotation_type<'db>(
         .map(|n| n.as_str())
         .collect::<Vec<_>>()
         .join(".");
-    vlie_def::resolve_binary_class(db, view, &package, ann.name.as_str())
+    vlie_declaration_index::resolve_binary_class(db, view, &package, ann.name.as_str())
 }
 
 /// The error-level experimental markers on a resolved declaration.
@@ -292,14 +294,14 @@ fn error_markers<'db>(
 
 /// Resolve even an unknown level only once per marker and file view.
 fn requires_opt_in<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, marker_tid: TypeId<'db>) -> bool {
-    let marker_decl = vlie_def::type_decl_in(db, view, marker_tid);
+    let marker_decl = vlie_declaration_index::type_decl_in(db, view, marker_tid);
     if marker_decl.kind(db) != DeclKind::AnnotationDecl {
         return false;
     }
     let marker_fim = match marker_tid.origin(db) {
         DeclOrigin::Source(file) => db
             .lookup_file(file)
-            .map(|sf| vlie_resolve::file_import_map(db, sf)),
+            .map(|sf| vlie_name_resolution::file_import_map(db, sf)),
         _ => None,
     };
     let marker_annotations = marker_decl.annotations(db);
@@ -359,7 +361,7 @@ fn meta_level_position<'db>(
 /// and an entry not named `WARNING` is an error level.
 fn optin_level_is_error(
     db: &dyn Db,
-    marker: &vlie_def::TypeDecl,
+    marker: &vlie_declaration_index::TypeDecl,
     annotation_index: usize,
     annotation: &Annotation,
     level_position: usize,
@@ -392,7 +394,7 @@ fn optin_level_is_error(
 /// lowered body. This also handles imported enum names and parentheses.
 fn resolved_source_level(
     db: &dyn Db,
-    marker: &vlie_def::TypeDecl,
+    marker: &vlie_declaration_index::TypeDecl,
     annotation_index: usize,
     level_index: usize,
 ) -> Option<SmolStr> {
@@ -400,9 +402,9 @@ fn resolved_source_level(
     LEVEL_READS.with(|count| count.set(count.get() + 1));
     let loc = marker.source_location(db)?;
     let sf = db.lookup_file(loc.file)?;
-    let root = vlie_parser::queries::full_cst(db, sf).cst();
-    let declaration = vlie_def::declaration_node(&root, loc.ast_id, sf.language(db))?;
-    let annotations = vlie_def::decl_syntax::annotation_nodes(&declaration, sf.language(db));
+    let root = vlie_parse_queries::queries::full_cst(db, sf).cst();
+    let declaration = vlie_item_tree::declaration_node(&root, loc.ast_id, sf.language(db))?;
+    let annotations = vlie_item_tree::decl_syntax::annotation_nodes(&declaration, sf.language(db));
     let annotation = annotations.get(annotation_index)?;
     let arg = annotation
         .children()
@@ -414,12 +416,12 @@ fn resolved_source_level(
     while value.kind() == SyntaxKind::KT_PAREN_EXPR {
         value = value.first_child()?;
     }
-    let (func, _) = vlie_hir::annotation_sites(db, sf, &root)
+    let (func, _) = vlie_hir_queries::annotation_sites(db, sf, &root)
         .into_iter()
         .find(|(_, node)| *node == declaration)?;
-    let body = vlie_hir::function_body(db, func);
-    let body_base = vlie_hir::body_base_offset(db, func);
-    let inference = vlie_infer::inference(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
+    let body_base = vlie_hir_queries::body_base_offset(db, func);
+    let inference = vlie_inference_bodies::inference(db, func);
     for (id, ptr) in body.source_map.expr_source_entries() {
         let Some(ptr) = ptr else {
             continue;
@@ -437,9 +439,9 @@ fn resolved_source_level(
         let DefKind::Field(member) = def.kind else {
             continue;
         };
-        let decl = vlie_def::type_decl_from(db, loc.file, member.owner);
+        let decl = vlie_declaration_index::type_decl_from(db, loc.file, member.owner);
         let field = decl.member(db, member.index)?;
-        if matches!(field.kind, vlie_def::MemberDeclKind::EnumConstant) {
+        if matches!(field.kind, vlie_declaration_types::MemberDeclKind::EnumConstant) {
             return Some(SmolStr::new(field.name.as_str()));
         }
     }
@@ -472,7 +474,7 @@ fn remove_allowed<'db>(
     facts: &mut OptInFacts<'db>,
     required: &mut Vec<TypeId<'db>>,
 ) {
-    let fim = vlie_resolve::file_import_map(db, file);
+    let fim = vlie_name_resolution::file_import_map(db, file);
     let mut scope = Vec::new();
     let file_markers = facts.file_markers.get_or_insert_with(|| {
         let mut markers = FxHashSet::default();
@@ -484,7 +486,7 @@ fn remove_allowed<'db>(
     if required.is_empty() {
         return;
     }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     if !root.text_range().contains_range(range) {
         return;
     }
@@ -537,7 +539,7 @@ fn remove_allowed<'db>(
                     .and_then(|name| name.ident_token())
                     .map_or_else(
                         || SmolStr::new_static("Companion"),
-                        |name| SmolStr::new(vlie_parser::identifier_name(name.text())),
+                        |name| SmolStr::new(vlie_parse_queries::identifier_name(name.text())),
                     ),
             );
         }
@@ -581,10 +583,10 @@ fn collect_markers<'db>(
             name,
             type_args: Box::new([]),
             qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
+            nullable: vlie_type_model::Nullability::NotNull,
         };
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, fim, &ty, scope)
-            .map(|tid| vlie_def::canonical_in_view(db, view, tid))
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(db, fim, &ty, scope)
+            .map(|tid| vlie_declaration_index::canonical_in_view(db, view, tid))
     };
     for ann in annotations {
         let Some(tid) = resolve(ann.qualifier.clone().unwrap_or_default(), ann.name.clone()) else {

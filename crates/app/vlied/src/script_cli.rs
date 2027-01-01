@@ -17,7 +17,7 @@ use vlie_salsa::Db;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
-use vlie_workspace::write::{WriteError, WriteOptions};
+use vlie_workspace_writes::write::{WriteError, WriteOptions};
 use vlied::script::{ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result};
 use vlied::transaction::write_batch;
 
@@ -138,7 +138,7 @@ pub(crate) fn configure(
             "base is read_only and cannot stage transactions",
         ));
     }
-    if mode == EvalMode::Commit && !vlie_project::is_workspace_trusted(root) {
+    if mode == EvalMode::Commit && !vlie_sync_dispatch::is_workspace_trusted(root) {
         return Err(report_failure(
             "workspace is not trusted; run 'vlie trust --grant' to trust it",
         ));

@@ -938,7 +938,7 @@ fn check_reports_skipped_workspace_extensions_until_granted() {
     fs::create_dir_all(root.join("p")).unwrap();
     // A complete project model keeps unresolved-member diagnostics enabled.
     let model = serde_json::json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",

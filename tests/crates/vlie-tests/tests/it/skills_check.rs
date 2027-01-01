@@ -109,7 +109,7 @@ fn check_starlark(block: &Block, report: &mut Report) {
         "../../../../fixtures/skills/workspace/project.json"
     ))
     .expect("fixture project model");
-    model["model_features"] = serde_json::json!(vlie_project::MODEL_FEATURES);
+    model["model_features"] = serde_json::json!(vlie_sync_dispatch::MODEL_FEATURES);
     model["build_files"] = serde_json::json!({});
     let model = model.to_string();
     let sources = [

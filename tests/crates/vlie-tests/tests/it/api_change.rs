@@ -137,7 +137,7 @@ impl Scenario {
         ] {
             write(scenario.root.path(), path, text);
         }
-        let stdlib = vlie_stubs::detect_kotlin_stdlib();
+        let stdlib = vlie_binary_archives::detect_kotlin_stdlib();
         lacks("Kotlin standard library", stdlib.is_some());
         let dependencies: Vec<Value> = stdlib
             .into_iter()
@@ -149,7 +149,7 @@ impl Scenario {
         // A model with every library lets a name that resolves nowhere be an
         // error, as it is in a synced project.
         let model = json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".", "dependencies": dependencies,
@@ -268,7 +268,7 @@ impl Compilers {
             kotlinc: find("kotlinc")?,
             javac: find("javac")?,
             java: find("java")?,
-            stdlib: vlie_stubs::detect_kotlin_stdlib()?,
+            stdlib: vlie_binary_archives::detect_kotlin_stdlib()?,
         })
     }
 }

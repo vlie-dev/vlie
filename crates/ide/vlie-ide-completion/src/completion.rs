@@ -15,10 +15,10 @@
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_parser::SyntaxNode;
-use vlie_parser::positioning::significant_token_before;
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::positioning::significant_token_before;
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use crate::access::Access;
 use crate::navigation::NavTarget;
@@ -240,10 +240,10 @@ fn gather(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions 
     if !file.content(db).is_char_boundary(usize::from(offset)) {
         return nothing(offset, partial);
     }
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let kotlin = file.language(db) != Language::Java;
-    let lexed = vlie_parser::queries::lexed(db, file);
+    let lexed = vlie_parse_queries::queries::lexed(db, file);
     match cursor_token(&root, offset, &lexed) {
         CursorToken::Code => {}
         CursorToken::Text => return nothing(offset, partial),
@@ -493,12 +493,12 @@ mod tests {
         let mut db = TestDb::new();
         let (file, _) = db.add_java(broken);
         db.seal_workspace();
-        let diagnostics = vlie_parser::queries::syntax_diagnostics(db.db(), file);
+        let diagnostics = vlie_parse_queries::queries::syntax_diagnostics(db.db(), file);
         assert!(!diagnostics.is_empty());
         let offset = end_of(broken, "list.ge");
         assert_eq!(labels(&completion(db.db(), file, offset)), ["getter"]);
         assert_eq!(
-            vlie_parser::queries::syntax_diagnostics(db.db(), file),
+            vlie_parse_queries::queries::syntax_diagnostics(db.db(), file),
             diagnostics
         );
         assert_eq!(file.content(db.db()).as_ref(), broken);
@@ -545,10 +545,10 @@ mod tests {
             let (file, _) = db.add_file_lang(text, language);
             db.seal_workspace();
             let offset = end_of(text, "first(0, 0), value");
-            let parse = vlie_parser::queries::full_cst(db.db(), file);
+            let parse = vlie_parse_queries::queries::full_cst(db.db(), file);
             let root = parse.cst();
             let (_, replace) = typed_prefix(&root, offset);
-            let tokens = vlie_parser::queries::lexed(db.db(), file);
+            let tokens = vlie_parse_queries::queries::lexed(db.db(), file);
             let syntax = CursorSyntax::new(&root, &parse, &tokens, replace);
             let access = Access::at(db.db(), file, &root, replace.start());
             let inferred = expected::expected_from_cursor(&access, &syntax, replace.start());
@@ -980,8 +980,8 @@ mod tests {
     #[test]
     fn a_kotlin_int_receiver_offers_its_members() {
         let (Some(image), Some(stdlib)) = (
-            vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()),
-            vlie_stubs::detect_kotlin_stdlib(),
+            vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()),
+            vlie_binary_archives::detect_kotlin_stdlib(),
         ) else {
             return;
         };
@@ -1040,7 +1040,7 @@ mod tests {
 
     #[test]
     fn nameless_kotlin_snippet_omits_platform_markers() {
-        let ty = vlie_def::TypeRef::named([], vlie_def::Name::new("String"));
+        let ty = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new("String"));
         assert_eq!(
             method_snippet("put", &[(None, ty)], true),
             "put(${1:String})$0"
@@ -1237,7 +1237,7 @@ mod tests {
         let file = db.add_java(text).0;
         let _jar = classpath_of(&mut db, &REMOTE_TYPES);
         db.seal_workspace();
-        let this = SymbolId::of_classpath_name_in(db.db(), vlie_def::ClassViewKey::POOL, "x.This")
+        let this = SymbolId::of_classpath_name_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, "x.This")
             .unwrap();
         let mut counts = vlie_salsa::UsageCounts::default();
         counts.overall.insert(this.index_key(), 100_000);
@@ -1725,7 +1725,7 @@ mod tests {
     /// classpath, or `None` on a machine without a JDK, which fails the
     /// test under `CI` instead.
     pub(super) fn with_jdk(text: &str) -> Option<(TestDb, SourceFile)> {
-        let image = vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf());
+        let image = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf());
         if vlie_fixtures::testing::lacks("a JDK", image.is_some()) {
             return None;
         }

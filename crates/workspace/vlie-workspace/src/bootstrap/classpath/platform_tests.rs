@@ -16,7 +16,7 @@ struct HostJdkFixture {
 }
 
 fn require_host_jdk_16_with_release_8() -> Option<HostJdkFixture> {
-    let detected = vlie_stubs::detect_jdk();
+    let detected = vlie_binary_archives::detect_jdk();
     let detected_home = detected
         .path()
         .and_then(|p| p.ancestors().find(|dir| dir.join("release").is_file()))

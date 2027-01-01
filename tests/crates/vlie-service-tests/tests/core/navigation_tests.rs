@@ -30,9 +30,9 @@ fn a_plugin_getter_leads_to_its_field() {
     let mut db = TestDb::new();
     let (file, _) = db.add_java(text);
     db.seal_workspace();
-    let sources = vlie_ext_starlark::StarlarkHost::bundled_sources();
+    let sources = vlie_extension_starlark::StarlarkHost::bundled_sources();
     let enable = std::iter::once(smol_str::SmolStr::new("lombok")).collect();
-    let host = vlie_ext_starlark::StarlarkHost::from_sources(&sources).unwrap();
+    let host = vlie_extension_starlark::StarlarkHost::from_sources(&sources).unwrap();
     db.db_mut()
         .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
     let found = definition(db.db(), file, at(text, "getSize", 0));
@@ -233,7 +233,7 @@ fn companion_classifiers_resolve_in_headers_and_references() {
             panic!("expected a type declaration for {name}");
         };
         assert_eq!(
-            vlie_resolve::resolved_interfaces(db.db(), child).as_ref(),
+            vlie_name_resolution::resolved_interfaces(db.db(), child).as_ref(),
             [result]
         );
     }
@@ -563,7 +563,7 @@ fn imported(declaring: &[(&str, Language)], import: &str, language: Language) ->
     db.seal_workspace();
     let fixtures = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../tests/crates/vlie-stubs-tests/tests/fixtures/"
+        "/../../../tests/crates/vlie-binary-library-tests/tests/fixtures/"
     );
     let archives = [
         "stdlib-slice.jar",
@@ -775,8 +775,8 @@ fn jdk_types_named_in_an_expression_have_a_definition() {
 /// A database holding the Java file `text` with the release 17 JDK on
 /// its classpath, or `None` on a machine without a JDK.
 fn with_jdk(text: &str) -> Option<(TestDb, SourceFile)> {
-    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
-    let ct_sym = vlie_stubs::jdk_release_view(&image, 17)?;
+    let image = vlie_binary_archives::detect_jdk().path()?.to_path_buf();
+    let ct_sym = vlie_library_index::jdk_release_view(&image, 17)?;
     let mut db = TestDb::new();
     let (file, _) = db.add_java(text);
     let entry = vlie_salsa::JarEntry::at_release(ct_sym, [7u8; 16], 17);

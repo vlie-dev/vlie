@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::*;
@@ -17,7 +17,7 @@ pub(super) fn text_occurrences<'db>(
     edited: &mut FxHashSet<(FileId, TextRange)>,
     transaction: &mut RefactoringTransaction,
 ) -> Result<(), RenameError> {
-    let root = vlie_parser::queries::full_cst(db, source).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, source).cst();
     let local = match symbol {
         DefKind::Local {
             body_owner,
@@ -27,8 +27,8 @@ pub(super) fn text_occurrences<'db>(
             if source.file_id(db) != body_owner.file(db) {
                 return Ok(());
             }
-            let body = vlie_hir::function_body(db, *body_owner);
-            let body_base = vlie_hir::body_base_offset(db, *body_owner);
+            let body = vlie_hir_queries::function_body(db, *body_owner);
+            let body_base = vlie_hir_queries::body_base_offset(db, *body_owner);
             let name = body.source_map.binding_name_range_at(*binding, body_base);
             let doc = parameter_doc(&root, &body, *binding, body_base);
             let scopes = expression_scopes(&body, body_base);
@@ -105,17 +105,17 @@ pub(super) fn text_occurrences<'db>(
 
 fn parameter_doc<'db>(
     root: &SyntaxNode,
-    body: &vlie_hir::BodyWithSourceMap<'db>,
-    binding: vlie_hir::BindingId<'db>,
+    body: &vlie_hir_queries::BodyWithSourceMap<'db>,
+    binding: vlie_hir_queries::BindingId<'db>,
     body_base: rowan::TextSize,
 ) -> Option<SyntaxToken> {
     if !body.body.params.iter().any(
-        |&id| matches!(body.body.pats[id], vlie_hir::Pat::Bind { binding: b, .. } if b == binding),
+        |&id| matches!(body.body.pats[id], vlie_hir_queries::Pat::Bind { binding: b, .. } if b == binding),
     ) {
         return None;
     }
     let range = body.source_map.binding_name_range_at(binding, body_base)?;
-    let owner = vlie_parser::positioning::token_at_offset(root, range.start())
+    let owner = vlie_parse_queries::positioning::token_at_offset(root, range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|n| {

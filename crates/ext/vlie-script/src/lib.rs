@@ -5,7 +5,7 @@
 //!
 //! A script is an extension kind, or a single file or inline text. The host
 //! evaluates it once per call, on one snapshot, one thread and one evaluator
-//! (REQ-0666), in the sandbox `vlie-ext-starlark` gives a plugin (REQ-0780). A
+//! (REQ-0666), in the sandbox `vlie-extension-starlark` gives a plugin (REQ-0780). A
 //! script reads the workspace through the queries behind the command line
 //! and the language server, so all of them give one answer (REQ-0782), and
 //! every value it holds is owned data that names a declaration or a place,

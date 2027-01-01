@@ -52,7 +52,7 @@ states:
 | Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates | `vlie-service` (`crates/ide/vlie-ide-refactor/src/fixes.rs`, `crates/ide/vlie-ide-refactor/src/fixes/batch.rs`, `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`, `crates/ide/vlie-ide-refactor/src/fixes/import.rs`, `crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`, `crates/ide/vlie-ide-refactor/src/fixes/quick.rs`, `crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-nav/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-refactor/src/refactor/extract.rs`, `crates/ide/vlie-ide-change-sig/src/change_signature.rs`, `crates/ide/vlie-ide-view/src/signature.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-proto` (`resolve.rs`, `capabilities.rs`) |
+| Owning crates | `vlie-service` (`crates/ide/vlie-ide-quick-fixes/src/fixes.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/import.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/quick.rs`, `crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-view/src/signature.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
 
@@ -415,8 +415,8 @@ candidates are chosen by diagnostic code (`REQ-8411`, `REQ-9807`):
   typealiases only, and never functions or properties.
 - `K06004` (use site) filters callable candidates by use-site shape
   (call, value/property access, or callable reference) and callable
-  applicability (`vlie_infer::callables_applicable_to_call` for calls,
-  `vlie_infer::extensions_accepting` for value/reference extensions):
+  applicability (`vlie_inference_bodies::callables_applicable_to_call` for calls,
+  `vlie_inference_bodies::extensions_accepting` for value/reference extensions):
   - At a call site, functions must fit the call's arguments and
     properties must be invokable; at a value/property read site, plain
     functions are excluded; at a callable reference site (`::`), both
@@ -430,7 +430,7 @@ candidates are chosen by diagnostic code (`REQ-8411`, `REQ-9807`):
   - At a bare use site without an explicit receiver, it offers types,
     top-level typealiases, eligible top-level non-extension functions
     and properties, and eligible top-level extensions accepted by an
-    enclosing implicit receiver from `vlie_infer::implicit_receivers_at`
+    enclosing implicit receiver from `vlie_inference_bodies::implicit_receivers_at`
     (enclosing lambda receivers, enclosing extension receiver, enclosing
     `inner` classes with their identity type arguments and companions,
     and receivers around local or anonymous classes; plain nested
@@ -448,7 +448,7 @@ binds the simple name. Resolve verifies that the original byte range
 still spells the simple name and replaces just that range. A sole
 qualification is preferred like a sole import.
 
-`NameUse` (`crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`) finds
+`NameUse` (`crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`) finds
 the name in the diagnostic's range, such as the type in a cast, and
 spells the qualified name for its place: a short string template `$name`
 becomes `${p.name}`, and a segment that is a Kotlin keyword takes
@@ -483,13 +483,13 @@ the combined transaction before delivery. Source actions and range
 refactorings cannot be batch members. The fixpoint loop combines each
 pass the same way.
 
-`run_fixpoint` (`crates/ide/vlie-ide-refactor/src/fixes/batch.rs`)
+`run_fixpoint` (`crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`)
 drives the shared multi-pass fixpoint loop over one or more
 `FixpointTarget` files with `FixpointOptions { max_rounds }` (default
 `max_rounds = 8`) and a caller-supplied analysis callback returning
 `AnalyzedDiagnostics`. It skips generated-source files
 (`vlie_salsa::is_generated`), files with error-level syntax diagnostics
-(`vlie_parser::queries::syntax_diagnostics`), and files with partial
+(`vlie_parse_queries::queries::syntax_diagnostics`), and files with partial
 analysis. Each pass sorts eligible diagnostics in source order, collects
 sole safe quick fixes, coalesces import changes and drops overlapping
 site edits in source order, applies accepted edits to all compilation
@@ -605,7 +605,7 @@ record component accessor are ineligible.
 
 The provider matches the method name range in its named class,
 interface, enum or record to the member index in
-`vlie_infer::overridden_methods`. A nonempty match identifies a
+`vlie_inference_bodies::overridden_methods`. A nonempty match identifies a
 superclass override or interface implementation. An existing annotation
 ending in `Override` blocks the action if it resolves to
 `java.lang.Override` or is unresolved.
@@ -684,12 +684,12 @@ A Java constant is depended on when it is one of these:
   or anonymous class too.
 
 The extract-local conditions are exercised by
-`crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs`,
-`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/constants.rs`
+`crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs`,
+`crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/constants.rs`
 and
-`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/movement.rs`,
+`crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/movement.rs`,
 the provider fixtures in
-`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the
+`crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`, and the
 session checks in
 `tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
 
@@ -905,9 +905,9 @@ function's Javadoc or KDoc comment. A documentation link that writes the
 parameter types, such as `{@link Box#size(int, int)}`, stays as written.
 
 The conditions are exercised by
-`crates/ide/vlie-ide-change-sig/src/change_signature/tests/`, the
+`crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/`, the
 provider fixtures in
-`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the
+`crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`, and the
 session checks in
 `tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
 
@@ -994,7 +994,7 @@ malformed parameter lists):
   component's accessor keeps its whole signature.
 - `signature_clash(db, family, sig)` compares each member of the family
   with the other methods of its own class by canonical parameter
-  erasures (`vlie_infer::erased_parameter_names` and
+  erasures (`vlie_inference_bodies::erased_parameter_names` and
   `parameter_erasure_name`), treating `T...` (including `int[]...`) as
   an additional array dimension. A clash with an existing overload or
   generic erasure in the same class, a record component accessor, or the
@@ -1019,7 +1019,7 @@ malformed parameter lists):
   import that names a method comes before the package of a Kotlin file,
   and that one before an import of a whole class.
 - The calls of the changed method itself are resolved among the other
-  overloads with their new arguments (`vlie_infer::moved_calls`), and
+  overloads with their new arguments (`vlie_inference_bodies::moved_calls`), and
   refuse with `Refusal::OtherOverload` where another one takes them or
   none is the most specific. Where another overload takes as many
   arguments, a Kotlin call with named arguments, and one that gets a
@@ -1061,7 +1061,7 @@ malformed parameter lists):
   Java method returns is narrowed to `byte`, `short`, `char` or its box
   by its value (JLS 5.2), that of a constant variable included. Java
   narrows no constant that is an argument.
-- `vlie_infer::inference_with_changes` then infers each body that reads
+- `vlie_inference_bodies::inference_with_changes` then infers each body that reads
   a changed type, and the bodies of the classes it declares, with the
   new types, a subtype of the old one included. A body refuses the
   change when it gets a new error, when a call, field, constructor,
@@ -1102,7 +1102,7 @@ malformed parameter lists):
   layout byte-for-byte (`REQ-1442`). Semantic types are resolved with
   both class and method type parameters in scope, adapted across generic
   subtypes and method type-parameter renamings via
-  `vlie_infer::adapt_member_type`, and printed strictly through
+  `vlie_inference_bodies::adapt_member_type`, and printed strictly through
   `vlie_service::refactor::types::TypeWriter` (refusing with
   `Refusal::UnrepresentableType` if out of scope rather than pasting raw
   text), adding required imports per file via `import_edit`. The
@@ -1117,7 +1117,7 @@ malformed parameter lists):
   class: literals, unary, binary, conditional and cast expressions,
   static fields, static calls, constructor calls, and, for Java callers
   only, lambdas and method references.
-  `vlie_infer::detached_java_argument` infers the whole expression there
+  `vlie_inference_bodies::detached_java_argument` infers the whole expression there
   against the parameter's type, lambda bodies included, and an error in
   any part of it refuses the change. The expression has to fit the
   parameter as an argument does, which narrows no constant: `byte x = 1`
@@ -1212,20 +1212,20 @@ Additional `change_signature::Refusal` variants for `ChangeSignature`:
 | `NoChange`            | The requested signature is identical to the current signature.                                              |
 
 The conditions are exercised by
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/edge_cases.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/imports.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/names.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/overloads.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/own_calls.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/safety.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/thrown.rs`,
-`crates/ide/vlie-ide-refactor-sig/src/signature/tests/types.rs`, and the
+`crates/ide/vlie-ide-change-signature/src/signature/tests.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/edge_cases.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/imports.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/names.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/overloads.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/own_calls.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/safety.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs`,
+`crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs`, and the
 provider fixtures in
-`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`.
+`crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1241,7 +1241,7 @@ provider fixtures in
 
 A refactoring starts from semantic types and writes source (`REQ-8359`).
 `type_node(db, file, Scope { at, slot }, ty)` gives the type node of the
-file's language, built with `vlie_parser::ast::{java,kotlin}::make`, and
+file's language, built with `vlie_parse_queries::ast::{java,kotlin}::make`, and
 the qualified names the edit has to import. `import_edit` turns those
 names into one `ImportBlock::edit` laid out by the file's format
 options. `TypeWriter` writes the several types of one edit at one place,
@@ -1301,7 +1301,7 @@ in its package. A type is refused with `Unrepresentable` when:
 #### Java
 
 Each node of the type is read as Java reads it when the writer reaches
-it (`vlie_infer::type_node_for_java_source`), so
+it (`vlie_inference_bodies::type_node_for_java_source`), so
 `kotlin.collections.List<Int>` is `java.util.List<Integer>` and
 `IntArray` is `int[]`. A wildcard argument is `?`, `? extends B` or
 `? super B`. A captured variable as a type argument is the wildcard with
@@ -1318,7 +1318,7 @@ are checked.
 #### Kotlin
 
 Each node of the type is read as Kotlin reads it when the writer reaches
-it (`vlie_infer::type_node_for_kotlin_source`), so `int` is `Int`,
+it (`vlie_inference_bodies::type_node_for_kotlin_source`), so `int` is `Int`,
 `java.lang.String` is `String` and `java.util.List` is `MutableList`.
 Nullable and platform types take `?`; a platform type takes the
 classifier of its lower bound. Arguments are written plain, `out`, `in`
@@ -1470,7 +1470,7 @@ flowchart LR
    edit obtains an empty list without computing actions.
 
 - **Capability filtering
-  (`crates/app/vlie-lsp-proto/src/capabilities.rs`)**: Strips
+  (`crates/app/vlie-lsp-protocol/src/capabilities.rs`)**: Strips
   `isPreferred` when the client lacks `isPreferredSupport` (`REQ-9933`),
   and degrades `CodeAction` literals to `Command`s when the client lacks
   `codeActionLiteralSupport`.
@@ -1546,7 +1546,7 @@ entered is always plain text.
 ### Verification contract
 
 The apply-and-reanalyze harness in the `vlie-service` tests
-(`crates/ide/vlie-ide-refactor/src/fixes/harness.rs`) checks every
+(`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`) checks every
 registered provider. For each fixture it offers the provider's actions,
 computes each transaction through the offering provider (using the full
 registry for Fix All), applies it to a fresh in-memory copy of the
@@ -1567,7 +1567,7 @@ and after. A fixture fails when:
 
 A finding of the result is one the original had only when file, code and
 arguments agree and the edits account for its place
-(`crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`). Outside
+(`crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`). Outside
 replaced text, it stands at the range the edits move the original to.
 Inside replaced text, it stands in what the same edit wrote, on lines
 with the same text at the same column, as a reordered import line does.

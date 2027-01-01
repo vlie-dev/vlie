@@ -8,11 +8,12 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
-use vlie_hir::{DefKind, MemberId};
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, Modifiers, Visibility};
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 use super::super::unlowered::declared_inner_class;
 use super::super::{CompletionItem, CompletionKind, Site};
@@ -65,7 +66,7 @@ fn half_written(position: &OverridePosition, replace: TextRange) -> Option<SmolS
 }
 
 /// Whether `body` is a Kotlin interface's.
-fn is_interface_body(body: &vlie_parser::SyntaxNode) -> bool {
+fn is_interface_body(body: &vlie_parse_queries::SyntaxNode) -> bool {
     body.parent().is_some_and(|class| {
         class
             .children_with_tokens()
@@ -77,7 +78,7 @@ fn is_interface_body(body: &vlie_parser::SyntaxNode) -> bool {
 
 /// Whether a method is one of `java.lang.Object`'s public ones, which no
 /// interface may implement (JLS 9.4.1.2; Kotlin's `Any` likewise).
-fn is_object_method<'db>(site: &Site<'db>, m: &vlie_infer::InheritedMethod<'db>) -> bool {
+fn is_object_method<'db>(site: &Site<'db>, m: &vlie_inference_bodies::InheritedMethod<'db>) -> bool {
     let parameters = || {
         crate::render::parameters(
             site.access.db,
@@ -221,7 +222,7 @@ fn mapped_name<'db>(site: &Site<'db>, inherited: &Inherited<'db>) -> Option<Smol
 /// for `java.util.List.remove(int)`.
 fn mapped_member<'db>(site: &Site<'db>, method: MemberId<'db>) -> Option<DefKind<'db>> {
     let (db, view) = (site.access.db, site.access.view.declared());
-    let kotlin = vlie_resolve::kotlin_side(db, view, method.owner)?;
+    let kotlin = vlie_name_resolution::kotlin_side(db, view, method.owner)?;
     let id = SymbolId::of_in(db, view, &DefKind::Function(method))?;
     let found = std::iter::once(kotlin)
         .chain(all_supertypes(db, view, kotlin))
@@ -232,20 +233,20 @@ fn mapped_member<'db>(site: &Site<'db>, method: MemberId<'db>) -> Option<DefKind
 
 /// Whether the method `m` is no function to Kotlin: an accessor of a compiled
 /// Kotlin property, or another method kotlinc adds to a class.
-fn generated_by_kotlinc<'db>(site: &Site<'db>, m: &vlie_infer::InheritedMethod<'db>) -> bool {
+fn generated_by_kotlinc<'db>(site: &Site<'db>, m: &vlie_inference_bodies::InheritedMethod<'db>) -> bool {
     let decl = type_decl(site.access.db, site.access.view, m.owner);
-    decl.kotlin_declaration(m.index) == Some(vlie_def::KotlinMemberDeclaration::Generated)
+    decl.kotlin_declaration(m.index) == Some(vlie_declaration_types::KotlinMemberDeclaration::Generated)
 }
 
 /// The key of the inherited or declared method `m`.
-fn key_of<'db>(site: &Site<'db>, m: &vlie_infer::InheritedMethod<'db>) -> Key {
+fn key_of<'db>(site: &Site<'db>, m: &vlie_inference_bodies::InheritedMethod<'db>) -> Key {
     let (db, view) = (site.access.db, site.access.view);
     // A Kotlin class reaches `java.lang.Object` as `Any` alone, and so sees no
     // erasures of its methods.
     let own = || {
-        vlie_hir::class_type_params(db, view, m.owner)
+        vlie_hir_queries::class_type_params(db, view, m.owner)
             .is_empty()
-            .then(|| vlie_infer::erased_parameter_names_given(db, view, m.owner, m.index, None))
+            .then(|| vlie_inference_bodies::erased_parameter_names_given(db, view, m.owner, m.index, None))
             .flatten()
     };
     let erasures = m.erasures.clone().or_else(own).map_or_else(
@@ -272,12 +273,12 @@ fn methods<'db>(
 ) -> Vec<Inherited<'db>> {
     let db = site.access.db;
     let target = site.access.file.language(db);
-    let closure = vlie_infer::inherited_method_closure(db, site.access.view, class);
+    let closure = vlie_inference_bodies::inherited_method_closure(db, site.access.view, class);
     let mut declared: FxHashSet<Key> = FxHashSet::default();
     let own_properties = own_properties(site, class, half);
     // Groups keep the closure's order, so the list doesn't depend on a hash.
     let mut order: Vec<Key> = Vec::new();
-    let mut groups: FxHashMap<Key, Vec<&vlie_infer::InheritedMethod<'db>>> = FxHashMap::default();
+    let mut groups: FxHashMap<Key, Vec<&vlie_inference_bodies::InheritedMethod<'db>>> = FxHashMap::default();
     for m in &closure.methods {
         if m.owner == class {
             let typing = half.is_some_and(|half| half.as_str() == m.name.as_str())
@@ -355,7 +356,7 @@ fn jvm_names(site: &Site<'_>, erasures: &[String]) -> Box<[String]> {
     let platform = site.access.view.target_platform(site.access.db);
     erasures
         .iter()
-        .map(|name| vlie_def::jvm_mapped_name(name, platform).to_owned())
+        .map(|name| vlie_declaration_types::jvm_mapped_name(name, platform).to_owned())
         .collect()
 }
 
@@ -375,7 +376,7 @@ fn mapped_key<'db>(site: &Site<'db>, class: TypeId<'db>, member: MemberId<'db>) 
         .collect::<Option<Vec<Type<'db>>>>()?;
     let args = (!args.is_empty()).then_some(args.as_slice());
     let erasures =
-        vlie_infer::erased_parameter_names_given(db, view, member.owner, member.index, args)?;
+        vlie_inference_bodies::erased_parameter_names_given(db, view, member.owner, member.index, args)?;
     Some((declared_name(site, member)?, jvm_names(site, &erasures)))
 }
 
@@ -387,7 +388,7 @@ fn own_properties<'db>(
 ) -> FxHashSet<SmolStr> {
     let db = site.access.db;
     let mut names: FxHashSet<SmolStr> = if is_body_class(db, class) {
-        vlie_hir::local_or_anon_members(db, class)
+        vlie_hir_queries::local_or_anon_members(db, class)
             .iter()
             .flat_map(|items| items.iter())
             .filter_map(|item| match item {
@@ -418,7 +419,7 @@ fn properties<'db>(
 ) -> Vec<(Inherited<'db>, bool)> {
     let db = site.access.db;
     let view = site.access.view;
-    let closure = vlie_infer::inherited_method_closure(db, view, class);
+    let closure = vlie_inference_bodies::inherited_method_closure(db, view, class);
     let mut seen = own_properties(site, class, half);
     let mut out = Vec::new();
     for &owner in closure.order.iter().filter(|&&owner| owner != class) {

@@ -18,7 +18,7 @@ states:
 | Reserved codes    | `0`                                                                                                         |
 | Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
 | Gold fixtures     | One per condition under [Conditions](#conditions)                                                           |
-| Emitting crates   | `vlie-syntax-check-kotlin` (`when.rs`); `vlie-cfg` (`kotlin_flow.rs`, `K22006` for a `when` with a subject) |
+| Emitting crates   | `vlie-syntax-check-kotlin` (`when.rs`); `vlie-cfg-queries` (`kotlin_flow.rs`, `K22006` for a `when` with a subject) |
 
 ## Scope
 
@@ -35,7 +35,7 @@ invalid guard or comma-separated condition combinations. Six error codes
   (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`), registered as
   a `kind_scoped_check` on `KT_WHEN_EXPR`, except `K22006` for a `when`
   with a subject, which needs the subject's type and runs in flow
-  analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`).
+  analysis (`crates/analysis/vlie-cfg-queries/src/kotlin_flow.rs`).
 - `K22004` and a subjectless `K22006` report a `when` whose value is
   used, as `is_used_as_expression`
   (`crates/syntax/vlie-syntax-check-kotlin/src/lib.rs`) decides. A
@@ -132,7 +132,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger with a subject**: flow analysis reports a `when` with no
   unguarded `else` whose unguarded conditions, with what data flow ruled
   out, leave a value of the subject without a branch
-  (`vlie_infer::flow_match::kotlin_when_coverage`, `SPC-0620`), when the
+  (`vlie_inference_bodies::flow_match::kotlin_when_coverage`, `SPC-0620`), when the
   value of the `when` is used or the subject is a `Boolean`, an enum or
   a sealed type. The last statement of a lambda literal counts as
   unused; the body of a local or anonymous function does not. A `when`
@@ -329,7 +329,7 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 - `K22004`: HIR lowers an empty `when` to `Expr::Match` with zero arms
   (using a `Literal(true)` scrutinee sentinel when subjectless) rather
   than `Expr::Missing`, and `schedule_match` in
-  `crates/infer/vlie-infer-flow/src/flow.rs` types a zero-arm match as
+  `crates/infer/vlie-inference-expressions/src/statement_attribution.rs` types a zero-arm match as
   `Never`.
 - `K22005`: HIR lowers destructured bindings as `Stmt::Let` statements
   in a synthetic `Expr::Block` preceding the `Expr::Match` and uses a

@@ -428,7 +428,7 @@ whichever worker ran the project.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-sync-maven/src/generated.rs,

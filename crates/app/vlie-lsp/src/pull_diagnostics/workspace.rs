@@ -427,7 +427,7 @@ mod tests {
                     .vfs
                     .intern_file(&missing, FileLanguage::Java);
                 state.internal_change();
-                state.before_db_mutation(vlie_lsp_runtime::guard::Update::Disk);
+                state.before_db_mutation(vlie_lsp_session::guard::Update::Disk);
                 let workspace = state.workspace.db.workspace().unwrap();
                 let mut files = workspace.files(&state.workspace.db).to_vec();
                 files.insert(0, file);

@@ -8,7 +8,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_ast_java::modifier_annotations;
-use vlie_doc_comment::deprecated_by_doc_comment;
+use vlie_documentation_comment::deprecated_by_doc_comment;
 use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::{AstNode, SyntaxNode};
 

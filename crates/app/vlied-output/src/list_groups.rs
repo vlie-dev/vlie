@@ -31,8 +31,8 @@ pub fn run(project_dir: &Path, config_path: Option<&Path>, format: OutputFormat)
         ));
     }
     let config = match config_path {
-        Some(path) => vlie_project::load(path),
-        None => vlie_project::load_from(project_dir),
+        Some(path) => vlie_sync_dispatch::load(path),
+        None => vlie_sync_dispatch::load_from(project_dir),
     };
     let config = match config {
         Ok(config) => config,

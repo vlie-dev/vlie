@@ -8,9 +8,9 @@ use std::fmt::Write;
 
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_def::{MemberItem, Modifiers, PrimitiveType, TypeParam, TypeRef};
+use vlie_item_tree::{MemberItem, Modifiers, PrimitiveType, TypeParam, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
-use vlie_types::{Type, TypeArg, TypeKind};
+use vlie_type_model::{Type, TypeArg, TypeKind};
 
 use super::binary_name;
 
@@ -51,8 +51,8 @@ pub fn named_kotlin_function_arity(package: &str, simple: &str) -> Option<usize>
 fn expand_alias_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> Option<TypeRef> {
     let file = owner_file(db, owner)?;
     let enclosing = enclosing_source_types(db, owner, file);
-    let loc = vlie_def::type_alias_in_scope(db, file, &enclosing, ty)?;
-    vlie_def::expand_type_alias_loc(db, file, loc, ty)
+    let loc = vlie_declarations_kotlin::type_alias_in_scope(db, file, &enclosing, ty)?;
+    vlie_declarations_kotlin::expand_type_alias_loc(db, file, loc, ty)
 }
 
 /// Unwrap Java `T[]`, Kotlin `Array<T>` / `Array<out T>`, and Kotlin
@@ -88,7 +88,7 @@ pub fn array_element_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> (TypeRe
                 {
                     let inner = match arg {
                         TypeRef::Wildcard {
-                            bound: Some((vlie_def::WildcardBound::Extends, inner)),
+                            bound: Some((vlie_item_tree::WildcardBound::Extends, inner)),
                         } => Some(inner.as_ref().clone()),
                         TypeRef::Wildcard { .. } => None,
                         other => Some(other.clone()),
@@ -128,7 +128,7 @@ pub fn open_parameter_erasure(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> O
 /// leftmost bound or `Object`, or `None` where it doesn't resolve.
 pub fn erased_parameters<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<(Option<String>, TypeRef)> {
@@ -143,7 +143,7 @@ pub fn erased_parameters<'db>(
 /// its erasure, as [`erased_parameters`] gives those of a call.
 pub fn erased_jvm_parameters<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<(Option<String>, TypeRef)> {
@@ -188,8 +188,8 @@ pub fn parameter_erasure(
 /// bounded by one of the class's, which each subtype replaces.
 pub fn own_variable_erasure<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    member: vlie_hir::MemberId<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    member: vlie_hir_queries::MemberId<'db>,
     ty: &TypeRef,
 ) -> Option<String> {
     let owner = member.owner;
@@ -363,10 +363,10 @@ fn member_type_param_scopes(
         DeclOrigin::Source(file) => {
             let source = db.lookup_file(file)?;
             let language = source.language(db);
-            let tree = vlie_def::queries::item_tree(db, source);
+            let tree = vlie_item_tree::queries::item_tree(db, source);
             let fqn = owner.fqn(db);
             let mut scopes = Vec::new();
-            if let Some(class) = vlie_def::class_item_for_fqn(tree, &fqn) {
+            if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &fqn) {
                 let (own, sees_enclosing) = match class.members.get(index as usize) {
                     Some(MemberItem::Method(f)) => (
                         f.type_params.to_vec(),
@@ -388,8 +388,8 @@ fn member_type_param_scopes(
                 }
             } else {
                 let own = match tree.items.get(index as usize)? {
-                    vlie_def::Item::Function(f) => f.type_params.to_vec(),
-                    vlie_def::Item::Property(p) => p.type_params.to_vec(),
+                    vlie_item_tree::Item::Function(f) => f.type_params.to_vec(),
+                    vlie_item_tree::Item::Property(p) => p.type_params.to_vec(),
                     _ => return None,
                 };
                 scopes.push(own);
@@ -399,9 +399,9 @@ fn member_type_param_scopes(
         DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
             let source = db.lookup_file(file)?;
             let language = source.language(db);
-            let tree = vlie_def::queries::item_tree(db, source);
+            let tree = vlie_item_tree::queries::item_tree(db, source);
             let mut scopes = Vec::new();
-            let member = vlie_hir::local_or_anon_members(db, owner)?
+            let member = vlie_hir_queries::local_or_anon_members(db, owner)?
                 .get(index as usize)?
                 .clone();
             let own = match member {
@@ -422,17 +422,17 @@ fn member_type_param_scopes(
 }
 
 fn push_enclosing_class_type_params(
-    tree: &vlie_def::ItemTree,
+    tree: &vlie_item_tree::ItemTree,
     class_path: &[smol_str::SmolStr],
     language: Language,
     scopes: &mut Vec<Vec<TypeParam>>,
 ) {
     let mut chain = Vec::new();
     for depth in 1..=class_path.len() {
-        let Some(loc) = vlie_def::locate_class_path(tree, &class_path[..depth]) else {
+        let Some(loc) = vlie_declaration_index::locate_class_path(tree, &class_path[..depth]) else {
             break;
         };
-        let Some(class) = vlie_def::navigate_class_item(tree, &loc) else {
+        let Some(class) = vlie_declaration_index::navigate_class_item(tree, &loc) else {
             break;
         };
         chain.push(class);
@@ -512,7 +512,7 @@ fn descriptor_inner(
                 // box when nullable or inside `kotlin.Array<T>`.
                 if fqn.package == "kotlin" {
                     if let Some((letter, boxed_name)) = kotlin_primitive(simple.as_str()) {
-                        if !boxed && *nullable == vlie_types::Nullability::NotNull {
+                        if !boxed && *nullable == vlie_type_model::Nullability::NotNull {
                             out.push(letter);
                         } else {
                             out.push_str("Ljava/lang/");
@@ -534,7 +534,7 @@ fn descriptor_inner(
                         out.push('[');
                         match type_args.first().map(TypeRef::unannotated) {
                             Some(TypeRef::Wildcard {
-                                bound: Some((vlie_def::WildcardBound::Extends, inner)),
+                                bound: Some((vlie_item_tree::WildcardBound::Extends, inner)),
                             }) => descriptor_inner(db, owner, inner, true, depth + 1, out),
                             Some(TypeRef::Wildcard { .. }) | None => {
                                 out.push_str("Ljava/lang/Object;");
@@ -592,7 +592,7 @@ fn append_type_descriptor(
     }
     match ty.kind(db) {
         TypeKind::Primitive(p) => {
-            if boxed || ty.nullability(db) != vlie_types::Nullability::NotNull {
+            if boxed || ty.nullability(db) != vlie_type_model::Nullability::NotNull {
                 let _ = write!(out, "L{};", p.boxed_class_name().replace('.', "/"));
             } else {
                 out.push(kotlin_primitive(p.kotlin_name())?.0);
@@ -633,7 +633,7 @@ fn append_type_descriptor(
                 }
                 if fqn.package == "kotlin" {
                     if let Some((letter, boxed_name)) = kotlin_primitive(simple.as_str()) {
-                        if !boxed && ty.nullability(db) == vlie_types::Nullability::NotNull {
+                        if !boxed && ty.nullability(db) == vlie_type_model::Nullability::NotNull {
                             out.push(letter);
                         } else {
                             let _ = write!(out, "Ljava/lang/{boxed_name};");
@@ -683,13 +683,13 @@ pub fn resolve_in<'db>(db: &'db dyn Db, owner: TypeId<'db>, ty: &TypeRef) -> Opt
             return None;
         };
         let package: Vec<&str> = qualifier.iter().map(|n| n.as_str()).collect();
-        return vlie_def::resolve_type_id(db, &package.join("."), name.as_str());
+        return vlie_declaration_index::resolve_type_id(db, &package.join("."), name.as_str());
     };
     let source = db.lookup_file(file)?;
-    let imports = vlie_resolve::file_import_map(db, source);
+    let imports = vlie_name_resolution::file_import_map(db, source);
     let enclosing = enclosing_class_path_for(db, owner, source)
         .unwrap_or_else(|| owner.fqn(db).class_path.to_vec());
-    vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, ty, &enclosing)
+    vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(db, &imports, ty, &enclosing)
 }
 
 fn owner_file(db: &dyn Db, owner: TypeId<'_>) -> Option<FileId> {
@@ -708,8 +708,8 @@ fn enclosing_class_path_for(
 ) -> Option<Vec<smol_str::SmolStr>> {
     crate::hierarchy::body_class_target(db, owner)
         .and_then(|target| {
-            let root = vlie_parser::queries::full_cst(db, source).cst();
-            vlie_parser::positioning::token_at_offset(&root, target.full_range.start())
+            let root = vlie_parse_queries::queries::full_cst(db, source).cst();
+            vlie_parse_queries::positioning::token_at_offset(&root, target.full_range.start())
                 .right_biased()
         })
         .map(|token| crate::navigation::enclosing_class_path(&token))
@@ -721,7 +721,7 @@ fn enclosing_source_types<'db>(
     file: FileId,
 ) -> Vec<TypeId<'db>> {
     if matches!(owner.origin(db), DeclOrigin::Source(_)) {
-        return vlie_def::class_and_enclosing(db, owner);
+        return vlie_declarations_kotlin::class_and_enclosing(db, owner);
     }
     let Some(source) = db.lookup_file(file) else {
         return Vec::new();

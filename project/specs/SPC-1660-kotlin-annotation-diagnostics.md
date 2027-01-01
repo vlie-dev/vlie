@@ -29,7 +29,7 @@ opting in.
 
 - `K15001` runs as a HIR analysis check (`KotlinOptInUsageCheck` in
   `crates/analysis/vlie-analysis-kotlin/src/hir/optin.rs`) over function
-  bodies in `vlie-hir`, reading the call, constructor, path, and field
+  bodies in `vlie-hir-queries`, reading the call, constructor, path, and field
   resolutions from `InferenceResult`.
 - Annotation-class declaration shape rules (for example, forbidding
   members, explicit supertypes, and local annotation classes) belong to

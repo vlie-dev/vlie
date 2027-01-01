@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use vlie_core::ContentHash;
 use vlie_ipc::Endpoint;
 use vlie_testsuite::{EndToEnd, LspClient, file_uri};
-use vlie_workspace::write::{
+use vlie_workspace_writes::write::{
     FileCreate, FileReplacement, WriteBatch, WriteError, WriteOptions, write_batch,
 };
 use vlied::editor_session::unsaved_buffers;

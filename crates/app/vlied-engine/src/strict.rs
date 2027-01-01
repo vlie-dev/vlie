@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use vlie_core::FileId;
-use vlie_hir::Body;
+use vlie_hir_queries::Body;
 use vlie_salsa::{Db, SourceFile};
 use vlie_vfs::Vfs;
 
@@ -29,7 +29,7 @@ pub fn validate_files_until(
     files: &[FileId],
     interrupted: &dyn Fn() -> bool,
 ) -> Result<bool, CheckError> {
-    validate_files_with(db, vfs, root, files, interrupted, vlie_hir::validate_body)
+    validate_files_with(db, vfs, root, files, interrupted, vlie_hir_queries::validate_body)
 }
 
 fn validate_files_with<'db>(
@@ -48,9 +48,9 @@ fn validate_files_with<'db>(
         vlie_runtime::cancellation::checkpoint();
         if let Some(file) = db.lookup_file(id) {
             let path = crate::relativize(vfs.file_path(id), root);
-            let root = vlie_parser::queries::full_cst(db, file).cst();
+            let root = vlie_parse_queries::queries::full_cst(db, file).cst();
             violations.extend(
-                vlie_parser::structural::validate_cst(&root)
+                vlie_parse_queries::structural::validate_cst(&root)
                     .into_iter()
                     .map(|message| format!("{}: CST: {message}", path.display())),
             );
@@ -71,12 +71,12 @@ fn validate_file<'db>(
     validate: impl Fn(&Body<'db>) -> Vec<String>,
     violations: &mut Vec<String>,
 ) {
-    let tree = vlie_def::queries::item_tree(db, file);
+    let tree = vlie_item_tree::queries::item_tree(db, file);
     let declared = vlie_analysis::navigation::file_bodies(db, file);
     let bodies = declared.iter().copied().chain(
         declared
             .iter()
-            .flat_map(|&func| vlie_hir::class_init_property_values(db, func)),
+            .flat_map(|&func| vlie_hir_queries::class_init_property_values(db, func)),
     );
     let mut seen = rustc_hash::FxHashSet::default();
     for func in bodies {
@@ -84,7 +84,7 @@ fn validate_file<'db>(
             continue;
         }
         vlie_runtime::cancellation::checkpoint();
-        let lowered = vlie_hir::function_body(db, func);
+        let lowered = vlie_hir_queries::function_body(db, func);
         let problems = validate(&lowered.body);
         if problems.is_empty() {
             continue;
@@ -133,7 +133,7 @@ mod tests {
                 if body.body_expr.is_some() {
                     body.exprs = Default::default();
                 }
-                vlie_hir::validate_body(&body)
+                vlie_hir_queries::validate_body(&body)
             })
             .unwrap_err();
             let CheckError::Structural(message) = error else {

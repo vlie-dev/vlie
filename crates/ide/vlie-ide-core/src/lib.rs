@@ -70,8 +70,8 @@ pub use structure::{
     FoldKind, FoldingRange, Symbol, SymbolKind, document_symbols, folding_ranges, highlights,
     linked_label_ranges, selection_ranges,
 };
-pub use vlie_hir::DefKind;
-pub use vlie_resolve::word_filter::{WordFilter, file_word_filter, may_spell};
+pub use vlie_hir_queries::DefKind;
+pub use vlie_source_index::word_filter::{WordFilter, file_word_filter, may_spell};
 
 /// Shared test helpers for loading fixture JARs and sample Java/Kotlin
 /// snippets across `vlie-ide-*` crate tests.
@@ -94,7 +94,7 @@ pub mod test_fixtures {
 
     fn fixture(name: &str) -> PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures")
+            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures")
             .join(name)
     }
 

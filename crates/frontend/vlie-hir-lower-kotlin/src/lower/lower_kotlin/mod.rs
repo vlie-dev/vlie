@@ -6,8 +6,8 @@
 use rowan::NodeOrToken;
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_parser::ast::kotlin::{HasParams, KtParamList};
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_parse_queries::ast::kotlin::{HasParams, KtParamList};
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
@@ -49,7 +49,7 @@ pub fn lower_params<'db>(ctx: &mut LoweringCtx<'db>, func_node: &SyntaxNode) -> 
 pub fn lower_context_params<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
-) -> Box<[(PatId<'db>, vlie_def::TypeRef)]> {
+) -> Box<[(PatId<'db>, vlie_item_tree::TypeRef)]> {
     let in_parameter_list = node
         .children()
         .filter(|child| child.kind() == SyntaxKind::KT_PARAM_LIST)
@@ -88,7 +88,7 @@ pub fn lower_context_params<'db>(
 /// a lambda literal's implicit-typed `x -> ...` form), `None` if absent.
 /// One entry per parameter — see `lower_kt_fun_decl_as_lambda`'s doc
 /// comment for why this must line up with `params.len()`.
-pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_def::TypeRef>]> {
+pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_item_tree::TypeRef>]> {
     let Some(param_list) =
         child_node(func_node, SyntaxKind::KT_PARAM_LIST).and_then(KtParamList::cast)
     else {
@@ -292,7 +292,7 @@ pub fn lower_script_statements<'db>(ctx: &mut LoweringCtx<'db>, root: &SyntaxNod
                 let expr = lower_stmt_or_expr(ctx, &child);
                 stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
             }
-            _ if vlie_parser::ast::kotlin::KtExpr::cast(child.clone()).is_some() => {
+            _ if vlie_parse_queries::ast::kotlin::KtExpr::cast(child.clone()).is_some() => {
                 let expr = lower_stmt_or_expr(ctx, &child);
                 stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
             }
@@ -359,14 +359,14 @@ pub fn implicit_return_anchor(
 pub(super) fn function_signature<'db>(
     node: &SyntaxNode,
     params: &[PatId<'db>],
-    context_params: Box<[(PatId<'db>, vlie_def::TypeRef)]>,
+    context_params: Box<[(PatId<'db>, vlie_item_tree::TypeRef)]>,
     param_defaults: Vec<(PatId<'db>, ExprId<'db>)>,
 ) -> Option<Box<FunctionSignature<'db>>> {
     let receiver_type = child_node(node, SyntaxKind::KT_RECEIVER_TYPE)
         .and_then(|receiver| receiver.children().find(|c| kind::is_kt_type(c.kind())))
         .map(|t| kind::kt_type_ref(&t));
     let type_params = child_node(node, SyntaxKind::KT_TYPE_PARAM_LIST)
-        .map(|list| vlie_def::kotlin_type_params(&list))
+        .map(|list| vlie_item_tree::kotlin_type_params(&list))
         .unwrap_or_default();
     let vararg = child_node(node, SyntaxKind::KT_PARAM_LIST)
         .and_then(KtParamList::cast)
@@ -381,7 +381,7 @@ pub(super) fn function_signature<'db>(
         return None;
     }
     let type_params = match child_node(node, SyntaxKind::KT_TYPE_CONSTRAINT_LIST) {
-        Some(list) => vlie_def::kotlin_merge_where_constraints(type_params.into_vec(), &list)
+        Some(list) => vlie_item_tree::kotlin_merge_where_constraints(type_params.into_vec(), &list)
             .into_boxed_slice(),
         None => type_params,
     };
@@ -536,10 +536,10 @@ pub(super) fn lower_kt_destructuring_component<'db>(
                 n.children_with_tokens()
                     .filter_map(|c| c.into_token())
                     .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+                    .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
             }
             rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
-                Some(SmolStr::new(vlie_parser::identifier_name(token.text())))
+                Some(SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
             }
             _ => None,
         });

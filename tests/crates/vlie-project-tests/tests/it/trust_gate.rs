@@ -8,7 +8,7 @@
 use std::fs;
 use std::sync::Arc;
 
-use vlie_project::{
+use vlie_sync_dispatch::{
     ModelSyncOutcome, SyncCheckMode, TrustPolicy, ensure_model_current, load_project_config, sync,
     sync_gradle, sync_maven,
 };
@@ -224,7 +224,7 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
          directory to 'vlie trust --grant': {}",
         cloned.display()
     );
-    let refused = |failed: &[vlie_project::FailedBuild]| {
+    let refused = |failed: &[vlie_sync_dispatch::FailedBuild]| {
         failed
             .iter()
             .any(|f| f.path == "cloned maven" && f.error == refusal)

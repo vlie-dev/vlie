@@ -74,7 +74,7 @@ pub(super) struct WatchSession {
     completed: vlie_analysis::CompletedClassFiles,
     /// The classpath prefetch, held so the initial analysis and later batches
     /// run beside it; dropping it would cancel the queue.
-    _prefetch: Option<vlie_stubs::Prefetch>,
+    _prefetch: Option<vlie_library_index::Prefetch>,
 }
 
 /// `path` as the VFS keys the file: absolute, with its longest existing
@@ -273,7 +273,7 @@ impl WatchSession {
                 vfs: self.pipeline.vfs(),
                 project_root: &self.project_root,
                 config: self.config,
-                formats: &vlie_project::FormatConfigs::default(),
+                formats: &vlie_sync_dispatch::FormatConfigs::default(),
             };
             let level = self.db.availability();
             for report in &reports {
@@ -674,7 +674,7 @@ mod tests {
         let (warmed, finished) = mpsc::channel();
         let (release, gate) = mpsc::channel::<()>();
         let gate = parking_lot::Mutex::new(gate);
-        let mut prefetch = vlie_stubs::Prefetch::with_warm(move |_| {
+        let mut prefetch = vlie_library_index::Prefetch::with_warm(move |_| {
             // Held until the gate closes, which lets everything through.
             let _ = gate.lock().recv();
             let _ = warmed.send(());
@@ -1248,7 +1248,7 @@ mod tests {
         struct TrustGuard(PathBuf);
         impl Drop for TrustGuard {
             fn drop(&mut self) {
-                let _ = vlie_project::revoke_workspace_in(&self.0, None);
+                let _ = vlie_sync_dispatch::revoke_workspace_in(&self.0, None);
             }
         }
         let git = |root: &Path, args: &[&str]| {
@@ -1285,7 +1285,7 @@ mod tests {
         git(root, &["add", "."]);
         git(root, &["commit", "-m", "initial"]);
 
-        vlie_project::trust_workspace(root).expect("trust temp repo");
+        vlie_sync_dispatch::trust_workspace(root).expect("trust temp repo");
         let _trust_guard = TrustGuard(root.to_path_buf());
 
         let (loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();

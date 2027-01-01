@@ -20,7 +20,7 @@ fn transform_previews_and_applies_java_and_kotlin_together() {
     write(
         path,
         ".vlie/project.json",
-        &serde_json::json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES, "build_files": {},"modules":[{"id":":app","path":".","source_roots":[{"path":"p","kind":"source","language":"java"}],"dependencies":[]}]}).to_string(),
+        &serde_json::json!({"version": 2, "model_features": vlie_sync_dispatch::MODEL_FEATURES, "build_files": {},"modules":[{"id":":app","path":".","source_roots":[{"path":"p","kind":"source","language":"java"}],"dependencies":[]}]}).to_string(),
     );
     let run = |args: &[&str]| {
         vlie_on(platform.path(), config.path())

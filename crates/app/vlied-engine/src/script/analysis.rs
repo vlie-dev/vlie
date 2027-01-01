@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use vlie_core::FileId;
-use vlie_project::path_map::SessionPaths;
+use vlie_sync_dispatch::path_map::SessionPaths;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
@@ -480,7 +480,7 @@ mod tests {
             "package q; class Use { Single field; }\n",
         )
         .unwrap();
-        let model = serde_json::json!({"version":3, "model_features":vlie_project::MODEL_FEATURES,
+        let model = serde_json::json!({"version":3, "model_features":vlie_sync_dispatch::MODEL_FEATURES,
             "build_files":{}, "module_edges_complete":true,
             "modules":[{"id":"app", "path":".", "source_roots":[{"path":"src","kind":"source","language":"java"}],
                 "compilations":[

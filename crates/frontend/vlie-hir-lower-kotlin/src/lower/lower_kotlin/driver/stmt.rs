@@ -5,8 +5,8 @@
 //! lowering steps for [`KtLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_parser::ast::kotlin::{KtDestructuringDecl, KtForStmt};
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_parse_queries::ast::kotlin::{KtDestructuringDecl, KtForStmt};
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{

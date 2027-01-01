@@ -6,7 +6,7 @@
 //! characters, and the cost grows with the length of the input.
 
 use proptest::prelude::*;
-use vlie_parser::lexer::{LexOutput, java, kotlin};
+use vlie_parse_queries::lexer::{LexOutput, java, kotlin};
 
 /// Fragments that open a literal, an escape or a comment without closing it.
 const FRAGMENTS: &[&str] = &[

@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_hir::DefKind;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{DeclOrigin, SourceFile};
 
 use super::packages::{Added, Plan, qualified, spelled};
@@ -106,7 +106,7 @@ impl<'db> Plan<'_, 'db> {
         let db = self.db;
         let view = symbol_view(db, source);
         if let DefKind::TypeAlias(alias) = symbol {
-            let (file, item) = vlie_def::source_alias_item(db, *alias)?;
+            let (file, item) = vlie_declarations_kotlin::source_alias_item(db, *alias)?;
             let package = super::package_of(db, db.lookup_file(file)?);
             return Some((package, item.name.as_str().into()));
         }

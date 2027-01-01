@@ -45,7 +45,7 @@ fn be_daemon(
     listen: Option<&daemon::Listen>,
 ) -> i32 {
     vlie_runtime::memory::set_purge(allocator::purge);
-    let config = vlie_project::config::DaemonConfig::effective(|warning| {
+    let config = vlie_sync_dispatch::config::DaemonConfig::effective(|warning| {
         report(format_args!("{warning}"));
     });
     let log_notice = logging::init_daemon(verbose, log_format, config.log_level);
@@ -65,7 +65,7 @@ fn main() {
             use std::io::{IsTerminal as _, Write as _};
             let root = std::path::Path::new(root);
             let config = args.get(3).map(std::path::Path::new);
-            if std::io::stderr().is_terminal() && vlie_project::config::release_online(root, config)
+            if std::io::stderr().is_terminal() && vlie_sync_dispatch::config::release_online(root, config)
             {
                 vlie_release_check::check_and_notify(|message| {
                     writeln!(std::io::stderr(), "{message}").is_ok()
@@ -135,7 +135,7 @@ fn main() {
     };
     // Logging names the workspace from the invocation, so install the
     // worker's scope and translate its paths before initializing the log.
-    let session_paths = match vlie_project::path_map::SessionPaths::in_worker() {
+    let session_paths = match vlie_sync_dispatch::path_map::SessionPaths::in_worker() {
         Ok(Some(paths)) => {
             if let Err(error) = paths
                 .install()
@@ -173,7 +173,7 @@ fn main() {
         .stack_size(stack)
         .spawn(move || {
             if let Some(paths) = session_paths
-                && let Err(error) = vlie_project::load_project_config(paths.root())
+                && let Err(error) = vlie_sync_dispatch::load_project_config(paths.root())
             {
                 project_cli::report_failure(error);
                 return startup_failure;

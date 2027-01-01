@@ -5,8 +5,8 @@
 //! its lines without their frame, and its block tags as labelled sections.
 
 use vlie_core::Language;
-use vlie_parser::doc_comment::AttachedComment;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::doc_comment::AttachedComment;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -33,7 +33,7 @@ enum Markup {
 fn documenting_comment(node: &SyntaxNode, language: Language) -> Option<AttachedComment> {
     // Only Java reads `///` lines as a comment; KDoc is `/** */` alone.
     if language == Language::Java
-        && let Some(comment) = vlie_parser::doc_comment::attached_comment(node)
+        && let Some(comment) = vlie_parse_queries::doc_comment::attached_comment(node)
     {
         return Some(comment);
     }

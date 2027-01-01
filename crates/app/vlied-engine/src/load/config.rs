@@ -61,21 +61,21 @@ pub fn record_model_warning(
 /// Configuration and extension discovery results from loading a workspace.
 pub struct CheckConfiguration {
     pub analysis: AnalysisSettings,
-    pub starlark: vlie_project::StarlarkSection,
+    pub starlark: vlie_sync_dispatch::StarlarkSection,
     pub skipped_extensions: Vec<PathBuf>,
 }
 
 /// Report extension discovery results consistently for cold and warm checks.
 pub fn record_extension_report(
-    report: vlie_workspace_ext::ExtensionReport,
+    report: vlie_workspace_extensions::ExtensionReport,
     warnings: &mut Vec<String>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Vec<PathBuf> {
-    let vlie_workspace_ext::ExtensionReport { refused, skipped } = report;
+    let vlie_workspace_extensions::ExtensionReport { refused, skipped } = report;
     if !skipped.is_empty() {
-        let message = vlie_workspace_ext::skipped_extensions_notice(
+        let message = vlie_workspace_extensions::skipped_extensions_notice(
             &skipped,
-            vlie_project::TrustPolicy::UserList,
+            vlie_sync_dispatch::TrustPolicy::UserList,
         );
         on_warning(&message);
         warnings.push(message);
@@ -104,7 +104,7 @@ pub enum BaselineLoad {
 #[derive(Debug, thiserror::Error)]
 pub enum LoadConfigError {
     #[error(transparent)]
-    Config(#[from] vlie_project::ConfigError),
+    Config(#[from] vlie_sync_dispatch::ConfigError),
     #[error(transparent)]
     Baseline(#[from] vlie_workspace::BaselineError),
 }
@@ -123,7 +123,7 @@ impl From<LoadConfigError> for CheckError {
 pub fn load_effective_baseline(
     project_dir: &Path,
     config_path: Option<&Path>,
-    config: &vlie_project::Config,
+    config: &vlie_sync_dispatch::Config,
     mode: BaselineLoad,
 ) -> Result<Option<Arc<vlie_workspace::Baseline>>, vlie_workspace::BaselineError> {
     match mode {
@@ -166,10 +166,10 @@ pub fn load_diagnostics_config(
 ) -> Result<CheckConfiguration, LoadConfigError> {
     let resolved_config_path = config_path
         .map(Path::to_path_buf)
-        .or_else(|| vlie_project::find_config_file(project_dir));
+        .or_else(|| vlie_sync_dispatch::find_config_file(project_dir));
     let config = match &resolved_config_path {
-        Some(path) => vlie_project::load(path)?,
-        None => vlie_project::Config::default(),
+        Some(path) => vlie_sync_dispatch::load(path)?,
+        None => vlie_sync_dispatch::Config::default(),
     };
     let baseline = load_effective_baseline(
         project_dir,
@@ -178,7 +178,7 @@ pub fn load_diagnostics_config(
         baseline_load,
     )?;
     if config.daemon_ignored {
-        let message = vlie_project::config::WORKSPACE_DAEMON_WARNING.to_owned();
+        let message = vlie_sync_dispatch::config::WORKSPACE_DAEMON_WARNING.to_owned();
         on_warning(&message);
         warnings.push(message);
     }
@@ -195,11 +195,11 @@ pub fn load_diagnostics_config(
     vlie_workspace::apply_language_versions(db, &config);
     // Apply the shared extension loading rules under per-user trust,
     // recording refusals for the check's output (REQ-1457, REQ-1459).
-    let report = vlie_workspace_ext::apply_extensions(
+    let report = vlie_workspace_extensions::apply_extensions(
         db,
         &config,
         project_dir,
-        vlie_project::is_workspace_trusted(project_dir).into(),
+        vlie_sync_dispatch::is_workspace_trusted(project_dir).into(),
     );
     let skipped_extensions = record_extension_report(report, warnings, on_warning);
     // The `[analysis]` keys ride along rather than getting their own read of the

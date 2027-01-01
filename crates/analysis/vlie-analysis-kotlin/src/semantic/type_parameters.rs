@@ -4,7 +4,7 @@
 //! Lexical ownership of Kotlin type parameters.
 
 use smol_str::SmolStr;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 /// The names of a declaration's own type parameters in declaration order.
@@ -20,7 +20,7 @@ pub(crate) fn own_type_param_names(decl: &SyntaxNode) -> impl Iterator<Item = Sm
             name.children_with_tokens()
                 .filter_map(|element| element.into_token())
                 .find(|token| token.kind() == SyntaxKind::IDENT)
-                .map(|token| SmolStr::new(vlie_parser::identifier_name(token.text())))
+                .map(|token| SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
         })
 }
 
@@ -28,7 +28,7 @@ pub(crate) fn own_type_param_names(decl: &SyntaxNode) -> impl Iterator<Item = Sm
 /// Class modifiers precede their own type parameter scope; callable
 /// type parameters are already visible in the callable's annotations.
 pub(crate) fn type_param_names_in_scope(node: &SyntaxNode) -> impl Iterator<Item = SmolStr> {
-    vlie_analysis_jpms::semantic::type_param_owners(node)
+    vlie_analysis_semantic_context::semantic::type_param_owners(node)
         .filter(|(decl, via)| {
             !matches!(
                 decl.kind(),

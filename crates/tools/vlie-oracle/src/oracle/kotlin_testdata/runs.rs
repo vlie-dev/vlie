@@ -320,7 +320,7 @@ pub(super) fn run_kotlinc_test(
             continue;
         }
         let mut command = Command::new(kotlinc);
-        let type_output = classes.join("vlie-types.jsonl");
+        let type_output = classes.join("vlie-type-model.jsonl");
         if let Some(plugin) = plugin {
             type_records::configure_kotlin(&mut command, plugin, &type_output)?;
         }
@@ -465,7 +465,7 @@ pub(super) struct ValidRuns {
     pub(super) compiler: Vec<ToolDiagnostic>,
     pub(super) vlie: Vec<ToolDiagnostic>,
     pub(super) compiler_types: Vec<TypeRecord>,
-    pub(super) vlie_types: Vec<TypeRecord>,
+    pub(super) vlie_type_model: Vec<TypeRecord>,
     pub(super) failed: Vec<FailedRun>,
     /// The keys of the diagnostics that name no compared file.
     pub(super) unplaced: Unplaced,
@@ -515,7 +515,7 @@ pub(super) fn collect_runs(
         valid.compiler.extend(compiler.diagnostics);
         valid.vlie.extend(vlie.diagnostics);
         valid.compiler_types.extend(compiler.types);
-        valid.vlie_types.extend(vlie.types);
+        valid.vlie_type_model.extend(vlie.types);
         for (key, n) in compiler.unplaced {
             *valid.unplaced.compiler.entry(key).or_default() += n;
         }

@@ -122,7 +122,7 @@ esac
     let options = vlie_sync_core::SyncOptions::new(root.clone())
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted)
         .offline();
-    vlie_project::sync_maven(&root, &options).unwrap();
+    vlie_sync_dispatch::sync_maven(&root, &options).unwrap();
     assert!(root.join("fallback-ran").is_file());
     let model = vlie_project_model::load_project_config(&root)
         .unwrap()

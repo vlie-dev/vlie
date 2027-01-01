@@ -207,7 +207,7 @@ fn random_id() -> String {
 /// what the classpath a sync resolves depends on. No JDK, or one without a
 /// readable `release` file, is a fact about the environment too.
 fn toolchain(root: &Path, java_home: Option<&OsStr>, path: Option<&OsStr>) -> String {
-    let jdk = match vlie_project::sync::selected_jdk_in(root, java_home, path) {
+    let jdk = match vlie_sync_dispatch::sync::selected_jdk_in(root, java_home, path) {
         None => "no-jdk".to_owned(),
         Some(home) => match std::fs::read_to_string(home.join("release")) {
             Ok(release) => {

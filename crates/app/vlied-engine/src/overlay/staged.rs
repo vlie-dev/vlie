@@ -694,7 +694,7 @@ mod tests {
         std::fs::write(&explicit, "[format.java]\nstatic_imports = \"first\"\n").unwrap();
         std::fs::create_dir(root.join(".vlie")).unwrap();
         let model = serde_json::json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES, "build_files": {},
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES, "build_files": {},
             "modules": [{"id": ":app", "path": ".", "source_roots": [
                 {"path": ".", "kind": "source", "language": "java"}],
                 "dependencies": []}]});
@@ -716,7 +716,7 @@ mod tests {
         let settings = crate::script::CheckSettings {
             project_root: root.to_path_buf(),
             config_path: Some(explicit.clone()),
-            formats: vlie_project::FormatConfigs::new(Some(&explicit)).unwrap(),
+            formats: vlie_sync_dispatch::FormatConfigs::new(Some(&explicit)).unwrap(),
             jobs: loaded.jobs,
             is_base: false,
             editor: None,

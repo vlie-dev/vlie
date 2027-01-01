@@ -13,8 +13,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use rowan::{TextRange, TextSize};
-use vlie_parser::LineIndex;
-use vlie_project::FormatConfigs;
+use vlie_parse_queries::LineIndex;
+use vlie_sync_dispatch::FormatConfigs;
 use vlie_salsa::Db;
 use vlie_service::fixes::{
     CodeAction, FixRegistry, code_actions_with_options, compute_fix_with_options,
@@ -23,7 +23,7 @@ use vlie_service::transaction::{
     AdmitError, RefactoringTransaction, TransactionError, admit, apply,
 };
 use vlie_vfs::{DiskReader, Vfs};
-use vlie_workspace::write::{WriteError, WriteOptions};
+use vlie_workspace_writes::write::{WriteError, WriteOptions};
 
 use crate::fmt::{options_for, write_unified_diff};
 use crate::transaction::{ConvertError, to_write_batch_with_reader, write_batch};
@@ -83,7 +83,7 @@ pub enum RefactorError {
     TargetFile(String),
     /// `.vlie.toml` or workspace configuration failed to load.
     #[error(transparent)]
-    Config(#[from] vlie_project::ConfigError),
+    Config(#[from] vlie_sync_dispatch::ConfigError),
     /// Computing or validating the refactoring transaction failed.
     #[error(transparent)]
     Transaction(#[from] TransactionError),
@@ -176,7 +176,7 @@ fn resolve_root_from(
     }
     let canonical = Vfs::canonical_path(&file_path);
     let parent = canonical.parent().unwrap_or(cwd);
-    if let Some(enclosing) = vlie_project::enclosing_workspace(parent) {
+    if let Some(enclosing) = vlie_sync_dispatch::enclosing_workspace(parent) {
         return Ok(enclosing);
     }
     #[cfg(test)]

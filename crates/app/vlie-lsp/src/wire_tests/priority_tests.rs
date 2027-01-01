@@ -18,8 +18,9 @@ use tokio::sync::oneshot;
 use vlie_salsa::VlieDatabase;
 
 use crate::cancellation::SERVER_CANCELLED;
-use crate::executor::{Reruns, on_each_job, on_job, request_snapshot, spawn_disk_job, spawn_job};
-use crate::priority::*;
+use vlie_lsp_scheduling::revisions::Reruns;
+use crate::executor::{on_each_job, on_job, request_snapshot, spawn_disk_job, spawn_job};
+use vlie_lsp_scheduling::priority::*;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::wire_tests::Wire;

@@ -17,7 +17,7 @@ states: [REQ-6701]
 | Reserved codes    | `0`                                               |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`  |
 | Gold fixtures     | One per condition under [Conditions](#conditions) |
-| Emitting crate    | `vlie-infer` (`expr.rs`)                          |
+| Emitting crate    | `vlie-inference-bodies` (`expr.rs`)                          |
 
 ## Scope
 
@@ -30,7 +30,7 @@ parameter types.
 ## Boundary
 
 - `K23001` is emitted as a model by-product of the `inference` walk
-  (`crates/infer/vlie-infer/src/lib.rs`):
+  (`crates/infer/vlie-inference-bodies/src/lib.rs`):
   `maybe_emit_throwable_type_mismatch` while typing `Expr::Throw(e)`,
   and `check_catch_parameter_throwable` for each clause of `Expr::Try`.
   Both run for Kotlin only.
@@ -84,7 +84,7 @@ no lint category, and `Counterpart::Kotlinc` in
   also rejects `Nothing?`, and `Nothing` from language version 2.1.
   (REQ-6701)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-infer/src/lib.rs`); anchored on the `throw`
+  (`crates/infer/vlie-inference-bodies/src/lib.rs`); anchored on the `throw`
   operand expression, or on the name of the `catch` parameter.
 - **Message template**:
   `"Only subtypes of 'Throwable' can be thrown; '{0}' is not. Throw an exception type instead."`

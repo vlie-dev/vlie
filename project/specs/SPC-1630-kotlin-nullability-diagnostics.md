@@ -33,14 +33,14 @@ states:
   map to `Counterpart::Kotlinc`. Gold fixtures live under
   `tests/diagnostics/kotlin/12-nullability/` and
   `tests/pipeline/kotlin/05-types/`.
-- **Emitting crates:** `vlie-infer` (`K12001`–`K12006`,
+- **Emitting crates:** `vlie-inference-bodies` (`K12001`–`K12006`,
   `K12008`–`K12011` across `walk/flow.rs`, `walk/entry.rs`, and
   `walk/expr.rs`; `K12013`–`K12017` in `java_nullability/` invoked from
   `walk/call.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/entry.rs`,
   `walk/assign_operator.rs`, and `walk/operator_call.rs`) and
-  `vlie-parser` (`K12012` in `parser/kotlin/types/01_public_api.rs`;
+  `vlie-parse-queries` (`K12012` in `parser/kotlin/types/01_public_api.rs`;
   `analysis/kotlin/syntax_shape.rs` only mentions `K12003` in a comment
-  where `K01064` defers `super?.member` to `vlie-infer`).
+  where `K01064` defers `super?.member` to `vlie-inference-bodies`).
 
 ## Scope
 
@@ -58,12 +58,12 @@ warnings (`K12012`–`K12017`).
   step promotes out of `K08001` (`KTypeMismatch`) into `K12001` in this
   theme.
 - `K12001`–`K12006`, `K12008`–`K12011`, and `K12013`–`K12017` emit
-  during the `vlie-infer` type-inference walk; `K12012` emits in the
-  `vlie-parser` Kotlin type parser.
+  during the `vlie-inference-bodies` type-inference walk; `K12012` emits in the
+  `vlie-parse-queries` Kotlin type parser.
 - Unsafe-receiver checks read the effective type after the forward walk
   applies the facts in `SPC-0560`. `K12004`, `K12005`, and
   `K12008`–`K12011` gate on `receiver_is_local`
-  (`crates/infer/vlie-infer-flow/src/flow.rs`) to satisfy `REQ-9207`
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`) to satisfy `REQ-9207`
   soundness gating. This predicate accepts
   `InferenceContext::resolve_local` results as well as grounded captured
   locals and implicit lambda parameter receivers. `K12004` also checks
@@ -103,22 +103,22 @@ including near misses and recovery conditions.
 
 | Code     | Name                                                      | Severity                | Counterpart                                                                       | Stage                                                                                                                | Fixtures |
 | -------- | --------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------- |
-| `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"]` | `vlie-infer-flow` (`flow.rs`), `vlie-infer-kt-conventions` (`kotlin_call_diagnostics.rs`)                            | 17       |
-| `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                                | `vlie-infer-flow` (`flow.rs`), `vlie-infer` (`entry.rs`), `vlie-infer-kt-conventions` (`kotlin_call_diagnostics.rs`) | 28       |
-| `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                                 | `vlie-infer` (`expr.rs`)                                                                                             | 5        |
-| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                          | `vlie-infer-flow` (`flow.rs`)                                                                                        | 38       |
-| `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"]`                                  | `vlie-infer-flow` (`flow.rs`)                                                                                        | 7        |
-| `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                          | `vlie-infer-flow` (`flow.rs`)                                                                                        | 5        |
-| `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                                    | `vlie-infer-flow` (`flow.rs`)                                                                                        | 9        |
-| `K12009` | `KIteratorOnNullable`                                     | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                                                 | `vlie-infer-flow` (`flow.rs`)                                                                                        | 7        |
-| `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                       | `vlie-infer-flow` (`flow.rs`)                                                                                        | 8        |
-| `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                            | `vlie-infer-flow` (`flow.rs`)                                                                                        | 7        |
+| `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"]` | `vlie-inference-expressions` (`flow.rs`), `vlie-inference-call-completion-kotlin` (`kotlin_call_diagnostics.rs`)                            | 17       |
+| `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                                | `vlie-inference-expressions` (`flow.rs`), `vlie-inference-bodies` (`entry.rs`), `vlie-inference-call-completion-kotlin` (`kotlin_call_diagnostics.rs`) | 28       |
+| `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                                 | `vlie-inference-bodies` (`expr.rs`)                                                                                             | 5        |
+| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                          | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 38       |
+| `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"]`                                  | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 7        |
+| `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                          | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 5        |
+| `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                                    | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 9        |
+| `K12009` | `KIteratorOnNullable`                                     | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                                                 | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 7        |
+| `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                       | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 8        |
+| `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                            | `vlie-inference-expressions` (`flow.rs`)                                                                                        | 7        |
 | `K12012` | `KNullableTypeMultiple`                                   | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                                                   | `vlie-parser-kotlin` (`types/01_public_api.rs`)                                                                      | 10       |
-| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-infer-kt-conventions` (`java_nullability_checks.rs`)                                                           | 21       |
-| `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`              | `vlie-infer-kt-conventions` (`java_nullability_checks.rs`)                                                           | 16       |
-| `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`               | `vlie-infer-kt-conventions` (`java_nullability_checks.rs`)                                                           | 7        |
-| `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]`       | `vlie-infer-kt-conventions` (`java_nullability_checks.rs`)                                                           | 7        |
-| `K12017` | `KTypeMismatchWhenFlexibilityChanges`                     | Warning                 | `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`                               | `vlie-infer-kt-conventions` (`java_nullability_sam.rs`)                                                              | 5        |
+| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-inference-call-completion-kotlin` (`java_nullability_checks.rs`)                                                           | 21       |
+| `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`              | `vlie-inference-call-completion-kotlin` (`java_nullability_checks.rs`)                                                           | 16       |
+| `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`               | `vlie-inference-call-completion-kotlin` (`java_nullability_checks.rs`)                                                           | 7        |
+| `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]`       | `vlie-inference-call-completion-kotlin` (`java_nullability_checks.rs`)                                                           | 7        |
+| `K12017` | `KTypeMismatchWhenFlexibilityChanges`                     | Warning                 | `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`                               | `vlie-inference-call-completion-kotlin` (`java_nullability_sam.rs`)                                                              | 5        |
 
 ### K12001 NullabilityMismatch
 
@@ -306,8 +306,8 @@ the annotation carried in its class-file signature.
   parenthesized type, including a suspend function type, and to an
   extension function or property receiver (`fun T??.f()`, `val T??.p`).
   A fused `?.` reports over its `?` alone.
-  `vlie_parser::queries::syntax_diagnostics`
-  (`crates/syntax/vlie-parser/src/queries.rs`) applies the file's
+  `vlie_parse_queries::queries::syntax_diagnostics`
+  (`crates/syntax/vlie-parse-queries/src/queries.rs`) applies the file's
   diagnostic configuration and suppression gating to `K12012`
   (`SPC-0250`, `SPC-0266`). Emitting a warning rather than a parse error
   matches `kotlinc["REDUNDANT_NULLABLE"]` so valid or generated Kotlin

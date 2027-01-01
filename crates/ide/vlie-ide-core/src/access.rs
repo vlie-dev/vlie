@@ -6,9 +6,11 @@ use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_analysis::body_classes::is_class_body;
 use vlie_core::Language;
-use vlie_def::{ClassViewKey, MemberDecl, MemberDeclKind, Modifiers, Visibility};
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::{MemberDecl, MemberDeclKind};
+use vlie_item_tree::{Modifiers, Visibility};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -28,9 +30,9 @@ pub struct Access<'db> {
 
 impl<'db> Access<'db> {
     pub fn at(db: &'db dyn Db, file: SourceFile, root: &SyntaxNode, offset: TextSize) -> Self {
-        let token = vlie_parser::positioning::token_at_offset(root, offset).left_biased();
+        let token = vlie_parse_queries::positioning::token_at_offset(root, offset).left_biased();
         // The blanks after a class that isn't closed belong to a node around it.
-        let last = vlie_parser::positioning::significant_token_before(root, offset);
+        let last = vlie_parse_queries::positioning::significant_token_before(root, offset);
         let unclosed = last
             .iter()
             .flat_map(SyntaxToken::parent_ancestors)
@@ -54,7 +56,7 @@ impl<'db> Access<'db> {
 
     pub fn member(&self, receiver: TypeId<'db>, owner: TypeId<'db>, member: &MemberDecl) -> bool {
         if owner != receiver
-            && (!vlie_resolve::is_inherited_by(self.db, receiver, owner, member)
+            && (!vlie_name_resolution::is_inherited_by(self.db, receiver, owner, member)
                 || member.visibility == Visibility::Private
                 || member.visibility == Visibility::PackagePrivate
                     && receiver.fqn(self.db).package != owner.fqn(self.db).package)
@@ -164,8 +166,8 @@ impl<'db> Access<'db> {
             DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. }
                 if vlie_salsa::same_declaring_file(db, file, here) =>
             {
-                let (func, index) = vlie_hir::declaring_body(db, owner)?;
-                let body = vlie_hir::function_body(db, func);
+                let (func, index) = vlie_hir_queries::declaring_body(db, owner)?;
+                let body = vlie_hir_queries::function_body(db, func);
                 let site = match owner.origin(db) {
                     DeclOrigin::Local { .. } => body
                         .body
@@ -178,11 +180,11 @@ impl<'db> Access<'db> {
                         .get(index as usize)
                         .and_then(|class| class.declaration_site.clone()),
                 }?;
-                site.file_range(vlie_hir::body_base_offset(db, func))
+                site.file_range(vlie_hir_queries::body_base_offset(db, func))
             }
             _ => return None,
         };
-        vlie_parser::queries::full_cst(db, self.file)
+        vlie_parse_queries::queries::full_cst(db, self.file)
             .cst()
             .covering_element(range)
             .into_node()
@@ -205,7 +207,7 @@ impl<'db> Access<'db> {
 }
 
 /// Whether a body declares `class`, a local or an anonymous one, whose
-/// members `vlie_hir::local_or_anon_members` reads, since `type_decl` has
+/// members `vlie_hir_queries::local_or_anon_members` reads, since `type_decl` has
 /// none for it.
 pub fn is_body_class(db: &dyn Db, class: TypeId<'_>) -> bool {
     matches!(
@@ -227,7 +229,7 @@ fn holds(declaration: &SyntaxNode, at: TextSize) -> bool {
     let last = declaration
         .ancestors()
         .last()
-        .and_then(|root| vlie_parser::positioning::significant_token_before(&root, at));
+        .and_then(|root| vlie_parse_queries::positioning::significant_token_before(&root, at));
     let Some(last) = last.filter(|last| range.contains_range(last.text_range())) else {
         return false;
     };

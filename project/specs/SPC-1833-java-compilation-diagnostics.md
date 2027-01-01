@@ -78,18 +78,18 @@ states:
   notice `J33063`.
 - **Reserved codes:** 0.
 - **Emitting crate (`vlie-analysis`):**
-- `crates/analysis/vlie-analysis-jpms/src/configuration.rs`
+- `crates/analysis/vlie-analysis-compilation/src/configuration.rs`
   (`J33061`–`J33062`).
-- `crates/analysis/vlie-analysis-jpms/src/compilation.rs`
+- `crates/analysis/vlie-analysis-compilation/src/compilation.rs`
   (`J33001`–`J33024`, `J33036`–`J33042`, `J33044`–`J33047`,
   `J33053`–`J33055`, `J33064`).
-- `crates/analysis/vlie-analysis-jpms/src/external.rs`
+- `crates/analysis/vlie-analysis-compilation/src/external.rs`
   (`J33025`–`J33035`, `J33039`–`J33043`).
-- `crates/analysis/vlie-analysis-jpms/src/processing.rs`
+- `crates/analysis/vlie-analysis-compilation/src/processing.rs`
   (`J33036`–`J33042`, `J33044`–`J33046`, `J33053`).
-- `crates/analysis/vlie-analysis-jpms/src/class_files.rs`
+- `crates/analysis/vlie-analysis-compilation/src/class_files.rs`
   (`J33048`–`J33052`, `J33056`–`J33057`).
-- `crates/analysis/vlie-analysis-java-meta/src/extensions.rs`
+- `crates/analysis/vlie-analysis-compilation/src/extensions.rs`
   (`J33058`–`J33060`).
 
 ## Scope
@@ -560,7 +560,7 @@ Vlie's descriptor table is dropped at the boundary (REQ-6934).
 | `J33035` | ProcessorUseImplicit                  | Warning | `always`     | `compiler.warn.proc.use.implicit`                   | REQ-6934    |
 
 Gold fixtures do not run `vlie sync`, so these codes have no gold
-fixtures; `vlie-project`'s
+fixtures; `vlie-sync-dispatch`'s
 `a_processors_messager_error_is_captured_with_its_position`, the capture
 plugin's own tests, and the conformance oracle cover them.
 
@@ -700,7 +700,7 @@ would duplicate compiled workspace source classes.
 
 Gold fixtures do not run `vlie sync`, so `J33047` is verified by
 `compilation::tests::a_generated_class_file_javac_cant_read_is_reported_for_its_compilation`
-and `vlie-project`'s
+and `vlie-sync-dispatch`'s
 `a_maven_compile_captures_a_processors_warning_and_generated_class`.
 
 When a sync compile runs without the capture plugin, `vlie sync` and the
@@ -844,7 +844,7 @@ synthesized member or fact, or a well-formed output the declaration
 engine cannot apply (such as `add_supertype`), the class receives none
 of that plugin's members and reports `J33058` at the class's name
 (`REQ-1448`). Emitted by
-`crates/analysis/vlie-analysis-java-meta/src/extensions.rs` from
+`crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s failure table. It carries
 `Counterpart::VlieOnly` (the one processor-extension failure warning in
 compilation theme `33` without a `javac` counterpart). The fixture
@@ -852,8 +852,8 @@ compilation theme `33` without a `javac` counterpart). The fixture
 Lombok plugin passing its tick budget on a class javac accepts. Tests in
 `tests/crates/vlie-analysis-tests/tests/it/extensions.rs` pin the tick
 and heap budget messages and the attribution of unsupported outputs.
-Tests in `vlie-ext-starlark` and
-`tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs` cover the
+Tests in `vlie-extension-starlark` and
+`tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs` cover the
 failure causes. A WebAssembly pack that exhausts fuel, exceeds its
 linear memory cap or traps gives the same warning, with the pack and
 rule in the failure message (REQ-1429, SPC-0333). The workspace test
@@ -870,7 +870,7 @@ field, record component, annotation (`slot`), local/parameter
 Lombok plugin emits `J33059` when `lombok.config` sets
 `flagUsage = ERROR` or when `@Getter(lazy = true)` is applied to a
 non-`private final` field (`SPC-0331`). Emitted by
-`crates/analysis/vlie-analysis-java-meta/src/extensions.rs` from
+`crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s side table. Level: Error.
 javac ref: `compiler.err.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
@@ -884,7 +884,7 @@ field, record component, annotation (`slot`), local/parameter
 Lombok plugin emits `J33060` for `flagUsage = WARNING`,
 `@Accessors(prefix)` mismatches, `callSuper`/`@With` warnings, and
 `@Jacksonized` version warnings (`SPC-0331`). Emitted by
-`crates/analysis/vlie-analysis-java-meta/src/extensions.rs` from
+`crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s side table. Level: Warning.
 Lint: `always` (on by default). javac ref:
 `compiler.warn.proc.messager`. Message:
@@ -945,7 +945,7 @@ changed file was removed, it goes on the root build descriptor or
 `.vlie/project.json`. If only model information is missing, it goes on
 `.vlie/project.json`. `vlie-diagnostics`'s descriptor table is its only
 analysis-side part. `vlie check` and the language server emit it from
-`vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
+`vlie-sync-dispatch`'s freshness verdict (`SPC-0160`). javac reports no
 counterpart, so no gold fixture compiles it; `tests/it/trust_cli.rs`,
 `tests/crates/vlie-lsp-tests/tests/it/session.rs` and
 `tests/crates/vlie-project-tests/tests/it/freshness.rs` cover it. Level:

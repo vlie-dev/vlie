@@ -18,15 +18,15 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::TypeRef;
-use vlie_hir::{
+use vlie_item_tree::TypeRef;
+use vlie_hir_queries::{
     BindingId, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, LiteralKind, Pat, PatId,
     Stmt, UnaryOp,
 };
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Type, TypeArg, TypeKind};
+use vlie_type_model::{Type, TypeArg, TypeKind};
 
 use crate::symbol::SymbolId;
 
@@ -160,8 +160,8 @@ pub fn inlay_hints(
     }
     let mut hints = Vec::new();
     for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let base = vlie_hir_queries::body_base_offset(db, func);
         if !touches(&body, range, base) {
             continue;
         }
@@ -196,11 +196,11 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
         return Arc::from([]);
     };
     let kotlin = file.language(db) != Language::Java;
-    let Some(green) = vlie_hir::body_syntax(db, func) else {
+    let Some(green) = vlie_hir_queries::body_syntax(db, func) else {
         return Arc::from([]);
     };
     let root = SyntaxNode::new_root(green);
-    let body = vlie_hir::function_body(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
     // The walk owns what it changes, so a caught panic leaves nothing
     // half-written behind.
     let walk = std::panic::AssertUnwindSafe(|| {
@@ -270,15 +270,15 @@ impl<'db> Hinter<'_, 'db> {
     /// A hint after each binding or parameter list whose declaration writes
     /// no type, and an `it` hint in each Kotlin lambda that names no parameter.
     fn type_hints(&self, out: &mut Vec<InlayHint>) {
-        let inference = vlie_infer::inference(self.db, self.func);
+        let inference = vlie_inference_bodies::inference(self.db, self.func);
         let source = &self.body.source_map;
         self.property_hint(
             self.func,
             source.implicit_property_name_at(self.body_base),
             out,
         );
-        for value in vlie_hir::class_init_property_values(self.db, self.func) {
-            let body = vlie_hir::function_body(self.db, value);
+        for value in vlie_hir_queries::class_init_property_values(self.db, self.func) {
+            let body = vlie_hir_queries::function_body(self.db, value);
             self.property_hint(
                 value,
                 body.source_map.implicit_property_name_at(self.body_base),
@@ -286,7 +286,7 @@ impl<'db> Hinter<'_, 'db> {
             );
         }
         if let Some(at) = source.implicit_return_anchor_at(self.body_base)
-            && let Some(ty) = vlie_infer::fn_inferred_return_type(self.db, self.func)
+            && let Some(ty) = vlie_inference_bodies::fn_inferred_return_type(self.db, self.func)
         {
             self.push_type_hint(out, at, ty);
         }
@@ -343,7 +343,7 @@ impl<'db> Hinter<'_, 'db> {
         out: &mut Vec<InlayHint>,
     ) {
         if let Some(name) = name
-            && let Some(ty) = vlie_infer::property_type_from_body(self.db, value)
+            && let Some(ty) = vlie_inference_bodies::property_type_from_body(self.db, value)
         {
             self.push_type_hint(out, name.end(), ty);
         }
@@ -364,7 +364,7 @@ impl<'db> Hinter<'_, 'db> {
     /// lambda names implicitly.
     fn it_hint(
         &self,
-        inference: &vlie_hir::InferenceResult<'db>,
+        inference: &vlie_hir_queries::InferenceResult<'db>,
         lambda: ExprId<'db>,
         out: &mut Vec<InlayHint>,
     ) {
@@ -412,7 +412,7 @@ impl<'db> Hinter<'_, 'db> {
         if !shown(self.db, ty) {
             return None;
         }
-        let printer = vlie_infer::TypePrinter::new(self.db)
+        let printer = vlie_inference_bodies::TypePrinter::new(self.db)
             .with_kotlin_style(self.kotlin)
             .with_max_depth(6);
         let mut parts = vec![HintPart {
@@ -423,7 +423,7 @@ impl<'db> Hinter<'_, 'db> {
             let names = part.names.and_then(|tid| {
                 SymbolId::of_in(
                     self.db,
-                    vlie_def::ClassViewKey::of_file(self.db, self.func.file(self.db)).declared(),
+                    vlie_declaration_index::ClassViewKey::of_file(self.db, self.func.file(self.db)).declared(),
                     &DefKind::Type(tid),
                 )
             });
@@ -441,7 +441,7 @@ impl<'db> Hinter<'_, 'db> {
     /// A parameter's name before each literal or `null` argument of a call
     /// inference resolved (REQ-9935).
     fn parameter_hints(&self, out: &mut Vec<InlayHint>) {
-        let inference = vlie_infer::inference(self.db, self.func);
+        let inference = vlie_inference_bodies::inference(self.db, self.func);
         let Some(file) = self.db.lookup_file(self.func.file(self.db)) else {
             return;
         };
@@ -482,8 +482,8 @@ impl<'db> Hinter<'_, 'db> {
             );
             // Count from the end because a Kotlin facade can prepend an extension receiver.
             let trailing = match &found.kind {
-                vlie_def::MemberDeclKind::Method { params, .. }
-                | vlie_def::MemberDeclKind::Constructor { params, .. } => {
+                vlie_declaration_types::MemberDeclKind::Method { params, .. }
+                | vlie_declaration_types::MemberDeclKind::Constructor { params, .. } => {
                     params.iter().rev().position(|p| p.is_vararg).unwrap_or(0)
                 }
                 _ => continue,
@@ -529,7 +529,7 @@ impl<'db> Hinter<'_, 'db> {
         }
         let ptr = self.body.source_map.expr_source(arg)?.as_ref()?;
         // A node's range starts at the trivia before it.
-        let mut first = vlie_parser::positioning::token_at_offset(
+        let mut first = vlie_parse_queries::positioning::token_at_offset(
             self.root,
             ptr.file_range(self.body_base).start(),
         )
@@ -561,7 +561,7 @@ impl<'db> Hinter<'_, 'db> {
 /// after that trivia.
 fn lambda_brace_end(root: &SyntaxNode, range: TextRange) -> Option<TextSize> {
     let start = crate::inline_values::identifier_start(root, range)?;
-    let brace = vlie_parser::positioning::token_at_offset(root, start).right_biased()?;
+    let brace = vlie_parse_queries::positioning::token_at_offset(root, start).right_biased()?;
     (brace.kind() == SyntaxKind::L_BRACE).then(|| brace.text_range().end())
 }
 
@@ -624,7 +624,7 @@ mod tests {
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
         let root = SyntaxNode::new_root(
-            vlie_parser::queries::full_cst(db.db(), file)
+            vlie_parse_queries::queries::full_cst(db.db(), file)
                 .green()
                 .clone(),
         );
@@ -635,7 +635,7 @@ mod tests {
             .collect();
         let mut found = Vec::new();
         for func in crate::navigation::file_bodies(db.db(), file) {
-            let body = vlie_hir::function_body(db.db(), func);
+            let body = vlie_hir_queries::function_body(db.db(), func);
             for (expr, data) in body.body.exprs.iter() {
                 if !matches!(data, Expr::Lambda { .. }) {
                     continue;
@@ -644,7 +644,7 @@ mod tests {
                 found.push(
                     lambda_brace_end(
                         &root,
-                        ptr.file_range(vlie_hir::body_base_offset(db.db(), func)),
+                        ptr.file_range(vlie_hir_queries::body_base_offset(db.db(), func)),
                     )
                     .map(usize::from),
                 );

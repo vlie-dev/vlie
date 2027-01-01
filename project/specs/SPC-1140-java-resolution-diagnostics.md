@@ -59,20 +59,20 @@ code, including negative cases.
 
 | Code     | Variant                            | Level | Fixtures | Emitting crates                               |
 | -------- | ---------------------------------- | ----- | -------- | --------------------------------------------- |
-| `J06001` | `UnresolvedQualifierSegment`       | Error | 17       | `vlie-infer`, `vlie-analysis`                 |
-| `J06002` | `JUndefinedLabel`                  | Error | 6        | `vlie-parser`                                 |
-| `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
-| `J06004` | `UnresolvedName`                   | Error | 75       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 100      | `vlie-infer` (aggregated in `vlie-analysis`)  |
-| `J06006` | `UnresolvedField`                  | Error | 12       | `vlie-infer`, `vlie-analysis`                 |
-| `J06007` | `UnresolvedTypeRef`                | Error | 151      | `vlie-infer`, `vlie-analysis`                 |
+| `J06001` | `UnresolvedQualifierSegment`       | Error | 17       | `vlie-inference-bodies`, `vlie-analysis`                 |
+| `J06002` | `JUndefinedLabel`                  | Error | 6        | `vlie-parse-queries`                                 |
+| `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-inference-bodies`, `vlie-analysis`                 |
+| `J06004` | `UnresolvedName`                   | Error | 75       | `vlie-inference-bodies`, `vlie-analysis`                 |
+| `J06005` | `UnresolvedMethod`                 | Error | 100      | `vlie-inference-bodies` (aggregated in `vlie-analysis`)  |
+| `J06006` | `UnresolvedField`                  | Error | 12       | `vlie-inference-bodies`, `vlie-analysis`                 |
+| `J06007` | `UnresolvedTypeRef`                | Error | 151      | `vlie-inference-bodies`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
-| `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
-| `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-infer`                 |
+| `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-name-resolution`, `vlie-analysis`, `vlie-inference-bodies` |
+| `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-inference-bodies`                 |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`label.rs`),
-  `vlie-resolve` (`import_map.rs`), `vlie-infer-resolve` (`lib.rs`),
-  `vlie-infer-java-call` (`call.rs`), `vlie-infer-checks`
+  `vlie-name-resolution` (`import_map.rs`), `vlie-inference-receiver-lookup` (`lib.rs`),
+  `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-diagnostics`
   (`deprecation.rs`), and `vlie-analysis`
   (`semantic/java/resolution.rs`, `semantic/java/annotations.rs`,
   `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
@@ -91,11 +91,11 @@ files that fail to declare a referenced class (`J06010`).
 ## Boundary
 
 - Emission spans four stages:
-- `vlie-parser` (`UndefinedLabel` in `analysis/java/label.rs`) emits
+- `vlie-parse-queries` (`UndefinedLabel` in `analysis/java/label.rs`) emits
   `J06002`.
-- `vlie-resolve` (`import_map.rs`) emits `J06009` when a single-type
+- `vlie-name-resolution` (`import_map.rs`) emits `J06009` when a single-type
   import loads an unreadable class file.
-- `vlie-infer` (`inference`, surfaced via `type_diagnostics`) emits
+- `vlie-inference-bodies` (`inference`, surfaced via `type_diagnostics`) emits
   `J06001`, `J06003`, `J06004`, `J06005`, `J06006`, `J06007`, `J06009`,
   and `J06010` during expression typing and post-pass checks.
 - `vlie-analysis` emits `J06001`, `J06003`, `J06004`, `J06006`,
@@ -127,7 +127,7 @@ files that fail to declare a referenced class (`J06010`).
   `"Cannot resolve the qualifier '{0}'. Check the package or type name, add the dependency, or import the type."`,
   where `{0}` is the unresolved segment or package qualifier.
 
-In the inference walk (`vlie-infer`), an unresolved single-segment base
+In the inference walk (`vlie-inference-bodies`), an unresolved single-segment base
 heading a field-access chain (`classify_qualifier`) is classified as a
 qualifier. Its segments are rebuilt from the CST and resolved left to
 right: the leading segment must name a type through the file's imports
@@ -166,7 +166,7 @@ names in annotation element values (REQ-6821).
   `"Undefined label. Use a label attached to an enclosing statement, or remove it."`
 
 Emitted by syntax analysis (`UndefinedLabel` in
-`vlie-parser/src/analysis/java/label.rs`). When a labeled `break` or
+`vlie-parse-queries/src/analysis/java/label.rs`). When a labeled `break` or
 `continue` targets an identifier that matches no enclosing labeled
 statement before the nearest method, constructor, lambda, or class body
 boundary, as read from the traversal context, `J06002` fires at the jump
@@ -179,7 +179,7 @@ statement (REQ-4401).
 - **Message**:
   `"Reference is ambiguous — it matches members from multiple sources. Qualify the reference to disambiguate."`
 
-In `infer_path` (`vlie-infer/src/walk/resolve.rs`), a simple value name
+In `infer_path` (`vlie-inference-bodies/src/walk/resolve.rs`), a simple value name
 resolves through the enclosing type's members across the supertype
 chain: a member declared in the class shadows inherited ones, and a
 diamond resolves to a single declaration, whereas field-like members
@@ -205,7 +205,7 @@ names. Two distinct unhidden inherited types report `J06003` on the
 ambiguous segment including the preceding `.` (JLS 8.5).
 
 Both `vlie-analysis/src/semantic/java/resolution.rs` (declaration
-signatures and type positions) and `vlie-infer/src/walk/resolve.rs`
+signatures and type positions) and `vlie-inference-bodies/src/walk/resolve.rs`
 (casts, `new`, `instanceof`, class literals, and leading qualifiers such
 as `List.of`) emit `J06003` rather than `J06001` or `J06007`, typing the
 use as `TypeKind::Error`.
@@ -220,7 +220,7 @@ use as `TypeKind::Error`.
   `"Cannot find symbol '{0}'. Check the spelling, import the type, or declare the variable."`,
   where `{0}` is the unresolved name.
 
-In `infer_path` (`vlie-infer/src/walk/resolve.rs`), a single-segment
+In `infer_path` (`vlie-inference-bodies/src/walk/resolve.rs`), a single-segment
 value name resolves against the scope chain (locals, parameters, fields,
 enclosing types, and imports); an empty candidate set fires `J06004`
 (REQ-4403). In a member class's body, fields and methods are searched in
@@ -248,7 +248,7 @@ for annotations on a method or its parameters. A simple name or the
 first segment of a two-segment name that resolves to neither a variable
 nor a type fires `J06004` (REQ-5547). An annotation on a local variable
 or local class in a method, initializer, lambda, or nested class inside
-a body resolves through `vlie_infer::resolve_name_in_body` at the
+a body resolves through `vlie_inference_bodies::resolve_name_in_body` at the
 declaring statement, checking its locals and parameters first as javac's
 `Attr` does (REQ-6820). For an annotation on a member of a local class,
 the statement is outside the class. Lookup first checks fields declared
@@ -276,7 +276,7 @@ type parameter, or type use outside an `ERROR` recovery node — using
   `"Cannot find method '{0}'. Check the name, the argument types, or the receiver's type."`,
   where `{0}` is the method name.
 
-In `infer_call` (`vlie-infer/src/walk/call.rs`), `J06005` fires when
+In `infer_call` (`vlie-inference-bodies/src/walk/call.rs`), `J06005` fires when
 member lookup on the receiver type finds no match and, for receiverless
 calls, scope resolution's candidate set is also empty across every
 overload phase (REQ-4404). In Java, a call with an explicit receiver
@@ -322,7 +322,7 @@ misses and breaks the invariant.
 
 Method search covers the receiver type's own methods and those it
 inherits (JLS 15.12.2.1). `CallMembers`
-(`crates/infer/vlie-infer-java-call/src/call.rs`) gates
+(`crates/infer/vlie-inference-invocation-java/src/call.rs`) gates
 `lookup_method_in_type` per declaring class (`contributes`) rather than
 by membership in `members_over_type_closure`'s deduplicated set, because
 the deduplicated set keeps one method per signature and a shallower
@@ -357,7 +357,7 @@ supplies explicit type arguments.
   `"Cannot resolve field '{0}' on type '{1}'. Check the spelling or the receiver's type."`,
   where `{0}` is the field name and `{1}` is the receiver type.
 
-In `infer_field_access` (`vlie-infer/src/walk/resolve.rs`), when the
+In `infer_field_access` (`vlie-inference-bodies/src/walk/resolve.rs`), when the
 receiver infers to an `Applied` class type and lookup across the type
 and its full supertype chain finds no field of that name, `J06006` fires
 provided the owner is a source or class-file type whose supertype chain
@@ -433,7 +433,7 @@ expressions, and module directives:
   `@Bar }` or `int x @A = 5`) are not attributed by javac and fire
   nothing.
 - **Expression-position type references**
-  (`vlie-infer/src/walk/resolve.rs`): reports an unresolved `Named` type
+  (`vlie-inference-bodies/src/walk/resolve.rs`): reports an unresolved `Named` type
   reference in a cast, `new`, `instanceof`, or class-literal position
   that resolves to no source or classpath type visible to the file's
   build module (REQ-4406), skipping in-scope type parameters and
@@ -478,13 +478,13 @@ reader validates (SPC-0740). Other entries in the same JAR have no
 effect on that use. Parse failures report `J04005` through the
 class-load check (SPC-1100).
 
-- At a single-type import in `vlie-resolve/src/import_map.rs` (with
+- At a single-type import in `vlie-name-resolution/src/import_map.rs` (with
   `reported_at` on the `.` selecting the class name).
 - At a class type in a declaration signature or any type position via
   `DeprecatedTypeUseCheck`
   (`vlie-analysis/src/semantic/java/deprecation.rs`).
 - At a static qualifier or class creation in a body via inference's use
-  post-pass (`vlie-infer/src/walk/deprecation.rs`).
+  post-pass (`vlie-inference-bodies/src/walk/deprecation.rs`).
 
 The class-file reader records why javac rejects the class
 (`vlie_def::class_file_unreadable`), covering:
@@ -527,7 +527,7 @@ the file's own package and then in each type-import-on-demand package.
 `JavaUnresolvedDeclarationTypeCheck`
 (`vlie-analysis/src/semantic/java/resolution.rs`) reports names in
 declaration signatures, and the inference walk
-(`vlie-infer/src/walk/resolve.rs`) reports names in bodies.
+(`vlie-inference-bodies/src/walk/resolve.rs`) reports names in bodies.
 
 Because javac's `JavaCompiler.complete` reads the file and reports
 `cant.access` only once, `keep_first_source_path_miss` in
@@ -828,7 +828,7 @@ reports `J06007` at the first segment that isn't a member type of it,
 unless a supertype of that type doesn't resolve.
 
 For Java local and anonymous classes,
-`vlie_hir::java_body_class_signatures` extracts all signature type
+`vlie_hir_queries::java_body_class_signatures` extracts all signature type
 references (header bounds/`extends`/`implements` and member
 signatures/record components) and the inference pass validates them via
 `java_body_class_signature` and `supertypes::body_class_signature_name`

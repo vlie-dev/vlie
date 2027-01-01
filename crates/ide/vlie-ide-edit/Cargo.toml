@@ -23,13 +23,18 @@ vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-infer = { path = "../../infer/vlie-infer" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-resolve = { path = "../../frontend/vlie-resolve" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
-vlie-types = { path = "../../frontend/vlie-types" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 rowan = "0.17"
 rustc-hash = { workspace = true }

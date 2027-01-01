@@ -137,13 +137,13 @@ fn lazy_database_matches_eager_analysis_and_skips_reads_on_persisted_hits() {
 
     // Persist ItemTrees from the eager database into a workspace LMDB store.
     let store_dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(store_dir.path()).unwrap(),
         &root,
     );
-    let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
+    let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
     assert_eq!(
-        vlie_def::persist::persist(&eager_db, &store, &eager_units, &indexes).unwrap(),
+        vlie_item_tree::persist::persist(&eager_db, &store, &eager_units, &indexes).unwrap(),
         eager_units.len()
     );
 
@@ -164,13 +164,13 @@ fn lazy_database_matches_eager_analysis_and_skips_reads_on_persisted_hits() {
         // REQ-1160: attach persisted ItemTree store and query `item_tree` for every
         // file; all hits are served by content hash without loading any source text.
         assert_eq!(
-            vlie_def::persist::load(&mut lazy_db, &store, &lazy_units, &indexes),
+            vlie_item_tree::persist::load(&mut lazy_db, &store, &lazy_units, &indexes),
             lazy_units.len()
         );
         for (&eager, &lazy) in eager_units.iter().zip(&lazy_units) {
             assert_eq!(
-                vlie_def::queries::item_tree(&lazy_db, lazy),
-                vlie_def::queries::item_tree(&eager_db, eager)
+                vlie_item_tree::queries::item_tree(&lazy_db, lazy),
+                vlie_item_tree::queries::item_tree(&eager_db, eager)
             );
             assert!(
                 !lazy.is_loaded(&lazy_db),
@@ -946,7 +946,7 @@ fn concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly() {
         // Thread 1 enters `item_tree(sf_target)` and blocks inside `BlockingMismatchLoader`.
         let t1 = scope.spawn(move || {
             salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
-                let _ = vlie_def::queries::item_tree(&db1, sf_target);
+                let _ = vlie_item_tree::queries::item_tree(&db1, sf_target);
             }))
         });
         while !entered.load(Ordering::Acquire) {
@@ -1008,18 +1008,18 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
         .iter()
         .filter_map(|&id| db.lookup_file(id))
         .collect();
-    let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
-    let store = vlie_def::persist::CheckoutStore::new(
+    let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(store_dir.path()).unwrap(),
         &root,
     );
     let weak = Arc::downgrade(store.shared());
     assert_eq!(
-        vlie_def::persist::persist(&db, &store, &files, &indexes).unwrap(),
+        vlie_item_tree::persist::persist(&db, &store, &files, &indexes).unwrap(),
         2
     );
     assert_eq!(
-        vlie_def::persist::load(&mut db, &store, &files, &indexes),
+        vlie_item_tree::persist::load(&mut db, &store, &files, &indexes),
         2
     );
     drop(store);

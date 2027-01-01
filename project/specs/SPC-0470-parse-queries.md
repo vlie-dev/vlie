@@ -29,12 +29,12 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — the shared lex, all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                              |
-| Owning crates  | `vlie-parser` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                                 |
+| Owning crates  | `vlie-parse-queries` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                                 |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
 ## Scope
 
-`crates/syntax/vlie-parser/src/queries.rs` owns the Salsa-tracked parse
+`crates/syntax/vlie-parse-queries/src/queries.rs` owns the Salsa-tracked parse
 queries, the `ParseResult` value type, the open-document incremental
 edit bridge, memo-capacity tuning, and the five Phase 0
 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST
@@ -52,12 +52,12 @@ pub struct ParseResult {
 ```
 
 - **Crate ownership (`REQ-9101`)**: All tracked parse and Phase 0
-  diagnostic queries live in `vlie-parser` rather than `vlie-salsa` so
+  diagnostic queries live in `vlie-parse-queries` rather than `vlie-salsa` so
   `vlie-salsa` has no upward dependency on parser, HIR, or semantic
-  crates (`SPC-0110`). This means `vlie-parser` depends directly on
-  `vlie-salsa` and `salsa` (so `vlie-parser` cannot be built
+  crates (`SPC-0110`). This means `vlie-parse-queries` depends directly on
+  `vlie-salsa` and `salsa` (so `vlie-parse-queries` cannot be built
   independently of Salsa) and callers needing database-backed parses
-  depend on `vlie-parser` rather than `vlie-salsa` alone.
+  depend on `vlie-parse-queries` rather than `vlie-salsa` alone.
 - **Rowan and Salsa query boundary (`REQ-1801`)**: `ParseResult` stores
   a `Send + Sync` `Arc<rowan::GreenNode>` rather than a `!Send + !Sync`
   `Rc`-backed `SyntaxNode`; Salsa enforces this boundary at compile time
@@ -186,7 +186,7 @@ in `u32`. It stores the trees, language, edit span, and updated
 clears an existing `undecodable` record at the same durability, and
 records the text as `LOW` (`REQ-1033`, `REQ-6215`, `REQ-8271`).
 
-In `vlie-lsp`, `crates/app/vlie-lsp-runtime/src/document.rs::did_change`
+In `vlie-lsp`, `crates/app/vlie-lsp-session/src/document.rs::did_change`
 coalesces the ranged changes of one notification into one edit and calls
 `edit_open_document` with it on the primary `FileId` (`SPC-0260`). A
 batch with a whole-document change, one that leaves the text unchanged
@@ -291,8 +291,8 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   an open-file set inside Salsa. Instead, callers enforce open-file and
   explicit-request gating outside the parse queries: `vlie-lsp` tracks
   open documents in `ServerState.open`
-  (`crates/app/vlie-lsp-runtime/src/server.rs`) and publishes push
-  diagnostics (`crates/app/vlie-lsp-runtime/src/delivery.rs`) for open
+  (`crates/app/vlie-lsp-session/src/server.rs`) and publishes push
+  diagnostics (`crates/app/vlie-lsp-session/src/delivery.rs`) for open
   files, plus the closed files that still hold a nonempty report an edit
   elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs the
   validator on them, while pull requests (`textDocument/diagnostic`,
@@ -308,7 +308,7 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   diagnostics unless explicitly requested. Background indexing,
   including workspace scans, persisted-index loads, and usage
   collection, never runs either query, so
-  `vlie_parser::counters::SYNTAX_CHECK_FILES` stays zero until a file is
+  `vlie_parse_queries::counters::SYNTAX_CHECK_FILES` stays zero until a file is
   opened or requested.
 
 ## Failure paths

@@ -6,9 +6,9 @@
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{ClassItem, FileAstId, Item, ItemTree, MemberItem};
-use vlie_hir::{DefKind, MemberId};
-use vlie_parser::SyntaxToken;
+use vlie_item_tree::{ClassItem, FileAstId, Item, ItemTree, MemberItem};
+use vlie_hir_queries::{DefKind, MemberId};
+use vlie_parse_queries::SyntaxToken;
 use vlie_salsa::{Db, TypeId};
 
 use super::matching::Declarations;
@@ -115,12 +115,12 @@ fn class_symbols<'db>(
             Some((declarations.of(member)?.ast_id(), symbol))
         }));
     }
-    if let Some(view) = vlie_def::ClassViewKey::of_archive(db, jar_index) {
+    if let Some(view) = vlie_declaration_index::ClassViewKey::of_archive(db, jar_index) {
         out.extend(class.members.iter().filter_map(|member| {
             let MemberItem::TypeAlias(alias) = member else {
                 return None;
             };
-            let found = vlie_def::declared_type_alias(db, view, owner, alias.name.as_str())?;
+            let found = vlie_declarations_kotlin::declared_type_alias(db, view, owner, alias.name.as_str())?;
             Some((alias.ast_id, DefKind::TypeAlias(found)))
         }));
     }
@@ -136,7 +136,7 @@ fn declared_at<'db>(
     token: &SyntaxToken,
 ) -> Option<DefKind<'db>> {
     let range = token.text_range();
-    let holds = |node: &vlie_parser::SyntaxNode| node.text_range().contains_range(range);
+    let holds = |node: &vlie_parse_queries::SyntaxNode| node.text_range().contains_range(range);
     let ast_id = (0..)
         .map(FileAstId)
         .zip(&parsed.nodes)
@@ -181,7 +181,7 @@ fn named_at<'db>(
     let segments: Vec<SmolStr> = name_segments(&outer)
         .into_iter()
         .take_while(|t| t.text_range().start() <= token.text_range().start())
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
         .collect();
     let scope = Scope {
         jar_index,
@@ -221,12 +221,12 @@ impl Scope<'_> {
             if path.last().is_some_and(|last| last == name) {
                 return Some(outer);
             }
-            if let Some(inner) = vlie_def::declared_nested_type_id(db, outer, name) {
+            if let Some(inner) = vlie_declaration_index::declared_nested_type_id(db, outer, name) {
                 return Some(inner);
             }
         }
         for import in self.tree.imports.iter() {
-            if let vlie_def::ImportItem::Named { path, alias, .. } = import
+            if let vlie_item_tree::ImportItem::Named { path, alias, .. } = import
                 && alias
                     .as_ref()
                     .or(path.last())
@@ -237,11 +237,11 @@ impl Scope<'_> {
                 return qualified(db, &segments);
             }
         }
-        if let Some(tid) = vlie_def::classpath_type_id(db, self.package, name) {
+        if let Some(tid) = vlie_declaration_index::classpath_type_id(db, self.package, name) {
             return Some(tid);
         }
         let on_demand = self.tree.imports.iter().filter_map(|import| match import {
-            vlie_def::ImportItem::Star { path, .. } => Some(
+            vlie_item_tree::ImportItem::Star { path, .. } => Some(
                 path.iter()
                     .map(|n| n.as_str())
                     .collect::<Vec<_>>()
@@ -256,7 +256,7 @@ impl Scope<'_> {
         };
         on_demand
             .chain(defaults.iter().map(|p| (*p).to_owned()))
-            .find_map(|package| vlie_def::classpath_type_id(db, &package, name))
+            .find_map(|package| vlie_declaration_index::classpath_type_id(db, &package, name))
     }
 }
 
@@ -266,7 +266,7 @@ impl Scope<'_> {
 fn qualified<'db>(db: &'db dyn Db, segments: &[SmolStr]) -> Option<TypeId<'db>> {
     (1..segments.len()).rev().find_map(|split| {
         let package = segments[..split].join(".");
-        let top = vlie_def::classpath_type_id(db, &package, &segments[split])?;
+        let top = vlie_declaration_index::classpath_type_id(db, &package, &segments[split])?;
         nested(db, top, &segments[split + 1..])
     })
 }
@@ -274,6 +274,6 @@ fn qualified<'db>(db: &'db dyn Db, segments: &[SmolStr]) -> Option<TypeId<'db>> 
 /// The type the names `path` lead to from `outer`, each nested in the last.
 fn nested<'db>(db: &'db dyn Db, outer: TypeId<'db>, path: &[SmolStr]) -> Option<TypeId<'db>> {
     path.iter().try_fold(outer, |tid, name| {
-        vlie_def::declared_nested_type_id(db, tid, name)
+        vlie_declaration_index::declared_nested_type_id(db, tid, name)
     })
 }

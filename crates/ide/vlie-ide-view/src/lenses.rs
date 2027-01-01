@@ -16,8 +16,9 @@ use std::sync::{Arc, OnceLock};
 
 use rowan::TextRange;
 use vlie_core::FileId;
-use vlie_def::{DeclKind, Modifiers};
-use vlie_hir::DefKind;
+use vlie_declaration_types::DeclKind;
+use vlie_item_tree::Modifiers;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, Language, SourceFile, VlieDatabase};
 
 use crate::structure::SymbolKind;
@@ -274,7 +275,7 @@ fn implementable(db: &dyn Db, symbol: &DefKind<'_>, kotlin: bool) -> Implementab
     };
     match symbol {
         DefKind::Type(tid) => {
-            let decl = vlie_def::type_decl(db, *tid);
+            let decl = vlie_declaration_index::type_decl(db, *tid);
             let modifiers = decl.modifiers(db);
             match decl.kind(db) {
                 DeclKind::Interface | DeclKind::FunInterface => Implementable::Always,
@@ -291,13 +292,13 @@ fn implementable(db: &dyn Db, symbol: &DefKind<'_>, kotlin: bool) -> Implementab
         }
         // A Kotlin property overrides as a method does.
         DefKind::Function(member) | DefKind::Property(member) => {
-            let owner = vlie_def::type_decl(db, member.owner);
+            let owner = vlie_declaration_index::type_decl(db, member.owner);
             let Some(decl) = owner.member(db, member.index) else {
                 return Implementable::No;
             };
             let modifiers = decl.modifiers;
             if modifiers.contains(Modifiers::STATIC)
-                || decl.visibility == vlie_def::Visibility::Private
+                || decl.visibility == vlie_item_tree::Visibility::Private
             {
                 return Implementable::No;
             }

@@ -27,10 +27,10 @@ vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-fixtures = { path = "../vlie-fixtures" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-project = { path = "../../workspace/vlie-project" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

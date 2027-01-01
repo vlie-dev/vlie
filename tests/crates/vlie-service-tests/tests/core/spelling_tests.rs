@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
-use vlie_hir::DefKind;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::TestDb;
 
 use vlie_service::spelling::*;
@@ -250,8 +250,8 @@ fn spellings_rename_each_way_a_symbol_is_spelled() {
 #[test]
 fn a_kotlin_use_site_tells_a_read_from_a_call() {
     let text = "package p\nfun f(j: J) { j.isOpen; j.isOpen(); j?.isOpen; isOpen; j::isOpen }";
-    use vlie_parser::AstNode;
-    let parse = vlie_parser::parse_kotlin(text, vlie_parser::ParseMode::Full);
+    use vlie_parse_queries::AstNode;
+    let parse = vlie_parse_queries::parse_kotlin(text, vlie_parse_queries::ParseMode::Full);
     let root = parse.tree().syntax().clone();
     let sites: Vec<UseSite> = root
         .descendants_with_tokens()

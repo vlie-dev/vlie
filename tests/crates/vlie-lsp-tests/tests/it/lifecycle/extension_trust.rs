@@ -18,7 +18,7 @@ fn processor_workspace(root: &std::path::Path) -> String {
     fs::create_dir_all(&extension).unwrap();
     fs::create_dir_all(root.join("p")).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -90,13 +90,13 @@ async fn granting_and_revoking_trust_republishes_processor_diagnostics() {
     let initial = client.published_for(&uri).await;
     assert_eq!(codes(&initial), ["J06005"], "{initial}");
 
-    vlie_project::trust_workspace_in(root, Some(config.path())).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(config.path())).unwrap();
     let granted = tokio::time::timeout(Duration::from_secs(10), client.published_for(&uri))
         .await
         .expect("grant republishes diagnostics");
     assert!(codes(&granted).is_empty(), "{granted}");
 
-    vlie_project::revoke_workspace_in(root, Some(config.path())).unwrap();
+    vlie_sync_dispatch::revoke_workspace_in(root, Some(config.path())).unwrap();
     let revoked = tokio::time::timeout(Duration::from_secs(10), client.published_for(&uri))
         .await
         .expect("revocation republishes diagnostics");
@@ -117,7 +117,7 @@ async fn explicit_editor_trust_overrides_the_user_list_for_processors() {
         let root = workspace.path();
         let uri = processor_workspace(root);
         if !trusted {
-            vlie_project::trust_workspace_in(root, Some(config.path())).unwrap();
+            vlie_sync_dispatch::trust_workspace_in(root, Some(config.path())).unwrap();
         }
         let mut client = initialize_with_trust_dir(
             json!({"rootUri": vlie_lsp::uri::from_path(root).0, "initializationOptions": {"trusted": trusted}, "capabilities": {"window": {"showMessage": {}}}}),

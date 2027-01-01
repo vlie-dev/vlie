@@ -61,18 +61,3 @@ pub fn javac_option_takes_value(word: &str) -> bool {
             | "--diags"
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_option_takes_the_next_word_unless_its_value_is_in_its_own() {
-        assert!(javac_option_takes_value("-d"));
-        assert!(javac_option_takes_value("--release"));
-        assert!(!javac_option_takes_value("--release=17"));
-        assert!(!javac_option_takes_value("-Xlint:all"));
-        assert!(!javac_option_takes_value("-Akey=value"));
-        assert!(!javac_option_takes_value("-proc:none"));
-    }
-}

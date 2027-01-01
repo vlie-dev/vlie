@@ -511,7 +511,7 @@ pub(super) mod tests {
             let mut trees_b = FxHashMap::default();
             for &id in &report_b.bootstrap.files_indexed {
                 let sf = db_b.lookup_file(id).unwrap();
-                trees_b.insert(id, vlie_def::queries::item_tree(&db_b, sf).clone());
+                trees_b.insert(id, vlie_item_tree::queries::item_tree(&db_b, sf).clone());
             }
 
             let mut db_c = VlieDatabase::new();
@@ -535,7 +535,7 @@ pub(super) mod tests {
             assert_eq!(report_c.disk_reads, 0, "case: {label}");
             for &id in &report_c.bootstrap.files_indexed {
                 let sf_c = db_c.lookup_file(id).unwrap();
-                let tree_c = vlie_def::queries::item_tree(&db_c, sf_c).clone();
+                let tree_c = vlie_item_tree::queries::item_tree(&db_c, sf_c).clone();
                 assert!(Arc::ptr_eq(&trees_b[&id], &tree_c), "case: {label}");
             }
         }
@@ -685,11 +685,11 @@ pub(super) mod tests {
         assert!(sf_primary.shared(&db_b).is_some());
         assert!(sf_view.shared(&db_b).is_some());
         assert_eq!(
-            vlie_def::queries::item_tree(&db_b, sf_primary).file,
+            vlie_item_tree::queries::item_tree(&db_b, sf_primary).file,
             shared_primary
         );
         assert_eq!(
-            vlie_def::queries::item_tree(&db_b, sf_view).file,
+            vlie_item_tree::queries::item_tree(&db_b, sf_view).file,
             shared_view
         );
     }

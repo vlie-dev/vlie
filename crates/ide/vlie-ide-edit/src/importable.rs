@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_def::Visibility;
+use vlie_item_tree::Visibility;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use crate::workspace_symbols::FileSymbol;
@@ -64,9 +64,9 @@ pub fn classpath_types(db: &dyn Db) -> Arc<[ClasspathType]> {
     let Some(classpath) = db.classpath() else {
         return Arc::from([]);
     };
-    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let index = vlie_library_index::classpath_class_index(db, classpath);
     let mut out: Vec<ClasspathType> = cancellable(db, index.classes())
-        .filter_map(vlie_stubs::library_class_name)
+        .filter_map(vlie_library_index::library_class_name)
         .filter(|name| !name.facade)
         .map(|name| ClasspathType {
             simple: name.simple,
@@ -110,7 +110,7 @@ pub fn classpath_type_is_nameable(db: &dyn Db, file: SourceFile, fqn: &str) -> b
     } else {
         format!("{}.{binary}", ty.package)
     };
-    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let index = vlie_library_index::classpath_class_index(db, classpath);
     let Some(location) = index.location(&binary) else {
         return true;
     };
@@ -118,14 +118,14 @@ pub fn classpath_type_is_nameable(db: &dyn Db, file: SourceFile, fqn: &str) -> b
         return false;
     }
     let own_package = crate::navigation::file_package(db, file);
-    let Some(tid) = vlie_def::classpath_type_id(db, &ty.package, top) else {
+    let Some(tid) = vlie_declaration_index::classpath_type_id(db, &ty.package, top) else {
         return true;
     };
-    if vlie_def::classpath_type_id_from(db, file.file_id(db), &ty.package, top).is_none() {
+    if vlie_declaration_index::classpath_type_id_from(db, file.file_id(db), &ty.package, top).is_none() {
         return false;
     }
     if ty.package != own_package
-        && vlie_def::type_decl(db, tid).visibility(db) != Visibility::Public
+        && vlie_declaration_index::type_decl(db, tid).visibility(db) != Visibility::Public
     {
         return false;
     }
@@ -188,8 +188,8 @@ pub fn workspace_type_is_accessible(
     let Some(top) = classes.next() else {
         return false;
     };
-    let index = vlie_def::workspace_type_index(db);
-    let visible = vlie_def::visible_types(db, from.file_id(db), index.lookup(package, top));
+    let index = vlie_declaration_index::workspace_type_index(db);
+    let visible = vlie_declaration_index::visible_types(db, from.file_id(db), index.lookup(package, top));
     let Some(tid) = visible
         .iter()
         .copied()
@@ -198,7 +198,7 @@ pub fn workspace_type_is_accessible(
         return false;
     };
     let own_package = crate::navigation::file_package(db, from);
-    vlie_def::is_importable_from(db, tid, &own_package)
+    vlie_declaration_index::is_importable_from(db, tid, &own_package)
         && member_types_accessible(db, tid, classes, &own_package)
 }
 
@@ -211,10 +211,10 @@ fn member_types_accessible<'db, 'a>(
     package: &str,
 ) -> bool {
     for name in names {
-        let Some(nested) = vlie_def::declared_nested_type_id(db, tid, name) else {
+        let Some(nested) = vlie_declaration_index::declared_nested_type_id(db, tid, name) else {
             return false;
         };
-        if !vlie_def::is_importable_from(db, nested, package) {
+        if !vlie_declaration_index::is_importable_from(db, nested, package) {
             return false;
         }
         tid = nested;

@@ -157,13 +157,13 @@ fn an_operator_counts_as_no_written_name() {
     assert_eq!(count(db.db()), Some(1));
 
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).unwrap(),
         dir.path(),
     );
     let indexes = vlie_service::workspace_indexes();
-    vlie_def::persist::persist(db.db(), &store, &[file], &indexes).unwrap();
-    vlie_def::persist::load(db.db_mut(), &store, &[file], &indexes);
+    vlie_item_tree::persist::persist(db.db(), &store, &[file], &indexes).unwrap();
+    vlie_item_tree::persist::load(db.db_mut(), &store, &[file], &indexes);
     assert!(archived(db.db(), file, |_| ()).is_some());
     assert_eq!(count(db.db()), Some(1));
 }
@@ -174,7 +174,7 @@ fn an_operator_counts_as_no_written_name() {
 #[test]
 fn warm_find_references_runs_no_inference_and_stays_right() {
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).unwrap(),
         dir.path(),
     );
@@ -185,12 +185,12 @@ fn warm_find_references_runs_no_inference_and_stays_right() {
     let files = open(&mut cold, &texts);
     let expected = twice_refs(&cold, files[0]);
     assert_eq!(expected.len(), 2);
-    vlie_def::persist::persist(&cold, &store, &files, &indexes).unwrap();
+    vlie_item_tree::persist::persist(&cold, &store, &files, &indexes).unwrap();
 
     let logs = Arc::new(Mutex::new(None));
     let mut warm = VlieDatabase::with_logs(logs.clone());
     let files = open(&mut warm, &texts);
-    vlie_def::persist::load(&mut warm, &store, &files, &indexes);
+    vlie_item_tree::persist::load(&mut warm, &store, &files, &indexes);
     *logs.lock() = Some(Vec::new());
     assert_eq!(twice_refs(&warm, files[0]), expected);
     let ran = logs.lock().take().unwrap();
@@ -262,17 +262,17 @@ fn warm_find_references_runs_no_inference_and_stays_right() {
 /// files, module and compilation are named by where it is.
 struct Worktree {
     root: std::path::PathBuf,
-    store: Arc<vlie_def::persist::CheckoutStore>,
+    store: Arc<vlie_item_tree::persist::CheckoutStore>,
 }
 
 impl Worktree {
     fn new(dir: &std::path::Path, name: &str) -> Self {
         let shared = vlie_store::Store::shared(dir).unwrap();
-        let retire = vlie_def::persist::erased::<UsageIndex>().retire().unwrap();
+        let retire = vlie_item_tree::persist::erased::<UsageIndex>().retire().unwrap();
         shared.retire_claims_with(Table::Usage, retire);
         let root = dir.canonicalize().unwrap().join(name);
         std::fs::create_dir(&root).unwrap();
-        let store = vlie_def::persist::CheckoutStore::new(shared, &root);
+        let store = vlie_item_tree::persist::CheckoutStore::new(shared, &root);
         Self { root, store }
     }
 
@@ -280,7 +280,7 @@ impl Worktree {
     fn session(&self, library: &str, user: &str) -> (VlieDatabase, Vec<SourceFile>) {
         let (mut db, files) = self.cold(library, user);
         let indexes = vlie_service::workspace_indexes();
-        vlie_def::persist::load(&mut db, &self.store, &files, &indexes);
+        vlie_item_tree::persist::load(&mut db, &self.store, &files, &indexes);
         (db, files)
     }
 
@@ -313,7 +313,7 @@ impl Worktree {
     fn write(&self, library: &str, user: &str) {
         let (db, files) = self.session(library, user);
         let indexes = vlie_service::workspace_indexes();
-        vlie_def::persist::persist(&db, &self.store, &files, &indexes).unwrap();
+        vlie_item_tree::persist::persist(&db, &self.store, &files, &indexes).unwrap();
     }
 
     /// What a restart here reads of the user's usages without resolving
@@ -323,7 +323,7 @@ impl Worktree {
     fn read(&self, library: &str, user: &str) -> (bool, bool, Option<usize>) {
         let (db, files) = self.session(library, user);
         let lists =
-            vlie_def::persist::with_archived::<UsageIndex, _>(&db, files[1], |v| v.lists.len());
+            vlie_item_tree::persist::with_archived::<UsageIndex, _>(&db, files[1], |v| v.lists.len());
         let own = UsageIndex::is_current(&db, files[1], &self.store.checkout().id());
         let read = archived(&db, files[1], |v| {
             rkyv::deserialize::<FileUsages, rkyv::rancor::Error>(v).unwrap()
@@ -412,7 +412,7 @@ fn stored_operator_references_follow_a_declaration_edit() {
             .collect::<Vec<_>>()
     };
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).unwrap(),
         dir.path(),
     );
@@ -422,7 +422,7 @@ fn stored_operator_references_follow_a_declaration_edit() {
     let expected = uses(&cold, files[0]);
     assert_eq!(expected.len(), 2);
     assert!(expected.iter().all(|u| u.3 == ReferenceKind::Operator));
-    vlie_def::persist::persist(&cold, &store, &files, &indexes).unwrap();
+    vlie_item_tree::persist::persist(&cold, &store, &files, &indexes).unwrap();
 
     let more_specific = library.replace("fun plus(o: Int)", "operator fun plus(o: W)");
     let ambiguous = library.replace("fun plus(o: Int)", "operator fun plus(o: I)");
@@ -430,7 +430,7 @@ fn stored_operator_references_follow_a_declaration_edit() {
     for (edited, count) in [(&more_specific, 2), (&ambiguous, 0), (&absent, 0)] {
         let mut warm = VlieDatabase::new();
         let files = open(&mut warm, &texts(library));
-        vlie_def::persist::load(&mut warm, &store, &files, &indexes);
+        vlie_item_tree::persist::load(&mut warm, &store, &files, &indexes);
         assert!(archived(&warm, files[1], |_| ()).is_some());
         assert_eq!(uses(&warm, files[0]), expected);
 

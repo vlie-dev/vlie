@@ -13,7 +13,7 @@
 //!
 //! Git delta, Git scope, ref overlays, and sibling worktree attach live in
 //! `vlie-workspace-git`; Starlark/Wasm extensions, rules, and scripts live in
-//! `vlie-workspace-ext`.
+//! `vlie-workspace-extensions`.
 //!
 //! # Testing
 //!
@@ -32,8 +32,6 @@
 //! | Baseline message keys ignore volatile workspace and sync context | pure data structure or algorithm | REQ-3221 | `baseline::tests::baseline_ignores_only_volatile_report_context` |
 //! | Baseline reads accept regular UTF-8 files and report invalid bytes and non-regular paths | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_reads_regular_utf8_reports_through_vfs` |
 //! | A malformed baseline reports its record line | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_rejects_malformed_records_and_accepts_metadata` |
-//! | A failed write that reaches rollback restores all files and reports the rollback outcome. | an error path that no source file can reach | REQ-0648 | `write::tests::failure_after_first_rename_rolls_back_all_files` |
-//! | A transaction writes its durable manifest with a new file's permissions, never its directory's, which Windows refuses on a file | an error path that no source file can reach | REQ-0648 | `write::tests::the_manifest_has_the_permissions_of_a_new_file` |
 //! | A lint listing names the setting that decides each code's state | configuration, project-model or command-line parsing | REQ-6227 | `lint_listing::tests::a_listing_names_the_deciding_setting` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |
 //! | A configuration above a linked project has the same matching globs by each of its paths | configuration, project-model or command-line parsing | REQ-6222 | `config::tests::path_lints_find_the_configuration_folder_by_any_of_its_names` |
@@ -62,11 +60,10 @@
 //! | Temporary source revisions preserve and release persisted store reader leases on return and unwind | concurrency or cancellation | REQ-6223 | `tests/it/lazy_text.rs::temporary_sources_preserve_and_release_persisted_reader_leases` |
 //! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
 //! | A damaged baseline is read or refused without a panic. | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::a_damaged_baseline_is_read_or_refused` |
-//! | Write batches reject non-canonical duplicate paths, refuse overwriting move targets, reject tampered manifests, and spare move conflicts during restore | an error path that no source file can reach | REQ-0648 | `write::tests::restore_spares_move_conflict_even_when_hashes_match_and_normalizes_manifest_paths` |
 //! | Same-batch `Created` followed by `Modified` stays `Created` with the latest text and `Created` followed by `Deleted` leaves no member | incremental recomputation | REQ-8540 | `changes::tests::coalesced_create_then_delete_leaves_no_dangling_file_id_and_merge_clears_regrouped` |
 //! | Referenced build input edits and deletions trigger `BuildInputChanged` and merge conflicts fail cleanly | error path that no source file can reach | REQ-0734 | `crates/workspace/vlie-workspace-git/src/git_scope/tests.rs::merge_conflict_and_copy_detection_and_build_inputs_are_handled` |
-//! | Symlinked extension directories are refused in trusted and untrusted workspaces and non-regular archive paths are rejected | error path that no source file can reach | REQ-1459 | `crates/workspace/vlie-workspace-ext/src/extensions.rs::symlinked_extensions_dir_and_subdir_are_refused` |
-//! | Rule directory `CurDir` entries normalize cleanly and deduplicate | configuration, project-model or command-line parsing | REQ-1433 | `crates/workspace/vlie-workspace-ext/src/rules.rs::curdir_and_plain_rule_dir_entries_deduplicate` |
+//! | Symlinked extension directories are refused in trusted and untrusted workspaces and non-regular archive paths are rejected | error path that no source file can reach | REQ-1459 | `crates/workspace/vlie-workspace-extensions/src/extensions.rs::symlinked_extensions_dir_and_subdir_are_refused` |
+//! | Rule directory `CurDir` entries normalize cleanly and deduplicate | configuration, project-model or command-line parsing | REQ-1433 | `crates/workspace/vlie-workspace-extensions/src/rules.rs::curdir_and_plain_rule_dir_entries_deduplicate` |
 //! | Unchanged `apply_language_versions` calls do not invalidate HIGH durability queries | incremental recomputation | REQ-3311 | `config::tests::diagnostics_config_is_medium_and_language_versions_is_high_durability` |
 //! | Compilationless Kotlin source roots in synced modules retain the configured Kotlin compiler version | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::synced_module_with_compilationless_kotlin_root_sets_kotlin_compiler` |
 //! | Malformed sibling snapshots are rejected and recovered via cold discovery | an error path that no source file can reach | REQ-8253 | `crates/workspace/vlie-workspace-git/src/attach/prepare.rs::malformed_sibling_snapshots_are_rejected_and_recovered_via_cold_discovery` |
@@ -97,7 +94,6 @@ mod placement;
 mod text_source;
 pub mod working_set;
 pub mod working_tree;
-pub mod write;
 
 pub use baseline::{Baseline, BaselineError, read_baseline};
 pub use bootstrap::{

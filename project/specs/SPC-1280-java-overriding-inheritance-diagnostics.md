@@ -52,7 +52,7 @@ has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 all off by default). The **181** gold fixtures in theme `13` count once
 for each code they name in the table below.
 
-- **Emitting crate:** `vlie-analysis-java-decl` (`inheritance.rs`,
+- **Emitting crate:** `vlie-analysis-declarations-java` (`inheritance.rs`,
   `checked.rs`, `name_clash.rs`, `redeclaration.rs`).
 
 | Code     | Variant                             | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
@@ -112,7 +112,7 @@ mismatches, and unchecked override `throws` and return conversions.
   Salsa dependencies), syntax analysis (resolved declarations and
   supertypes are required), or the body-inference walk (no expression
   types are needed; rules that require expression types, such as
-  `J07004`, live in `vlie-infer`).
+  `J07004`, live in `vlie-inference-bodies`).
 - Semantic checks resolve a top-level or member class's own `TypeId`
   from its package and enclosing class names when it has a source class
   path (`semantic::common::declared_class`). Local classes and members
@@ -155,7 +155,7 @@ supertypes from stubs identically to source members—and checks JLS
 - Unimplemented abstract methods are checked across library supertypes
   as well (`J13008`, JLS 8.1.1.1).
 
-`vlie_infer::inherited_method_closure` memoizes the superclass and
+`vlie_inference_bodies::inherited_method_closure` memoizes the superclass and
 interface graph by `ClassViewKey` and `TypeId`. It stores owned
 signatures in declaration lookup order, including member parameter
 erasures, visibility, modifiers, method indices and type shapes. It
@@ -280,7 +280,7 @@ methods overriding superinterface methods (JLS 9.4.1).
 An overriding method's `throws` clause lists a checked exception not
 covered by any exception declared by an overridden method—checked across
 every source and class-file method in the supertype closure matched by
-name and parameter erasures (`vlie_infer::overridden_methods`, JLS
+name and parameter erasures (`vlie_inference_bodies::overridden_methods`, JLS
 8.4.8.1, 8.4.8.3), never a same-named overload (`REQ-4755`). `throws`
 clauses are read as members of the subclass, substituting class type
 variables through direct and indirect supertypes and adapting matching
@@ -319,7 +319,7 @@ interfaces (JLS 9.4.1).
 
 A concrete class—named, local, anonymous, or an enum constant's class
 body—leaves an abstract method of itself or its supertype closure
-unimplemented, located by `vlie_infer::first_unimplemented_abstract`
+unimplemented, located by `vlie_inference_bodies::first_unimplemented_abstract`
 (`REQ-6846`). Traversal checks the class's own methods, then depth-first
 through its superclass and superinterface closures (each type's methods
 last declared first, visiting only abstract classes and interfaces):
@@ -413,14 +413,14 @@ Two unrelated supertypes contribute methods of one signature whose
 return types neither can stand for the other (`REQ-4759`). As for
 `J13010` and `J13026`, the supertypes are those of a class or an
 interface, the components of a cast's intersection type or the bounds of
-a type parameter (`vlie_infer::intersection_conflict`). The type
+a type parameter (`vlie_inference_bodies::intersection_conflict`). The type
 arguments a bound or component gives its class are substituted into the
 parameters and return types compared, and a method that depends on a
 wildcard or an argument that can't be read is left out.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
-  `semantic/java/inheritance.rs`), and `vlie-ty-subtype`
+  `semantic/java/inheritance.rs`), and `vlie-type-relations`
   (`functional.rs`) for a cast
 - **javac ref:**
   `compiler.err.types.incompatible(incompatible.diff.ret)`
@@ -457,11 +457,11 @@ supertype closure (`REQ-4761`, JLS 8.4.8.1). As javac's
 return type can't stand for any inherited one
 (`implementation_return_substitutable` is `Incompatible`) overrides
 nothing, so it has `J13012` beside `J13004`. `NotAnOverrideVisitor`
-(`crates/analysis/vlie-analysis-java-decl/src/inheritance.rs`) resolves
+(`crates/analysis/vlie-analysis-inheritance-java/src/inheritance.rs`) resolves
 the visited class through `semantic::common::declared_class`. Its source
 identity distinguishes it from same-named nested classes in other
 compilation units and inherited member types. The visitor delegates
-supertype resolution to `vlie_infer::overridden_methods` (resolving each
+supertype resolution to `vlie_inference_bodies::overridden_methods` (resolving each
 `extends`/`implements` clause in its declaring class's scope via
 `direct_supertypes` and `resolve_type_ref_to_id_in_class_scope`, JLS
 6.5.5.1, instead of walking CST clauses directly). The enclosing-class

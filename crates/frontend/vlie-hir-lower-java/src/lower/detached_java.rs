@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 
 use super::{DetachedBody, LoweringCtx, lower_java};
 use crate::{BodySites, FunctionLoc};

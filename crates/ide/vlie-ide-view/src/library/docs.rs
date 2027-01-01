@@ -5,10 +5,11 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{ClassViewKey, ItemTree};
-use vlie_hir::DefKind;
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::ItemTree;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, InternedPath, JarId};
-use vlie_stubs::{ClassStub, KotlinMemberInfo, KotlinPropertyRole, MemberStub};
+use vlie_binary_declarations::{ClassStub, KotlinMemberInfo, KotlinPropertyRole, MemberStub};
 
 use super::matching::{Declarations, unique};
 use super::{class_stub, facade, source_document, top_level_name};
@@ -27,11 +28,11 @@ pub fn library_documentation<'db>(
         | DefKind::Property(m) => (m.owner, Some(m.index)),
         _ => return None,
     };
-    let copy = vlie_def::class_copy_in(db, view, owner)?;
+    let copy = vlie_declaration_index::class_copy_in(db, view, owner)?;
     let stub = class_stub(db, copy.jar_index, &copy.class_path)?;
     let entry = db.classpath()?.jars(db).get(copy.jar_index as usize)?;
     let fqn = owner.fqn(db);
-    let classes = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let classes = vlie_library_index::jar_class_index(db, entry.jar_id(db));
     let top = classes.class_path_for(&top_level_name(&fqn)?)?;
     let top = InternedPath::new(db, SmolStr::new(top));
     let source = source_docs(db, entry.jar_id(db), top)?;
@@ -82,7 +83,7 @@ fn declaration_doc(
             .of(wanted?)?
             .ast_id()
     } else {
-        let class = vlie_def::class_item_for_fqn(&source.tree, fqn)?;
+        let class = vlie_declaration_index::class_item_for_fqn(&source.tree, fqn)?;
         match wanted {
             Some(member) => Declarations::of_class(class, true, source.language)
                 .of(member)?

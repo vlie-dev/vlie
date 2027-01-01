@@ -43,7 +43,7 @@ pub enum Mode {
 /// A grammar and the files it produces, relative to the workspace root.
 struct Target {
     language: Language,
-    /// The module of `vlie_parser::ast` that holds the typed AST.
+    /// The module of `vlie_parse_queries::ast` that holds the typed AST.
     module: &'static str,
     grammar: &'static str,
     ast: &'static str,
@@ -54,14 +54,14 @@ const TARGETS: [Target; 2] = [
     Target {
         language: Language::Java,
         module: "java",
-        grammar: "crates/syntax/vlie-parser/src/grammar/java.ungram",
+        grammar: "crates/syntax/vlie-parse-queries/src/grammar/java.ungram",
         ast: "crates/syntax/vlie-ast-java/src/generated.rs",
         table: "tests/crates/vlie-parser-tests/tests/it/ast_accessors/java.rs",
     },
     Target {
         language: Language::Kotlin,
         module: "kotlin",
-        grammar: "crates/syntax/vlie-parser/src/grammar/kotlin.ungram",
+        grammar: "crates/syntax/vlie-parse-queries/src/grammar/kotlin.ungram",
         ast: "crates/syntax/vlie-ast-kotlin/src/generated.rs",
         table: "tests/crates/vlie-parser-tests/tests/it/ast_accessors/kotlin.rs",
     },

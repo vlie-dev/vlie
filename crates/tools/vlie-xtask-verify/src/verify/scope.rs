@@ -20,16 +20,18 @@ use crate::codegen;
 
 /// The crates whose change selects gold themes instead of every fixture,
 /// because one early or late stage is all they decide.
-const STAGE_CRATES: [&str; 9] = [
-    "vlie-cfg",
-    "vlie-cfg-core",
-    "vlie-parser",
+const STAGE_CRATES: [&str; 11] = [
+    "vlie-cfg-queries",
+    "vlie-cfg-model",
+    "vlie-parse-queries",
     "vlie-parser-java",
     "vlie-parser-kotlin",
     "vlie-ast-java",
     "vlie-ast-kotlin",
     "vlie-syntax",
-    "vlie-resolve",
+    "vlie-name-resolution",
+    "vlie-name-completion",
+    "vlie-source-index",
 ];
 
 /// A tier of local verification.
@@ -533,12 +535,16 @@ impl ChangeScope {
                 run_meta_testsuite = true;
             }
 
-            if path.starts_with("skills/") && graph.all_packages.contains("vlie-script") {
-                changed_crates.insert("vlie-script".to_owned());
+            if path.starts_with("skills/") {
+                for krate in ["vlie-script", "vlie-agent-setup"] {
+                    if graph.all_packages.contains(krate) {
+                        changed_crates.insert(krate.to_owned());
+                    }
+                }
             }
             // The ABI checks the WIT model; the runtime generates its imports from it.
             if path.starts_with("wit/") {
-                for krate in ["vlie-ext-abi", "vlie-ext-wasm"] {
+                for krate in ["vlie-extension-abi", "vlie-extension-wasm"] {
                     if graph.all_packages.contains(krate) {
                         changed_crates.insert(krate.to_owned());
                     }
@@ -573,16 +579,24 @@ impl ChangeScope {
                     | "vlie-runtime"
                     | "vlie-syntax-kind"
                     | "vlie-salsa"
-                    | "vlie-types"
-                    | "vlie-stubs"
+                    | "vlie-type-model"
+                    | "vlie-binary-declarations"
+                    | "vlie-binary-archives"
+                    | "vlie-class-file"
+                    | "vlie-metadata-kotlin"
+                    | "vlie-library-index"
+                    | "vlie-constant-evaluation"
+                    | "vlie-statement-flow"
+                    | "vlie-extension-wasm"
+                    | "vlie-extension-declarations"
                     | "vlie-gold"
                     | "vlie-testsuite"
-                    | "vlie-ext-starlark"
-                    | "vlie-ext-abi"
-            ) || name.starts_with("vlie-def")
-                || name.starts_with("vlie-hir")
-                || name.starts_with("vlie-ty-")
-                || name.starts_with("vlie-infer")
+                    | "vlie-extension-starlark"
+                    | "vlie-extension-abi"
+            ) || name.starts_with("vlie-declaration")  || name.starts_with("vlie-item-")
+                || name.starts_with("vlie-hir-")
+                || name.starts_with("vlie-type-")
+                || name.starts_with("vlie-inference-")
                 || name.starts_with("vlie-analysis")
             {
                 run_all_diagnostics = true;
@@ -590,7 +604,7 @@ impl ChangeScope {
                 run_layers = true;
             } else if matches!(
                 name,
-                "vlie-parser"
+                "vlie-parse-queries"
                     | "vlie-parser-java"
                     | "vlie-parser-kotlin"
                     | "vlie-ast-java"
@@ -609,7 +623,7 @@ impl ChangeScope {
                 ] {
                     gold_filters.insert(theme.to_owned());
                 }
-            } else if name == "vlie-resolve" {
+            } else if matches!(name, "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index") {
                 run_meta_testsuite = true;
                 run_layers = true;
                 for theme in [
@@ -622,7 +636,7 @@ impl ChangeScope {
                 ] {
                     gold_filters.insert(theme.to_owned());
                 }
-            } else if matches!(name, "vlie-cfg" | "vlie-cfg-core") {
+            } else if matches!(name, "vlie-cfg-queries" | "vlie-cfg-model") {
                 run_meta_testsuite = true;
                 run_layers = true;
                 for theme in [

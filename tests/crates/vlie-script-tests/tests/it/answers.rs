@@ -180,7 +180,7 @@ fn a_declaration_has_the_data_model_a_plugin_reads() {
 /// REQ-0780: a declaration of a class file has the fields of a source one.
 #[test]
 fn a_library_declaration_has_the_same_data_model() {
-    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };
@@ -619,7 +619,7 @@ fn a_nested_type_alias_is_reached_through_its_owner_and_import() {
 
 #[test]
 fn a_library_type_alias_is_a_declaration_with_a_target() {
-    let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(path) = vlie_binary_archives::detect_kotlin_stdlib() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };
@@ -742,8 +742,8 @@ fn a_type_alias_expression_respects_value_shadowing_and_import_spelling() {
 /// REQ-0653: only admitted files are passed to the diagnostic analysis.
 #[test]
 fn transform_preconditions_skip_unrelated_java_and_kotlin_files() {
-    use vlie_ext_abi::FilePrecondition;
-    use vlie_ext_starlark::{Stability, args::ArgSchema};
+    use vlie_extension_abi::FilePrecondition;
+    use vlie_extension_starlark::{Stability, args::ArgSchema};
 
     let db = workspace(&[
         (
@@ -803,8 +803,8 @@ fn transform_preconditions_skip_unrelated_java_and_kotlin_files() {
 /// REQ-0653: implicit component calls are candidates even without a written name.
 #[test]
 fn transform_preconditions_admit_kotlin_destructuring() {
-    use vlie_ext_abi::FilePrecondition;
-    use vlie_ext_starlark::{Stability, args::ArgSchema};
+    use vlie_extension_abi::FilePrecondition;
+    use vlie_extension_starlark::{Stability, args::ArgSchema};
 
     let db = workspace(&[
         (
@@ -835,8 +835,8 @@ fn transform_preconditions_admit_kotlin_destructuring() {
 /// REQ-0653: explicit declaration searches retain access to excluded files.
 #[test]
 fn transform_preconditions_preserve_declaration_searches() {
-    use vlie_ext_abi::FilePrecondition;
-    use vlie_ext_starlark::{Stability, args::ArgSchema};
+    use vlie_extension_abi::FilePrecondition;
+    use vlie_extension_starlark::{Stability, args::ArgSchema};
 
     let db = workspace(&[
         (
@@ -927,10 +927,10 @@ fn workspace_diagnostics_overlays_preserve_fixes_and_reject_invalid_entries() {
         "transform",
         "def main(args):\n    return workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java', 'text': 'class Shape {}'}]).items"
             .into(),
-        vlie_ext_starlark::args::ArgSchema::default(),
-        vlie_ext_starlark::Stability::Stable,
+        vlie_extension_starlark::args::ArgSchema::default(),
+        vlie_extension_starlark::Stability::Stable,
     )
-    .with_preconditions(vec![vlie_ext_abi::FilePrecondition::Glob(
+    .with_preconditions(vec![vlie_extension_abi::FilePrecondition::Glob(
         "src/**/*.java".into(),
     )]);
     assert!(matches!(

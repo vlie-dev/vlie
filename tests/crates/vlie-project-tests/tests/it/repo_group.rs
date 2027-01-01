@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use tempfile::TempDir;
-use vlie_project::{
+use vlie_sync_dispatch::{
     RepoGroupId, WorktreeLocation, discover_common_dir, discover_repo_group, repo_group_id,
 };
 

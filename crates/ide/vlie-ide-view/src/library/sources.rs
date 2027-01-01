@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_salsa::{Db, FqName, JarEntry};
-use vlie_stubs::ClassStub;
+use vlie_binary_declarations::ClassStub;
 
 use super::{LibraryDocument, Parsed, facade};
 
@@ -94,7 +94,7 @@ impl<'a> SourceClass<'a> {
                 facade::is_declared_in(source, self.stub)
             } else {
                 let fqn = FqName::new(self.package.into(), [SmolStr::new(self.simple_name)].into());
-                vlie_def::class_item_for_fqn(&source.tree, &fqn).is_some()
+                vlie_declaration_index::class_item_for_fqn(&source.tree, &fqn).is_some()
             }
     }
 }
@@ -406,7 +406,7 @@ pub fn attached_sources(entry: &JarEntry) -> Option<(PathBuf, SourceLayout)> {
 fn entry_prefix(entry: &JarEntry, layout: SourceLayout, class_path: &str) -> String {
     let module = match layout {
         SourceLayout::Packages => None,
-        SourceLayout::Modules if vlie_stubs::is_ct_sym_path(&entry.path) => {
+        SourceLayout::Modules if vlie_binary_archives::is_ct_sym_path(&entry.path) => {
             class_path.split('/').nth(1)
         }
         SourceLayout::Modules => class_path

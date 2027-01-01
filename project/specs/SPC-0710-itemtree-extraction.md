@@ -29,14 +29,14 @@ states:
 | Aspect                    | State                                                                                                                                                                                                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation status     | **Implemented**                                                                                                                                                                                                                                                        |
-| Owning crates and modules | `vlie-def-item-tree` (`item_tree.rs`, `ast_ids.rs`, `decl_syntax.rs`, `import_spans.rs`, `persist.rs`, `collector/mod.rs`, `collector/types.rs`, `collector/java/`, `collector/kotlin/`), `vlie-def-model` (`decl_queries.rs`), `vlie-hir` (`lower/entry.rs` consumer) |
+| Owning crates and modules | `vlie-item-tree` (`item_tree.rs`, `ast_ids.rs`, `decl_syntax.rs`, `import_spans.rs`, `persist.rs`, `collector/mod.rs`, `collector/types.rs`, `collector/java/`, `collector/kotlin/`), `vlie-declaration-index` (`decl_queries.rs`), `vlie-hir-queries` (`lower/entry.rs` consumer) |
 
 ## Scope
 
 This specification covers the `ItemTree` data model, single-file
 declaration extraction from a diet CST for Java, Kotlin, and Kotlin
 scripts (`.kts`), compiler-synthesized item-tree members, and the
-`FileAstId` numbering shared between `vlie-def` and HIR body lowering.
+`FileAstId` numbering shared between `vlie-declaration-index` and HIR body lowering.
 
 How declarations are adapted and served across files and compilations is
 specified in `SPC-0700` and `SPC-0720`. Bytecode stubs live in
@@ -44,7 +44,7 @@ specified in `SPC-0700` and `SPC-0720`. Bytecode stubs live in
 
 ## Boundary
 
-`ItemTree` (`crates/frontend/vlie-def-item-tree/src/item_tree.rs`) is a
+`ItemTree` (`crates/frontend/vlie-item-tree/src/item_tree.rs`) is a
 plain, serializable Rust struct returned as `Arc<ItemTree>` by the Salsa
 tracked query `vlie_def::queries::item_tree(db, file)`:
 
@@ -68,7 +68,7 @@ pub struct ItemTree {
   reading file, when its inferred permits use the reader's stem.
   Adoption also rebinds the file ID, and an ordinary tree with a
   matching ID is reused without copying. On a cache miss, it extracts
-  from `vlie_parser::queries::diet_cst(db, file)` and populates the
+  from `vlie_parse_queries::queries::diet_cst(db, file)` and populates the
   matching shared slot.
 - **Firewall invariant and consumer boundary:** `ItemTree` holds no
   `SyntaxNode` handles, no statement-level body IR, and no source
@@ -189,7 +189,7 @@ Additional Java and Kotlin rules applied during extraction:
   single-node extraction helpers (`class_item_from_node` for Java,
   `method_item_from_node`, `java_constructor_item_from_node`,
   `java_field_items_from_node`, `java_anonymous_class_members`, and
-  `kotlin_object_literal_members`) reused by `vlie-hir` and `vlie-infer`
+  `kotlin_object_literal_members`) reused by `vlie-hir-queries` and `vlie-inference-bodies`
   for local and anonymous classes. `java_anonymous_class_members` takes
   the `CLASS_BODY` of a Java anonymous class creation.
   `kotlin_object_literal_members` takes the `KT_CLASS_BODY` of a Kotlin
@@ -197,7 +197,7 @@ Additional Java and Kotlin rules applied during extraction:
   collector that reads an `object` declaration's body
   (`ClassKind::Object`), returning the members in collector index order.
   Neither adds anything to the `ItemTree`:
-  `vlie_hir::local_or_anon_members` finds the expression through the
+  `vlie_hir_queries::local_or_anon_members` finds the expression through the
   `AnonymousClassInfo::declaration_site` of the body that declares it
   and calls the helper on that body's class body on each lookup.
 
@@ -257,7 +257,7 @@ declaration writes finds it outside `ItemTree` (`REQ-3001`):
   malformed one such as `import foo.;` included. A trivia edit above the
   imports moves the spans while `ItemTree` stays equal.
 - **Lazy span reads:** `vlie_def::LazyImportSpans` reads `import_spans`
-  the first time a span is asked for. `file_import_map` (`vlie-resolve`)
+  the first time a span is asked for. `file_import_map` (`vlie-name-resolution`)
   and the module-import checks (`vlie-analysis::module_graph`) report
   through it, so a file whose imports all resolve never reads the parse,
   and a file whose `ItemTree` the persistent store holds stays unparsed
@@ -289,7 +289,7 @@ declarations such as `class`, `interface`, `enum`, `record`, or
 `@interface`) are extracted into one implicit class (`REQ-9749`, JLS
 7.3, 8.1.8):
 
-1. `vlie-parser` (`parser/java/declarations/02_compilation_unit.rs` and
+1. `vlie-parse-queries` (`parser/java/declarations/02_compilation_unit.rs` and
    `03_type_declarations.rs`) checks via
    `unit_has_implicit_class_member` whether the compilation unit
    contains any top-level method or field outside explicit type

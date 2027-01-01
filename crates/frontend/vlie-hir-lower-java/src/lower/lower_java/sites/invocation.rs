@@ -3,8 +3,8 @@
 
 //! Java invocation and explicit type argument diagnostic sites.
 
-use vlie_parser::SyntaxNode;
-use vlie_parser::positioning::javac_tree_position;
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::positioning::javac_tree_position;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::{BodySourceMap, ExprId};
@@ -81,7 +81,7 @@ pub(super) fn record_type_arguments<'db>(
             let type_node = arg.children().next()?;
             Some(ExplicitTypeArgument {
                 index,
-                type_ref: vlie_def::java_type_ref(&type_node),
+                type_ref: vlie_item_tree::java_type_ref(&type_node),
                 site: javac_site(root, &type_node),
             })
         })

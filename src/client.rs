@@ -191,7 +191,7 @@ fn format_connect_error(address: &Address, error: &vlie_ipc::Error) -> String {
     let detail = match error {
         vlie_ipc::Error::Closed => format!("{error}; is the token right?"),
         vlie_ipc::Error::NoToken => {
-            format!("{error} in {} or --token-file", vlie::daemon::TOKEN_VAR)
+            format!("{error} in {} or --token-file", vlie_ipc::TOKEN_VAR)
         }
         other => other.to_string(),
     };
@@ -253,7 +253,7 @@ pub(crate) fn run(
         path_map: path_map.to_vec(),
         directory: std::env::current_dir().ok()?.into_os_string(),
         environment: std::env::vars_os()
-            .filter(|(name, _)| name != vlie::daemon::TOKEN_VAR)
+            .filter(|(name, _)| name != vlie_ipc::TOKEN_VAR)
             .collect(),
         umask,
         stdout_terminal: terminal.stdout_tty,
@@ -482,7 +482,7 @@ mod tests {
 
         let no_token = format_connect_error(&addr, &vlie_ipc::Error::NoToken);
         assert!(
-            no_token.contains(vlie::daemon::TOKEN_VAR) && no_token.contains("--token-file"),
+            no_token.contains(vlie_ipc::TOKEN_VAR) && no_token.contains("--token-file"),
             "{no_token}"
         );
 

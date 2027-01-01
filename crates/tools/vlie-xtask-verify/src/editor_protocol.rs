@@ -247,7 +247,7 @@ fn canonical_wire_range(owner: &str, value: String) -> String {
             ("crate::commands::options().commands", PROTOCOL) => {
                 "execute_command_options().commands"
             }
-            ("pubfnoptions(", "crates/app/vlie-lsp-proto/src/registration_features.rs") => {
+            ("pubfnoptions(", "crates/app/vlie-lsp-protocol/src/registration_features.rs") => {
                 "pubfnactions_options("
             }
             ("serde::Serialize", _) => "Serialize",

@@ -11,8 +11,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
-use vlie_hir::DefKind;
-use vlie_resolve::word_filter::{filter_word, words};
+use vlie_hir_queries::DefKind;
+use vlie_source_index::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 use crate::formatting::{ImportLayout, line_ending};
@@ -138,7 +138,7 @@ fn moved_names<'db>(
     let file = each.file;
     let id = file.file_id(db);
     let new_package = SmolStr::from(package.raw());
-    let facade = vlie_def::source_facade_name(db, file);
+    let facade = vlie_declaration_index::source_facade_name(db, file);
     let mut names = Vec::new();
     for (name, symbol) in top_level(db, file) {
         let is_facade = facade.as_ref() == Some(&name);
@@ -162,10 +162,10 @@ fn moved_names<'db>(
             let twice = !is_facade
                 && claims.iter().any(|&other| {
                     physical_file(db, other) != physical_file(db, id)
-                        && (vlie_def::compilation_sees(db, id, other)
-                            || vlie_def::compilation_sees(db, other, id))
+                        && (vlie_declaration_index::compilation_sees(db, id, other)
+                            || vlie_declaration_index::compilation_sees(db, other, id))
                 });
-            let taken = vlie_def::ScopedTypeIndex::new(db, id)
+            let taken = vlie_declaration_index::ScopedTypeIndex::new(db, id)
                 .lookup(&new_package, &new_name)
                 .iter()
                 .any(|&class| !leaves(db, destinations, class));
@@ -424,7 +424,7 @@ impl<'db> Plan<'_, 'db> {
             .filter(|package| !package.is_empty())
             .filter(|package| {
                 !db.classpath().is_some_and(|classpath| {
-                    vlie_stubs::classpath_class_index(db, classpath).has_package(package)
+                    vlie_library_index::classpath_class_index(db, classpath).has_package(package)
                 })
             })
             .cloned()

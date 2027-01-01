@@ -33,7 +33,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning modules | `crates/ide/vlie-ide-core/src/{navigation,implementation,hierarchy,moniker,structure}.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/analysis/vlie-analysis-nav/src/navigation/`, `crates/analysis/vlie-analysis-nav/src/{body_classes,symbol,spelling}.rs`, `crates/analysis/vlie-analysis-jpms/src/references.rs`, `crates/infer/vlie-ty-hierarchy/src/subtypes.rs`, `crates/infer/vlie-ty-hierarchy/src/subtypes/workspace.rs`, `crates/app/vlie-lsp/src/{navigation,hierarchy,library}.rs`, `crates/app/vlie-lsp-runtime/src/document.rs`, `crates/app/vlie-lsp-proto/src/convert.rs` |
+| Owning modules | `crates/ide/vlie-ide-core/src/{navigation,implementation,hierarchy,moniker,structure}.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/analysis/vlie-analysis-symbols/src/navigation/`, `crates/analysis/vlie-analysis-symbols/src/{body_classes,symbol,spelling}.rs`, `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/infer/vlie-type-hierarchy/src/subtypes.rs`, `crates/infer/vlie-type-hierarchy/src/subtypes/workspace.rs`, `crates/app/vlie-lsp/src/{navigation,hierarchy,library}.rs`, `crates/app/vlie-lsp-session/src/document.rs`, `crates/app/vlie-lsp-protocol/src/convert.rs` |
 
 All ten navigation feature families — go to definition, declaration,
 type definition, and implementation, document and workspace symbols,
@@ -215,7 +215,7 @@ one symbol and read `symbol_at`, its first:
   file facades. An import names each declared overload once, in first
   occurrence order after projection.
 - **Symbol identity (`REQ-1330`)**: In-process navigation targets
-  resolve to typed `vlie_hir::DefKind<'db>` handles (normalized through
+  resolve to typed `vlie_hir_queries::DefKind<'db>` handles (normalized through
   `symbol::declared_symbol` from JVM projections back to Kotlin source
   declarations), never bare names. Across requests and edits, hierarchy
   and follow-up payloads carry `vlie_service::symbol::SymbolId`
@@ -272,7 +272,7 @@ one symbol and read `symbol_at`, its first:
   the local binding's inferred type—so an enclosing expression such as
   an anonymous class or block never shadows a member declared inside it.
   Elsewhere inside a body, resolves the smallest enclosing expression in
-  `file_bodies` via `vlie_infer::inference` (unwrapping capture upper
+  `file_bodies` via `vlie_inference_bodies::inference` (unwrapping capture upper
   bounds and arrays via `class_of`), falling back to `symbol_at`.
   Returns the target type's workspace or library destination.
   `declared_type` reads a bytecode member's signature from the
@@ -377,7 +377,7 @@ the two from classes unrelated to each other.
   Kotlin function in a body has no JVM projection, so its continuation
   doesn't take part in this check.
 
-### The subtype index (`vlie_infer::known_subtypes`)
+### The subtype index (`vlie_inference_bodies::known_subtypes`)
 
 One index answers which types extend or implement a type, for
 implementations, the type hierarchy, the implementations lens and
@@ -447,10 +447,10 @@ diagnostics.
   a local class at its name, or an enclosing `Expr::NewAnonymous`) on
   workspace files and `library_symbol_at` on library documents.
 - **`typeHierarchy/supertypes` (`REQ-9849`)**: Returns direct supertypes
-  from `vlie_infer::direct_supertypes(db, ClassViewKey::POOL, tid)`,
+  from `vlie_inference_bodies::direct_supertypes(db, ClassViewKey::POOL, tid)`,
   superclass first, including library and JDK types.
 - **`typeHierarchy/subtypes` (`REQ-9850`)**: Lists
-  `vlie_infer::workspace_subtypes`, described under "The subtype index".
+  `vlie_inference_bodies::workspace_subtypes`, described under "The subtype index".
 - **Classes declared in bodies**: A local or anonymous class has no
   symbol, so its item carries `ResolveItem::Anonymous { offset }`, the
   start of its selection: a local class's name, or the type an anonymous

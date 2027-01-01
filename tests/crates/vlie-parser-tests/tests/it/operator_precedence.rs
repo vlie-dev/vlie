@@ -3,7 +3,7 @@
 
 //! Generated checks of Kotlin operator nodes.
 
-use vlie_parser::{AstNode, ParseMode, parse_kotlin};
+use vlie_parse_queries::{AstNode, ParseMode, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
 const KOTLIN_OPERATOR_KINDS: &[SyntaxKind] = &[

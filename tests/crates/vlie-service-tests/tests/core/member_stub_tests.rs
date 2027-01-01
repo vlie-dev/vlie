@@ -54,8 +54,8 @@ fn stubs(others: &[(Language, &str)], language: Language, text: &str) -> Vec<Str
 /// The same with a JDK and the Kotlin standard library on the classpath;
 /// `None` where the machine lacks one.
 fn library_stubs(language: Language, text: &str) -> Option<Vec<String>> {
-    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
-    let stdlib = vlie_stubs::detect_kotlin_stdlib()?;
+    let image = vlie_binary_archives::detect_jdk().path()?.to_path_buf();
+    let stdlib = vlie_binary_archives::detect_kotlin_stdlib()?;
     let mut db = TestDb::new();
     let jars = vec![
         vlie_salsa::JarEntry::new(image, [0x61; 16]),
@@ -485,7 +485,7 @@ fn nullness_stubs(source: Option<&str>, base: &str) -> Option<Vec<String>> {
         others.push((Java, source));
         return Some(stubs(&others, Kotlin, &text));
     }
-    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
+    let image = vlie_binary_archives::detect_jdk().path()?.to_path_buf();
     let dir = tempfile::tempdir().unwrap();
     let jar = dir.path().join("nullness.jar");
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());

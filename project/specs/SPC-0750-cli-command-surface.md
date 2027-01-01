@@ -115,7 +115,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/app/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-runtime` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp-runtime` (`server.rs`), `vlie-lsp-proto` (`lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `vlie-agent-setup` (`src/lib.rs`, `src/atomic_output.rs`, `src/cli.rs`, `src/agents.rs`, `src/command.rs`, `src/patch.rs`, `src/skills.rs`, `build.rs`), `crates/app/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-runtime` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -652,7 +652,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   nothing (`REQ-0735`).
 - **Workspace:** With `--project` left at `.`, the workspace is the one
   the current directory lies in (`enclosing_workspace` in
-  `vlie-project`): the nearest directory holding `.vlie/project.json`;
+  `vlie-sync-dispatch`): the nearest directory holding `.vlie/project.json`;
   else the nearest holding a Gradle settings file; else the nearest
   holding a Bazel workspace marker file (`MODULE.bazel`,
   `WORKSPACE.bazel`, or `WORKSPACE`); else the outermost of the unbroken
@@ -762,7 +762,7 @@ workspace bootstrap. Driver errors and requested phase records retain
 their plain output independently of the environment filter.
 
 0. **Pre-answer build-file freshness check
-   (`vlie_project::ensure_model_current`):** Unless `--no-sync` is
+   (`vlie_sync_dispatch::ensure_model_current`):** Unless `--no-sync` is
    passed, compares xxHash3 digests of current build files against
    `build_files` in `.vlie/project.json` and checks `model_features`.
    Missing hashes or a lower feature level make the model stale
@@ -1231,7 +1231,7 @@ omitting the end position selects an empty cursor range.
 
 ### `vlie sync [OPTIONS]`
 
-`vlie sync` invokes Gradle, Maven, or Bazel via `vlie_project::sync`
+`vlie sync` invokes Gradle, Maven, or Bazel via `vlie_sync_dispatch::sync`
 (attaching a stderr writer via `SyncOptions::with_progress` so Maven run
 timings, build-phase lines, and sync warnings stream to stderr) to write
 `.vlie/project.json` (`REQ-3204`, `SPC-0160`). It also honors the global
@@ -1313,7 +1313,7 @@ commented out at that default (a line beginning `# `; notes begin
 `[lint.rules]` tables. `[lint].severity` and `[[lint.overrides]]` have
 no default, so they appear only in a note. Removing the `# ` from every
 such line sets each default explicitly. A unit test parses that
-uncommented template with `vlie_project::config::parse` and compares
+uncommented template with `vlie_sync_dispatch::config::parse` and compares
 each table, including `[format]`, `[format.java]` and `[format.kotlin]`
 separately, with `FormatSettings::default()` and the
 `vlie_core::config_defaults` constants the resolvers apply, so a changed
@@ -2146,7 +2146,7 @@ page. The skill checker validates the page's `vlie` invocations.
 ### Agent configuration patcher
 
 The root `vlie` library provides a format-preserving configuration
-patcher in `vlie::agent_setup::patch` (`REQ-6225`). It edits JSON
+patcher in `vlie_agent_setup::patch` (`REQ-6225`). It edits JSON
 (strict RFC 8259), JSONC (comments and trailing commas), TOML, and YAML
 1.2 documents through one interface (`Format`, `PatchResult`,
 `FilePatchResult`, `read`, `upsert`, `remove`, `read_segments`,
@@ -2201,10 +2201,10 @@ comments and unrelated elements.
 ### Agent configuration adapters
 
 The root `vlie` library provides a table-driven coding-agent registry in
-`vlie::agent_setup::agents` (`REQ-6225`). `AGENTS` defines 15 static
-`AgentAdapter` rows in `src/agent_setup/agents/registry.rs` (`all()`,
+`vlie_agent_setup::agents` (`REQ-6225`). `AGENTS` defines 15 static
+`AgentAdapter` rows in `crates/app/vlie-agent-setup/src/agents/registry.rs` (`all()`,
 `find(id)` with ASCII case-insensitive lookup, and `detect_all(&env)`)
-sharing one generic implementation in `src/agent_setup/agents.rs`:
+sharing one generic implementation in `crates/app/vlie-agent-setup/src/agents.rs`:
 
 - **Environment and OS path resolution:** `Scope::{User, Project}`,
   `TargetOs::{Linux, MacOs, Windows}`, and `HostEnv` resolve user-level
@@ -2227,7 +2227,7 @@ sharing one generic implementation in `src/agent_setup/agents.rs`:
   `environment`; `cmd`, `args`, `enabled`, and `envs`; or named Continue
   YAML sequence entry). `patch_mcp`, `unpatch_mcp`, `read_mcp_doc`,
   `patch_mcp_doc`, and `unpatch_mcp_doc` delegate to
-  `vlie::agent_setup::patch` through
+  `vlie_agent_setup::patch` through
   `PatchStrategy::{KeySegments, YamlNamedSequence}` (supporting
   literal-dot keys such as `amp.mcpServers`, YAML named sequences, and
   required metadata defaults when creating a new standalone Continue
@@ -2283,7 +2283,7 @@ The root `vlie` library embeds the canonical Agent Skill documents from
 `skills/vlie-*/` (`SKILL.md` and `references/*.md`, normalized to `\n`
 line endings) at build time and manages per-directory installation,
 updates, uninstallation, and status inspection through
-`vlie::agent_setup::skills` (`REQ-6225`, `REQ-6226`):
+`vlie_agent_setup::skills` (`REQ-6225`, `REQ-6226`):
 
 - **Bundle stamping, confinement, and manifest:** Each `SKILL.md` file
   is stamped with `vlie-skill-version: <version>` matching the binary

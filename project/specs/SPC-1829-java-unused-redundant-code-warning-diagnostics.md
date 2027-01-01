@@ -26,13 +26,13 @@ states:
   `-XDfind=lambda`, and `-XDfind=method`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parser` (`EmptyIfBody` in
+- `vlie-parse-queries` (`EmptyIfBody` in
   `crates/syntax/vlie-syntax-check-java/src/lint.rs` for `J29001`).
-- `vlie-infer` (`check_lints` post-pass in
-  `crates/infer/vlie-infer-checks/src/lint.rs` for `J29002`, `J29003`,
+- `vlie-inference-bodies` (`check_lints` post-pass in
+  `crates/infer/vlie-inference-diagnostics/src/lint.rs` for `J29002`, `J29003`,
   `J29004`, and `J29006`).
 - `vlie-analysis` (`PotentialLambdaCheck` in
-  `crates/analysis/vlie-analysis-java-meta/src/redundant.rs` for
+  `crates/analysis/vlie-analysis-types-java/src/redundant.rs` for
   `J29005`).
 
 ## Scope
@@ -89,7 +89,7 @@ An `IF_STMT` whose `then` statement is an `EMPTY_STMT` and that has no
 `else` branch fires at the semicolon (REQ-5290, JLS 14.9). An `if` with
 an `else` branch or a block `{}` never fires, matching javac. The CST
 validator check `EmptyIfBody` runs only when the code is enabled. Level:
-Warning. Stage: CST validator (`vlie-parser`). Lint: `empty` (off by
+Warning. Stage: CST validator (`vlie-parse-queries`). Lint: `empty` (off by
 default). javac ref: `compiler.warn.empty.if`. Message:
 `"This 'if' controls only an empty statement, so the condition does nothing. Remove the ';' or the 'if'."`
 
@@ -112,7 +112,7 @@ a type annotation — such as `(Iterable<@NonNull E>)` — never fires,
 matching `Check.checkRedundantCast`'s `ignoreAnnotatedCasts` (REQ-5291).
 Widening casts, narrowing casts, and casts on lambdas or method
 references (which supply a target type) never fire. Level: Warning. Tag:
-`Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint:
+`Unnecessary`. Stage: type inference post-pass (`vlie-inference-bodies`). Lint:
 `cast` (off by default). javac ref: `compiler.warn.redundant.cast`.
 Message:
 `"This cast to '{0}' is redundant: the expression already has that type. Remove it."`
@@ -122,7 +122,7 @@ Message:
 A class instance creation without a class body whose explicit type
 arguments (none a wildcard) produce the exact assignment target type
 fires at the creation (REQ-5486, JLS 15.9.1). Level: Warning. Tag:
-`Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint:
+`Unnecessary`. Stage: type inference post-pass (`vlie-inference-bodies`). Lint:
 `-XDfind=diamond` (off by default). javac ref:
 `compiler.warn.diamond.redundant.args`. Message:
 `"These type arguments are the ones a diamond '<>' infers from the target. Write '<>' instead."`
@@ -134,7 +134,7 @@ initializer's type — where the initializer is a non-`null` literal,
 name, field access, binary operation, cast, or class instance creation
 with explicit type arguments — fires at the variable's name (REQ-5487,
 JLS 14.4.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference
-post-pass (`vlie-infer`). Lint: `-XDfind=local` (off by default). javac
+post-pass (`vlie-inference-bodies`). Lint: `-XDfind=local` (off by default). javac
 ref: `compiler.warn.local.redundant.type`. Message:
 `"This variable's type is its initializer's own. Declare it with 'var' instead."`
 
@@ -154,7 +154,7 @@ A fixed-arity invocation of a generic method whose explicit type
 arguments are inferred identically from non-poly arguments matching each
 type parameter's parameter types fires at the invocation (REQ-6756, JLS
 18.5.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference
-post-pass (`vlie-infer`). Lint: `-XDfind=method` (off by default). javac
+post-pass (`vlie-inference-bodies`). Lint: `-XDfind=method` (off by default). javac
 ref: `compiler.warn.method.redundant.typeargs`. Message:
 `"These type arguments are the ones inference infers from the call's arguments. Remove them."`
 

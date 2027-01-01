@@ -1,0 +1,38 @@
+[package]
+name = "vlie-sync-dispatch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Project model facade and build-system sync dispatcher for the Vlie platform"
+
+# The remaining dispatcher tests run Gradle and Maven with the current JDK.
+[package.metadata.vlie]
+test-tools = ["gradle", "jdk", "maven"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-project-model = { path = "../vlie-project-model" }
+vlie-sync-bazel = { path = "../vlie-sync-bazel" }
+vlie-sync-core = { path = "../vlie-sync-core" }
+vlie-sync-gradle = { path = "../vlie-sync-gradle" }
+vlie-sync-maven = { path = "../vlie-sync-maven" }
+
+# The tests make a named pipe.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes"] }
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../base/vlie-core" }
+vlie-fixtures = { path = "../../tools/vlie-fixtures" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+which = "8"
+zip = { workspace = true }

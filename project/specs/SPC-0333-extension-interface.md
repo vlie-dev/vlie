@@ -13,20 +13,20 @@ states: [REQ-1428, REQ-1429, REQ-1430, REQ-1432]
 | Field                   | Value                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented** WIT contract, component admission, compiled-pack disk cache, restricted imports and per-call execution |
-| Owning crates / modules | `wit/vlie-ext.wit`, `vlie-ext-abi`, `vlie-ext-wasm`, `vlie-workspace::ExtensionHosts`                                  |
+| Owning crates / modules | `wit/vlie-ext.wit`, `vlie-extension-abi`, `vlie-extension-wasm`, `vlie-workspace::ExtensionHosts`                                  |
 
 ## Scope
 
 This specification defines the WebAssembly binding of the extension
 interface: the WIT package a pack is built against, how it mirrors the
-`vlie-ext-abi` model, its version, which versions are accepted, and the
+`vlie-extension-abi` model, its version, which versions are accepted, and the
 Wasmtime host that admits and executes components. The model and the
 Starlark runtime that reads it are in `SPC-0330`, and what extension
 code may reach is in `SPC-0332`.
 
 ## Boundary
 
-`wit/vlie-ext.wit` and the public types of `vlie-ext-abi` are one
+`wit/vlie-ext.wit` and the public types of `vlie-extension-abi` are one
 contract in two forms. A pack sees the WIT form, and Vlie's crates see
 the Rust form; no semantic crate sees generated bindings. The host
 contract (`ExtensionHost`, its descriptors and failures) and the version
@@ -82,7 +82,7 @@ and a resolved declaration is its qualified name.
 | `supertypes`   | An arena and a type in it | The direct supertypes, with their arena     |
 | `dependencies` | Nothing                   | The group, artifact and version of each one |
 
-`vlie-ext-wasm` generates its linker bindings from this WIT world.
+`vlie-extension-wasm` generates its linker bindings from this WIT world.
 During a declaration-stage call the host has no semantic view, so all
 six functions return `none`. Each checks cancellation before returning.
 
@@ -90,7 +90,7 @@ six functions return `none`. Each checks cancellation before returning.
 
 `API_VERSION` follows SemVer. A minor version adds a field, a kind, a
 constructor or a host function; a major version may remove or rename
-one. `vlie_ext_abi::compatible(pack)` accepts the version a pack was
+one. `vlie_extension_abi::compatible(pack)` accepts the version a pack was
 built for when its major version equals `API_VERSION`'s, its minor
 version is not newer, and it carries no pre-release identifier
 (`REQ-1432`). The patch version doesn't count. A pre-release or newer
@@ -103,7 +103,7 @@ defines.
 
 ### Component admission and execution
 
-`vlie-ext-wasm` accepts binary components of at most 1 MiB and verifies
+`vlie-extension-wasm` accepts binary components of at most 1 MiB and verifies
 the component bytes against their pinned SHA-256 digest before
 compilation. The binary reader rejects core Wasm modules
 (`Encoding::Module`) before engine creation or cache lookup and refuses
@@ -227,17 +227,17 @@ dropped.
 
 | Behavior                                                                           | Test                                                                |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| The WIT types and the Rust model match, in both directions                         | `tests/crates/vlie-ext-abi-tests/tests/it/wit.rs`                   |
-| The package version is `API_VERSION`                                               | `tests/crates/vlie-ext-abi-tests/tests/it/wit.rs`                   |
-| The world's host functions are a pinned list, with no export                       | `tests/crates/vlie-ext-abi-tests/tests/it/wit.rs`                   |
-| Same major and older minor accepted; newer minor or other major refused            | `crates/ext/vlie-ext-abi/src/version.rs`                            |
-| A change under `wit/` selects the `vlie-ext-abi` and `vlie-ext-wasm` tests         | `crates/tools/vlie-xtask-verify/src/verify/scope/tests.rs`          |
-| Engine settings, store freshness, fuel accounting, limits, and cancellation        | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
-| Forbidden imports, tampered binaries, and the reviewed linker                      | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
-| Every semantic import checks cancellation and returns no answer when unavailable   | `crates/ext/vlie-ext-wasm/src/imports.rs`                           |
-| Failed packs produce warnings while other extensions continue                      | `tests/crates/vlie-workspace-ext-tests/tests/it/wasm_extensions.rs` |
-| Second load of a cached pack deserializes without recompiling                      | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
-| Changing an engine setting or `wasmtime` version misses the cache                  | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
-| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
-| Unsafe or unwritable cache directories fail closed to source compilation           | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
-| Concurrent cache loads never observe partial files                                 | `crates/ext/vlie-ext-wasm/src/tests.rs`                             |
+| The WIT types and the Rust model match, in both directions                         | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                   |
+| The package version is `API_VERSION`                                               | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                   |
+| The world's host functions are a pinned list, with no export                       | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                   |
+| Same major and older minor accepted; newer minor or other major refused            | `crates/ext/vlie-extension-abi/src/version.rs`                            |
+| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests         | `crates/tools/vlie-xtask-verify/src/verify/scope/tests.rs`          |
+| Engine settings, store freshness, fuel accounting, limits, and cancellation        | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |
+| Forbidden imports, tampered binaries, and the reviewed linker                      | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |
+| Every semantic import checks cancellation and returns no answer when unavailable   | `crates/ext/vlie-extension-wasm/src/imports.rs`                           |
+| Failed packs produce warnings while other extensions continue                      | `tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs` |
+| Second load of a cached pack deserializes without recompiling                      | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |
+| Changing an engine setting or `wasmtime` version misses the cache                  | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |
+| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |
+| Unsafe or unwritable cache directories fail closed to source compilation           | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |
+| Concurrent cache loads never observe partial files                                 | `crates/ext/vlie-extension-wasm/src/tests.rs`                             |

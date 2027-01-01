@@ -12,7 +12,7 @@ use vlie_lsp::logging::DAEMON_TARGET;
 use vlie_lsp::transport::{
     Envelope, Frame, FrameDecoder, FrameError, INTERNAL_ERROR, MAX_BODY, Rejection, encode,
 };
-use vlie_project::path_map::SessionPaths;
+use vlie_sync_dispatch::path_map::SessionPaths;
 
 mod translate;
 
@@ -259,7 +259,7 @@ mod tests {
 
     use super::*;
     use vlie_lsp::transport::MAX_HEADER;
-    use vlie_project::path_map::PathMap;
+    use vlie_sync_dispatch::path_map::PathMap;
 
     /// The framed messages for the other side, where none is refused.
     fn forwarded(messages: Vec<Translated>) -> Vec<Vec<u8>> {

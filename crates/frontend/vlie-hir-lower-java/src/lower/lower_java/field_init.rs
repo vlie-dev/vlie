@@ -15,11 +15,11 @@
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_parser::AstNode;
-use vlie_parser::ast::java::{Block, ParamList, RecordDecl};
+use vlie_parse_queries::AstNode;
+use vlie_parse_queries::ast::java::{Block, ParamList, RecordDecl};
 
 use super::{
     LoweringCtx, child_node, declarator_initializer, lower_block, lower_block_inserting,
@@ -348,7 +348,7 @@ pub(crate) fn lower_field_init<'db>(
             Some(params) => params
                 .params()
                 .map(|p| p.syntax().clone())
-                .filter(|p| !vlie_def::decl_syntax::is_receiver_parameter(p))
+                .filter(|p| !vlie_item_tree::decl_syntax::is_receiver_parameter(p))
                 .collect(),
             None => components,
         };
@@ -418,7 +418,7 @@ pub(crate) fn lower_field_init<'db>(
 mod tests {
     use rowan::{GreenNodeBuilder, TextRange, TextSize};
     use rustc_hash::FxHashSet;
-    use vlie_parser::SyntaxNode;
+    use vlie_parse_queries::SyntaxNode;
     use vlie_syntax_kind::SyntaxKind;
 
     use super::{FieldInit, FieldInitOverrides, lower_field_init};

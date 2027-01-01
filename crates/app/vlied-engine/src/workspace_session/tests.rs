@@ -598,7 +598,7 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
             .find(|extension| extension.id == "lombok")
             .map(|extension| extension.content_hash)
     };
-    vlie_project::trust_workspace_in(root, Some(&trust_config)).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(&trust_config)).unwrap();
     let initial = check(&mut session);
     assert!(!initial.timings.warm);
     assert!(initial.skipped_extensions.is_empty());
@@ -641,7 +641,7 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
     assert!(!check(&mut session).timings.warm);
     assert!(check(&mut session).timings.warm);
     assert_eq!(extension_hash(&session), Some(repaired_hash));
-    assert!(vlie_project::revoke_workspace_in(root, Some(&trust_config)).unwrap());
+    assert!(vlie_sync_dispatch::revoke_workspace_in(root, Some(&trust_config)).unwrap());
     let revoked = check(&mut session);
     assert!(!revoked.timings.warm);
     assert_eq!(revoked.skipped_extensions, vec![extension]);

@@ -19,7 +19,7 @@ use vlie::daemon::{
 use vlie_ipc::{Channel, Endpoint, Message};
 use vlie_lsp::session::WorkspaceActor;
 use vlie_vfs::Vfs;
-use vlie_workspace::write::UnsavedBuffer;
+use vlie_workspace_writes::write::UnsavedBuffer;
 
 /// How long a writer waits for the daemon, which gives each of its sessions
 /// less than this to answer.

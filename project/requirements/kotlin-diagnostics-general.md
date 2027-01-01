@@ -13,8 +13,8 @@ revised: 2026-12-27
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-change-sig/src/change_signature/tests/defaults.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/harness.rs]
+  [crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
 
 Vlie MUST provide Kotlin quick fixes for core compiler errors,
 Kotlin-specific semantic refactorings, and Kotlin advisory inspections

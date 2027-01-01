@@ -125,7 +125,7 @@ fn folders_of(
     let Some(path) = command_document(arguments)? else {
         return Ok(state.roots.clone());
     };
-    Ok(vlie_project::folder_holding(&state.roots, &path)
+    Ok(vlie_sync_dispatch::folder_holding(&state.roots, &path)
         .into_iter()
         .collect())
 }
@@ -204,7 +204,7 @@ fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
     crate::executor::on_disk(
         state,
         &state.roots,
-        move || vlie_project::build_file_for(&roots, document.as_deref()),
+        move || vlie_sync_dispatch::build_file_for(&roots, document.as_deref()),
         |state, found| {
             let Some(path) = found else {
                 return Err(ResponseError::new(

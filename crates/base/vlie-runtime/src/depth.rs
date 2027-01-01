@@ -3,7 +3,7 @@
 
 //! One recursion budget per thread for bounded parser nesting.
 //!
-//! Parser drivers in `vlie-parser` run on explicit heap-backed task stacks and
+//! Parser drivers in `vlie-parse-queries` run on explicit heap-backed task stacks and
 //! hold one [`DepthGuard`] per nesting level. Holding the budget on heap frames
 //! keeps native stack usage bounded on a default-size 2 MiB thread (REQ-9889)
 //! while keeping parser diagnostics deterministic and bounding `rowan`

@@ -55,20 +55,20 @@ fixtures in theme `14` count once for each code they name in the table
 below. `J14007` and `J14014` are unassigned. Forbidden class
 declarations in statement positions report `J01075`.
 
-**Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`,
-`J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and
+**Emitting crates:** `vlie-parse-queries` (`J14001`–`J14006`, `J14019`,
+`J14020`, `J14028`, `J14029`), `vlie-inference-bodies` (`J14008`), and
 `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`,
 `J14021`–`J14027`, `J14030`–`J14041`).
 
 | Code     | Variant                                    | Level | Stage      | Emitting crate  | Fixtures |
 | -------- | ------------------------------------------ | ----- | ---------- | --------------- | -------- |
-| `J14001` | `JEnumWithExtendsClause`                   | Error | `Syntax`   | `vlie-parser`   | 3        |
-| `J14002` | `JRecordWithExtendsClause`                 | Error | `Syntax`   | `vlie-parser`   | 3        |
-| `J14003` | `JInterfaceWithConstructor`                | Error | `Syntax`   | `vlie-parser`   | 4        |
-| `J14004` | `JAnnotationTypeWithBody`                  | Error | `Semantic` | `vlie-parser`   | 3        |
-| `J14005` | `JRecordWithInstanceInitializer`           | Error | `Parser`   | `vlie-parser`   | 3        |
-| `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parser`   | 5        |
-| `J14008` | `AbstractTypeInstantiation`                | Error | `Infer`    | `vlie-infer`    | 8        |
+| `J14001` | `JEnumWithExtendsClause`                   | Error | `Syntax`   | `vlie-parse-queries`   | 3        |
+| `J14002` | `JRecordWithExtendsClause`                 | Error | `Syntax`   | `vlie-parse-queries`   | 3        |
+| `J14003` | `JInterfaceWithConstructor`                | Error | `Syntax`   | `vlie-parse-queries`   | 4        |
+| `J14004` | `JAnnotationTypeWithBody`                  | Error | `Semantic` | `vlie-parse-queries`   | 3        |
+| `J14005` | `JRecordWithInstanceInitializer`           | Error | `Parser`   | `vlie-parse-queries`   | 3        |
+| `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parse-queries`   | 5        |
+| `J14008` | `AbstractTypeInstantiation`                | Error | `Infer`    | `vlie-inference-bodies`    | 8        |
 | `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 8        |
 | `J14030` | `NoInterfaceExpected`                      | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14010` | `EnumSemantics`                            | Error | `Semantic` | `vlie-analysis` | 5        |
@@ -89,8 +89,8 @@ declarations in statement positions report `J01075`.
 | `J14016` | `IllegalSealedSubtype`                     | Error | `Semantic` | `vlie-analysis` | 10       |
 | `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14018` | `PermittedSubtypeNotClosed`                | Error | `Semantic` | `vlie-analysis` | 3        |
-| `J14019` | `JInitializerInInterface`                  | Error | `Parser`   | `vlie-parser`   | 2        |
-| `J14020` | `JRecordComponentModifier`                 | Error | `Parser`   | `vlie-parser`   | 3        |
+| `J14019` | `JInitializerInInterface`                  | Error | `Parser`   | `vlie-parse-queries`   | 2        |
+| `J14020` | `JRecordComponentModifier`                 | Error | `Parser`   | `vlie-parse-queries`   | 3        |
 | `J14021` | `JInvalidSupertype`                        | Error | `Semantic` | `vlie-analysis` | 4        |
 | `J14022` | `EnumDeclaresFinalize`                     | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14023` | `NonSealedWithoutSealedSupertype`          | Error | `Semantic` | `vlie-analysis` | 3        |
@@ -99,8 +99,8 @@ declarations in statement positions report `J01075`.
 | `J14026` | `NonCanonicalConstructorWithoutDelegation` | Error | `Semantic` | `vlie-analysis` | 7        |
 | `J14027` | `PermittedSubtypeInOtherPackage`           | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14041` | `PermittedSubtypeInOtherModule`            | Error | `Semantic` | `vlie-analysis` | 0        |
-| `J14028` | `GenericEnum`                              | Error | `Parser`   | `vlie-parser`   | 1        |
-| `J14029` | `SealedLocalClass`                         | Error | `Parser`   | `vlie-parser`   | 3        |
+| `J14028` | `GenericEnum`                              | Error | `Parser`   | `vlie-parse-queries`   | 1        |
+| `J14029` | `SealedLocalClass`                         | Error | `Parser`   | `vlie-parse-queries`   | 3        |
 
 ## Scope
 
@@ -116,14 +116,14 @@ compact-source `main` methods.
 
 ## Boundary
 
-- Syntax-level shape rules run in `vlie-parser` (`J14001`–`J14006`,
+- Syntax-level shape rules run in `vlie-parse-queries` (`J14001`–`J14006`,
   `J14019`, `J14020`, `J14028`, `J14029`), reading
   `context.java_enclosing_type` from the traversal-context type stack
   pushed for each type declaration and anonymous-class body.
 - Rules requiring a resolved type model run in `vlie-analysis`
   (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`,
   `J14030`–`J14041`).
-- `J14008` is emitted by `vlie-infer` during expression typing of
+- `J14008` is emitted by `vlie-inference-bodies` during expression typing of
   `Expr::New` and enum constant initializations.
 - Every code in theme `14` has `Error` severity.
 - Header-positioned diagnostics (`J14016`, `J14017`, `J14018`, `J14023`,
@@ -138,7 +138,7 @@ compact-source `main` methods.
 
 A `sealed` class or interface without a `permits` clause implicitly
 permits the direct subclasses and subinterfaces declared in its own
-compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The `vlie-def`
+compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The `vlie-declaration-index`
 collector populates an omitted `permits` clause in the per-file
 `item_tree` with compilation-unit types naming the sealed type as a
 direct supertype (resolved via lexical scope, inherited compilation-unit
@@ -169,7 +169,7 @@ at the token after the keyword, so the type the clause names reads as
 the first constant of the `ENUM_BODY` and isn't resolved.
 
 - **Level:** Error
-- **Stage:** `Syntax` (`vlie-parser`:
+- **Stage:** `Syntax` (`vlie-parse-queries`:
   `parser/java/declarations/03_type_declarations.rs`)
 - **javac ref:** `compiler.err.enum.constant.expected`,
   `compiler.err.expected`, `compiler.err.premature.eof`
@@ -184,7 +184,7 @@ expects the body `{`; `REQ-4801`). Types named in the clause are not
 resolved.
 
 - **Level:** Error
-- **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Syntax` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.expected`
 - **Message:** `"'extends' not allowed here"`
 
@@ -195,7 +195,7 @@ resolved.
 interface is not flagged.
 
 - **Level:** Error
-- **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Syntax` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.expected`
 - **Message:** `"interface cannot have a constructor"`
 
@@ -208,7 +208,7 @@ also receives only `J14004`. The class method check excludes annotation
 interfaces.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Semantic` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.intf.meth.cant.have.body`
 - **Message:** `"annotation type members cannot have bodies"`
 
@@ -218,7 +218,7 @@ interfaces.
 is `RECORD_DECL` and the block has no `STATIC_KW` (`REQ-4804`).
 
 - **Level:** Error
-- **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Parser` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:**
   `compiler.err.instance.initializer.not.allowed.in.records`
 - **Message:** `"instance initializers not allowed in records"`
@@ -233,7 +233,7 @@ fields, matching JLS 8.10.3 and `javac`'s
 has read its `;`, so a missing `;` (`J01001`) hides the code.
 
 - **Level:** Error
-- **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Syntax` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.record.cannot.declare.instance.fields`
 - **Message:**
   `"field declarations in records cannot declare instance fields"`
@@ -249,7 +249,7 @@ unimplemented, marking the enum abstract
 (`ClassSymbol.markAbstractIfNeeded`, `REQ-6847`).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/expr.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/expr.rs`)
 - **javac ref:** `compiler.err.abstract.cant.be.instantiated`,
   `compiler.err.enum.cant.be.instantiated`
 - **Message:**
@@ -517,7 +517,7 @@ static initializer block appears directly inside an interface body
 (`REQ-4814`).
 
 - **Level:** Error
-- **Stage:** `Parser` (`vlie-parser`: `analysis/java/structure.rs`)
+- **Stage:** `Parser` (`vlie-parse-queries`: `analysis/java/structure.rs`)
 - **javac ref:** `compiler.err.initializer.not.allowed`
 - **Message:**
   `"An interface cannot have an initializer block. Move the code into a method, or into a class."`
@@ -529,7 +529,7 @@ component carries any modifier other than an annotation (`REQ-4815`).
 The three tokens of `non-sealed` are one modifier.
 
 - **Level:** Error
-- **Stage:** `Parser` (`vlie-parser`: `analysis/java/structure.rs`)
+- **Stage:** `Parser` (`vlie-parse-queries`: `analysis/java/structure.rs`)
 - **javac ref:** `compiler.err.record.cant.declare.field.modifiers`
 - **Message:**
   `"A record component cannot have modifiers. Remove the modifier."`
@@ -653,7 +653,7 @@ Syntax analysis (`type_decl`) fires when an `enum` declaration declares
 a type parameter list after its name (`REQ-5454`, JLS 8.9).
 
 - **Level:** Error
-- **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Parser` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.enum.cant.be.generic`
 - **Message:**
   `"An enum cannot be generic. Remove the type parameters."`
@@ -665,7 +665,7 @@ interface carries the `sealed` or `non-sealed` modifier (`REQ-5455`, JLS
 14.3).
 
 - **Level:** Error
-- **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Parser` (`vlie-parse-queries`: `analysis/java/type_decl.rs`)
 - **javac ref:**
   `compiler.err.sealed.or.non.sealed.local.classes.not.allowed`
 - **Message:**

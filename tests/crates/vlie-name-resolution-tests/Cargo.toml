@@ -1,0 +1,52 @@
+[package]
+name = "vlie-name-resolution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-resolve"
+
+[package.metadata.vlie]
+test-tools = ["jdk", "kotlinc"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-constant-evaluation = { path = "../../../crates/frontend/vlie-constant-evaluation" }
+vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+inventory = "0.3"
+parking_lot = { workspace = true }
+rkyv = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+smallvec = "1"
+smol_str = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+xxhash-rust = { workspace = true }
+zip = { workspace = true }

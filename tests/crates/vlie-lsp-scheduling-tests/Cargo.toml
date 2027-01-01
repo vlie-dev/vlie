@@ -1,0 +1,23 @@
+[package]
+name = "vlie-lsp-scheduling-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "LSP scheduling, budgeting, snapshot and cancellation contract tests"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+gen-lsp-types = "0.11.0"
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

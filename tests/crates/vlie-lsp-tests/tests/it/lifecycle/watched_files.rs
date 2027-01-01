@@ -24,7 +24,7 @@ fn write_shared_model(root_path: &Path) -> (PathBuf, PathBuf, PathBuf) {
 
     let model = json!({
         "version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
             "id": ":app",
@@ -443,7 +443,7 @@ async fn changes_made_while_the_startup_scan_runs_apply_after_it_lands() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",

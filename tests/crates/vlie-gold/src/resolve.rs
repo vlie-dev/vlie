@@ -7,21 +7,20 @@
 
 use std::fmt::Write;
 
-use vlie_def::{
-    AliasError, ClassItem, ClassViewKey, ExpandedAliasType, ExpandedTypeArg, Item, ItemLoc,
-    ItemTree, MemberItem, TypeAliasLoc,
-};
+use vlie_declarations_kotlin::{AliasError, ExpandedAliasType, ExpandedTypeArg};
+use vlie_item_tree::{ClassItem, Item, ItemTree, MemberItem};
+use vlie_declaration_index::{ClassViewKey, TypeAliasLoc};
+use vlie_declaration_types::ItemLoc;
 use vlie_diagnostics::Diagnostic;
-use vlie_hir::FunctionLoc;
-use vlie_resolve::types::CompletionCandidateKind;
-use vlie_resolve::types::{
+use vlie_hir_queries::FunctionLoc;
+use vlie_name_resolution::types::CompletionCandidateKind;
+use vlie_name_resolution::types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource,
 };
-use vlie_resolve::{
-    FileImportMap, file_import_map, resolve_name_in_body, resolve_path, visible_names_at,
-};
+use vlie_name_resolution::{FileImportMap, file_import_map, resolve_name_in_body, resolve_path};
+use vlie_name_completion::visible_names_at;
 use vlie_salsa::{SourceFile, TestDb, TypeId};
-use vlie_types::Nullability;
+use vlie_type_model::Nullability;
 
 // ── Import map ───────────────────────────────────────────────────────────────
 
@@ -133,7 +132,7 @@ fn format_star_source(source: &StarImportSource<'_>) -> String {
 ///
 /// Returns the formatted `## Resolution` section.
 pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
-    let tree = vlie_def::queries::item_tree(db.db(), sf);
+    let tree = vlie_item_tree::queries::item_tree(db.db(), sf);
     // The unified full-pipeline harness calls this for every fixture; only those
     // that declare a `test` member exercise resolution, so a fixture without one
     // contributes no `## Resolution` section rather than failing.
@@ -146,7 +145,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
         ItemLoc::top_level(0),
         member_idx,
     );
-    let bws = vlie_hir::function_body(db.db(), func);
+    let bws = vlie_hir_queries::function_body(db.db(), func);
     let map = file_import_map(db.db(), sf);
 
     let mut s = String::new();
@@ -161,7 +160,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
             .unwrap_or(bws.scopes.root);
 
         match expr {
-            vlie_hir::Expr::Path(p) if p.segments.len() == 1 => {
+            vlie_hir_queries::Expr::Path(p) if p.segments.len() == 1 => {
                 let result = resolve_name_in_body(
                     db.db(),
                     &map,
@@ -170,13 +169,13 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     scope,
                     &p.segments[0],
                     Namespace::Both,
-                    &vlie_infer::InferredFacts,
+                    &vlie_inference_bodies::InferredFacts,
                 );
                 let found = format_resolved_list(db.db(), &result);
                 writeln!(s, "{} -> {found}", p.segments[0])
                     .expect("rendering gold text into a String");
             }
-            vlie_hir::Expr::FieldAccess { receiver, name } => {
+            vlie_hir_queries::Expr::FieldAccess { receiver, name } => {
                 if let Some(mut segments) = flatten_path(&bws.body, *receiver) {
                     segments.push(name.clone());
                     let joined = segments
@@ -184,7 +183,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                         .map(|s| s.as_str())
                         .collect::<Vec<_>>()
                         .join(".");
-                    let path = vlie_hir::Path {
+                    let path = vlie_hir_queries::Path {
                         segments: segments.into_boxed_slice(),
                     };
                     let result = resolve_path(
@@ -194,7 +193,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                         &bws,
                         scope,
                         &path,
-                        &vlie_infer::InferredFacts,
+                        &vlie_inference_bodies::InferredFacts,
                     );
                     let found = format_path_resolution(db.db(), &result);
                     writeln!(s, "{joined} -> {found}").expect("rendering gold text into a String");
@@ -213,7 +212,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
 ///
 /// Returns two sections: `## VisibleNames (Value)` and `## VisibleNames (Type)`.
 pub fn run_visible_names(db: &TestDb, sf: SourceFile, _source: &str) -> Vec<String> {
-    let tree = vlie_def::queries::item_tree(db.db(), sf);
+    let tree = vlie_item_tree::queries::item_tree(db.db(), sf);
     // As in `run_resolution`: a fixture without a `test` member contributes no
     // `## VisibleNames` sections rather than failing, so the unified harness can
     // call this for every fixture.
@@ -226,7 +225,7 @@ pub fn run_visible_names(db: &TestDb, sf: SourceFile, _source: &str) -> Vec<Stri
         ItemLoc::top_level(0),
         member_idx,
     );
-    let bws = vlie_hir::function_body(db.db(), func);
+    let bws = vlie_hir_queries::function_body(db.db(), func);
     [Namespace::Value, Namespace::Type]
         .into_iter()
         .map(|ns| {
@@ -239,7 +238,7 @@ pub fn run_visible_names(db: &TestDb, sf: SourceFile, _source: &str) -> Vec<Stri
                 bws.scopes.root,
                 ns,
                 None,
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             )
             .iter()
             .filter(|c| !from_library(db.db(), &c.kind))
@@ -283,12 +282,12 @@ fn find_member_named(tree: &ItemTree, name: &str) -> Option<u32> {
 }
 
 fn flatten_path(
-    body: &vlie_hir::Body<'_>,
-    expr_id: vlie_hir::ExprId<'_>,
+    body: &vlie_hir_queries::Body<'_>,
+    expr_id: vlie_hir_queries::ExprId<'_>,
 ) -> Option<Vec<smol_str::SmolStr>> {
     match &body.exprs[expr_id] {
-        vlie_hir::Expr::Path(p) if p.segments.len() == 1 => Some(vec![p.segments[0].clone()]),
-        vlie_hir::Expr::FieldAccess { receiver, name } => {
+        vlie_hir_queries::Expr::Path(p) if p.segments.len() == 1 => Some(vec![p.segments[0].clone()]),
+        vlie_hir_queries::Expr::FieldAccess { receiver, name } => {
             let mut segments = flatten_path(body, *receiver)?;
             segments.push(name.clone());
             Some(segments)
@@ -383,7 +382,7 @@ pub fn run_type_aliases(db: &TestDb, sf: SourceFile) -> String {
         return String::new();
     }
     let file_id = sf.file_id(db);
-    let tree = vlie_def::queries::item_tree(db, sf);
+    let tree = vlie_item_tree::queries::item_tree(db, sf);
     let view = ClassViewKey::of_file(db, file_id);
     let package = tree
         .package
@@ -418,7 +417,7 @@ pub fn run_type_aliases(db: &TestDb, sf: SourceFile) -> String {
                     continue;
                 };
                 let Some(owner) =
-                    vlie_def::resolve_type_id_from(db, file_id, &package, class_name.as_str())
+                    vlie_declaration_index::resolve_type_id_from(db, file_id, &package, class_name.as_str())
                 else {
                     continue;
                 };
@@ -479,7 +478,7 @@ fn collect_class_aliases<'db>(
                 MemberItem::Nested(child) => {
                     if let Some(name) = child.name.as_ref()
                         && let Some(child_id) =
-                            vlie_def::declared_nested_type_id_in(db, view, cur_owner, name.as_str())
+                            vlie_declaration_index::declared_nested_type_id_in(db, view, cur_owner, name.as_str())
                     {
                         nested.push((child_id, child, format!("{cur_prefix}.{}", name.as_str())));
                     }
@@ -495,7 +494,7 @@ fn format_alias_line<'db>(
     db: &'db dyn vlie_salsa::Db,
     file_id: vlie_salsa::FileId,
     label: &str,
-    params: &[vlie_def::TypeParam],
+    params: &[vlie_item_tree::TypeParam],
     loc: TypeAliasLoc<'db>,
 ) -> String {
     let mut header = label.to_string();
@@ -509,7 +508,7 @@ fn format_alias_line<'db>(
         }
         header.push('>');
     }
-    let rhs = match vlie_def::expanded_alias_decl(db, file_id, loc) {
+    let rhs = match vlie_declarations_kotlin::expanded_alias_decl(db, file_id, loc) {
         Some(expanded) => {
             let mut budget = 128usize;
             format_expanded_alias_type_bounded(db, &expanded.body, &mut budget).unwrap_or_else(

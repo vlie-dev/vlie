@@ -29,17 +29,16 @@ starlark = { workspace = true }
 thiserror = "2"
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-def = { path = "../../../crates/frontend/vlie-def" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
-vlie-ext-abi = { path = "../../../crates/ext/vlie-ext-abi" }
-vlie-ext-starlark = { path = "../../../crates/ext/vlie-ext-starlark" }
-vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
-vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script = { path = "../../../crates/ext/vlie-script" }
 vlie-service = { path = "../../../crates/ide/vlie-service" }
-vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }

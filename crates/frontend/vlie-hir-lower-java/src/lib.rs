@@ -7,7 +7,7 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-pub(crate) use vlie_hir_def::*;
+pub(crate) use vlie_hir_model::*;
 
 pub mod lower;
 

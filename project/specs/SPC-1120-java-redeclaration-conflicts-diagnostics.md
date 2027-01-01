@@ -34,14 +34,14 @@ states:
   `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
   (`J05001`–`J05016`): 15 `Error` and 1 `Warning` (`J05015`, lint
   category `always`). All 16 have live emission paths and gold fixtures.
-- **Emitting crates**: `vlie-parser`
+- **Emitting crates**: `vlie-parse-queries`
   (`crates/syntax/vlie-syntax-check-java/src/label.rs`) for `J05004`;
   `vlie-analysis`
-  (`crates/analysis/vlie-analysis-java-decl/src/redeclaration.rs` for
+  (`crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs` for
   `J05001`–`J05003` and `J05005`–`J05015`,
-  `crates/analysis/vlie-analysis-java-hir/src/java/pattern_redeclaration.rs`
+  `crates/analysis/vlie-analysis-hir-java/src/java/pattern_redeclaration.rs`
   for `J05005` and `J05011` over pattern variables, and
-  `crates/analysis/vlie-analysis-java-hir/src/java/synthetic_names.rs`
+  `crates/analysis/vlie-analysis-hir-java/src/java/synthetic_names.rs`
   for `J05016`).
 
 ## Scope
@@ -65,22 +65,22 @@ synthetic enclosing-instance field clashes with a superclass field.
   `crates/syntax/vlie-syntax-check-java/src/label.rs`).
 - `J05001`, `J05003`, and `J05015` are cross-unit semantic-analysis
   checks (`CrossUnitDuplicateCheck` in
-  `crates/analysis/vlie-analysis-java-decl/src/redeclaration.rs`) that
+  `crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`) that
   query the workspace type index, file compilations, and
   `package-info.java` registry.
 - `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks
-  in `crates/analysis/vlie-analysis-java-decl/src/redeclaration.rs`
+  in `crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`
   (`RedeclarationCheck`, `MemberRedeclarationCheck`,
   `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST and
   source file name.
 - `J05005` and `J05011` over pattern variables are a HIR-analysis file
   check (`PatternRedeclarationCheck` in
-  `crates/analysis/vlie-analysis-java-hir/src/java/pattern_redeclaration.rs`)
+  `crates/analysis/vlie-analysis-hir-java/src/java/pattern_redeclaration.rs`)
   that inspects lowered pattern scopes and the switches inference finds
   must be exhaustive, because the semantic tier reads no inference
   result (REQ-2912).
 - `J05016` is a HIR-analysis file check (`SyntheticNameConflictCheck` in
-  `crates/analysis/vlie-analysis-java-hir/src/java/synthetic_names.rs`)
+  `crates/analysis/vlie-analysis-hir-java/src/java/synthetic_names.rs`)
   that inspects inferred bodies and superclass fields.
 - `J05001` reports cross-file top-level duplicates and `J05002` reports
   same-unit duplicates, so the two never double-report.
@@ -103,7 +103,7 @@ reported at each copy after the first in workspace file order (which
 stands in for javac's command line, because `Enter.visitClassDef`
 reports `duplicate.class` at the copy it enters second, REQ-4350).
 Compilation membership uses `same_compilation` over `CompilationScope`
-(`crates/frontend/vlie-def-item-tree/src/compilation_scope.rs`): a
+(`crates/frontend/vlie-item-tree/src/compilation_scope.rs`): a
 file's recorded `CompilationId` from `FileCompilations`, else its build
 module from `ModuleAssignments` (including convention-detected modules
 in unsynced builds), else the workspace. Two files match only when their

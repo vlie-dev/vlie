@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 use vlie_core::FileId;
-use vlie_ext_starlark::args::{ArgDecl, ArgSchema, ArgType};
+use vlie_extension_starlark::args::{ArgDecl, ArgSchema, ArgType};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Fixes, Limits, PackagedScriptInfo, PackagedScripts, Script, ScriptError,
@@ -969,7 +969,7 @@ fn a_packaged_script_without_the_range_may_not_call_an_experimental_call() {
         "p",
         "def main(args):\n    return workspace.file('src/q/Use.kt').completions((1, 1))".into(),
         ArgSchema::default(),
-        vlie_ext_starlark::Stability::Stable,
+        vlie_extension_starlark::Stability::Stable,
     );
     let args = [];
     let mut invocation = invocation(&script, Limits::default());

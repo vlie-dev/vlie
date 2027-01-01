@@ -16,8 +16,8 @@ fn hashes(path: &str, text: &str) -> (Arc<[(Name, DeclarationHash)]>, Declaratio
     let mut db = TestDb::new();
     let (file, _) = db.add_file_at(path, text, Language::from_extension(extension));
     db.seal_workspace();
-    let full = vlie_parser::queries::full_cst(db.db(), file).cst();
-    let tree = vlie_def::queries::item_tree(db.db(), file);
+    let full = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
+    let tree = vlie_item_tree::queries::item_tree(db.db(), file);
     let each = declaration_hashes(db.db(), file).hashes;
     assert_eq!(
         each,

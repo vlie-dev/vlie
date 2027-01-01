@@ -28,7 +28,7 @@ toml = "1"
 vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness", features = ["test-utils"] }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
-vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-test-support = { path = "../vlie-test-support" }
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

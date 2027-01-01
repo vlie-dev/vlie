@@ -12,7 +12,7 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/analysis/vlie-cfg/src/flow_body.rs,
+- tests: [crates/analysis/vlie-cfg-queries/src/flow_body.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -123,7 +123,7 @@ liveness diagnostics `J50002`, `J50003` or `K29001` to `K29004`, or
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-cfg-core/src/dataflow.rs]
+- tests: [crates/analysis/vlie-cfg-model/src/dataflow.rs]
 
 The dataflow solver and the dominator computation MUST stop after at
 most 10,000 fixpoint rounds and return their last state.
@@ -198,7 +198,7 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
 - revised: 2026-12-30
 - verification: static
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Smart casts and local nullability narrowing MUST be computed during type
@@ -375,7 +375,7 @@ declared type of each catch clause.
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/it/crate_layering.rs]
 
-Type inference MUST NOT depend on the diagnostic graph of `vlie-cfg`.
+Type inference MUST NOT depend on the diagnostic graph of `vlie-cfg-queries`.
 Inference MAY construct and read its own control-flow graph.
 
 ## REQ-8580
@@ -385,7 +385,7 @@ Inference MAY construct and read its own control-flow graph.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  crates/frontend/vlie-hir/src/flow/tests.rs,
+  crates/frontend/vlie-hir-queries/src/flow/tests.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -399,7 +399,7 @@ graph with a single entry and a single exit.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  crates/frontend/vlie-hir/src/flow/tests.rs,
+  crates/frontend/vlie-hir-queries/src/flow/tests.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_elvis_null_only.kt,

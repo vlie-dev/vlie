@@ -41,7 +41,7 @@ fn super_call_target(
     lambdas: usize,
     named: bool,
 ) -> Option<SuperCallTarget> {
-    let table = vlie_infer::override_table(cx.db(), cx.view(), start);
+    let table = vlie_inference_bodies::override_table(cx.db(), cx.view(), start);
     if !table.complete {
         return None;
     }
@@ -125,7 +125,7 @@ fn value_arg_is_named(arg: &SyntaxNode) -> bool {
 /// names is **not** duplicated here: it is already sound and fully covered by
 /// [`KAbstractMemberAccessedDirectly`](DiagnosticKind::KAbstractMemberAccessedDirectly)
 /// (`K07005`), the Kotlin twin of `AbstractMemberAccessedDirectly` (`J07005`) —
-/// both are emitted by `vlie-infer`'s shared call walk, which picks the kind
+/// both are emitted by `vlie-inference-bodies`'s shared call walk, which picks the kind
 /// from the source file's language. Re-checking it here with this theme's
 /// coarser item-tree walk would either duplicate the diagnostic or
 /// under-report next to the type-inference version — this check defers to it
@@ -185,7 +185,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let Some(member_tok) = receivers::dot_selector_token(&dot) else {
         return;
     };
-    let member = SmolStr::new(vlie_parser::identifier_name(member_tok.text()));
+    let member = SmolStr::new(vlie_parse_queries::identifier_name(member_tok.text()));
 
     let arg_count = call.value_args.len();
     let named = call.value_args.iter().any(value_arg_is_named);
@@ -199,7 +199,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
         .and_then(|ty| {
-            let type_ref = vlie_def::kotlin_type_ref(&ty);
+            let type_ref = vlie_item_tree::kotlin_type_ref(&ty);
             cx.resolve_type_ref_at(node, &type_ref)
         });
 
@@ -212,7 +212,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
                 cx,
                 &class,
                 &dot,
-                &vlie_def::Name::new(member.as_str()),
+                &vlie_item_tree::Name::new(member.as_str()),
             )[..]
             {
                 [only] => Some(only),

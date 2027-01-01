@@ -139,7 +139,7 @@ nodes; see `SPC-0470`).
   transiently via `SyntaxNode::new_root(green_node)` with `.parent`,
   `.children`, `.children_with_tokens`, `.text_range`, `.text`, and
   `.ancestors`. The token at an offset comes from
-  `vlie_parser::positioning::token_at_offset`, which descends by binary
+  `vlie_parse_queries::positioning::token_at_offset`, which descends by binary
   search over each node's children; `clippy.toml` disallows rowan's
   `SyntaxNode::token_at_offset`, which scans them (`SPC-0830`).
 - **Lossless invariant (`REQ-1770`)**: every byte of source input

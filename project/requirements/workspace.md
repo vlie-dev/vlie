@@ -81,8 +81,8 @@ continue to report them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
-  crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+  crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -178,15 +178,15 @@ class into an error.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/base_overlay.rs,
-  crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
-  tests/crates/vlie-def-tests/tests/it/warm_types.rs,
+  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   crates/base/vlie-store/src/references/tests.rs,
   crates/base/vlie-store/src/reclaim/tests.rs,
   crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
   crates/ide/vlie-ide-core/src/portable.rs,
-  crates/frontend/vlie-resolve/src/word_filter.rs,
+  crates/frontend/vlie-source-index/src/word_filter.rs,
   crates/app/vlie-lsp/src/wire_tests/usages_contention.rs,
   crates/base/vlie-core/src/path.rs,
   crates/workspace/vlie-project-model/src/cache_identity.rs,

@@ -64,7 +64,7 @@ pub enum CheckError {
     Overlay(#[from] std::io::Error),
     /// `.vlie.toml` or the project model could not be loaded.
     #[error(transparent)]
-    Config(#[from] vlie_project::ConfigError),
+    Config(#[from] vlie_sync_dispatch::ConfigError),
     /// The configured baseline file could not be opened or decoded.
     #[error(transparent)]
     Baseline(#[from] vlie_workspace::BaselineError),
@@ -509,7 +509,7 @@ fn write_oracle_type_records(
         .iter()
         .filter_map(|&id| {
             let source = db.lookup_file(id)?;
-            Some(vlie_infer::type_records::collect_file(
+            Some(vlie_inference_bodies::type_records::collect_file(
                 db,
                 source,
                 vfs.file_path(id).display().to_string(),
@@ -595,7 +595,7 @@ pub fn run_loaded_check(
     // Read the decode counter across the analysis phase rather than from
     // process start: the classpath bootstrap may already have decoded (jar
     // hashing, JDK detection), and that time belongs to its own phase.
-    let decode_before = vlie_stubs::stub_decode_elapsed();
+    let decode_before = vlie_library_index::stub_decode_elapsed();
     let started = std::time::Instant::now();
     // Scoping happens here rather than at indexing: the whole workspace must be
     // interned for the opened file's imports to resolve at all.
@@ -646,7 +646,7 @@ pub fn run_loaded_check(
         stats.jar_bytes,
     );
     let waves = Waves {
-        formats: vlie_project::FormatConfigs::new(config_path)?,
+        formats: vlie_sync_dispatch::FormatConfigs::new(config_path)?,
         fixes: computes_fixes(format),
         size: Waves::CHECK_SIZE,
         store: store.as_ref(),
@@ -678,7 +678,7 @@ pub fn run_loaded_check(
     }
     stats.lines = file_timings.iter().map(|t| t.lines).sum();
     let analysis = selecting + analyzing;
-    let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
+    let stub_decode = vlie_library_index::stub_decode_elapsed().saturating_sub(decode_before);
     let indexes = declaration_indexes();
     if let Some(store) = store.as_ref() {
         if was_delta_attached && files_indexed.len() > Waves::CHECK_SIZE.get() {
@@ -691,7 +691,7 @@ pub fn run_loaded_check(
                     let indexes = declaration_indexes();
                     let files = sources(&db_snapshot, &ids);
                     if let Err(e) =
-                        vlie_def::persist::persist(&db_snapshot, &store_clone, &files, &indexes)
+                        vlie_item_tree::persist::persist(&db_snapshot, &store_clone, &files, &indexes)
                     {
                         tracing::warn!("could not persist the file indexes: {e}");
                     }
@@ -705,7 +705,7 @@ pub fn run_loaded_check(
                         "could not spawn background persistence thread; persisting synchronously"
                     );
                     let files = sources(db, files_indexed);
-                    if let Err(e) = vlie_def::persist::persist(db, store, &files, &indexes) {
+                    if let Err(e) = vlie_item_tree::persist::persist(db, store, &files, &indexes) {
                         tracing::warn!("could not persist the file indexes: {e}");
                     }
                     store.hold_files(db, &files);
@@ -714,7 +714,7 @@ pub fn run_loaded_check(
             }
         } else {
             let files = sources(db, files_indexed);
-            if let Err(e) = vlie_def::persist::persist(db, store, &files, &indexes) {
+            if let Err(e) = vlie_item_tree::persist::persist(db, store, &files, &indexes) {
                 tracing::warn!("could not persist the file indexes: {e}");
             }
             // An edit since the load changed what the files hold.
@@ -724,7 +724,7 @@ pub fn run_loaded_check(
     }
     *delta_attached = false;
     // The next check reads the stubs this one parsed (REQ-3114).
-    vlie_stubs::flush_stub_cache();
+    vlie_library_index::flush_stub_cache();
     if was_delta_attached {
         db.gc_sweep();
         vlie_runtime::memory::purge();

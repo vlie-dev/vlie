@@ -172,7 +172,7 @@ fn a_late_expected_type_is_listed() {
         let _jar = long_classpath(&mut db, &["ZedzOther", "ZedzWanted"]);
         db.seal_workspace();
         let expected =
-            SymbolId::of_classpath_name_in(db.db(), vlie_def::ClassViewKey::POOL, "z.ZedzWanted")
+            SymbolId::of_classpath_name_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, "z.ZedzWanted")
                 .unwrap();
 
         assert_eq!(made(&db, file, kotlin, None).len(), GATHERED, "{kotlin}");

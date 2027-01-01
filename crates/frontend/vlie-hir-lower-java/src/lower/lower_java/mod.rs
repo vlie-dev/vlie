@@ -22,9 +22,9 @@ pub(crate) use field_init::FieldInitOverrides;
 pub(crate) use field_init::{PluginConstructorBody, lower_field_init};
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::ast::java;
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::ast::java;
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 pub(super) use super::{
@@ -55,7 +55,7 @@ pub fn lower_params<'db>(ctx: &mut LoweringCtx<'db>, func_node: &SyntaxNode) -> 
     };
     param_list
         .params()
-        .filter(|p| !vlie_def::decl_syntax::is_receiver_parameter(p.syntax()))
+        .filter(|p| !vlie_item_tree::decl_syntax::is_receiver_parameter(p.syntax()))
         .map(|p| lower_param(ctx, p.syntax()))
         .collect::<Vec<_>>()
         .into_boxed_slice()
@@ -146,7 +146,7 @@ pub fn lower_default_constructor<'db>(
 /// of its own, reported at `at`.
 fn implicit_super_call<'db>(
     ctx: &mut LoweringCtx<'db>,
-    at: &vlie_parser::SyntaxToken,
+    at: &vlie_parse_queries::SyntaxToken,
 ) -> ExprId<'db> {
     let call = ctx.alloc_expr(
         Expr::Call {
@@ -366,14 +366,14 @@ fn register_local_class_inner<'db>(
         // re-deriving type parameters here, so a local declaration and a
         // top-level one agree on what a type parameter is (bounds included).
         let type_params = child_node(&node, SyntaxKind::TYPE_PARAM_LIST)
-            .map(|n| vlie_def::java_type_params(&n))
+            .map(|n| vlie_item_tree::java_type_params(&n))
             .unwrap_or_default();
         let kind = match node.kind() {
-            SyntaxKind::INTERFACE_DECL => vlie_def::ClassKind::Interface,
-            SyntaxKind::ENUM_DECL => vlie_def::ClassKind::Enum,
-            SyntaxKind::RECORD_DECL => vlie_def::ClassKind::Record,
-            SyntaxKind::ANNOTATION_DECL => vlie_def::ClassKind::AnnotationDecl,
-            _ => vlie_def::ClassKind::Class,
+            SyntaxKind::INTERFACE_DECL => vlie_item_tree::ClassKind::Interface,
+            SyntaxKind::ENUM_DECL => vlie_item_tree::ClassKind::Enum,
+            SyntaxKind::RECORD_DECL => vlie_item_tree::ClassKind::Record,
+            SyntaxKind::ANNOTATION_DECL => vlie_item_tree::ClassKind::AnnotationDecl,
+            _ => vlie_item_tree::ClassKind::Class,
         };
         let my_index = ctx.alloc_local_class(LocalClassInfo {
             kind,
@@ -417,13 +417,13 @@ fn local_class_supertypes(node: &SyntaxNode) -> (Option<TypeRef>, Box<[TypeRef]>
     let superclass = java::ClassDecl::cast(node.clone())
         .and_then(|c| c.super_class())
         .and_then(|sc| sc.syntax().children().find(|n| is_java_type(n.kind())))
-        .map(|n| vlie_def::java_type_ref(&n));
+        .map(|n| vlie_item_tree::java_type_ref(&n));
 
     let mut interfaces: Vec<TypeRef> = child_node(node, SyntaxKind::IMPLEMENTS_LIST)
         .map(|n| {
             n.children()
                 .filter(|c| is_java_type(c.kind()))
-                .map(|c| vlie_def::java_type_ref(&c))
+                .map(|c| vlie_item_tree::java_type_ref(&c))
                 .collect()
         })
         .unwrap_or_default();
@@ -434,7 +434,7 @@ fn local_class_supertypes(node: &SyntaxNode) -> (Option<TypeRef>, Box<[TypeRef]>
                 .flat_map(|n| {
                     n.children()
                         .filter(|c| is_java_type(c.kind()))
-                        .map(|c| vlie_def::java_type_ref(&c))
+                        .map(|c| vlie_item_tree::java_type_ref(&c))
                         .collect::<Vec<_>>()
                 }),
         );
@@ -482,7 +482,7 @@ pub(super) fn with_declarator_dims(
     type_ref: Option<TypeRef>,
     declarator: &SyntaxNode,
 ) -> Option<TypeRef> {
-    Some(vlie_def::java_trailing_dimensions(type_ref?, declarator))
+    Some(vlie_item_tree::java_trailing_dimensions(type_ref?, declarator))
 }
 
 /// Find the initializer expression inside a DECLARATOR: the first child node that

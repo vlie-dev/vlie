@@ -16,7 +16,7 @@
 //! catalog and the rationale behind each threshold.
 //!
 //! `when` guards (`is Type if cond -> ...`, KEEP-371) parse into a dedicated
-//! `KT_WHEN_GUARD` node (`vlie-parser/src/parser/kotlin/expressions/07_when_expression.rs::parse_when_guard`),
+//! `KT_WHEN_GUARD` node (`vlie-parse-queries/src/parser/kotlin/expressions/07_when_expression.rs::parse_when_guard`),
 //! so [`WhenGuardVersionCheck`] simply scopes to that node kind. Guards
 //! reached Stable in Kotlin 2.2 (preview behind `-Xwhen-guards` since 2.1) —
 //! see the Kotlin 2.2 release notes (kotlinlang.org/docs/whatsnew22.html).

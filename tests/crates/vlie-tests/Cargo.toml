@@ -10,6 +10,7 @@ description = "Integration tests for vlie"
 
 [package.metadata.vlie]
 test-tools = ["gradle", "jdk", "kotlinc", "maven"]
+test-jobs = 2
 test-binaries = ["vlie", "vlied"]
 
 [lints]
@@ -37,20 +38,22 @@ toml = "1"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
 vlie = { path = "../../.." }
+vlie-agent-setup = { path = "../../../crates/app/vlie-agent-setup" }
 vlie-config = { path = "../../../crates/base/vlie-config" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
-vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
-vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-testsuite = { path = "../vlie-testsuite" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
 vlied = { path = "../../../crates/app/vlied" }
 waitpid-any = "0.3"
 xxhash-rust = { workspace = true }

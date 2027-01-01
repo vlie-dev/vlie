@@ -9,7 +9,7 @@
 #[test]
 fn a_verbatim_client_root_covers_plain_paths() {
     use std::path::{Path, PathBuf};
-    use vlie_project::path_map::PathMap;
+    use vlie_sync_dispatch::path_map::PathMap;
 
     let daemon = tempfile::tempdir().unwrap();
     let root = daemon.path().canonicalize().unwrap();

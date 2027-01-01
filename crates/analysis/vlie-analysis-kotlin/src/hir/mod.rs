@@ -3,7 +3,7 @@
 
 //! Kotlin's body-level and file-level HIR checks.
 
-use vlie_analysis_java_hir::{HirCheck, HirFileCheck};
+use vlie_analysis_hir_java::{HirCheck, HirFileCheck};
 
 mod literal_misuse;
 mod operator_modifier;
@@ -37,5 +37,5 @@ pub(crate) fn hir_diagnostics(
     db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> std::sync::Arc<[vlie_diagnostics::Diagnostic]> {
-    vlie_analysis_java_hir::run_hir_checks(db, file, body_checks(), file_checks())
+    vlie_analysis_hir_java::run_hir_checks(db, file, body_checks(), file_checks())
 }

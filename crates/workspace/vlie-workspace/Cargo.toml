@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Core workspace bootstrap, layout, placement, changes, and atomic write transactions for the Vlie platform"
+description = "Core workspace bootstrap, layout, placement, and changes for the Vlie platform"
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
@@ -30,7 +30,9 @@ vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-project-model = { path = "../vlie-project-model" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-sync-core = { path = "../vlie-sync-core" }
 vlie-vfs = { path = "../vlie-vfs" }
 walkdir = "2"
@@ -38,11 +40,11 @@ walkdir = "2"
 [dev-dependencies]
 tempfile = "3"
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-project = { path = "../vlie-project" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-sync-dispatch = { path = "../vlie-sync-dispatch" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-types = { path = "../../frontend/vlie-types" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
 zip = { workspace = true }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

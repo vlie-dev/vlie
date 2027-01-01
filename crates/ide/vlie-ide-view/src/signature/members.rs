@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 
-use vlie_def::{ClassViewKey, MemberDecl, MemberDeclKind, MemberItem, Name};
-use vlie_hir::MemberId;
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::{MemberDecl, MemberDeclKind};
+use vlie_item_tree::{MemberItem, Name};
+use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db, TypeId};
 
 use crate::navigation::type_decl;
@@ -19,7 +21,7 @@ pub(super) fn members<'db>(
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,
 ) -> Arc<[MemberDecl]> {
-    match vlie_hir::local_or_anon_members(db, owner) {
+    match vlie_hir_queries::local_or_anon_members(db, owner) {
         Some(items) => body_members(&items).collect(),
         None => type_decl(db, view, owner).members(db),
     }
@@ -32,7 +34,7 @@ pub(super) fn members_named<'db>(
     owner: TypeId<'db>,
     name: &Name,
 ) -> Vec<MemberDecl> {
-    match vlie_hir::local_or_anon_members(db, owner) {
+    match vlie_hir_queries::local_or_anon_members(db, owner) {
         Some(items) => body_members(&items)
             .filter(|member| member.name == *name)
             .collect(),
@@ -50,7 +52,7 @@ pub(super) fn member<'db>(
     view: ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Option<MemberDecl> {
-    match vlie_hir::local_or_anon_members(db, member.owner) {
+    match vlie_hir_queries::local_or_anon_members(db, member.owner) {
         Some(items) => body_member(member.index, items.get(member.index as usize)?),
         None => type_decl(db, view, member.owner).member(db, member.index),
     }
@@ -79,7 +81,7 @@ fn body_member(index: u32, item: &MemberItem) -> Option<MemberDecl> {
             f.annotations.clone(),
         ),
         MemberItem::Constructor(c) => (
-            Name::new(vlie_def::CONSTRUCTOR_NAME),
+            Name::new(vlie_item_tree::CONSTRUCTOR_NAME),
             MemberDeclKind::Constructor {
                 params: Box::default(),
             },

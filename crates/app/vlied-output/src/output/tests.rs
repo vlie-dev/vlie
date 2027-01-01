@@ -844,7 +844,7 @@ fn cli_formats_surface_partial_analysis() {
 /// REQ-0767: all output formats carry ordered provenance, including clean files.
 #[test]
 fn check_provenance_covers_clean_files_in_every_format() {
-    use vlie_lsp_proto::text_source::TextSource;
+    use vlie_lsp_protocol::text_source::TextSource;
     let diagnostic = diag(
         "src/A.java",
         "class A {}",
@@ -922,7 +922,7 @@ fn check_provenance_covers_clean_files_in_every_format() {
 /// same data even when editor provenance is present in a watch batch.
 #[test]
 fn watch_sarif_framing_preserves_provenance() {
-    use vlie_lsp_proto::text_source::TextSource;
+    use vlie_lsp_protocol::text_source::TextSource;
     let sources = [(PathBuf::from("src/A.java"), TextSource::Disk)];
     let stream = render_watch_check(OutputFormat::Sarif, false, true, &[], &[], &sources);
     assert_eq!(stream.lines().count(), 1);
@@ -947,7 +947,7 @@ fn watch_sarif_framing_preserves_provenance() {
 /// their full pretty-printed array, including diagnostic and clean-file provenance.
 #[test]
 fn watch_gitlab_framing_preserves_provenance() {
-    use vlie_lsp_proto::text_source::TextSource;
+    use vlie_lsp_protocol::text_source::TextSource;
     let diagnostic = diag(
         "src/A.java",
         "class A {}",
@@ -1365,7 +1365,7 @@ fn text_of_json_handles_non_numeric_negative_and_overflow_positions() {
 
 #[test]
 fn duplicate_and_conflicting_text_sources_are_deduplicated_keeping_last() {
-    use vlie_lsp_proto::text_source::TextSource;
+    use vlie_lsp_protocol::text_source::TextSource;
 
     let d = diag(
         "src/A.java",

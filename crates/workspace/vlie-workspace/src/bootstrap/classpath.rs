@@ -41,7 +41,7 @@ pub fn bootstrap_classpath_roots(
 pub struct ClasspathScan(
     Vec<JarEntry>,
     Vec<ClasspathWarning>,
-    Option<vlie_stubs::LibraryCacheLease>,
+    Option<vlie_library_index::LibraryCacheLease>,
 );
 
 impl ClasspathScan {
@@ -57,18 +57,18 @@ impl ClasspathScan {
         warnings: Vec<ClasspathWarning>,
         workspace_roots: &[PathBuf],
         shared_cache_dir: &Path,
-        library_cache: Option<vlie_stubs::LibraryCacheLease>,
+        library_cache: Option<vlie_library_index::LibraryCacheLease>,
     ) -> Self {
         if vlie_runtime::filesystem::is_confined() {
             return Self(jars, warnings, library_cache);
         }
-        if let Err(error) = vlie_stubs::record_archives(shared_cache_dir, &jars) {
+        if let Err(error) = vlie_library_index::record_archives(shared_cache_dir, &jars) {
             tracing::warn!(%error, "shared classpath cache unavailable");
         }
         let valid: Vec<_> = jars.iter().map(|j| j.hash).collect();
         for root in workspace_roots {
-            if let Err(error) = vlie_stubs::invalidate_stale_cache(
-                &vlie_stubs::default_cache_dir(Some(root)),
+            if let Err(error) = vlie_library_index::invalidate_stale_cache(
+                &vlie_library_index::default_cache_dir(Some(root)),
                 &valid,
             ) {
                 tracing::warn!(%error, "project classpath cache unavailable");
@@ -102,7 +102,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // The library cache opens here, outside every query, and travels with the
     // scan into `apply_classpath` so the database and its snapshots hold the
     // lease while queries read stubs and indexes (REQ-3114).
-    let library_cache = vlie_stubs::open_stub_cache();
+    let library_cache = vlie_library_index::open_stub_cache();
     let mut jars: Vec<JarEntry> = Vec::new();
     let mut warnings: Vec<ClasspathWarning> = Vec::new();
     let mut seen_toolchains: FxHashSet<PathBuf> = FxHashSet::default();
@@ -125,7 +125,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // JDK: its `ct.sym` view at the release every Java module compiles with,
     // as `javac --release` reads it, else the runtime image (jimage or rt.jar).
     if let Some((path, view_release)) = platform_view(release) {
-        let companions = vlie_stubs::jdk_boot_companion_jars(&path);
+        let companions = vlie_binary_archives::jdk_boot_companion_jars(&path);
         let hash = compute_file_hash(&path);
         jars.push(match view_release {
             Some(release) => JarEntry::at_release(path, hash, release),
@@ -234,7 +234,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
             let composite = file
                 .as_ref()
                 .and_then(|file| file.try_clone().ok())
-                .and_then(|file| vlie_stubs::CompositeArchive::from_file(&path, file));
+                .and_then(|file| vlie_binary_archives::CompositeArchive::from_file(&path, file));
             if let Some(composite) = composite {
                 for source_set in composite.source_sets {
                     jars.push(
@@ -242,7 +242,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
                             .with_sources(sources.clone()),
                     );
                 }
-            } else if file.is_some_and(vlie_stubs::is_multi_release_jar_file) {
+            } else if file.is_some_and(vlie_binary_archives::is_multi_release_jar_file) {
                 let views = releases
                     .remove(&path)
                     .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
@@ -257,13 +257,13 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
             }
         };
     // The fallback Kotlin stdlib can itself be a multi-release dependency.
-    if let Some(path) = vlie_stubs::detect_kotlin_stdlib()
+    if let Some(path) = vlie_binary_archives::detect_kotlin_stdlib()
         && listed.insert(path.clone())
     {
         // The detected fallback is a daemon-side library, independent of
         // the request's model and grants.
         let hash = compute_file_hash(&path);
-        let file = vlie_stubs::open_kotlin_stdlib(&path);
+        let file = vlie_binary_archives::open_kotlin_stdlib(&path);
         add_archive(path, hash, None, file);
     }
     for (_, config) in &configs {
@@ -302,7 +302,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         jars,
         warnings,
         workspace_roots,
-        &vlie_stubs::default_cache_dir(None),
+        &vlie_library_index::default_cache_dir(None),
         library_cache,
     )
 }

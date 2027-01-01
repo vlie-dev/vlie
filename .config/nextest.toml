@@ -45,7 +45,7 @@ priority = 80
 # Start the real Gradle and Kotlin test-data JVM tests ahead of the fast
 # millisecond unit tests so all four `real-jvm` slots stay busy from the start.
 [[profile.default.overrides]]
-filter = "package(vlie-sync-gradle) or (package(vlie-project) and test(sync::jdk_sync_tests::a_gradle_sync_behind_shims_captures_a_processors_warning)) or (package(vlie-oracle-tests) and binary(it) and test(/^kotlin_testdata::/))"
+filter = "package(vlie-sync-gradle) or (package(vlie-sync-dispatch) and test(sync::jdk_sync_tests::a_gradle_sync_behind_shims_captures_a_processors_warning)) or (package(vlie-oracle-tests) and binary(it) and test(/^kotlin_testdata::/))"
 test-group = "real-jvm"
 priority = 50
 

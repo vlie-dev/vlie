@@ -41,7 +41,7 @@ pub fn resolve_dir(dir: PathBuf) -> PathBuf {
 /// configuration directory and with a list that lies inside that workspace.
 pub fn trust(revoke: Option<PathBuf>, grant: Option<PathBuf>) -> i32 {
     if let Some(dir) = grant {
-        return match vlie_project::trust_workspace(&resolve_dir(dir)) {
+        return match vlie_sync_dispatch::trust_workspace(&resolve_dir(dir)) {
             Ok(root) => {
                 report(format_args!("Granted trust for {}", root.display()));
                 0
@@ -52,7 +52,7 @@ pub fn trust(revoke: Option<PathBuf>, grant: Option<PathBuf>) -> i32 {
     match revoke {
         Some(dir) => {
             let target = resolve_dir(dir);
-            match vlie_project::revoke_workspace(&target) {
+            match vlie_sync_dispatch::revoke_workspace(&target) {
                 Ok(true) => report(format_args!("Revoked trust for {}", target.display())),
                 Ok(false) => report(format_args!(
                     "Workspace was not trusted: {}",
@@ -61,7 +61,7 @@ pub fn trust(revoke: Option<PathBuf>, grant: Option<PathBuf>) -> i32 {
                 Err(e) => return report_failure(format_error_chain(&e)),
             }
         }
-        None => match vlie_project::list_trusted_workspaces() {
+        None => match vlie_sync_dispatch::list_trusted_workspaces() {
             Ok(workspaces) => {
                 for entry in workspaces {
                     let line = emit(format_args!(
@@ -140,15 +140,15 @@ pub fn ensure_model_current(
     no_sync: bool,
     reporting: SyncReporting,
     cancel: Option<&Arc<AtomicBool>>,
-) -> Result<vlie_project::ModelSyncOutcome, vlie_project::SyncError> {
+) -> Result<vlie_sync_dispatch::ModelSyncOutcome, vlie_sync_dispatch::SyncError> {
     let mode = if no_sync {
-        vlie_project::SyncCheckMode::NoSync
+        vlie_sync_dispatch::SyncCheckMode::NoSync
     } else {
-        vlie_project::SyncCheckMode::AutoSyncIncludingFirst
+        vlie_sync_dispatch::SyncCheckMode::AutoSyncIncludingFirst
     };
     // The sync `vlie check` starts keeps the capture choice of the last one.
-    let mut options = vlie_project::SyncOptions::new(project_dir.to_path_buf())
-        .capture_mode(vlie_project::sync::last_capture_mode(project_dir));
+    let mut options = vlie_sync_dispatch::SyncOptions::new(project_dir.to_path_buf())
+        .capture_mode(vlie_sync_dispatch::sync::last_capture_mode(project_dir));
     if reporting == SyncReporting::FullProgress {
         options = options.with_progress(|line| report(format_args!("{}", plain(line))));
     }
@@ -176,7 +176,7 @@ pub fn ensure_model_current(
     if let Some(cancel) = cancel {
         options = options.cancellable(Arc::clone(cancel));
     }
-    let outcome = vlie_project::ensure_model_current(project_dir, &options, mode)?;
+    let outcome = vlie_sync_dispatch::ensure_model_current(project_dir, &options, mode)?;
     report_sync_outcome(project_dir, reporting, &outcome);
     Ok(outcome)
 }
@@ -184,9 +184,9 @@ pub fn ensure_model_current(
 fn report_sync_outcome(
     project_dir: &Path,
     reporting: SyncReporting,
-    outcome: &vlie_project::ModelSyncOutcome,
+    outcome: &vlie_sync_dispatch::ModelSyncOutcome,
 ) {
-    use vlie_project::ModelSyncOutcome;
+    use vlie_sync_dispatch::ModelSyncOutcome;
 
     let fallback = || {
         if project_dir.join(".vlie/project.json").is_file() {
@@ -269,7 +269,7 @@ fn report_sync_outcome(
 }
 
 /// State on standard error what keeps `config` from being complete.
-pub fn report_incomplete(config: &vlie_project::ProjectConfig) {
+pub fn report_incomplete(config: &vlie_sync_dispatch::ProjectConfig) {
     if let Some(incomplete) = config.incomplete_report() {
         report(format_args!("{}", plain(&incomplete)));
     }
@@ -277,16 +277,16 @@ pub fn report_incomplete(config: &vlie_project::ProjectConfig) {
 
 /// The trailing sentence on `vlie check`'s `Cold run ...` summary line stating
 /// whether a build-system sync ran before analysis.
-pub fn sync_timing_note(outcome: &vlie_project::ModelSyncOutcome) -> &'static str {
+pub fn sync_timing_note(outcome: &vlie_sync_dispatch::ModelSyncOutcome) -> &'static str {
     match outcome {
-        vlie_project::ModelSyncOutcome::Skipped(_)
-        | vlie_project::ModelSyncOutcome::NotSynced
-        | vlie_project::ModelSyncOutcome::UntrustedUnsynced { .. }
-        | vlie_project::ModelSyncOutcome::Current
-        | vlie_project::ModelSyncOutcome::FailedSyncCached { .. } => "No build-system invocation.",
-        vlie_project::ModelSyncOutcome::Synced { .. }
-        | vlie_project::ModelSyncOutcome::FirstSynced { .. } => "Synced build model before check.",
-        vlie_project::ModelSyncOutcome::SyncFailed { .. } => {
+        vlie_sync_dispatch::ModelSyncOutcome::Skipped(_)
+        | vlie_sync_dispatch::ModelSyncOutcome::NotSynced
+        | vlie_sync_dispatch::ModelSyncOutcome::UntrustedUnsynced { .. }
+        | vlie_sync_dispatch::ModelSyncOutcome::Current
+        | vlie_sync_dispatch::ModelSyncOutcome::FailedSyncCached { .. } => "No build-system invocation.",
+        vlie_sync_dispatch::ModelSyncOutcome::Synced { .. }
+        | vlie_sync_dispatch::ModelSyncOutcome::FirstSynced { .. } => "Synced build model before check.",
+        vlie_sync_dispatch::ModelSyncOutcome::SyncFailed { .. } => {
             "Build-model sync attempted and failed before check."
         }
     }
@@ -320,18 +320,18 @@ const TRUST_REMEDY: &str = "run 'vlie sync --trust' to trust it";
 
 /// Report the failed sync of a command that takes `--no-sync` and return its
 /// exit status.
-pub fn report_sync_failure(error: &vlie_project::SyncError) -> i32 {
+pub fn report_sync_failure(error: &vlie_sync_dispatch::SyncError) -> i32 {
     let remedy = format!("{TRUST_REMEDY}, or pass '--no-sync' to use the last synced model");
     report_refusable(error, &remedy)
 }
 
 /// Report a failed `vlie sync`, which has no way on without trust, and return
 /// its exit status.
-pub fn report_explicit_sync_failure(error: &vlie_project::SyncError) -> i32 {
+pub fn report_explicit_sync_failure(error: &vlie_sync_dispatch::SyncError) -> i32 {
     report_refusable(error, TRUST_REMEDY)
 }
 
-fn report_refusable(error: &vlie_project::SyncError, remedy: &str) -> i32 {
+fn report_refusable(error: &vlie_sync_dispatch::SyncError, remedy: &str) -> i32 {
     if let Some(refusal) = error.refusal_message() {
         report(format_args!("{}; {remedy}", plain(&refusal)));
         FAILED_RUN
@@ -346,10 +346,10 @@ mod tests {
 
     #[test]
     fn sync_timing_note_reflects_each_model_sync_outcome() {
-        use vlie_project::ModelSyncOutcome;
+        use vlie_sync_dispatch::ModelSyncOutcome;
 
         assert_eq!(
-            sync_timing_note(&ModelSyncOutcome::Skipped(vlie_project::Freshness::Unknown)),
+            sync_timing_note(&ModelSyncOutcome::Skipped(vlie_sync_dispatch::Freshness::Unknown)),
             "No build-system invocation."
         );
         assert_eq!(
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn format_error_chain_includes_underlying_trust_error_sources() {
-        let io_err = vlie_project::TrustError::Io(std::io::Error::new(
+        let io_err = vlie_sync_dispatch::TrustError::Io(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             "read-only config dir",
         ));
@@ -401,7 +401,7 @@ mod tests {
             "trust list I/O error: read-only config dir"
         );
 
-        let root_err = vlie_project::TrustError::InvalidRoot {
+        let root_err = vlie_sync_dispatch::TrustError::InvalidRoot {
             path: PathBuf::from("/missing/workspace"),
             source: std::io::Error::new(std::io::ErrorKind::NotFound, "no such directory"),
         };

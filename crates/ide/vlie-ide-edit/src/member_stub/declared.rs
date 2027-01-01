@@ -6,15 +6,15 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{
-    MemberDeclKind, MemberItem, Modifiers, ParamItem, PrimitiveType, TypeDecl, TypeRef, Visibility,
-};
-use vlie_hir::MemberId;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, Modifiers, ParamItem, PrimitiveType, TypeRef, Visibility};
+use vlie_declaration_index::TypeDecl;
+use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db, DeclOrigin, WellKnownType};
-use vlie_stubs::kotlin_model::{
+use vlie_binary_declarations::kotlin_model::{
     KotlinMemberInfo, KotlinModifiers, KotlinType, KotlinValueParameter,
 };
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 use super::semantic::Semantic;
 
@@ -57,8 +57,8 @@ impl Declared {
         match member.owner.origin(db) {
             DeclOrigin::Source(file) => {
                 let source = db.lookup_file(file)?;
-                let tree = vlie_def::declarations_in(db, access.view, source);
-                let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+                let tree = vlie_declaration_index::declarations_in(db, access.view, source);
+                let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
                 let item = class.members.get(member.index as usize)?;
                 let language = source.language(db);
                 let mut declared = Self::of_item(item, language)?;
@@ -74,7 +74,7 @@ impl Declared {
             }
             DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
                 let language = db.lookup_file(file)?.language(db);
-                let items = vlie_hir::local_or_anon_members(db, member.owner)?;
+                let items = vlie_hir_queries::local_or_anon_members(db, member.owner)?;
                 Self::of_item(items.get(member.index as usize)?, language)
             }
             _ => Self::of_binary(access, member),
@@ -188,7 +188,7 @@ impl Declared {
     /// member at `index` to be. `None` without metadata, or for a JVM method
     /// that is no declaration of its own.
     fn of_metadata(decl: &TypeDecl, index: u32, visibility: Visibility) -> Option<Declared> {
-        let declared = |ty: &KotlinType| vlie_def::kotlin_metadata_type_ref(ty);
+        let declared = |ty: &KotlinType| vlie_declaration_types::kotlin_metadata_type_ref(ty);
         let named = |p: &KotlinValueParameter| (p.name.clone(), declared(&p.ty));
         let type_params = decl
             .kotlin_type_parameters(index)
@@ -258,7 +258,7 @@ impl Declared {
     }
 }
 
-fn type_params(params: &[vlie_def::TypeParam]) -> Vec<(SmolStr, Box<[TypeRef]>)> {
+fn type_params(params: &[vlie_item_tree::TypeParam]) -> Vec<(SmolStr, Box<[TypeRef]>)> {
     params
         .iter()
         .map(|p| (p.name.as_str().into(), p.bounds.clone()))
@@ -343,9 +343,9 @@ fn inferred<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option<Option<T
         return None;
     };
     let source = db.lookup_file(file)?;
-    let tree = vlie_def::declarations_in(db, access.view, source);
-    let loc = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-    let ty = vlie_infer::inferred_member_return_type(db, access.view, source, &loc, member.index)?;
+    let tree = vlie_declaration_index::declarations_in(db, access.view, source);
+    let loc = vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
+    let ty = vlie_inference_bodies::inferred_member_return_type(db, access.view, source, &loc, member.index)?;
     if ty.has_error(db) || ty.has_infer_var(db) {
         return None;
     }

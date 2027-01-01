@@ -41,8 +41,8 @@ produces an `InferenceResult` side table.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/frontend/vlie-resolve/src/constant.rs,
-  tests/crates/vlie-infer-tests/tests/restored/walk.rs]
+- tests: [crates/frontend/vlie-name-resolution/src/constant.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 The body walk MUST NOT track expression-nesting depth on the native
 stack.
@@ -67,7 +67,7 @@ position, or a return expression, and pass inferred types up.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-infer-tests/tests/restored/walk.rs]
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 An inference variable still unsolved at fixup, with no lower bounds,
 MUST become `Error`.
@@ -146,7 +146,7 @@ empty initial result instead of panicking.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-infer-tests/tests/it/kotlin_extensions.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_extensions.rs]
 
 `InferenceResult` MUST record, for navigation, the resolved target of
 every call, field access, and method reference as a `DefId`.
@@ -168,7 +168,7 @@ the anonymous class, not the top-level enclosing class.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_else_stays_nullable.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
@@ -199,9 +199,9 @@ MUST supply type arguments for sibling subtypes when it determines them.
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
-  tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
-  tests/crates/vlie-infer-tests/tests/restored/kotlin_view.rs,
-  tests/crates/vlie-infer-tests/tests/it/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_before_compiler_2_4.kt,
@@ -301,7 +301,7 @@ receiver MUST preserve the identity of the receiver's place.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
@@ -316,7 +316,7 @@ receiver MUST preserve the identity of the receiver's place.
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
-  tests/crates/vlie-infer-tests/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -340,7 +340,7 @@ recorded for that binding and for every property read through it.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
-  tests/crates/vlie-infer-tests/tests/restored/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs]
 
 On loop entry, inference MUST clear narrowings only for bindings
 reassigned in the loop body, so a binding the loop never writes keeps
@@ -376,7 +376,7 @@ is inline-transparent and the language feature is enabled.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/TypeMismatch_cast_exception_flow.kt,
-  tests/crates/vlie-infer-tests/tests/restored/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -401,7 +401,7 @@ common to the continuing paths. If one branch diverges with non-null
   tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
-  tests/crates/vlie-infer-tests/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through
@@ -438,7 +438,7 @@ normally.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir/src/contracts.rs,
+- tests: [crates/frontend/vlie-hir-queries/src/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
@@ -459,7 +459,7 @@ normally.
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_postponed_lambda.kt,
   tests/layers/flow/kotlin/StagedJumps.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
-  tests/crates/vlie-infer-tests/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
 `callsInPlace` contracts from decoded `@kotlin.Metadata` and source
@@ -478,7 +478,7 @@ complete bare generic target arguments from the argument type.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/it/refinements.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
@@ -509,8 +509,8 @@ complete bare generic target arguments from the argument type.
   tests/diagnostics/kotlin/17-smart-casts/WriteOffTheClosurePathIsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
-  tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
-  tests/crates/vlie-infer-tests/tests/restored/walk_class_facts.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk_class_facts.rs,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
 
@@ -585,7 +585,7 @@ phase and re-analyze it if its variable is resolved by then.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/it/kotlin_operators.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/kotlin_operators.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_operator-results-are-typed-from-their-functions.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
@@ -1044,8 +1044,8 @@ arguments in their original lexical order.
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
-  tests/crates/vlie-infer-tests/tests/restored/walk.rs,
-  tests/crates/vlie-infer-tests/tests/it/java_callback_captures.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs,
   tests/layers/types/java/CallbackProjection_generic_method_reference.java,
   tests/layers/types/java/CallbackProjection_collector_method_reference.java,
   tests/layers/types/java/CallbackProjection_stream_map_lambda.java,
@@ -1146,7 +1146,7 @@ compiler's code nor its structure.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/infer/vlie-infer-solver-kt/src/tests.rs,
+- tests: [crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
   tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -1195,7 +1195,7 @@ K10004), by where the contradiction arose.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
-  tests/crates/vlie-infer-tests/tests/restored/walk.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Under the Kotlin policy, reduction MUST keep nullability and apply no
@@ -1233,7 +1233,7 @@ parameters, the engine MUST resolve that parameter to its declared bound
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/infer/vlie-infer-solver/src/java.rs]
+- tests: [crates/infer/vlie-inference-constraints-java/src/lib.rs]
 
 When an unresolved argument or target could have informed a type
 parameter, the engine MUST leave that parameter unresolved rather than
@@ -1346,7 +1346,7 @@ the callee's real enclosing owner.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/restored/walk.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java]
 
 A method's own type parameters MUST keep their declared bounds inside
@@ -1449,7 +1449,7 @@ never to a parameter that is not a functional interface (JLS 15.12.2.1).
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method
@@ -1504,9 +1504,9 @@ decides.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
-  tests/crates/vlie-def-tests/tests/it/view_queries.rs,
-  tests/crates/vlie-infer-tests/tests/restored/walk.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
@@ -1521,7 +1521,7 @@ method's declaration and answers their declared bounds.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/restored/walk.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java]
 
 The engine MUST substitute a callee's placeholders only in the callee's
@@ -1535,7 +1535,7 @@ variables.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-infer-tests/tests/restored/context.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
@@ -2051,7 +2051,7 @@ and javac reports a bound naming no type only where the name is written.
   [tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_class_file_thrown_parameter_negative.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_thrown_parameter.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_path_thrown_parameter.java,
-  tests/crates/vlie-infer-tests/tests/it/java_diamonds.rs]
+  tests/crates/vlie-inference-tests/tests/it/java_diamonds.rs]
 
 When a Java diamond creates a class that reaches the compilation as a
 class file, from an archive, the JDK or another compilation of the
@@ -2240,7 +2240,7 @@ enclosing invocation with that variable resolved, so
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw_negative.java,
-  tests/crates/vlie-infer-tests/tests/restored/supertypes.rs]
+  tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
 
 The least upper bound Vlie computes for a set of Java types MUST NOT
 depend on the order of the types, so `pick3(li, ll, ln)` and
@@ -2307,7 +2307,7 @@ reports `incompatible.bounds`, so `m("s", List.of(1))` for
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/infer/vlie-infer-solver/src/java.rs]
+- tests: [crates/infer/vlie-inference-constraints-java/src/lib.rs]
 
 Nullness at any depth of a Java type, in a type argument or an array
 element as at the top level, MUST NOT decide whether Java code converts,
@@ -2360,14 +2360,14 @@ the `Function` method, as javac 25 does.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 The common-supertype (LUB) computation MUST treat a postponed
 builder-receiver variable (`TypeKind::InferVar` with
 `InferVarFlavour::BuilderReceiver`, formerly `TypeKind::Postponed`) as
 absorbing in both argument orders, so an unsolved postponed variable
 never leaks into a call's result type. (representation from
-crates/frontend/vlie-types/src/kind.rs, medium)
+crates/frontend/vlie-type-model/src/kind.rs, medium)
 
 ## REQ-7911
 
@@ -2433,9 +2433,9 @@ type parameters the same way.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/infer/vlie-infer/src/lib.rs,
+- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
-  tests/crates/vlie-infer-tests/tests/restored/walk.rs]
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 A class-level and a method-level type parameter at the same positional
 index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be
@@ -2448,9 +2448,9 @@ class-level return type.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/frontend/vlie-hir-def/src/scope_index.rs,
-  crates/frontend/vlie-resolve/src/resolve/tests.rs,
-  tests/crates/vlie-resolve-tests/tests/scope_lookup.rs,
+- tests: [crates/frontend/vlie-hir-model/src/scope_index.rs,
+  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Repeated uses of a name in one scope SHOULD retrieve the reusable answer

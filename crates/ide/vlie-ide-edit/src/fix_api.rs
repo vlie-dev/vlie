@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir::{ExprId, FunctionLoc};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{ExprId, FunctionLoc};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 pub mod level;
@@ -473,7 +473,7 @@ impl<'a> QuickFixContext<'a> {
     /// The file's full syntax tree, parsed once if a provider needs it.
     pub fn root(&self) -> &SyntaxNode {
         self.root.get_or_init(|| {
-            let parse = vlie_parser::queries::full_cst(self.db, self.file);
+            let parse = vlie_parse_queries::queries::full_cst(self.db, self.file);
             SyntaxNode::new_root(parse.green().clone())
         })
     }
@@ -711,8 +711,8 @@ fn lowered_expr<'db>(
     func: FunctionLoc<'db>,
     core: TextRange,
 ) -> Option<ExprId<'db>> {
-    let body = vlie_hir::function_body(db, func);
-    let body_base = vlie_hir::body_base_offset(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
+    let body_base = vlie_hir_queries::body_base_offset(db, func);
     body.source_map
         .expr_sources()
         .filter(|(ptr, _)| {

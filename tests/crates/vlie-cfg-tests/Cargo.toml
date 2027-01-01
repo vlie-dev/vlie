@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-cfg"
+description = "Integration tests for vlie-cfg-queries"
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
@@ -22,19 +22,19 @@ rustc-hash = { workspace = true }
 salsa = "0.28"
 smallvec = "1"
 smol_str = { workspace = true }
-vlie-cfg = { path = "../../../crates/analysis/vlie-cfg" }
-vlie-cfg-core = { path = "../../../crates/analysis/vlie-cfg-core" }
+vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
+vlie-cfg-model = { path = "../../../crates/analysis/vlie-cfg-model" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-def = { path = "../../../crates/frontend/vlie-def" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-gold = { path = "../vlie-gold" }
-vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
-vlie-infer = { path = "../../../crates/infer/vlie-infer" }
-vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
-vlie-resolve = { path = "../../../crates/frontend/vlie-resolve" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
-vlie-types = { path = "../../../crates/frontend/vlie-types" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

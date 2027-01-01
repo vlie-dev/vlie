@@ -259,7 +259,7 @@ fn is_type(kind: SymbolKind) -> bool {
 
 /// The package `file` declares, empty for the default package.
 pub fn package_of(db: &dyn Db, file: SourceFile) -> SmolStr {
-    vlie_def::queries::item_tree(db, file)
+    vlie_item_tree::queries::item_tree(db, file)
         .package
         .as_ref()
         .map(|p| {

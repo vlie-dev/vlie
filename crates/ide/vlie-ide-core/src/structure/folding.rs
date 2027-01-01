@@ -55,7 +55,7 @@ impl<'a> FoldFrame<'a> {
         use rowan::Language as _;
         Self {
             children: node.children(),
-            kind: vlie_parser::VlieLang::kind_from_raw(node.kind()),
+            kind: vlie_parse_queries::VlieLang::kind_from_raw(node.kind()),
             start,
             significant: None,
             when_brace: None,
@@ -104,7 +104,7 @@ fn green_folding_ranges(root: &rowan::GreenNodeData, text: &str) -> Vec<FoldingR
         match frame.children.next() {
             Some(NodeOrToken::Node(node)) => frames.push(FoldFrame::new(node, offset)),
             Some(NodeOrToken::Token(token)) => {
-                let kind = vlie_parser::VlieLang::kind_from_raw(token.kind());
+                let kind = vlie_parse_queries::VlieLang::kind_from_raw(token.kind());
                 let range = TextRange::at(offset, token.text_len());
                 offset = range.end();
                 if !kind.is_trivia() {

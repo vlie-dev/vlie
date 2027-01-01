@@ -195,10 +195,10 @@ mod tests {
     fn only_a_crate_with_a_job_has_an_archive() {
         let (_, graph) = workspace();
         let list = listing(&graph);
-        let selected = BTreeSet::from(["vlie-cfg".to_owned(), "vlie-config".to_owned()]);
+        let selected = BTreeSet::from(["vlie-cfg-queries".to_owned(), "vlie-config".to_owned()]);
         let jobs = tested_crates(&list, &graph, Some(&selected));
         let mut held = filtered(&list, &jobs);
-        assert_eq!(held.keys().collect::<Vec<_>>(), ["vlie-cfg", "vlie-config"]);
+        assert_eq!(held.keys().collect::<Vec<_>>(), ["vlie-cfg-queries", "vlie-config"]);
         check(&list, &jobs, &held).expect("complete archives");
         held.insert(
             "vlie-ipc".to_owned(),
@@ -214,17 +214,17 @@ mod tests {
         let jobs = tested_crates(&list, &graph, None);
         let whole = filtered(&list, &jobs);
         let mut missing = whole.clone();
-        missing.get_mut("vlie-cfg").expect("an archive").pop_first();
+        missing.get_mut("vlie-cfg-queries").expect("an archive").pop_first();
         assert!(check(&list, &jobs, &missing).is_err());
         let mut repeated = whole.clone();
         let other = repeated["vlie-config"].first().expect("a binary").clone();
         repeated
-            .get_mut("vlie-cfg")
+            .get_mut("vlie-cfg-queries")
             .expect("an archive")
             .insert(other);
         assert!(check(&list, &jobs, &repeated).is_err());
         let mut absent = whole;
-        absent.remove("vlie-cfg");
+        absent.remove("vlie-cfg-queries");
         assert!(check(&list, &jobs, &absent).is_err());
     }
 

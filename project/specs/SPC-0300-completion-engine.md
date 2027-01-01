@@ -49,7 +49,7 @@ states:
 
 | Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owning crates     | `crates/ide/vlie-ide-completion/src/completion.rs`, `crates/ide/vlie-ide-completion/src/completion/`, `crates/ide/vlie-ide-edit/src/member_stub.rs`, `crates/analysis/vlie-analysis-nav/src/callables.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-core/src/usages.rs`, `crates/app/vlie-lsp/src/completion.rs`, `crates/app/vlie-lsp/src/completion/`, `crates/app/vlie-lsp-proto/src/recency.rs`, `crates/app/vlie-lsp-runtime/src/executor/superseding.rs`, `crates/app/vlie-lsp-runtime/src/usages.rs`, `crates/app/vlie-lsp-runtime/src/usages/`, `crates/app/vlie-lsp-runtime/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-completion/src/completion.rs`, `crates/ide/vlie-ide-completion/src/completion/`, `crates/ide/vlie-ide-edit/src/member_stub.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-core/src/usages.rs`, `crates/app/vlie-lsp/src/completion.rs`, `crates/app/vlie-lsp/src/completion/`, `crates/app/vlie-lsp-protocol/src/recency.rs`, `crates/app/vlie-lsp-scheduling/src/superseding.rs`, `crates/app/vlie-lsp-session/src/usages.rs`, `crates/app/vlie-lsp-session/src/usages/`, `crates/app/vlie-lsp-session/src/registration.rs` |
 | Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Scope
@@ -77,7 +77,7 @@ script-contributed completions belong to `SPC-0330`.
 ```mermaid
 flowchart TD
  LSP["vlie-lsp: textDocument/completion"] --> SVC["vlie_service::completion (untracked)"]
- SVC --> CST["vlie_parser::queries::full_cst (tracked)"]
+ SVC --> CST["vlie_parse_queries::queries::full_cst (tracked)"]
  SVC --> HIR["item_tree / owner_ranges / function_body / workspace_types (tracked)"]
  SVC --> CP["classpath_types / classpath_member_types (tracked)"]
  SVC --> STATS["CompletionStats input (from background usages::Collector)"]
@@ -266,7 +266,7 @@ authoritative.
     `super` or a simple name, read by the rules above. Each further name
     after a value is the field, property or enum constant that the
     value's class or one of its supertypes declares, read with
-    `vlie_infer::member_field_type` as a member of the value's type, so
+    `vlie_inference_bodies::member_field_type` as a member of the value's type, so
     the receiver's type arguments replace the type variables of the
     declared type: `box.value.` on a `Box<Timer>` offers the members of
     `Timer`. After a type, a name is a static field or else a member
@@ -279,12 +279,12 @@ authoritative.
 Each `Context` gathers candidates from the database:
 
 - **`Members`**: collects members of `owner` (base score `+40`) and its
-  supertypes (`+35`), reading `vlie_hir::local_or_anon_members` for
+  supertypes (`+35`), reading `vlie_hir_queries::local_or_anon_members` for
   local classes, Java anonymous classes and Kotlin object expressions,
   and `type_decl` for declared and classpath types, telling a method's
   overloads apart by parameter types, skipping static initializers
   (`REQ-9324`). Two methods with one name are one candidate when their
-  parameter types are equal as `vlie_infer::member_parameters` reads
+  parameter types are equal as `vlie_inference_bodies::member_parameters` reads
   them on `owner`, which substitutes the supertype arguments `owner`
   gives, so an override of `A<T>.put(T)` in `B<S> extends A<S>` as
   `put(S)` is one candidate while `put(N)` beside the inherited `put(S)`
@@ -389,7 +389,7 @@ Each `Context` gathers candidates from the database:
    class initialization body answers only within a property initializer
    or `init` block, or right after an `=`.
    `vlie_resolve::visible_names_at` enumerates that scope's value names
-   using `vlie_infer::InferredFacts`, including the locals a local or
+   using `vlie_inference_bodies::InferredFacts`, including the locals a local or
    anonymous class captures. Value-namespace scopes outside local or
    anonymous classes with no enclosing conditional Java pattern
    introduction read the per-scope `visible_names_in_scope` Salsa memo;
@@ -434,7 +434,7 @@ Each `Context` gathers candidates from the database:
    offered for the implicit lambda receivers only, under their own name
    or an import alias: those on the receiver's class, a supertype or
    `Any` that also take the receiver by its type arguments, bounds and
-   nullability (`vlie_infer::extensions_accepting`, the check member
+   nullability (`vlie_inference_bodies::extensions_accepting`, the check member
    completion uses). Every receiver in force is asked, so an outer one
    can take an extension that an inner one of the same class can't. A
    typealias has its own `CompletionKind::TypeAlias`, which the LSP
@@ -530,7 +530,7 @@ takes none. A Java file is offered none.
   (`SPC-0270`), which reads the receiver's class, its supertypes and
   `Any`, from the workspace and the classpath. Only names the typed
   prefix matches go on.
-- **Applicability**: `vlie_infer::extensions_accepting` solves each
+- **Applicability**: `vlie_inference_bodies::extensions_accepting` solves each
   declared receiver against the receiver type, with type parameters,
   bounds, type arguments and nullability, as a call does. The selector
   after `?.` sees the receiver's non-null type, so applicable extensions
@@ -574,7 +574,7 @@ such as the value in `val x = actual`, are part of the member before.
   its constants. The stubs join the other candidates in the `Member`
   locality group and stand in for a method candidate of the same name.
 
-Methods come from `vlie_infer::inherited_method_closure`, so private
+Methods come from `vlie_inference_bodies::inherited_method_closure`, so private
 members, static interface methods and package-private members of another
 package are absent, and Kotlin properties from the closure's types. Two
 methods are one when their names and parameter erasures as members of
@@ -622,7 +622,7 @@ scores `+45`, any other `+40`.
   `String?` for `@Nullable String`, and otherwise non-null, except that
   the wrapper class of a primitive is nullable unless it is known to be
   non-null: `Int?` for `Integer` and `Int` for `@NotNull Integer`. In a
-  `@NullMarked` scope (`vlie_infer::java_null_marked`) every unannotated
+  `@NullMarked` scope (`vlie_inference_bodies::java_null_marked`) every unannotated
   type is known to be, type arguments included, and a type parameter
   bounded by `Object` is written `<T : Any>`. A class file's annotation
   on a type argument or a bound is not read.
@@ -676,7 +676,7 @@ inserting `name = `, or the name alone before an existing `=`. The
 overloads are those signature help lists (`SPC-0310`); a Java method
 qualifies with the names of the Kotlin function it overrides, since no
 other parameter of Java can be named.
-`vlie_infer::kotlin_nameable_parameters` decides for each overload:
+`vlie_inference_bodies::kotlin_nameable_parameters` decides for each overload:
 
 - The other arguments, those after the cursor and a trailing lambda
   included, bind to parameters as `vlie_def::map_kotlin_call_args` binds
@@ -710,7 +710,7 @@ it gets no template.
 | `also`   | any expression                                                                                  | `expr.also { $0 }`                             |
 | `apply`  | any expression                                                                                  | `expr.apply { $0 }`                            |
 | `if`     | a `kotlin.Boolean` that is not nullable                                                         | `if (expr) {` newline, `$0`, `}`               |
-| `for`    | a non-nullable value that Kotlin's `for` can loop over, as `vlie_infer::for_loop_takes` decides | `for (${1:item} in expr) {` newline, `$0`, `}` |
+| `for`    | a non-nullable value that Kotlin's `for` can loop over, as `vlie_inference_bodies::for_loop_takes` decides | `for (${1:item} in expr) {` newline, `$0`, `}` |
 | `val`    | any expression                                                                                  | `val ${1:name} = expr$0`                       |
 | `return` | any expression                                                                                  | `return expr$0`                                |
 
@@ -865,7 +865,7 @@ collecting external telemetry:
 
 ### Import on accept, LSP encoding, and `completionItem/resolve`
 
-- **Registration (`crates/app/vlie-lsp-runtime/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-session/src/registration.rs`)**:
   `textDocument/completion` registers at
   `AvailabilityLevel::FullSemantic` with
   `triggerCharacters: [".", ":", "@"]` and `resolveProvider: true`.
@@ -947,7 +947,7 @@ collecting external telemetry:
 ### Session recency
 
 `ServerState` holds a session-scoped list of the symbols the user
-accepted (`crates/app/vlie-lsp-proto/src/recency.rs`), most recent
+accepted (`crates/app/vlie-lsp-protocol/src/recency.rs`), most recent
 first, keyed by the owned `SymbolId` and bounded to 200 entries;
 accepting a symbol already listed moves it to the front, and the oldest
 entry beyond 200 is evicted. It is not a Salsa input: accepting writes

@@ -5,7 +5,7 @@
 //! (`REQ-8114`, `REQ-8158`). The verdicts are `kotlinc` 2.5.0's.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_parser::{AstNode, ParseMode, parse_kotlin, parse_kotlin_script};
+use vlie_parse_queries::{AstNode, ParseMode, parse_kotlin, parse_kotlin_script};
 use vlie_syntax_kind::SyntaxKind;
 
 /// The entries of the pattern in `statement`, and the text each error covers.

@@ -4,7 +4,7 @@
 //! Builds inside the one being synced (REQ-9762): each is synced with its
 //! own tool, once, however many builds include it.
 
-use vlie_project::{BuildSystemOverride, ProjectConfig, sync};
+use vlie_sync_dispatch::{BuildSystemOverride, ProjectConfig, sync};
 
 use crate::support::{Workspace, gradle_wrapper, line_count, maven_wrapper, write_script};
 

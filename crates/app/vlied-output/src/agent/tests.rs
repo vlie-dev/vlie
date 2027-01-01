@@ -227,7 +227,7 @@ fn agent_schema_keys_are_pinned() {
     // Pin the non-null `recovery` object schema using syntax that produces
     // an `ERROR` node around the diagnostic range.
     let bad_java = "class C { @@@ }\n";
-    let parsed_java = vlie_parser::parse_java(bad_java, ParseMode::Full);
+    let parsed_java = vlie_parse_queries::parse_java(bad_java, ParseMode::Full);
     let err_diag = parsed_java
         .errors()
         .first()

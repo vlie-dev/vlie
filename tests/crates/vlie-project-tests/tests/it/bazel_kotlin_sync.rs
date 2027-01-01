@@ -9,7 +9,7 @@ use std::process::Command;
 
 use serde_json::Value;
 use vlie_fixtures::testing::lacks;
-use vlie_project::{ClasspathItem, SyncOptions, TrustPolicy, sync_bazel};
+use vlie_sync_dispatch::{ClasspathItem, SyncOptions, TrustPolicy, sync_bazel};
 
 struct Shutdown {
     bazel: PathBuf,

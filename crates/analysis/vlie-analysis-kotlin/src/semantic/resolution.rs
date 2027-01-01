@@ -32,13 +32,16 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_def::{ClassifierLookup, DeclKind, MemberDeclKind, Name, TypeAliasLoc, TypeRef};
+use vlie_declarations_kotlin::ClassifierLookup;
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_item_tree::{Name, TypeRef};
+use vlie_declaration_index::TypeAliasLoc;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::Nullability;
+use vlie_type_model::Nullability;
 
-use vlie_analysis_jpms::semantic::{
+use vlie_analysis_semantic_context::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at,
 };
 
@@ -203,7 +206,7 @@ impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
             .join(".");
         // The whole path must be a real package (so no member follows it) and must
         // not itself name a type — then it is a bare package used as a value.
-        if !vlie_def::package_exists(cx.db(), vlie_core::Language::Kotlin, &joined) {
+        if !vlie_declaration_index::package_exists(cx.db(), vlie_core::Language::Kotlin, &joined) {
             return;
         }
         let Some((name, qualifier)) = segments.split_last() else {
@@ -247,7 +250,7 @@ fn dotted_name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
             .children_with_tokens()
             .filter_map(|child| child.into_token())
             .find(|token| token.kind() == SyntaxKind::IDENT)
-            .map(|token| SmolStr::new(vlie_parser::identifier_name(token.text())))
+            .map(|token| SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
     }
     let mut reversed = Vec::new();
     let mut current = node.clone();
@@ -355,7 +358,7 @@ pub(crate) fn tested_bare_name(user_type: &SyntaxNode) -> Option<SyntaxNode> {
     ) {
         return None;
     }
-    let type_ref = vlie_def::kotlin_type_ref(user_type);
+    let type_ref = vlie_item_tree::kotlin_type_ref(user_type);
     let TypeRef::Named {
         qualifier,
         type_args,
@@ -374,7 +377,7 @@ pub(crate) fn unresolved_head(
     user_type: &SyntaxNode,
     type_params: &FxHashSet<String>,
 ) -> Option<Diagnostic> {
-    let type_ref = vlie_def::kotlin_type_ref(user_type);
+    let type_ref = vlie_item_tree::kotlin_type_ref(user_type);
     let TypeRef::Named {
         qualifier, name, ..
     } = type_ref.unannotated()
@@ -422,7 +425,7 @@ pub(crate) fn unresolved_head(
     if let Some(scope) = declaring_scope(cx, user_type, head.as_str(), qualifier.is_empty()) {
         // A local declaration shadows the enclosing declaration model.
         if scope.kind() == SyntaxKind::KT_BLOCK
-            || vlie_analysis_jpms::semantic::common::is_kotlin_local(&scope)
+            || vlie_analysis_semantic_context::semantic::common::is_kotlin_local(&scope)
         {
             return None;
         }
@@ -531,7 +534,7 @@ impl SemanticVisitor for KotlinAmbiguousClassifierVisitor {
             .parent()
             .is_some_and(|parent| parent.kind() == SyntaxKind::KT_USER_TYPE);
         if !is_prefix {
-            out.extend(ambiguous_name(cx, node, &vlie_def::kotlin_type_ref(node)));
+            out.extend(ambiguous_name(cx, node, &vlie_item_tree::kotlin_type_ref(node)));
         }
     }
 }
@@ -547,7 +550,7 @@ fn annotation_name(entry: &SyntaxNode) -> Option<TypeRef> {
                 .filter_map(|element| element.into_token())
                 .find(|token| token.kind() == SyntaxKind::IDENT)
         })
-        .map(|token| Name::new(vlie_parser::identifier_name(token.text())))
+        .map(|token| Name::new(vlie_parse_queries::identifier_name(token.text())))
         .collect();
     let name = segments.pop()?;
     Some(TypeRef::named(segments, name))
@@ -562,7 +565,7 @@ fn closes_alias_cycle<'db>(
     node: &SyntaxNode,
     alias: TypeAliasLoc<'db>,
 ) -> bool {
-    if !vlie_def::alias_on_cycle(cx.db(), alias) {
+    if !vlie_declarations_kotlin::alias_on_cycle(cx.db(), alias) {
         return false;
     }
     let Some(position) = node.ancestors().find(|ancestor| {
@@ -579,13 +582,13 @@ fn closes_alias_cycle<'db>(
     match position.kind() {
         SyntaxKind::KT_DELEGATION_SPECIFIER => true,
         SyntaxKind::KT_TYPEALIAS_DECL
-            if !vlie_analysis_jpms::semantic::common::is_kotlin_local(&position) =>
+            if !vlie_analysis_semantic_context::semantic::common::is_kotlin_local(&position) =>
         {
             super::receivers::decl_name(&position)
                 .and_then(|name| {
                     cx.type_alias_loc_at(&position, &TypeRef::named([], Name::new(name)))
                 })
-                .is_some_and(|written| vlie_def::alias_on_cycle(cx.db(), written))
+                .is_some_and(|written| vlie_declarations_kotlin::alias_on_cycle(cx.db(), written))
         }
         _ => false,
     }
@@ -609,7 +612,7 @@ fn enum_entry_as_type(
         nullable: Nullability::NotNull,
     };
     let import_map = cx.import_map();
-    let tid = vlie_resolve::resolve_type_ref_to_id(cx.db(), &import_map, &enum_ref)?;
+    let tid = vlie_name_resolution::resolve_type_ref_to_id(cx.db(), &import_map, &enum_ref)?;
     let decl = cx.type_decl(tid);
     if decl.kind(cx.db()) != DeclKind::Enum {
         return None;
@@ -683,15 +686,15 @@ fn declaring_scope(
             .into_iter()
             .filter(|supertype| !supertype.text_range().contains_range(node.text_range()))
             .filter_map(|supertype| {
-                cx.resolve_type_ref_at(&supertype, &vlie_def::kotlin_type_ref(&supertype))
+                cx.resolve_type_ref_at(&supertype, &vlie_item_tree::kotlin_type_ref(&supertype))
             })
             .any(|class| {
-                vlie_resolve::resolve_nested_type_in(cx.db(), cx.view(), class, name)
+                vlie_name_resolution::resolve_nested_type_in(cx.db(), cx.view(), class, name)
                     .type_id()
                     .is_some()
             })
     };
-    vlie_analysis_jpms::semantic::scope_ancestors(node).find(|scope| match scope.kind() {
+    vlie_analysis_semantic_context::semantic::scope_ancestors(node).find(|scope| match scope.kind() {
         SyntaxKind::KT_BLOCK => declares(scope, true),
         SyntaxKind::KT_SOURCE_FILE => bare && declares(scope, false),
         kind if super::receivers::is_class_like(kind) => {
@@ -774,7 +777,7 @@ fun acceptOversized(a: A30, c: C70, b: Asym): C70 {
 
     /// Deeply nested use-site applications of a generic duplicating alias
     /// (`Twice<Twice<...>>`) share a per-resolution expansion guard in
-    /// `vlie-infer`, terminate in bounded time without panicking, and emit no
+    /// `vlie-inference-bodies`, terminate in bounded time without panicking, and emit no
     /// spurious diagnostics.
     #[test]
     fn nested_use_site_typealias_application_is_bounded() {

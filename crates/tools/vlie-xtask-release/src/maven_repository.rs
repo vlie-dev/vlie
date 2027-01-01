@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::editor_test::find_on_path;
 
-/// The project whose plugins the Maven sync tests of `vlie-project` build
+/// The project whose plugins the Maven sync tests of `vlie-sync-dispatch` build
 /// with.
 const SYNC_TEST_PROJECT: &str = "tests/crates/vlie-project-tests/tests/fixtures/maven-processor";
 

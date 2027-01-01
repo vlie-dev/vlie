@@ -33,7 +33,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-view/src/signature.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-proto/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-view/src/signature.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
 startup and use inference and library types at `FullSemantic`.
@@ -83,7 +83,7 @@ the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
 
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
-(`crates/app/vlie-lsp-runtime/src/registration.rs`).
+(`crates/app/vlie-lsp-session/src/registration.rs`).
 `CapabilityFilter::apply` selects the first supported markup format in
 the client's `textDocument.hover.contentFormat` or
 `textDocument.signatureHelp.signatureInformation.documentationFormat`
@@ -155,7 +155,7 @@ same rules as below. The rest of the behavior below applies at
   and `Type name` in Java.
 - **Source declarations (`Type`, `TypeAlias`, `Function`, `Field`,
   `Property`, `Constructor`)**: loads the declaration node from
-  `vlie_parser::queries::diet_cst` or for an anonymous method or
+  `vlie_parse_queries::queries::diet_cst` or for an anonymous method or
   property through its body collector index and the full CST, and
   extracts `header_text` when the declaration and hovered file share a
   language, keeping modifiers, type, name, and parameters while
@@ -229,9 +229,9 @@ same rules as below. The rest of the behavior below applies at
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
 `crates/ide/vlie-ide-view/src/hover.rs`, found through `def_location`,
 whose result is the declaration's documentation as CommonMark. It reads
-`vlie_parser::queries::diet_cst` (the diet tree, which keeps a
+`vlie_parse_queries::queries::diet_cst` (the diet tree, which keeps a
 declaration's leading trivia and spares a full parse of a closed file)
-and takes the comment `vlie_parser::doc_comment::attached_comment`
+and takes the comment `vlie_parse_queries::doc_comment::attached_comment`
 names: a `/** ... */` comment, or, in a Java file only, a run of JEP 467
 `///` Markdown lines, in a declaration's leading trivia, or a
 `DOC_COMMENT` immediately preceding its first token. A Kotlin file reads
@@ -369,7 +369,7 @@ documentation.
   the last one, or when it has no name and follows one that stands out
   of its parameter's position. A Java method has the parameter names and
   the defaults of the Kotlin function it overrides, a mapped builtin's
-  included (`vlie_infer::kotlin_value_parameters`), and its label shows
+  included (`vlie_inference_bodies::kotlin_value_parameters`), and its label shows
   those names. Kotlin names no other parameter of a Java method and none
   of a function type. A default that an override inherits counts as its
   own. A Kotlin lambda written after the parentheses, with a label or
@@ -398,7 +398,7 @@ documentation.
   except that in Kotlin the name of an `object` is a value and that of a
   class with a companion object is the companion. A class that a body
   declares, a local or an anonymous one, has its members from
-  `vlie_hir::local_or_anon_members`. Signature help substitutes
+  `vlie_hir_queries::local_or_anon_members`. Signature help substitutes
   inherited type arguments before comparing erased signatures and keeps
   the closest override. A call inference resolves to no method, such as
   `xs.add()` with no argument typed yet, lists the methods of its name
@@ -413,7 +413,7 @@ documentation.
   imports by default. An import alias selects a function by its declared
   name. A call through a package's name, `p.q.go()`, lists the functions
   named `go` in `p.q` that are no extension, imported or not.
-- `vlie_infer::extension_overloads` keeps the extensions that take the
+- `vlie_inference_bodies::extension_overloads` keeps the extensions that take the
   receiver, and puts before the top-level ones those that a class in
   scope declares, which inference's scoped lookup finds. An extension
   takes the receiver when inference solves its type parameters for it,
@@ -437,7 +437,7 @@ documentation.
     function alone.
   - any other value, by the `invoke` operators of its class and the
     `invoke` operator extensions in scope
-    (`vlie_infer::operator_functions`). A call that writes `.invoke`
+    (`vlie_inference_bodies::operator_functions`). A call that writes `.invoke`
     itself lists the functions without the modifier too. Those of the
     object or the companion object that a class's name stands for come
     after the constructors.

@@ -19,9 +19,9 @@ use starlark::values::list::AllocList;
 use starlark::values::structs::AllocStruct;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use vlie_core::Language;
-use vlie_def::ClassViewKey;
-use vlie_ext_abi::{AnnotationDecl, Declaration, ImportDecl, ParamDecl, TypeParamDecl};
-use vlie_ext_starlark::values;
+use vlie_declaration_index::ClassViewKey;
+use vlie_extension_abi::{AnnotationDecl, Declaration, ImportDecl, ParamDecl, TypeParamDecl};
+use vlie_extension_starlark::values;
 use vlie_salsa::VlieDatabase;
 use vlie_service::{DefKind, Destination, PartKind};
 
@@ -454,7 +454,7 @@ impl DeclarationValue {
                         .nested
                         .iter()
                         .filter_map(|n| {
-                            if n.kind == vlie_ext_abi::ClassKind::TypeAlias {
+                            if n.kind == vlie_extension_abi::ClassKind::TypeAlias {
                                 Some(self.member(heap, Member::TypeAlias, n.slot))
                             } else {
                                 self.nested(&n.name).map(|value| heap.alloc(value))
@@ -634,7 +634,7 @@ fn describe(key: &Key, db: &VlieDatabase) -> Option<Described> {
             }
     ) && let Some(DefKind::TypeAlias(loc)) = key.symbol(db)
     {
-        let alias = vlie_def::alias_declaration(db, ClassViewKey::POOL, loc)?;
+        let alias = vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, loc)?;
         return Some(Described {
             kind: "type_alias",
             name: alias.name.clone(),
@@ -660,13 +660,13 @@ fn describe(key: &Key, db: &VlieDatabase) -> Option<Described> {
     let symbol = key.symbol(db)?;
     let view = ClassViewKey::POOL;
     let declaration = match &symbol {
-        DefKind::Type(tid) => vlie_def::class_declaration(db, view, *tid)
+        DefKind::Type(tid) => vlie_extension_declarations::class_declaration(db, view, *tid)
             .map(|class| Declaration::Class(Box::new(class))),
         DefKind::Function(m)
         | DefKind::Field(m)
         | DefKind::Property(m)
         | DefKind::Constructor(m) => {
-            vlie_def::declared_member_declaration(db, view, m.owner, m.index)
+            vlie_extension_declarations::declared_member_declaration(db, view, m.owner, m.index)
         }
         _ => None,
     };

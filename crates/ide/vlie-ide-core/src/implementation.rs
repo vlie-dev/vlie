@@ -9,12 +9,13 @@ use std::collections::VecDeque;
 use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
-use vlie_def::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
-use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
-use vlie_hir::{DefKind, MemberId};
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, Modifiers, Visibility};
+use vlie_hir_queries::{DefKind, MemberId};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 pub use vlie_analysis::reference_types::{all_supertypes, class_of, member_supertypes};
 
@@ -41,7 +42,7 @@ pub fn type_definition_type<'db>(
     if !crate::semantic(db) {
         return None;
     }
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let token = use_at(&root, offset)?;
     // A declaration's own name resolves to its declared (or inferred) type
@@ -77,7 +78,7 @@ fn symbol_type<'db>(
             body_owner,
             binding,
         } => {
-            let inference = vlie_infer::inference(db, body_owner);
+            let inference = vlie_inference_bodies::inference(db, body_owner);
             class_of(db, *inference.binding_types.get(binding)?)
         }
         _ => None,
@@ -89,12 +90,12 @@ fn symbol_type<'db>(
 pub fn declared_type<'db>(
     db: &'db dyn Db,
     member: MemberId<'db>,
-    declaration: impl FnOnce() -> std::sync::Arc<vlie_def::TypeDecl>,
+    declaration: impl FnOnce() -> std::sync::Arc<vlie_declaration_index::TypeDecl>,
 ) -> Option<TypeId<'db>> {
     let ty = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {
-            let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-            if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+            let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
+            if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
                 match class.members.get(member.index as usize)? {
                     MemberItem::Field(f) => f.type_ref.clone(),
                     MemberItem::Property(p) => p.type_ref.clone()?,
@@ -103,8 +104,8 @@ pub fn declared_type<'db>(
                 }
             } else {
                 match tree.items.get(member.index as usize)? {
-                    vlie_def::Item::Property(p) => p.type_ref.clone()?,
-                    vlie_def::Item::Function(f) => f.return_type.clone()?,
+                    vlie_item_tree::Item::Property(p) => p.type_ref.clone()?,
+                    vlie_item_tree::Item::Function(f) => f.return_type.clone()?,
                     _ => return None,
                 }
             }
@@ -154,7 +155,7 @@ pub fn implementation(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> 
 /// (ADR-0620).
 pub fn implementations<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Vec<NavTarget> {
     if let Some(owner) = crate::symbol::owner_of(symbol)
@@ -271,7 +272,7 @@ fn for_each_subtype<'db>(
 /// shown only when something implements it asks for every declaration.
 pub fn is_implemented<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> bool {
     if !actuals(db, symbol).is_empty() {
@@ -297,7 +298,7 @@ pub fn is_implemented<'db>(
 /// `class B extends A implements I`, where `A` has the method `I` asks for.
 pub fn implements_through_subtype<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     method: MemberId<'db>,
 ) -> bool {
     joined_through_subtypes(db, view, method, |_| true)
@@ -308,7 +309,7 @@ pub fn implements_through_subtype<'db>(
 /// with a method of it, as it inherits both. `symbol` is the first.
 pub fn connected_family<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> OverrideFamily<DefKind<'db>> {
     let mut members = Vec::new();
@@ -345,7 +346,7 @@ pub fn connected_family<'db>(
 /// views or two subtypes can give one method twice.
 pub fn joined_through_subtypes<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     method: MemberId<'db>,
     visit: impl FnMut(Related<'db>) -> bool,
 ) -> bool {
@@ -362,7 +363,7 @@ pub fn joined_through_subtypes<'db>(
 /// decides which member is related, by the arguments it gives both classes.
 fn for_each_joined<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     compared: &Compared<'db>,
     mut visit: impl FnMut(Related<'db>) -> bool,
@@ -393,13 +394,13 @@ fn for_each_joined<'db>(
 /// whether it can isn't known.
 pub fn has_functional_interface<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> bool {
     let functional = |view, class: TypeId<'db>| {
         // An anonymous class has no declaration to read, but is no interface.
         !matches!(class.origin(db), DeclOrigin::Anonymous { .. })
-            && vlie_infer::is_functional_interface(db, view, class) != Some(false)
+            && vlie_inference_bodies::is_functional_interface(db, view, class) != Some(false)
     };
     functional(view, class)
         || for_each_subtype(db, class, |sub| {
@@ -416,9 +417,9 @@ pub fn has_functional_interface<'db>(
 /// hierarchy is one though no source names it.
 pub fn related_classes<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     class: TypeId<'db>,
-) -> Vec<(vlie_def::ClassViewKey<'db>, TypeId<'db>)> {
+) -> Vec<(vlie_declaration_index::ClassViewKey<'db>, TypeId<'db>)> {
     let mut related: Vec<_> = all_supertypes(db, view, class)
         .into_iter()
         .chain(implicit_any(db, view, class))
@@ -442,7 +443,7 @@ pub fn related_classes<'db>(
 /// although each of its implementations inherits the members of `Any`.
 fn implicit_any<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Option<TypeId<'db>> {
     if !crate::spelling::declared_in_kotlin(db, class)
@@ -450,15 +451,15 @@ fn implicit_any<'db>(
     {
         return None;
     }
-    vlie_def::resolve_type_id_in_view(db, view, "kotlin", "Any")
-        .or_else(|| vlie_def::kotlin_builtin_type_id_in_view(db, view, "Any"))
+    vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", "Any")
+        .or_else(|| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "Any"))
 }
 
 /// The members in workspace subtypes that override `symbol`, or that may
 /// override it where a type that decides it doesn't resolve.
 pub fn overriders<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Vec<DefKind<'db>> {
     let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
@@ -484,7 +485,7 @@ pub fn overriders<'db>(
 /// compilation can give a library class of one name other supertypes.
 pub fn overriders_declared_in<'db>(
     db: &'db dyn Db,
-    reader: vlie_def::ClassViewKey<'db>,
+    reader: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Vec<Related<'db>> {
     let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
@@ -510,7 +511,7 @@ pub fn overriders_declared_in<'db>(
 /// type that decides it doesn't resolve.
 pub fn overridden<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Vec<DefKind<'db>> {
     related_above(db, view, symbol)
@@ -522,7 +523,7 @@ pub fn overridden<'db>(
 /// [`overridden`], each with whether it is certain.
 pub fn related_above<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Vec<Related<'db>> {
     let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
@@ -548,7 +549,7 @@ pub fn related_above<'db>(
 /// isn't known counts.
 pub fn replaced_under<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
     name: &str,
 ) -> Vec<DefKind<'db>> {

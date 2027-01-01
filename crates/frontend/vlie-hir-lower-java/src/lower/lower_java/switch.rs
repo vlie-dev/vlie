@@ -8,8 +8,8 @@
 
 use la_arena::Idx;
 use smallvec::SmallVec;
-use vlie_parser::ast::java;
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_parse_queries::ast::java;
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::scopes::ScopeData;
@@ -42,7 +42,7 @@ pub(super) struct RawGroup<'db> {
     pub(super) bindings: SmallVec<[BindingId<'db>; 4]>,
     pub(super) label_scopes: SmallVec<[Idx<ScopeData<'db>>; 2]>,
     pub(super) keyword: Option<rowan::TextRange>,
-    /// See [`vlie_hir_def::BodySourceMap::binding_pattern_heads`].
+    /// See [`vlie_hir_model::BodySourceMap::binding_pattern_heads`].
     pub(super) pattern_head: Option<(rowan::TextRange, bool)>,
     pub(super) case_range: Option<rowan::TextRange>,
 }

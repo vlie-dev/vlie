@@ -11,7 +11,7 @@ use super::structural::panic_to_string;
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
 /// A function to lower: its label, its item and its index among the members.
-type FunctionSpec = (String, vlie_hir::ItemLoc, u32);
+type FunctionSpec = (String, vlie_hir_queries::ItemLoc, u32);
 
 pub(crate) struct HirCheckResult {
     pub(crate) panics: Vec<FilePanic>,
@@ -98,14 +98,14 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
 
         for (label, item_loc, member_idx) in specs {
             match catch_salsa_panic(|| {
-                let func = vlie_hir::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
-                let result = vlie_hir::function_body(&db, func);
+                let func = vlie_hir_queries::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
+                let result = vlie_hir_queries::function_body(&db, func);
                 let missing = count_unwrapped_hir_missing(&result.body, &result.source_map);
                 let diags: Vec<Diagnostic> = result
                     .source_map
-                    .diagnostics_at(vlie_hir::body_base_offset(&db, func))
+                    .diagnostics_at(vlie_hir_queries::body_base_offset(&db, func))
                     .collect();
-                let violations = vlie_hir::validate_body(&result.body);
+                let violations = vlie_hir_queries::validate_body(&result.body);
                 (missing, diags, violations)
             }) {
                 Ok((missing, diags, violations)) => {
@@ -181,15 +181,15 @@ fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// included, and every top-level Kotlin function, in document order.
 fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Vec<FunctionSpec> {
     let mut specs = Vec::new();
-    for (index, item) in vlie_def::queries::item_tree(db, sf)
+    for (index, item) in vlie_item_tree::queries::item_tree(db, sf)
         .items
         .iter()
         .enumerate()
     {
-        let item_loc = vlie_hir::ItemLoc::top_level(index as u32);
+        let item_loc = vlie_hir_queries::ItemLoc::top_level(index as u32);
         match item {
-            vlie_def::Item::Class(class) => collect_class_specs(class, "", &item_loc, &mut specs),
-            vlie_def::Item::Function(f) if language == Language::Kotlin => {
+            vlie_item_tree::Item::Class(class) => collect_class_specs(class, "", &item_loc, &mut specs),
+            vlie_item_tree::Item::Function(f) if language == Language::Kotlin => {
                 specs.push((f.name.as_str().to_string(), item_loc, 0));
             }
             _ => {}
@@ -201,9 +201,9 @@ fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Ve
 /// Adds the functions of `class`, which `outer` (empty, or ending in `.`)
 /// qualifies in their labels.
 fn collect_class_specs(
-    class: &vlie_def::ClassItem,
+    class: &vlie_item_tree::ClassItem,
     outer: &str,
-    item_loc: &vlie_hir::ItemLoc,
+    item_loc: &vlie_hir_queries::ItemLoc,
     specs: &mut Vec<FunctionSpec>,
 ) {
     let qualifier = match &class.name {
@@ -212,7 +212,7 @@ fn collect_class_specs(
     };
     for (index, member) in class.members.iter().enumerate() {
         let index = index as u32;
-        if let vlie_def::MemberItem::Nested(nested) = member {
+        if let vlie_item_tree::MemberItem::Nested(nested) = member {
             let nested_loc = item_loc.clone().nested(index);
             collect_class_specs(nested, &qualifier, &nested_loc, specs);
         } else if let Some(name) = member.type_param_owner_name() {
@@ -222,8 +222,8 @@ fn collect_class_specs(
 }
 
 fn count_unwrapped_hir_missing(
-    body: &vlie_hir::Body<'_>,
-    source_map: &vlie_hir::BodySourceMap<'_>,
+    body: &vlie_hir_queries::Body<'_>,
+    source_map: &vlie_hir_queries::BodySourceMap<'_>,
 ) -> usize {
     body.exprs
         .iter()
@@ -234,10 +234,10 @@ fn count_unwrapped_hir_missing(
 }
 
 pub(crate) fn is_unwrapped_missing(
-    expr: &vlie_hir::Expr<'_>,
-    ptr: Option<&vlie_hir::CstPtr>,
+    expr: &vlie_hir_queries::Expr<'_>,
+    ptr: Option<&vlie_hir_queries::CstPtr>,
 ) -> bool {
-    matches!(expr, vlie_hir::Expr::Missing)
+    matches!(expr, vlie_hir_queries::Expr::Missing)
         && !matches!(ptr, Some(ptr) if ptr.kind() == SyntaxKind::ERROR)
 }
 
@@ -249,8 +249,8 @@ mod tests {
     use vlie_salsa::Db as _;
     use vlie_syntax_kind::SyntaxKind;
 
-    fn ptr(kind: SyntaxKind) -> vlie_hir::CstPtr {
-        vlie_hir::CstPtr::from_file_range(
+    fn ptr(kind: SyntaxKind) -> vlie_hir_queries::CstPtr {
+        vlie_hir_queries::CstPtr::from_file_range(
             text_size::TextRange::new(0.into(), 1.into()),
             kind,
             0.into(),
@@ -261,21 +261,21 @@ mod tests {
     fn missing_mapped_to_error_is_tolerated() {
         let error = ptr(SyntaxKind::ERROR);
         assert!(!is_unwrapped_missing(
-            &vlie_hir::Expr::Missing,
+            &vlie_hir_queries::Expr::Missing,
             Some(&error)
         ));
     }
 
     #[test]
     fn missing_without_source_is_a_failure() {
-        assert!(is_unwrapped_missing(&vlie_hir::Expr::Missing, None));
+        assert!(is_unwrapped_missing(&vlie_hir_queries::Expr::Missing, None));
     }
 
     #[test]
     fn missing_mapped_to_non_error_is_a_failure() {
         let expression = ptr(SyntaxKind::KT_NAME_EXPR);
         assert!(is_unwrapped_missing(
-            &vlie_hir::Expr::Missing,
+            &vlie_hir_queries::Expr::Missing,
             Some(&expression)
         ));
     }
@@ -319,13 +319,13 @@ mod tests {
         let specs = super::collect_function_specs(&db, sf, Language::Java);
         assert_eq!(specs.len(), 1);
         let (_, item_loc, member_idx) = specs[0].clone();
-        let func = vlie_hir::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
-        let result = vlie_hir::function_body(&db, func);
+        let func = vlie_hir_queries::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
+        let result = vlie_hir_queries::function_body(&db, func);
         let missing_ptrs: Vec<_> = result
             .body
             .exprs
             .iter()
-            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Missing))
+            .filter(|(_, expr)| matches!(expr, vlie_hir_queries::Expr::Missing))
             .map(|(id, _)| result.source_map.expr_source(id).and_then(Option::as_ref))
             .collect();
         assert_eq!(missing_ptrs.len(), 1);

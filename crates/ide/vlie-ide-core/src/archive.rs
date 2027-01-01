@@ -170,8 +170,8 @@ pub fn archive_index(db: &dyn Db, archive: &str) -> Option<u32> {
 pub fn document_view<'db>(
     db: &'db dyn Db,
     document: &LibraryDocument,
-) -> Option<vlie_def::ClassViewKey<'db>> {
-    vlie_def::ClassViewKey::of_archive(db, archive_index(db, &document.archive)?)
+) -> Option<vlie_declaration_index::ClassViewKey<'db>> {
+    vlie_declaration_index::ClassViewKey::of_archive(db, archive_index(db, &document.archive)?)
 }
 
 /// The type `package` and `class_path` name in the `jar_index`-th archive,
@@ -184,7 +184,7 @@ pub fn type_in_archive<'db>(
 ) -> Option<TypeId<'db>> {
     let classpath = db.classpath()?;
     let entry = classpath.jars(db).get(jar_index as usize)?;
-    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
     let simple = class_path.join("$");
     let binary = if package.is_empty() {
         simple
@@ -197,8 +197,8 @@ pub fn type_in_archive<'db>(
 }
 
 /// The qualified name of a source alias, from the declaring file and owner.
-pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> Option<String> {
-    let (file, alias) = vlie_def::source_alias_item(db, loc)?;
+pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_declaration_index::TypeAliasLoc<'db>) -> Option<String> {
+    let (file, alias) = vlie_declarations_kotlin::source_alias_item(db, loc)?;
     let qualify = |owner: &str, name: &str| {
         if owner.is_empty() {
             name.to_owned()
@@ -207,18 +207,18 @@ pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>)
         }
     };
     let owner = match loc {
-        vlie_def::TypeAliasLoc::Member { owner, .. } => {
+        vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => {
             let fqn = owner.fqn(db);
             qualify(&fqn.package, &fqn.class_path.join("."))
         }
-        _ => vlie_def::queries::file_header(db, db.lookup_file(file)?)
+        _ => vlie_item_tree::queries::file_header(db, db.lookup_file(file)?)
             .package
             .as_ref()
             .map(|package| {
                 package
                     .segments()
                     .iter()
-                    .map(vlie_def::Name::as_str)
+                    .map(vlie_item_tree::Name::as_str)
                     .collect::<Vec<_>>()
                     .join(".")
             })

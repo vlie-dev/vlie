@@ -1,0 +1,25 @@
+[package]
+name = "vlie-type-display"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Human-readable Java and Kotlin type display and structured type text"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+rustc-hash = { workspace = true }
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

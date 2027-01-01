@@ -11,10 +11,10 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{DefKind, Expr, ExprId, FunctionLoc};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
-use vlie_types::constant::Constant;
+use vlie_type_model::constant::Constant;
 
 /// How a call writes its color, which a picked color keeps. The channels are
 /// red, green and blue, with alpha before or after them.
@@ -56,12 +56,12 @@ fn colors(db: &VlieDatabase, file: SourceFile, focus: Option<TextRange>) -> Vec<
     if !crate::semantic(db) {
         return Vec::new();
     }
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let mut found = Vec::new();
     for func in crate::inline_values::executable_bodies(db, file, &root, focus) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         let span = |e: ExprId<'_>| {
             let ptr = body.source_map.expr_source(e)?.as_ref()?;
             let start = crate::inline_values::identifier_start(&root, ptr.file_range(body_base))?;
@@ -85,7 +85,7 @@ fn colors(db: &VlieDatabase, file: SourceFile, focus: Option<TextRange>) -> Vec<
             if focus.is_some_and(|requested| requested != call) {
                 continue;
             }
-            let inference = vlie_infer::inference(db, func);
+            let inference = vlie_inference_bodies::inference(db, func);
             let resolved = inference.call_resolutions.get(expr);
             let Some(DefKind::Function(member)) = resolved.map(|d| &d.kind) else {
                 continue;
@@ -124,7 +124,7 @@ fn colors(db: &VlieDatabase, file: SourceFile, focus: Option<TextRange>) -> Vec<
                         .first(),
                     Some((
                         _,
-                        vlie_def::TypeRef::Primitive(vlie_def::PrimitiveType::Float)
+                        vlie_item_tree::TypeRef::Primitive(vlie_item_tree::PrimitiveType::Float)
                     ))
                 )
             {
@@ -191,9 +191,9 @@ fn value_of<'db>(
     language: Language,
 ) -> Option<Value> {
     let value = if language == Language::Java {
-        vlie_resolve::constant::constant_value(db, func, expr)?
+        vlie_name_resolution::constant::constant_value(db, func, expr)?
     } else {
-        vlie_resolve::constant::kotlin_constant_value(db, func, expr)?
+        vlie_name_resolution::constant::kotlin_constant_value(db, func, expr)?
     };
     match value {
         Constant::Byte(v) => Some(Value::Integer(v.into())),

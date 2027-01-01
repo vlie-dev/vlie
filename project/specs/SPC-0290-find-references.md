@@ -28,7 +28,7 @@ states:
 
 | Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/analysis/vlie-analysis-jpms/src/{references,documentation}.rs`, `crates/analysis/vlie-analysis-nav/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-core/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-resolve/src/word_filter.rs`, `crates/ide/vlie-ide-core/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-runtime/src/{usages,registration}.rs`                                                   |
+| Owning crates         | `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/analysis/vlie-analysis-symbols/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-core/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-source-index/src/word_filter.rs`, `crates/ide/vlie-ide-core/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-session/src/{usages,registration}.rs`                                                   |
 | Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
@@ -43,7 +43,7 @@ files while respecting visibility, cross-language JVM projections, and
 member override families.
 
 `vlie-service` implements the search pipeline and persisted usage index,
-`vlie-resolve` supplies the per-file Bloom word filter, and
+`vlie-name-resolution` supplies the per-file Bloom word filter, and
 `vlie-analysis` owns the shared semantic reference query and the unified
 spelling model. `vlie-lsp` exposes `textDocument/references`. The
 terminal command `vlie refs` exposes the reference search without
@@ -233,7 +233,7 @@ current archive or a fresh semantic query.
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
 - **`file_references`**
-  (`crates/analysis/vlie-analysis-jpms/src/references.rs`) indexes one
+  (`crates/analysis/vlie-analysis-references/src/references.rs`) indexes one
   file revision by owned declared-view `DefKind` keys. The query retains
   ranges and symbol identities, with no syntax nodes or tokens, and uses
   the inference and declaration dependencies of that file. Both editor
@@ -260,7 +260,7 @@ current archive or a fresh semantic query.
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`
   (path, field, method-ref, call, constructor, type-name, and
-  value-callee resolutions from `vlie_infer::inference`) and
+  value-callee resolutions from `vlie_inference_bodies::inference`) and
   `spelling::operator_resolutions`. Each reference records
   `ReferenceKind::Write` if the CST expression is the LHS of an
   assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of

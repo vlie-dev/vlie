@@ -36,7 +36,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                    |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                              |
-| Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `changes.rs`, `interner.rs`, `working_set.rs`), `vlie-workspace-ext` (`extensions.rs`), `vlie-workspace-git` (`delta.rs`, `git_scope.rs`, `attach.rs`, `ref_overlay.rs`) |
+| Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `changes.rs`, `interner.rs`, `working_set.rs`), `vlie-workspace-extensions` (`extensions.rs`), `vlie-workspace-git` (`delta.rs`, `git_scope.rs`, `attach.rs`, `ref_overlay.rs`) |
 | Related crates       | `vlie-project-model` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                                                        |
 
 ## Scope
@@ -94,7 +94,7 @@ ordinary roots (preserving symlink parent traversal) and joins relative
 components with native separators under Windows verbatim (`\\?\`) roots.
 
 `vlie-workspace` sits as the bridge layer above `vlie-vfs`,
-`vlie-salsa`, and `vlie-project` so `vlie-vfs` and `vlie-salsa` remain
+`vlie-salsa`, and `vlie-sync-dispatch` so `vlie-vfs` and `vlie-salsa` remain
 independent (REQ-1000). It exposes a two-phase scan-and-apply pipeline
 so callers can perform filesystem and archive I/O off the Salsa database
 thread, alongside synchronous convenience wrappers:
@@ -131,7 +131,7 @@ recognized Java and Kotlin source file of the detected project
 (REQ-8723). `vlie-workspace` reads only files on disk
 (`.vlie/project.json`, `.vlie.toml`, source files, and archives) and
 never spawns Gradle, Maven, or build wrapper scripts; any pre-answer
-build sync runs beforehand through `vlie_project::ensure_model_current`
+build sync runs beforehand through `vlie_sync_dispatch::ensure_model_current`
 under the workspace trust gate (`SPC-0160`). A daemon session reuses the
 initial bootstrap and reconciles disk changes through the workspace
 change layer until its model or other bootstrap inputs change
@@ -250,7 +250,7 @@ winning for per-path metadata (`path_versions`, `path_modules`,
    `target/generated-sources/`), so generated sources are indexed like
    any other source root (REQ-7421).
 2. **Convention detection**: Falls back to
-   `vlie_project::detect_project` (Gradle, Maven, and Bazel build layout
+   `vlie_sync_dispatch::detect_project` (Gradle, Maven, and Bazel build layout
    heuristics) when no synced model exists or the synced model lists no
    source roots; falls back further to walking `workspace_root` directly
    when no build files exist.
@@ -410,7 +410,7 @@ Salsa inputs from the resolved roots:
   unknown module), while two unassigned files in an unsynced workspace
   with neither compilations nor module assignments both have `Workspace`
   scope and compare workspace-wide.
-- **Scoped type visibility**: `vlie-def` scopes declaration visibility
+- **Scoped type visibility**: `vlie-declaration-index` scopes declaration visibility
   by module dependencies and compilation edges recorded in
   `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files
   and modules without complete dependency edges (`deps: None`) fall back
@@ -681,7 +681,7 @@ at a resolved Git ref without a worktree (`SPC-0140`, `REQ-6223`).
 ### Repository group identity
 
 `discover_common_dir` and `discover_repo_group` (`repo_group.rs` in
-`vlie-project`, re-exported by `vlie-workspace`) name the Git repository
+`vlie-sync-dispatch`, re-exported by `vlie-workspace`) name the Git repository
 a workspace root belongs to without starting `git`, so sibling worktrees
 of one repository share one `RepoGroupId`. From the canonical root and
 then each ancestor, discovery looks for a `.git` entry. On Unix it stops

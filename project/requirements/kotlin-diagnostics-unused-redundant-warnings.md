@@ -126,7 +126,7 @@ kotlinc reports only under `-Wextra`, so it is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-kotlin/src/expanded_type.rs,
+- tests: [crates/frontend/vlie-declarations-kotlin/src/expanded_type.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_alias_imports_negative.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_unit_typealias.kt,

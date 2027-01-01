@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
 use vlie_fuzz::on_analysis_stack;
-use vlie_stubs::{CompositeArchive, JarClassIndex};
+use vlie_binary_archives::{CompositeArchive, JarClassIndex};
 
 fuzz_target!(|data: &[u8]| on_analysis_stack(data, read));
 
@@ -29,7 +29,7 @@ fn read(data: &[u8]) {
         // A release makes the index ask for versioned entries (JEP 238).
         let _ = JarClassIndex::build_from_path(path, Some(21));
         let _ = CompositeArchive::open(path);
-        let _ = vlie_stubs::archive_module(path);
-        let _ = vlie_stubs::manifest_class_path(path);
+        let _ = vlie_binary_archives::archive_module(path);
+        let _ = vlie_binary_archives::manifest_class_path(path);
     }
 }

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
-use vlie_hir::{FunctionLoc, InnerClass, InnerStep};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{FunctionLoc, InnerClass, InnerStep};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
 type Owners<'db> = Vec<(TextRange, FunctionLoc<'db>)>;
@@ -75,7 +75,7 @@ fn inner_owner<'db>(
     func: FunctionLoc<'db>,
     at: TextSize,
 ) -> Option<FunctionLoc<'db>> {
-    let body = vlie_hir::function_body(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
     let anonymous = body
         .body
         .anonymous_classes
@@ -92,7 +92,7 @@ fn inner_owner<'db>(
         // An accessor sits inside its property, which can be a part of the
         // class's initialization.
         let (member, _) = bodies
-            .sites_at(methods, vlie_hir::body_base_offset(db, func))
+            .sites_at(methods, vlie_hir_queries::body_base_offset(db, func))
             .filter(|(_, range)| range.contains(at))
             .min_by_key(|(_, range)| range.len())?;
         Some(func.child(db, InnerStep { class, member }))
@@ -101,13 +101,13 @@ fn inner_owner<'db>(
 
 #[salsa::tracked(lru = 128, returns(clone))]
 fn owner_ranges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(u32, u32, FunctionLoc<'db>)]> {
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    let mut entries: Owners<'db> = vlie_hir::declared_bodies(db, file, &root)
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
+    let mut entries: Owners<'db> = vlie_hir_queries::declared_bodies(db, file, &root)
         .into_iter()
         .map(|(func, node)| (node.text_range(), func))
         .collect();
     entries.extend(
-        vlie_hir::annotation_sites(db, file, &root)
+        vlie_hir_queries::annotation_sites(db, file, &root)
             .into_iter()
             .map(|(func, node)| (node.text_range(), func)),
     );
@@ -124,8 +124,8 @@ fn owner_ranges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(u32, u32, Funct
 #[cfg(test)]
 mod tests {
     use vlie_core::Language;
-    use vlie_hir::Expr;
-    use vlie_parser::positioning::token_at_offset;
+    use vlie_hir_queries::Expr;
+    use vlie_parse_queries::positioning::token_at_offset;
     use vlie_salsa::TestDb;
 
     use super::*;
@@ -181,8 +181,8 @@ enum class E(a: Int) { X(g(26)), Y(g(27)) { fun v() = g(28) } }
     /// The member index and the name of the function around each `here(` of
     /// `text`, by the lookup.
     fn function_at(db: &dyn Db, file: SourceFile, text: &str) -> Vec<(usize, String)> {
-        let root = vlie_parser::queries::full_cst(db, file).cst();
-        let tree = vlie_def::queries::item_tree(db, file);
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
+        let tree = vlie_item_tree::queries::item_tree(db, file);
         let mut names = Vec::new();
         for (at, _) in text.match_indices("here(") {
             let at_name = TextSize::from(at as u32);
@@ -191,11 +191,11 @@ enum class E(a: Int) { X(g(26)), Y(g(27)) { fun v() = g(28) } }
             let [func] = bodies[..] else {
                 panic!("{at}: {bodies:?}");
             };
-            let vlie_def::Item::Class(class) = &tree.items[0] else {
+            let vlie_item_tree::Item::Class(class) = &tree.items[0] else {
                 panic!("{:?}", tree.items[0]);
             };
             let index = func.member(db).unwrap() as usize;
-            let vlie_def::MemberItem::Method(method) = &class.members[index] else {
+            let vlie_item_tree::MemberItem::Method(method) = &class.members[index] else {
                 panic!("{:?}", class.members[index]);
             };
             names.push((index, method.name.to_string()));
@@ -288,11 +288,11 @@ enum class E(a: Int) { X(g(26)), Y(g(27)) { fun v() = g(28) } }
             let file = test.add_file_lang(text, language).0;
             test.seal_workspace();
             let db = test.db();
-            let root = vlie_parser::queries::full_cst(db, file).cst();
+            let root = vlie_parse_queries::queries::full_cst(db, file).cst();
             let mut found = 0;
             for func in crate::navigation::file_bodies(db, file) {
-                let body = vlie_hir::function_body(db, func);
-                let base = vlie_hir::body_base_offset(db, func);
+                let body = vlie_hir_queries::function_body(db, func);
+                let base = vlie_hir_queries::body_base_offset(db, func);
                 for (ptr, &expr) in body.source_map.expr_sources() {
                     let node = ptr.node_in_file(&root, base).unwrap();
                     if matches!(

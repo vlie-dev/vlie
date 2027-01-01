@@ -12,7 +12,7 @@
 //! classes around the cursor, top-level declarations and the file's types.
 
 use rowan::{TextRange, TextSize};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 

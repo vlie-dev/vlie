@@ -7,7 +7,7 @@ use std::io;
 use std::path::Path;
 
 use serde_json::Value;
-use vlie_project::path_map::SessionPaths;
+use vlie_sync_dispatch::path_map::SessionPaths;
 
 use super::{Direction, invalid};
 

@@ -264,7 +264,7 @@ start when there is no cached release.
 The server reads ten settings under the `vlie` section from
 `workspace/configuration` (per folder, first folder setting a key wins)
 or `workspace/didChangeConfiguration`, defined in one canonical table
-(`crates/app/vlie-lsp-proto/src/settings.rs::SETTINGS`):
+(`crates/app/vlie-lsp-protocol/src/settings.rs::SETTINGS`):
 
 | Setting                           | Type                     | Default | Effect                                                                                                                                                                                     |
 | --------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -293,7 +293,7 @@ from the last synced model (`REQ-0756`, `REQ-0757`). In a trusted folder
 with `vlie.sync` set to `"ask"`, a build-file change sends
 `window/showMessageRequest` with message
 `<file name> changed. Sync the project model?` and action items `Sync`
-and `Not now` (`crates/app/vlie-lsp-runtime/src/window/build_sync.rs`),
+and `Not now` (`crates/app/vlie-lsp-session/src/window/build_sync.rs`),
 and the server syncs when the client replies with `Sync` (`REQ-9824`).
 Duplicate reports of one observed change share the same prompt; a
 deletion and recreation with identical bytes are distinct changes.
@@ -364,7 +364,7 @@ uses each option's default for other actions.
   source/stub text via `workspace/textDocumentContent`. Other clients
   receive `file:` URIs pointing to read-only files extracted atomically
   under `<cache>/vlie/library`.
-- **Indexing progress (`crates/app/vlie-lsp-runtime/src/server.rs`)**:
+- **Indexing progress (`crates/app/vlie-lsp-session/src/server.rs`)**:
   Indexing uses work-done progress titled `Indexing`, emits
   `Indexing: N/M files` (and step suffixes `loading the classpath` /
   `reading the index store`), and ends with `Indexed M files`,

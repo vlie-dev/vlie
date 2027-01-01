@@ -4,8 +4,8 @@
 //! How the parameters of two members compare in one class that has both, by
 //! the types its supertypes give them (JLS 8.4.2, 4.8).
 
-use vlie_def::TypeRef;
-use vlie_types::TypeArg;
+use vlie_item_tree::TypeRef;
+use vlie_type_model::TypeArg;
 
 use super::functions::{Function, Shape};
 use super::relation::{matching_methods, member_name};
@@ -118,7 +118,7 @@ type Compared<'a, 'db> = (&'a Member<'db>, &'a [Stated<'a, 'db>]);
 /// Compares members as a class reads them that declares or inherits both.
 pub(super) struct ClassReader<'db> {
     pub(super) db: &'db dyn Db,
-    pub(super) view: vlie_def::ClassViewKey<'db>,
+    pub(super) view: vlie_declaration_index::ClassViewKey<'db>,
     class: TypeId<'db>,
     /// Whether the class is a Kotlin one, which overrides by the rules of
     /// Kotlin.
@@ -128,7 +128,7 @@ pub(super) struct ClassReader<'db> {
 impl<'db> ClassReader<'db> {
     pub(super) fn new(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         class: TypeId<'db>,
     ) -> Self {
         let kotlin = crate::spelling::declared_in_kotlin(db, class);
@@ -296,7 +296,7 @@ impl<'db> ClassReader<'db> {
     }
 
     fn method(&self, id: MemberId<'db>) -> Member<'db> {
-        let variables = vlie_infer::method_type_param_names(self.db, self.view, id.owner, id.index)
+        let variables = vlie_inference_bodies::method_type_param_names(self.db, self.view, id.owner, id.index)
             .unwrap_or_default();
         Member { id, variables }
     }
@@ -373,14 +373,14 @@ impl<'db> ClassReader<'db> {
         // Java reads every supertype of a raw type as a raw one too.
         let above = if self.kotlin { view } else { view.jvm() };
         let declared = crate::type_text::declared_type(db, view, class);
-        vlie_infer::parameterized_supertypes(db, above, declared)
+        vlie_inference_bodies::parameterized_supertypes(db, above, declared)
             .iter()
             .copied()
             .find(
                 |ty| matches!(ty.kind(db), TypeKind::Applied { base, .. } if *base == member.owner),
             )
             .map_or(Reach::Unknown, |ty| {
-                if vlie_infer::is_raw_class_type(db, view, ty) {
+                if vlie_inference_bodies::is_raw_class_type(db, view, ty) {
                     Reach::Raw
                 } else {
                     Reach::Through(ty)
@@ -470,14 +470,14 @@ impl<'db> ClassReader<'db> {
         }
         let mut scope = Some(member.id.owner);
         while let Some(class) = scope {
-            let declared = vlie_hir::class_type_params(self.db, self.view, class);
+            let declared = vlie_hir_queries::class_type_params(self.db, self.view, class);
             if let Some(position) = declared.iter().position(|p| p.name == *name) {
                 return Some(Variable::Of(class, u16::try_from(position).ok()?));
             }
-            if vlie_hir::is_local_or_anonymous(self.db, class) {
+            if vlie_hir_queries::is_local_or_anonymous(self.db, class) {
                 return None;
             }
-            scope = vlie_def::enclosing_instance_class_in(self.db, self.view, class);
+            scope = vlie_declaration_index::enclosing_instance_class_in(self.db, self.view, class);
         }
         None
     }
@@ -491,8 +491,8 @@ impl<'db> ClassReader<'db> {
         else {
             return None;
         };
-        let imports = vlie_resolve::file_import_map(db, db.lookup_file(file)?);
-        vlie_infer::resolve_member_type_ref(db, &imports, member.owner, member.index, ty)
+        let imports = vlie_name_resolution::file_import_map(db, db.lookup_file(file)?);
+        vlie_inference_bodies::resolve_member_type_ref(db, &imports, member.owner, member.index, ty)
     }
 
     /// The Kotlin builtin type that `ty` names in the library class `owner`:
@@ -512,7 +512,7 @@ impl<'db> ClassReader<'db> {
         if !matches!(owner.origin(db), DeclOrigin::Bytecode | DeclOrigin::Error) {
             return None;
         }
-        let base = vlie_def::kotlin_builtin_type_id_in_view(db, self.view, name.as_str())?;
+        let base = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, self.view, name.as_str())?;
         let package = base.fqn(db).package;
         let named = qualifier.iter().map(|segment| segment.as_str());
         named.eq(package.split('.')).then(|| {
@@ -539,7 +539,7 @@ impl<'db> ClassReader<'db> {
                     owner: class,
                     index: position,
                 };
-                let ty = Type::new(self.db, ty, vlie_types::Nullability::NotNull);
+                let ty = Type::new(self.db, ty, vlie_type_model::Nullability::NotNull);
                 self.given(reach, member.id.owner, ty, boxed)
             }
             Variable::Own(position) => Parameter {
@@ -555,19 +555,19 @@ impl<'db> ClassReader<'db> {
     fn own_bound(&self, member: &Member<'db>, reach: Reach<'db>, position: usize) -> Erasure {
         let (db, view, id) = (self.db, self.view, member.id);
         let written = TypeRef::TypeVariable {
-            name: vlie_def::Name::new(member.variables[position].as_str()),
-            nullable: vlie_types::Nullability::NotNull,
+            name: vlie_item_tree::Name::new(member.variables[position].as_str()),
+            nullable: vlie_type_model::Nullability::NotNull,
         };
         if let Some(erased) = own_variable_erasure(db, view, id, &written) {
             return Erasure::Known(erased);
         }
-        let bound = vlie_hir::method_type_param_owner_in_view(db, view, id.owner, id.index)
+        let bound = vlie_hir_queries::method_type_param_owner_in_view(db, view, id.owner, id.index)
             .zip(u16::try_from(position).ok())
             .and_then(|(own, position)| {
                 let mut seen = FxHashSet::default();
                 let mut position = position;
                 loop {
-                    let bounds = vlie_infer::type_parameter_upper_bounds(db, view, own, position);
+                    let bounds = vlie_inference_bodies::type_parameter_upper_bounds(db, view, own, position);
                     let bound = bounds.first().copied()?;
                     match bound.kind(db) {
                         TypeKind::TypeParam { owner, index } if *owner == own => {
@@ -652,7 +652,7 @@ impl<'db> ClassReader<'db> {
                 TypeKind::Applied { outer, .. } => *outer,
                 _ => None,
             });
-            let Some(around) = vlie_infer::lexically_enclosing_class(db, class) else {
+            let Some(around) = vlie_inference_bodies::lexically_enclosing_class(db, class) else {
                 // It belongs to a method around the class.
                 return Argument::None;
             };
@@ -672,7 +672,7 @@ impl<'db> ClassReader<'db> {
     /// Whether the reading class is declared within `scope`, whose type
     /// variables it then names itself.
     fn is_within(&self, scope: TypeId<'db>) -> bool {
-        let around = |class: &TypeId<'db>| vlie_infer::lexically_enclosing_class(self.db, *class);
+        let around = |class: &TypeId<'db>| vlie_inference_bodies::lexically_enclosing_class(self.db, *class);
         std::iter::successors(Some(self.class), around).any(|class| class == scope)
     }
 
@@ -689,7 +689,7 @@ impl<'db> ClassReader<'db> {
                 TypeKind::TypeParam { owner, index } => {
                     variable.get_or_insert(Variable::Of(*owner, *index));
                     let bounds =
-                        vlie_infer::type_parameter_upper_bounds(db, self.view, *owner, *index);
+                        vlie_inference_bodies::type_parameter_upper_bounds(db, self.view, *owner, *index);
                     match bounds.first() {
                         Some(&bound) if seen.insert(ty) => (ty, boxed) = (bound, true),
                         _ => break Some("Ljava/lang/Object;".to_owned()),

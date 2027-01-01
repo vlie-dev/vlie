@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// and the js platform klib.
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-stubs-tests/tests/fixtures")
+        .join("../vlie-binary-library-tests/tests/fixtures")
         .join(name)
 }
 
@@ -61,7 +61,7 @@ fn project(variants: Option<serde_json::Value>) -> tempfile::TempDir {
     }
     let model = serde_json::json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "build_system": "gradle",
         "jar_pool": [

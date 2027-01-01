@@ -525,7 +525,7 @@ impl FixtureHeader {
                 }
                 "processors" => {
                     for id in value.split([',', ' ']).filter(|c| !c.is_empty()) {
-                        if vlie_ext_starlark::bundled_named(id).is_none() {
+                        if vlie_extension_starlark::bundled_named(id).is_none() {
                             return Err(error(format!("no bundled extension has the id {id:?}")));
                         }
                         header.processors.push(id.to_string());

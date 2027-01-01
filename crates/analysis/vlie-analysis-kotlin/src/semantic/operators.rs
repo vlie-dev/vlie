@@ -7,10 +7,10 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::{has_modifier, modifier_range};
 
@@ -101,6 +101,6 @@ fn fun_name(fun: &SyntaxNode) -> Option<SmolStr> {
             n.children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
         })
 }

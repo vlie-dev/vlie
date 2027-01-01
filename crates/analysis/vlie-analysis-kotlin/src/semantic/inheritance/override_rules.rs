@@ -75,7 +75,7 @@ impl SemanticVisitor for KotlinOverrideRulesVisitor {
         if !overrides && item.superclass.is_none() && item.interfaces.is_empty() {
             return;
         }
-        let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
+        let table = vlie_inference_bodies::override_table(cx.db(), cx.view(), tid);
         self.check_overrides(node, tid, item, &table, cx, out);
         check_inherited(node, item, &table, cx, out);
     }
@@ -251,7 +251,7 @@ fn overrides_nothing(
         let root = node.ancestors().last().unwrap_or_else(|| node.clone());
         DeclarationNodeTable::new(&root, Language::Kotlin)
     });
-    let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
+    let table = vlie_inference_bodies::override_table(cx.db(), cx.view(), tid);
     table
         .declared
         .iter()
@@ -294,8 +294,8 @@ fn mapped_member_name(java: &str) -> Option<&'static str> {
 /// the Kotlin class of a mapped type.
 fn stands_for_java_type(cx: &SemanticContext<'_>, class: TypeId<'_>) -> bool {
     let db = cx.db();
-    vlie_def::is_kotlin_builtin(&class.fqn(db))
-        || vlie_def::is_kotlin_mapped_type(db, TargetPlatform::Jvm, class)
+    vlie_declaration_index::is_kotlin_builtin(&class.fqn(db))
+        || vlie_declaration_types::is_kotlin_mapped_type(db, TargetPlatform::Jvm, class)
 }
 
 /// K13005 and K13006, the rules of what a class inherits.

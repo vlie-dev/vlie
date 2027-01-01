@@ -9,10 +9,10 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 use vlie::cli::OutputFormat;
-use vlie_project::Freshness;
-use vlie_project::sync::{Launcher, LauncherInspection, LauncherJvm, ModelInspection};
-use vlie_project::{BuildSystem, ProjectConfig};
-use vlie_stubs::{JdkSource, check_jdk_readable, inspect_jdk};
+use vlie_sync_dispatch::Freshness;
+use vlie_sync_dispatch::sync::{Launcher, LauncherInspection, LauncherJvm, ModelInspection};
+use vlie_sync_dispatch::{BuildSystem, ProjectConfig};
+use vlie_binary_archives::{JdkSource, check_jdk_readable, inspect_jdk};
 
 use crate::project_cli::{format_error_chain, plain, report_failure};
 
@@ -99,16 +99,16 @@ struct Report {
 
 impl Report {
     fn inspect(root: &Path, config: Option<&Path>, discovery: &JdkDiscovery) -> Self {
-        let model = vlie_project::sync::inspect_model(root);
+        let model = vlie_sync_dispatch::sync::inspect_model(root);
         let published = model.model.as_ref().ok().and_then(Option::as_ref);
-        let launcher = vlie_project::sync::inspect_launcher(root, published);
+        let launcher = vlie_sync_dispatch::sync::inspect_launcher(root, published);
         let (analysis_jdk, origin) = (discovery.analysis)(root);
         let jvm = (discovery.launcher)(root, launcher.system);
-        let conventions = vlie_project::detect_project(root);
+        let conventions = vlie_sync_dispatch::detect_project(root);
         let fingerprint =
-            vlie_project::workspace_model_fingerprint(root, published, conventions.as_ref());
-        let stdlib = vlie_stubs::detect_kotlin_stdlib();
-        let workspace_cache = vlie_def::persist::workspace_store_dir_for_toolchain(
+            vlie_sync_dispatch::workspace_model_fingerprint(root, published, conventions.as_ref());
+        let stdlib = vlie_binary_archives::detect_kotlin_stdlib();
+        let workspace_cache = vlie_item_tree::persist::workspace_store_dir_for_toolchain(
             root,
             fingerprint,
             analysis_jdk.path(),
@@ -128,7 +128,7 @@ impl Report {
                 &workspace_cache,
                 platform_default_unconfirmed(origin),
             ),
-            library_store: store(&vlie_stubs::default_cache_dir(None)),
+            library_store: store(&vlie_library_index::default_cache_dir(None)),
             configuration: configuration(root, config),
             daemon: daemon_configuration(),
         }
@@ -173,7 +173,7 @@ pub fn run(project: &Path, config: Option<&Path>, format: OutputFormat) -> i32 {
     };
     let discovery = JdkDiscovery {
         analysis: |_| inspect_jdk(),
-        launcher: vlie_project::sync::inspect_launcher_jvm,
+        launcher: vlie_sync_dispatch::sync::inspect_launcher_jvm,
     };
     match write_report(&root, config, format, &discovery, io::stdout().lock()) {
         Ok(()) => 0,
@@ -269,7 +269,7 @@ fn sync_platform(jvm: LauncherJvm) -> Section {
 }
 
 fn kotlin_stdlib(model: Option<&ProjectConfig>, fallback: Option<&Path>) -> Section {
-    use vlie_stubs::{StdlibAvailability, inspect_kotlin_stdlib};
+    use vlie_binary_archives::{StdlibAvailability, inspect_kotlin_stdlib};
 
     let fallback_status = fallback.map(inspect_kotlin_stdlib);
     let mut model_paths: Vec<_> = model
@@ -331,17 +331,17 @@ fn kotlin_stdlib(model: Option<&ProjectConfig>, fallback: Option<&Path>) -> Sect
 /// Which settings file and proxy apply to the build tool's downloads.
 fn network(root: &Path, system: BuildSystem) -> Section {
     let tool = match system {
-        BuildSystem::Gradle => vlie_project::BuildTool::Gradle,
-        BuildSystem::Maven => vlie_project::BuildTool::Maven,
-        BuildSystem::Bazel => vlie_project::BuildTool::Bazel,
+        BuildSystem::Gradle => vlie_sync_dispatch::BuildTool::Gradle,
+        BuildSystem::Maven => vlie_sync_dispatch::BuildTool::Maven,
+        BuildSystem::Bazel => vlie_sync_dispatch::BuildTool::Bazel,
         BuildSystem::Unknown => {
             return Section::new(Status::Ok, "No build tool downloads.", None, json!({}));
         }
     };
-    let environment = vlie_project::SyncEnvironment::of_process();
-    let file = vlie_project::settings_file(tool, &environment, root);
-    let proxy = vlie_project::tool_proxy(tool, &environment, root);
-    let variable = vlie_project::variable_proxy(&environment);
+    let environment = vlie_sync_dispatch::SyncEnvironment::of_process();
+    let file = vlie_sync_dispatch::settings_file(tool, &environment, root);
+    let proxy = vlie_sync_dispatch::tool_proxy(tool, &environment, root);
+    let variable = vlie_sync_dispatch::variable_proxy(&environment);
     let details = json!({
         "settings_file": file.as_deref().map(path_text),
         "settings_file_exists": file.as_deref().is_some_and(Path::is_file),
@@ -351,7 +351,7 @@ fn network(root: &Path, system: BuildSystem) -> Section {
         "proxy_variable_name": variable.as_ref().map(|p| p.source.as_str()),
     });
     match (proxy, variable, tool) {
-        (None, Some(_), vlie_project::BuildTool::Maven | vlie_project::BuildTool::Gradle) => {
+        (None, Some(_), vlie_sync_dispatch::BuildTool::Maven | vlie_sync_dispatch::BuildTool::Gradle) => {
             Section::new(
                 Status::Warning,
                 "A proxy variable is set, but the build tool has no proxy configured.",
@@ -452,7 +452,7 @@ fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Se
 
 fn trust(root: &Path) -> Section {
     let config_dir = vlie_core::user_config_dir();
-    match vlie_project::trust::inspect_workspace_trust(root, config_dir.as_deref()) {
+    match vlie_sync_dispatch::trust::inspect_workspace_trust(root, config_dir.as_deref()) {
         Ok((path, trusted)) => {
             let path_on_disk = path.is_file();
             let (status, summary, hint) = if trusted {
@@ -478,7 +478,7 @@ fn trust(root: &Path) -> Section {
             "Workspace trust could not be established.",
             Some("Check the user trust configuration and its location."),
             json!({ "trusted": false, "error": format_error_chain(&error),
-                "path": config_dir.map(|dir| path_text(&dir.join(vlie_project::trust::TRUST_FILE_NAME))) }),
+                "path": config_dir.map(|dir| path_text(&dir.join(vlie_sync_dispatch::trust::TRUST_FILE_NAME))) }),
         ),
     }
 }
@@ -625,7 +625,7 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
     let path = match explicit {
         Some(path) => path,
         None => {
-            discovered = vlie_project::find_config_file(root);
+            discovered = vlie_sync_dispatch::find_config_file(root);
             let Some(path) = discovered.as_deref() else {
                 return Section::new(
                     Status::Ok,
@@ -637,7 +637,7 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
             path
         }
     };
-    match vlie_project::load(path) {
+    match vlie_sync_dispatch::load(path) {
         Ok(config) if config.daemon_ignored => Section::new(
             Status::Warning,
             "[daemon] in workspace configuration is ignored.",
@@ -661,7 +661,7 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
 
 fn daemon_configuration() -> Section {
     let mut warnings = Vec::new();
-    let config = vlie_project::config::DaemonConfig::effective(|warning| warnings.push(warning));
+    let config = vlie_sync_dispatch::config::DaemonConfig::effective(|warning| warnings.push(warning));
     let (filter, notice) = vlie::logging::daemon_filter(config.log_level, false);
     warnings.extend(notice);
     Section::new(

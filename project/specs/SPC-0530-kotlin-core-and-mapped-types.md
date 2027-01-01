@@ -26,7 +26,7 @@ states:
 | Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates and modules | `vlie-core` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-stubs` (`kotlin_builtins.rs`, `nullability.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-resolve` (`hierarchy.rs`: `kotlin_side`), `vlie-ty-base` (`kotlin_view.rs`), `vlie-ty-overrides` (`java_nullability/`), `vlie-ty-subtype` (`subtype_checker/mod.rs`), `vlie-infer-solver` (`constraints/mod.rs`) |
+| Owning crates and modules | `vlie-core` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-library-index` (`kotlin_builtins.rs`, `nullability.rs`), `vlie-declaration-index` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-name-resolution` (`hierarchy.rs`: `kotlin_side`), `vlie-type-views` (`kotlin_view.rs`), `vlie-type-overrides` (`java_nullability/`), `vlie-type-relations` (`subtype_checker/mod.rs`), `vlie-inference-constraints` (`constraints/mod.rs`) |
 | Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -49,22 +49,22 @@ It is a child of `SPC-0500`. General Kotlin-to-Java source projection
 
 ## Boundary
 
-- **`vlie-stubs::kotlin_builtins`**: Decodes `ProtoBuf.PackageFragment`
+- **`vlie-library-index::kotlin_builtins`**: Decodes `ProtoBuf.PackageFragment`
   resources (`kotlin/*.kotlin_builtins` inside `kotlin-stdlib.jar`) into
   `ClassStub` values with `nullability_default: Nullability::NonNull`,
   and synthesizes the function classes no resource declares.
-- **`vlie-def::decl_provider`**: Owns `kotlin_builtin_type_id`,
+- **`vlie-declaration-index::decl_provider`**: Owns `kotlin_builtin_type_id`,
   `is_kotlin_builtin`, `KotlinBuiltinDecl` (classpath-less fallback),
   `jvm_mapped_name`, `kotlin_mapped_name`, `kotlin_inherited_name`, and
   `same_mapped_type`.
-- **`vlie-def::jvm_projection`** and **`vlie-infer::java_view`**:
+- **`vlie-declaration-index::jvm_projection`** and **`vlie-inference-bodies::java_view`**:
   Consume `jvm_mapped_name` when projecting Kotlin declarations and
   inferred types to Java callers.
-- **`vlie-infer::subtype_checker`** and
-  **`vlie-infer::infer::constraints::reduce_structural`**: Consume
+- **`vlie-inference-bodies::subtype_checker`** and
+  **`vlie-inference-bodies::infer::constraints::reduce_structural`**: Consume
   `same_mapped_type` for nominal identity and generic constraint
   decomposition.
-- **`vlie-infer::kotlin_view`**: Builds each language's value types and
+- **`vlie-inference-bodies::kotlin_view`**: Builds each language's value types and
   reads a Java type as the Kotlin type it stands for.
 
 ## Behaviour
@@ -77,7 +77,7 @@ from Java names.
 ### Resolution of core types
 
 - `kotlin_builtin_type_id(db, name)`
-  (`crates/frontend/vlie-def-model/src/decl_provider/kotlin_builtins.rs`)
+  (`crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_builtins.rs`)
   finds the builtin's package among `kotlin`, `kotlin.collections` and
   `kotlin.sequences` and searches the classpath there, so
   `kotlin-stdlib`'s own declaration wins whenever present (REQ-2154).
@@ -104,7 +104,7 @@ from Java names.
   library visibility (such as a common source set without
   `.kotlin_builtins` read from a refining JVM, JS, or Wasm view),
   `vlie_def::canonical_in_view` and
-  `vlie_infer::platform_reading::canonicalize_type_in_view` map Kotlin
+  `vlie_inference_bodies::platform_reading::canonicalize_type_in_view` map Kotlin
   builtin identities to the identity the consuming compilation sees
   (`SPC-0720`); for nested builtin members such as `Int.Companion` and
   `Map.Entry`, the mapping applies when the reading compilation declares
@@ -133,9 +133,9 @@ from Java names.
 Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`,
 `Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a
 supertype, including in the classpath-less fallback.
-`vlie-infer::kotlin_view::value_type` constructs these Kotlin class
+`vlie-inference-bodies::kotlin_view::value_type` constructs these Kotlin class
 types in the Kotlin view and JVM primitives in the Java view. Likewise,
-`vlie-infer::kotlin_view::is_unit` treats both JVM `void`
+`vlie-inference-bodies::kotlin_view::is_unit` treats both JVM `void`
 (`TypeKind::Unit`) and non-null `kotlin.Unit` as unit in the Kotlin
 view, while in the Java view only JVM `void` counts as unit so
 `kotlin.Unit` stays a regular reference class (such as the return type
@@ -151,7 +151,7 @@ Kotlin name, including for the modeled builtin.
 ### Decoding `.kotlin_builtins`
 
 `parse_builtins_classes`
-(`crates/frontend/vlie-stubs/src/kotlin_builtins.rs`) strips the
+(`crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs`) strips the
 big-endian `BinaryVersion` header and decodes a
 `ProtoBuf.PackageFragment`. A metadata `.klib`'s `.knm` files hold the
 same messages without the header. Malformed input degrades to an empty
@@ -222,7 +222,7 @@ correspondence is therefore modeled as a relation (`jvm_mapped_name` /
 `same_mapped_type`), not a representation identity.
 
 `vlie_def::jvm_mapped_name`
-(`crates/frontend/vlie-def-model/src/decl_provider.rs`) canonicalizes
+(`crates/frontend/vlie-declaration-index/src/decl_provider.rs`) canonicalizes
 Kotlin core and collection FQNs to their JVM counterparts, returning
 unmapped names unchanged (REQ-2151):
 
@@ -273,22 +273,22 @@ map these names. Other targets require identical type IDs.
 Current consumers:
 
 - **`SubtypeChecker`**
-  (`crates/infer/vlie-ty-subtype/src/subtype_checker/mod.rs`): Uses
+  (`crates/infer/vlie-type-relations/src/subtype_checker/mod.rs`): Uses
   `same_mapped_type` in `check_nominal_subtype_impl` and `raw_subtype`
   so `java.util.List<String>` and `kotlin.collections.List<String>`
   share base identity and compare type arguments positionally (REQ-2151,
   REQ-2153).
 - **Constraint reduction**
-  (`crates/infer/vlie-infer-solver/src/constraints/mod.rs::reduce_structural`):
+  (`crates/infer/vlie-inference-constraints/src/constraints/mod.rs::reduce_structural`):
   Decomposes type arguments positionally when `lb != rb`,
   `la.len == ra.len`, and `same_mapped_type(db, lb, rb)` holds
   (REQ-2153, REQ-2157).
-- **`TypePrinter`** (`crates/infer/vlie-ty-base/src/type_printer.rs`):
+- **`TypePrinter`** (`crates/infer/vlie-type-display/src/type_printer.rs`):
   Spells a mapped class in the requesting file's language, with
   `kotlin_mapped_name` in Kotlin style and `jvm_mapped_name` in Java
   style (REQ-2152).
 - **Kotlin-to-Java projection** (`vlie_def::jvm_projection`,
-  `vlie_infer::java_view`): Uses `jvm_mapped_name` alongside separate
+  `vlie_inference_bodies::java_view`): Uses `jvm_mapped_name` alongside separate
   rules for primitives, boxed wrappers, `Array`, `IntArray`, `Unit`,
   `Nothing`, and `FunctionN`.
 
@@ -417,7 +417,7 @@ occurrences retain platform nullability (SPC-0510).
 `String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the
 array classes are subtypes of `java.io.Serializable` to Kotlin, and an
 array is a `java.lang.Cloneable` and a `kotlin.Cloneable`
-(`vlie_infer::undeclared_jvm_interfaces`), although no declaration of
+(`vlie_inference_bodies::undeclared_jvm_interfaces`), although no declaration of
 theirs says so. Both rules hold for JVM and Android compilations.
 
 ### Java types in Kotlin
@@ -521,7 +521,7 @@ class files share the rules that follow:
   argument and array element is a position of its own, whatever the type
   around it states.
 
-`vlie_infer::java_nullability` applies the resulting mode to both Java
+`vlie_inference_bodies::java_nullability` applies the resulting mode to both Java
 source signatures (`enhance_java_member_signature`,
 `enhance_java_field_type`) and bytecode stubs
 (`DeclProvider::java_member_nullability_info`): `strict` updates the
@@ -536,7 +536,7 @@ defaults. A bare `T` stays `T` when no bound is written or all written
 bounds are nullable. In warning mode, an explicit non-null qualifier
 applies to the warning projection alone.
 
-`vlie_infer::java_null_marked` says whether a Java class in source or a
+`vlie_inference_bodies::java_null_marked` says whether a Java class in source or a
 class file is in a `@NullMarked` scope, whatever the mode, for the code
 that writes an override of its members (`SPC-0300`).
 

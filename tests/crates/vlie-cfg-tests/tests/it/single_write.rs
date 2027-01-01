@@ -4,10 +4,10 @@
 //! Tests for [`single_write_analysis`] across Java and Kotlin bodies.
 
 use rustc_hash::FxHashSet;
-use vlie_cfg::single_write_analysis;
-use vlie_def::{ClassViewKey, type_decl_in};
+use vlie_cfg_queries::single_write_analysis;
+use vlie_declaration_index::{ClassViewKey, type_decl_in};
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
-use vlie_hir::{BindingId, Body, FunctionLoc, MemberId, function_body};
+use vlie_hir_queries::{BindingId, Body, FunctionLoc, MemberId, function_body};
 use vlie_salsa::{Db, SourceFile, TestDb};
 
 fn find_java_func<'db>(db: &'db TestDb, sf: SourceFile, suffix: &str) -> FunctionLoc<'db> {

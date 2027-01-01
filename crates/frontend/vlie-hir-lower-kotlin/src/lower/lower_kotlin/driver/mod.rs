@@ -16,8 +16,8 @@ mod stmt_control;
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;
@@ -103,7 +103,7 @@ pub(super) struct KtObjectLiteralState {
 pub(super) struct KtStringTemplateState<'db> {
     pub(super) node: SyntaxNode,
     pub(super) raw: bool,
-    pub(super) items: Vec<rowan::NodeOrToken<SyntaxNode, vlie_parser::SyntaxToken>>,
+    pub(super) items: Vec<rowan::NodeOrToken<SyntaxNode, vlie_parse_queries::SyntaxToken>>,
     pub(super) index: usize,
     pub(super) parts: Vec<ExprId<'db>>,
 }

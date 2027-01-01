@@ -495,7 +495,7 @@ fn a_suspend_function_of_a_library_keeps_the_name_of_its_override() {
     let (file, _) = db.add_kotlin(text);
     db.seal_workspace();
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
     crate::callables::tests::use_archives(
         &mut db,
         ["stdlib-slice.jar", "coroutines-slice.jar"].map(|jar| fixtures.join(jar)),

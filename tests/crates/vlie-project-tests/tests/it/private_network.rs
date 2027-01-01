@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use vlie_fixtures::testing::lacks;
-use vlie_project::{
+use vlie_sync_dispatch::{
     CaptureMode, DownloadFailureKind, SyncEnvironment, SyncError, SyncOptions, sync,
 };
 
@@ -142,7 +142,7 @@ fn gradle_reports_why_a_private_repository_download_failed() {
         assert!(report.contains(says), "{report}");
         assert!(report.contains(HOST), "{report}");
         assert!(report.contains("gradle.properties"), "{report}");
-        let model = vlie_project::load_project_config(&workspace.root)
+        let model = vlie_sync_dispatch::load_project_config(&workspace.root)
             .expect("the model reads")
             .expect("a model");
         let kept: Vec<_> = model

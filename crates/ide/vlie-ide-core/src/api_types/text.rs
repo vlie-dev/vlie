@@ -3,7 +3,7 @@
 
 //! An owned type as source writes it.
 
-use vlie_ext_abi as api;
+use vlie_extension_abi as api;
 
 use super::MAX_DEPTH;
 

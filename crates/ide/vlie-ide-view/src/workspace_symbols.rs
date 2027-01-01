@@ -23,11 +23,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::FileId;
-use vlie_def::persist::PerFileIndex;
-use vlie_def::{SymbolUnit, symbol_units, unit_files};
+use vlie_item_tree::persist::PerFileIndex;
+use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_store::Table;
-use vlie_stubs::{LibrarySymbolEntry, LibrarySymbolIndex};
+use vlie_library_index::{LibrarySymbolEntry, LibrarySymbolIndex};
 
 use crate::scope::SearchScope;
 use crate::structure::{Symbol, SymbolKind, document_symbols};
@@ -118,7 +118,7 @@ impl PerFileIndex for OutlineIndex {
 /// names it.
 #[salsa::tracked(returns(clone))]
 pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {
-    if let Some(symbols) = vlie_def::persist::stored::<OutlineIndex>(db, file) {
+    if let Some(symbols) = vlie_item_tree::persist::stored::<OutlineIndex>(db, file) {
         return symbols;
     }
     let package = crate::navigation::file_package(db, file);
@@ -202,7 +202,7 @@ pub fn unit_index<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitIndex>
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
-        if vlie_def::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
+        if vlie_item_tree::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
             symbols.extend(
                 outline
                     .0
@@ -272,7 +272,7 @@ pub fn declaring_files(db: &dyn Db, name: &str) -> Vec<FileId> {
                 continue;
             };
             let exact =
-                vlie_def::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
+                vlie_item_tree::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
                     outline
                         .0
                         .get()
@@ -310,7 +310,7 @@ fn unit_types<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Box<[FileSymbol]> 
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
-        if vlie_def::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
+        if vlie_item_tree::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
             #[cfg(test)]
             tests::TYPE_READS.set(tests::TYPE_READS.get() + 1);
             for s in outline.0.iter() {
@@ -481,7 +481,7 @@ impl<'a> Best<'a> {
 
 fn symbol_at_slot(db: &dyn Db, (file, slot): (FileId, usize)) -> Option<FileSymbol> {
     let source = db.lookup_file(file)?;
-    vlie_def::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
+    vlie_item_tree::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
         materialize(outline.0.get().get(slot)?, file)
     })
     .unwrap_or_else(|| file_symbols(db, source).get(slot).cloned())
@@ -582,7 +582,7 @@ fn rank(
                 classpath
                     .jars(db)
                     .iter()
-                    .map(|entry| vlie_stubs::jar_symbol_index(db, entry.jar_id(db)))
+                    .map(|entry| vlie_library_index::jar_symbol_index(db, entry.jar_id(db)))
                     .collect()
             })
             .unwrap_or_default()
@@ -650,7 +650,7 @@ fn rank(
                     );
                 };
                 let archived =
-                    vlie_def::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
+                    vlie_item_tree::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
                         if let Some(s) = outline.0.get().get(slot)
                             && kind.is_none_or(|kind| {
                                 rkyv::deserialize::<SymbolKind, rkyv::rancor::Error>(&s.kind)
@@ -930,11 +930,11 @@ mod tests {
             )
         };
         let dir = tempfile::tempdir().unwrap();
-        let store = vlie_def::persist::CheckoutStore::new(
+        let store = vlie_item_tree::persist::CheckoutStore::new(
             vlie_store::Store::shared(dir.path()).unwrap(),
             dir.path(),
         );
-        let indexes = [vlie_def::persist::erased::<OutlineIndex>()];
+        let indexes = [vlie_item_tree::persist::erased::<OutlineIndex>()];
 
         let mut cold = VlieDatabase::new();
         cold.set_availability(AvailabilityLevel::FullyParsed);
@@ -942,7 +942,7 @@ mod tests {
         let expected = file_symbols(&cold, a);
         assert!(expected.iter().any(|s| s.name == "grow"));
         assert_eq!(
-            vlie_def::persist::persist(&cold, &store, &[a], &indexes).unwrap(),
+            vlie_item_tree::persist::persist(&cold, &store, &[a], &indexes).unwrap(),
             1
         );
 
@@ -950,10 +950,10 @@ mod tests {
         warm.set_availability(AvailabilityLevel::FullyParsed);
         let a = file(&warm, 9);
         assert_eq!(
-            vlie_def::persist::load(&mut warm, &store, &[a], &indexes),
+            vlie_item_tree::persist::load(&mut warm, &store, &[a], &indexes),
             1
         );
-        let loaded = vlie_def::persist::stored::<OutlineIndex>(&warm, a).unwrap();
+        let loaded = vlie_item_tree::persist::stored::<OutlineIndex>(&warm, a).unwrap();
         assert_eq!(loaded.len(), expected.len());
         assert!(loaded.iter().all(|s| s.file == FileId::new(9)));
         assert_eq!(loaded[0].name, expected[0].name);
@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn the_dependency_scope_finds_library_types_and_members() {
         let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/java-fixtures.jar");
+            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
         let hash = *vlie_core::ContentHash::of_bytes(&std::fs::read(&archive).unwrap()).as_bytes();
         let mut db = TestDb::new();
         db.add_java("package p; class Builder {}");
@@ -1109,7 +1109,7 @@ mod tests {
     #[test]
     fn a_changed_classpath_changes_the_library_symbols() {
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
         let entry = |name: &str| {
             let path = fixtures.join(name);
             let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();

@@ -17,9 +17,9 @@ use std::cmp::Ordering;
 use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
-use vlie_parser::positioning::token_at_offset;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::positioning::token_at_offset;
 use vlie_salsa::{AvailabilityLevel, Db, VlieDatabase};
 
 use crate::document::SyntaxDocument;

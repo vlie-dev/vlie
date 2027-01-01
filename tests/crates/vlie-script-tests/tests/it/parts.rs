@@ -201,7 +201,7 @@ bare = workspace.find('p.Open#one').items[0].params[0]
 /// annotation still leads to its type.
 #[test]
 fn a_librarys_parts_have_no_place() {
-    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };

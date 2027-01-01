@@ -33,7 +33,7 @@ fn the_annotation_jar_goes_to_the_tests_that_use_it() {
     let stdlib = fake_stdlib(dir.path());
     let jar = stdlib.annotations.clone().unwrap();
     let ids = |staged: &StagedTest| -> Vec<String> {
-        vlie_project::load_project_config(&staged.project_dir)
+        vlie_sync_dispatch::load_project_config(&staged.project_dir)
             .unwrap()
             .unwrap()
             .modules[0]

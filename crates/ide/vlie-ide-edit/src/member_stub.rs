@@ -16,8 +16,8 @@ mod types;
 use std::fmt::Write as _;
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_def::{Modifiers, Visibility};
-use vlie_hir::{DefKind, MemberId};
+use vlie_item_tree::{Modifiers, Visibility};
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::TypeId;
 
 use crate::access::Access;
@@ -189,7 +189,7 @@ fn narrows<'db>(
     let (db, platform) = (access.db, access.view.target_platform(access.db));
     class(java)
         .zip(class(kotlin))
-        .is_some_and(|(java, kotlin)| !vlie_def::same_mapped_type(db, platform, java, kotlin))
+        .is_some_and(|(java, kotlin)| !vlie_declaration_types::same_mapped_type(db, platform, java, kotlin))
 }
 
 /// The wider of the written visibility and the overridden one: an override
@@ -374,7 +374,7 @@ fn kotlin_context(types: &Types<'_, '_>, declared: &Declared) -> Option<(u8, Str
 fn kotlin_receiver(types: &Types<'_, '_>, declared: &Declared) -> String {
     declared.receiver.as_ref().map_or_else(String::new, |ty| {
         let text = types.text(ty);
-        if matches!(ty.unannotated(), vlie_def::TypeRef::Function { .. }) {
+        if matches!(ty.unannotated(), vlie_item_tree::TypeRef::Function { .. }) {
             format!("({text}).")
         } else {
             format!("{text}.")

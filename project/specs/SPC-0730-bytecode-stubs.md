@@ -36,11 +36,11 @@ states:
 | Aspect                   | State           | Details                                                                                                                                                                                                                                                                                              |
 | ------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation           | **Implemented** | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                               |
-| Owning crate and modules | `vlie-stubs`    | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
+| Owning crate and modules | `vlie-library-index`    | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
 
 ## Scope
 
-This specification defines `vlie-stubs`'s representation of a compiled
+This specification defines `vlie-library-index`'s representation of a compiled
 class (`ClassStub` and `MemberStub`), how `parse_class_from_bytes`
 extracts JVM class-file facts and generic signatures, and how Kotlin
 `@kotlin.Metadata`, `.kotlin_builtins` resources, `.kotlin_module`
@@ -53,7 +53,7 @@ Salsa stub queries belong to `SPC-0740`; presenting stubs through
 
 ## Boundary
 
-| Input                             | Current extraction in `vlie-stubs`                                                                                                                                                                                                                                                                                                                                                     |
+| Input                             | Current extraction in `vlie-library-index`                                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.class` / `.sig` file            | Class header and version, `InnerClasses`, `Signature`, `Exceptions`, `PermittedSubclasses`, `Record`, `ConstantValue`, `Deprecated` / `@Deprecated`, `@PreviewFeature`, `@ValueBased`, `@Documented`, `@Target`, `@SafeVarargs`, `@Restricted`, `@RequiresIdentity`, `jdk.Profile+Annotation`, `@Supported*`, annotation enum/type/retention read notes, fields, methods, constructors |
 | JAR / multi-release JAR           | Archive entries, manifest `Class-Path` and `Multi-Release` version selection, `module-info.class` / `Automatic-Module-Name`, `META-INF/services/*` (`SPC-0740`)                                                                                                                                                                                                                        |
@@ -87,7 +87,7 @@ implementation with a straight-line array initializer, resolved `ldc` or
 `ldc_w` pairs and a final `areturn`. An unsupported or truncated
 initializer supplies no packages and no cached answer.
 
-`vlie-stubs::jimage` is owned directly in Vlie with no external jimage
+`vlie-library-index::jimage` is owned directly in Vlie with no external jimage
 crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1 headers and
 tables in either little-endian or big-endian byte order, caches the
 sorted index per path and `FileStamp` in a process-global cache of the
@@ -149,12 +149,12 @@ flowchart LR
  D --> E
  F[".kotlin_builtins resource / .klib .knm fragment"] --> G["kotlin_builtins.rs::parse_fragment (kotlin_proto.rs)"]
  G --> E
- E --> H["vlie-def BytecodeTypeDecl (SPC-0720)"]
+ E --> H["vlie-declaration-index BytecodeTypeDecl (SPC-0720)"]
 ```
 
 ### `ClassStub` and `MemberStub` model
 
-`crates/frontend/vlie-stubs/src/class_stub.rs` defines the serialized
+`crates/frontend/vlie-binary-declarations/src/class_stub.rs` defines the serialized
 stub model (persisted in `vlie-store`'s `stubs` table via `rkyv`,
 `CACHE_FORMAT_VERSION = 94`):
 
@@ -214,7 +214,7 @@ Design invariants for the stub model:
   special-casing). The declared result and thrown types stay intact.
 
 - **Enclosing generic arguments (`outer`):** `TypeRef::Generic.outer`
-  (and `TypeKind::Applied.outer` in `vlie-types`) stores enclosing-class
+  (and `TypeKind::Applied.outer` in `vlie-type-model`) stores enclosing-class
   generic arguments separately rather than flattening them into the
   inner class's `args` list, preventing silent parameter-to-argument
   index misalignment across inference sites.
@@ -227,7 +227,7 @@ Design invariants for the stub model:
 ### Class-file and generic signature parsing
 
 `parse_class_from_bytes` in
-`crates/frontend/vlie-stubs/src/class_parser.rs` parses raw class bytes
+`crates/frontend/vlie-class-file/src/class_parser.rs` parses raw class bytes
 with `cafebabe`:
 
 - **Attribute resilience (`REQ-8662`):** Unknown attributes are
@@ -304,7 +304,7 @@ with `cafebabe`:
   between classpath uses (`J06009`) and annotation-processor-generated
   class roots (`J33047`).
 - **Generic signatures (`REQ-8663`):**
-  `crates/frontend/vlie-stubs/src/signature.rs` parses JVM `Signature`
+  `crates/frontend/vlie-class-file/src/signature.rs` parses JVM `Signature`
   attributes (JVMS 4.7.9.1) for classes, methods, and fields, preserving
   bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` /
   `? extends` / `? super` wildcards, array dimensions, generic `throws`
@@ -326,7 +326,7 @@ with `cafebabe`:
   class's own `InnerClasses` entry. Constructors keep their declared
   visibility and `ACC_VARARGS`.
 - **Nullability and mutability annotations (`REQ-3101`):**
-  `crates/frontend/vlie-stubs/src/nullability.rs` recognizes
+  `crates/frontend/vlie-class-file/src/nullability.rs` recognizes
   `@Nullable`/`@NonNull` descriptors of `org.jetbrains.annotations`
   (including collection-mutability `@Unmodifiable` and
   `@UnmodifiableView`), JSR-305 (`javax.annotation`, including
@@ -368,7 +368,7 @@ with `cafebabe`:
   classes) or `EnclosingMethod` (for local/anonymous classes), remaining
   `None` for top-level classes even when their simple name contains `$`.
 - **Integration coverage (`REQ-8939`):**
-  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` tests
+  `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs` tests
   committed hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
   alongside JDK `jimage`/`ct.sym` and three real Kotlin JARs
   (`kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
@@ -588,7 +588,7 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
 - **Rationale:** properties come from metadata rather than `getX`/`setX`
   naming, which misclassifies Java beans, `isX` methods and `@JvmName`
   accessors.
-- `vlie-def`'s `map_stub_member` maps `MemberKind::Property` to
+- `vlie-declaration-index`'s `map_stub_member` maps `MemberKind::Property` to
   `MemberDeclKind::Property`.
 - A Kotlin JVM enum class also has a generated static, public, final
   `val entries: kotlin.enums.EnumEntries<Owner>` property. The compiler
@@ -751,20 +751,20 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   an instance method that boxed values call. Its signature is `f-impl`'s
   without the leading unboxed value, and `enrich_members` links the
   metadata function to that method, so the class declares one `f`.
-  `vlie-infer` reads an absent type per reader:
+  `vlie-inference-bodies` reads an absent type per reader:
   - A Kotlin read answers the type from `kotlin_return_type` first, and
     `Error`, never `Unit`, when that and the member's type reference are
     both absent: `Declared::member`
-    (`crates/infer/vlie-infer-kt-lookup/src/candidate.rs`),
+    (`crates/infer/vlie-inference-overload-applicability/src/candidate.rs`),
     `member_type_from_index` and `lookup_field_in_type`
-    (`crates/infer/vlie-infer-resolve/src/lib.rs`), and
+    (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), and
     `member_signature_direct`, which types a bytecode method reference
-    (`crates/infer/vlie-infer-java-func/src/func.rs`).
+    (`crates/infer/vlie-inference-functional/src/func.rs`).
   - A Java read of a property with no type reference finds no field, as
     javac sees only the class file's own fields: `lookup_field_in_type`
     answers `None` and the read reports `J06006`.
   - `declared_return`
-    (`crates/infer/vlie-ty-subtype/src/member_parameters/overrides.rs`)
+    (`crates/infer/vlie-type-relations/src/member_parameters/overrides.rs`)
     answers `None`, "unknown", for a class-file method whose return type
     is absent, so an override check compares nothing against it.
 - **jimage reader errors (`jimage.rs`):** Unsupported format versions

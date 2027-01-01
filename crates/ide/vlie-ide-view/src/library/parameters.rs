@@ -8,7 +8,7 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_salsa::{Db, FqName};
-use vlie_stubs::MemberStub;
+use vlie_binary_declarations::MemberStub;
 
 use super::matching::Declarations;
 use super::{class_stub, source_document};
@@ -68,7 +68,7 @@ fn source_parameters<'db>(
     let Some(entry) = classpath.jars(db).get(jar_index) else {
         return none;
     };
-    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
     let Some(top_path) = index.class_path_for(&top) else {
         return none;
     };
@@ -78,7 +78,7 @@ fn source_parameters<'db>(
         return none;
     };
     let fqn = FqName::new(package.into(), classes);
-    let Some(class) = vlie_def::class_item_for_fqn(&parsed.tree, &fqn) else {
+    let Some(class) = vlie_declaration_index::class_item_for_fqn(&parsed.tree, &fqn) else {
         return none;
     };
     matching_parameter_names(class, &stub.members, parsed.language)
@@ -87,7 +87,7 @@ fn source_parameters<'db>(
 /// The parameter names of the declaration in the source `class` that each of
 /// `members` is the compiled form of.
 pub(super) fn matching_parameter_names(
-    class: &vlie_def::ClassItem,
+    class: &vlie_item_tree::ClassItem,
     members: &[MemberStub],
     language: Language,
 ) -> MemberParameterNames {

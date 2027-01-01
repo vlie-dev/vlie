@@ -5,7 +5,7 @@
 //! parsers (`REQ-9889`).
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
+use vlie_parse_queries::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 use vlie_runtime::depth;
 use vlie_syntax_kind::SyntaxKind;
 

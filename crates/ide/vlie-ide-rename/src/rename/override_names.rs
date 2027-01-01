@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rustc_hash::FxHashMap;
-use vlie_def::jvm_names::{
+use vlie_item_tree::jvm_names::{
     getter_name, kotlin_properties_of_java_setter, kotlin_property_of_java_getter, setter_name,
 };
 
@@ -20,7 +20,7 @@ pub(super) struct FamilyNames<'db> {
 impl<'db> FamilyNames<'db> {
     pub(super) fn new(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         symbol: DefKind<'db>,
         family: &[DefKind<'db>],
         new_name: &str,

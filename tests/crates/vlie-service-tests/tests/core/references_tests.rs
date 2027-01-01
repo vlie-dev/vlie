@@ -1037,7 +1037,7 @@ fn find_references_orders_same_start_ties_deterministically() {
 fn java_to_kotlin_override_references_and_implementations_in_shared_platform_compilation() {
     use std::collections::BTreeMap;
 
-    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };

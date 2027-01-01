@@ -25,7 +25,7 @@ use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie_fixtures::inferred_types::TypeRecord;
-use vlie_project::{ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig};
+use vlie_sync_dispatch::{ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig};
 
 use super::check::{check_command, check_diagnostics};
 use super::javac::{FullPathJavac, Printed, failure, key_of, level_of, write_argfile};
@@ -142,7 +142,7 @@ fn module_dir(project: &Path, module: &ModuleConfig) -> PathBuf {
 fn lombok_of(javac: &vlie_salsa::JavacOptions) -> Option<Lombok> {
     let path = javac.processor_path.clone()?;
     let processors = path.iter().find_map(|entry| {
-        let providers = vlie_stubs::archive_service_providers(entry, PROCESSOR_SERVICE);
+        let providers = vlie_library_index::archive_service_providers(entry, PROCESSOR_SERVICE);
         providers
             .iter()
             .any(|p| p == LOMBOK_PROCESSOR)
@@ -464,7 +464,7 @@ impl<'a> Graph<'a> {
                 cs.iter().enumerate().filter_map(move |(c, compilation)| {
                     let out =
                         vlie_core::join_path(&dir, Path::new(compilation.java_output.as_ref()?));
-                    Some((vlie_project::normalize_path(&out), (m, c)))
+                    Some((vlie_sync_dispatch::normalize_path(&out), (m, c)))
                 })
             })
             .collect();
@@ -500,7 +500,7 @@ impl<'a> Graph<'a> {
                 let mut javac = vlie_salsa::JavacOptions::parse(compiler_args(module, compilation));
                 javac.resolve_paths(&module_dir(project, module));
                 for entry in &javac.module_path {
-                    if let Some(&owner) = outputs.get(&vlie_project::normalize_path(entry))
+                    if let Some(&owner) = outputs.get(&vlie_sync_dispatch::normalize_path(entry))
                         && owner != (m, c)
                         && !reads.contains(&owner)
                     {
@@ -537,7 +537,7 @@ impl<'a> Graph<'a> {
     /// The compilation whose javac writes the class directory `dir`.
     fn output_owner(&self, dir: &Path) -> Option<Node> {
         self.outputs
-            .get(&vlie_project::normalize_path(dir))
+            .get(&vlie_sync_dispatch::normalize_path(dir))
             .copied()
     }
 
@@ -595,7 +595,7 @@ fn java_sources(
     compilation: &CompilationConfig,
     project: &Path,
 ) -> Vec<PathBuf> {
-    let java_roots: Vec<(PathBuf, &vlie_project::sync::SourceRootConfig)> = module
+    let java_roots: Vec<(PathBuf, &vlie_sync_dispatch::sync::SourceRootConfig)> = module
         .source_roots
         .iter()
         .filter(|r| compilation.source_roots.contains(&r.path))
@@ -777,7 +777,7 @@ fn split_module_path(
     flags: &[String],
     path: &[PathBuf],
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let modules: Vec<Option<vlie_stubs::JarModule>> =
+    let modules: Vec<Option<vlie_binary_archives::JarModule>> =
         path.iter().map(|p| entry_module(p)).collect();
     let mut wanted: Vec<String> = fs::read_to_string(descriptor)
         .map(|text| source_requires(&text))
@@ -945,16 +945,16 @@ fn added_modules(flags: &[String]) -> Vec<String> {
 /// The module a class path entry is: a jar's explicit or automatic module,
 /// or a class directory's `module-info.class`. A directory without one is
 /// no module, because javac names no automatic module for a directory.
-fn entry_module(entry: &Path) -> Option<vlie_stubs::JarModule> {
+fn entry_module(entry: &Path) -> Option<vlie_binary_archives::JarModule> {
     if entry.is_dir() {
         let bytes = fs::read(entry.join("module-info.class")).ok()?;
-        let descriptor = vlie_stubs::module_descriptor_from_class_bytes(&bytes)?;
-        return Some(vlie_stubs::JarModule {
+        let descriptor = vlie_binary_archives::module_descriptor_from_class_bytes(&bytes)?;
+        return Some(vlie_binary_archives::JarModule {
             name: descriptor.name.clone(),
             descriptor: Some(descriptor),
         });
     }
-    vlie_stubs::archive_module(entry)
+    vlie_binary_archives::archive_module(entry)
 }
 
 /// A `module-info.java`'s text with its comments removed.
@@ -1165,7 +1165,7 @@ fn module_line_file(module: &str) -> String {
 /// comparison doesn't read is left out; one of a compilation as a whole is
 /// its build module's line.
 fn captured_processor_diagnostics(project: &Path, files: &BTreeSet<String>) -> Vec<ToolDiagnostic> {
-    let Some(model) = vlie_project::sync::capture::load_captured(project) else {
+    let Some(model) = vlie_sync_dispatch::sync::capture::load_captured(project) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -1243,7 +1243,7 @@ fn run_vlie(
     scratch: &Path,
 ) -> Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)> {
     let mut command = check_command(vlie);
-    let type_output = scratch.join("vlie-types.json");
+    let type_output = scratch.join("vlie-type-model.json");
     super::type_records::configure_vlie(&mut command, &type_output)?;
     if setting == Setting::All {
         let config = scratch.join("all-lints.vlie.toml");
@@ -1426,7 +1426,7 @@ pub(crate) fn run(
     let mut unjudged = Vec::new();
     for (name, project) in named_projects(projects)? {
         let (name, project) = (name.as_str(), project.as_path());
-        let config = vlie_project::load_project_config(project)?.with_context(|| {
+        let config = vlie_sync_dispatch::load_project_config(project)?.with_context(|| {
             format!(
                 "{} has no .vlie/project.json; run `vlie sync` in it first",
                 project.display()
@@ -1619,7 +1619,7 @@ fn compare_project(
     };
     compiled.diagnostics.retain(judged);
 
-    let (reported, vlie_types) = run_vlie(tools.vlie, tools.jdk, project, setting, &scratch)?;
+    let (reported, vlie_type_model) = run_vlie(tools.vlie, tools.jdk, project, setting, &scratch)?;
     let mut vlie_diagnostics = Vec::new();
     let mut unplaced = KeyCounts::new();
     for mut d in reported {
@@ -1659,7 +1659,7 @@ fn compare_project(
         &tools.key_map,
         versions,
     );
-    report.inferred_types = report::compare_file_types(&files, compiled.types, vlie_types);
+    report.inferred_types = report::compare_file_types(&files, compiled.types, vlie_type_model);
     report.unplaced = Unplaced {
         compiler: compiled.unplaced,
         vlie: unplaced,

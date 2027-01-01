@@ -10,7 +10,7 @@ use std::fmt::Write;
 
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::Diagnostic;
-use vlie_parser::{AstNode, LexOutput, ParseMode};
+use vlie_parse_queries::{AstNode, LexOutput, ParseMode};
 
 use crate::{GoldWriter, header::CstMode};
 
@@ -54,9 +54,9 @@ pub fn run(
 /// token is empty.
 pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> String {
     let lex = match language {
-        Language::Java => vlie_parser::token_stream(content),
+        Language::Java => vlie_parse_queries::token_stream(content),
         Language::Kotlin | Language::KotlinScript => {
-            vlie_parser::lexer::kotlin::token_stream(content)
+            vlie_parse_queries::lexer::kotlin::token_stream(content)
         }
         _ => return format_header("Lexer", label),
     };
@@ -82,7 +82,7 @@ fn cst_section(path: &str, content: &str, language: Language, label: Option<&str
     if language != Language::Java && !language.is_kotlin() {
         return format_header("CST", label);
     }
-    let root = vlie_parser::parse_text(path, content, language, vlie_parser::ParseMode::Full).cst();
+    let root = vlie_parse_queries::parse_text(path, content, language, vlie_parse_queries::ParseMode::Full).cst();
     format_cst_section(&root, label)
 }
 
@@ -117,8 +117,8 @@ pub fn cst_layer(writer: &GoldWriter) -> String {
         let file = writer.source_file(index);
         for mode in modes {
             let result = match mode {
-                ParseMode::Full => vlie_parser::queries::full_cst(db, file),
-                ParseMode::Diet => vlie_parser::queries::diet_cst(db, file),
+                ParseMode::Full => vlie_parse_queries::queries::full_cst(db, file),
+                ParseMode::Diet => vlie_parse_queries::queries::diet_cst(db, file),
             };
             let heading = match writer.label(index) {
                 Some(label) => format!("CST {mode:?} [{label}]"),
@@ -127,7 +127,7 @@ pub fn cst_layer(writer: &GoldWriter) -> String {
             let _ = writeln!(output, "\n## {heading}");
             let root = result.cst();
             assert_eq!(root.text().to_string(), fixture.content);
-            output.push_str(&vlie_parser::parser::test_utils::debug_tree(&root));
+            output.push_str(&vlie_parse_queries::parser::test_utils::debug_tree(&root));
             let _ = writeln!(
                 output,
                 "\n## {heading} diagnostics (count: {})",
@@ -164,12 +164,12 @@ fn write_parser_diagnostic(output: &mut String, diagnostic: &Diagnostic) {
 }
 
 fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>, String, String) {
-    let lex = vlie_parser::token_stream(content);
-    let parse = vlie_parser::parse_java_at(path, content, vlie_parser::ParseMode::Full);
+    let lex = vlie_parse_queries::token_stream(content);
+    let parse = vlie_parse_queries::parse_java_at(path, content, vlie_parse_queries::ParseMode::Full);
     let root = parse.tree().syntax().clone();
-    let parent_map = vlie_parser::analysis::ParentMap::build(&root);
-    let checks = vlie_parser::analysis::builtin_syntax_checks(Language::Java);
-    let analysis_diags = vlie_parser::analysis::run_checks(
+    let parent_map = vlie_parse_queries::analysis::ParentMap::build(&root);
+    let checks = vlie_parse_queries::analysis::builtin_syntax_checks(Language::Java);
+    let analysis_diags = vlie_parse_queries::analysis::run_checks(
         &root,
         &parent_map,
         FileId::new(0),
@@ -195,12 +195,12 @@ fn run_kotlin(
     language: Language,
     label: Option<&str>,
 ) -> (Vec<Diagnostic>, String, String) {
-    let lex = vlie_parser::lexer::kotlin::token_stream(content);
-    let parse = vlie_parser::parse_text(path, content, language, vlie_parser::ParseMode::Full);
+    let lex = vlie_parse_queries::lexer::kotlin::token_stream(content);
+    let parse = vlie_parse_queries::parse_text(path, content, language, vlie_parse_queries::ParseMode::Full);
     let root = parse.cst();
-    let parent_map = vlie_parser::analysis::ParentMap::build(&root);
-    let checks = vlie_parser::analysis::builtin_syntax_checks(language);
-    let analysis_diags = vlie_parser::analysis::run_checks(
+    let parent_map = vlie_parse_queries::analysis::ParentMap::build(&root);
+    let checks = vlie_parse_queries::analysis::builtin_syntax_checks(language);
+    let analysis_diags = vlie_parse_queries::analysis::run_checks(
         &root,
         &parent_map,
         FileId::new(0),
@@ -243,9 +243,9 @@ fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> 
     s
 }
 
-fn format_cst_section(cst: &vlie_parser::SyntaxNode, label: Option<&str>) -> String {
+fn format_cst_section(cst: &vlie_parse_queries::SyntaxNode, label: Option<&str>) -> String {
     let mut s = format_header("CST", label);
-    s.push_str(&vlie_parser::parser::test_utils::debug_tree(cst));
+    s.push_str(&vlie_parse_queries::parser::test_utils::debug_tree(cst));
     s
 }
 

@@ -5,8 +5,8 @@
 //! generic type operands.
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::super::super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
@@ -109,7 +109,7 @@ fn lower_kt_lambda_destructuring_components<'db>(
 
 fn lower_lambda_destructuring_component<'db>(
     ctx: &mut LoweringCtx<'db>,
-    group: &[rowan::NodeOrToken<SyntaxNode, vlie_parser::SyntaxToken>],
+    group: &[rowan::NodeOrToken<SyntaxNode, vlie_parse_queries::SyntaxToken>],
     index: usize,
     value: &Destructured<'db>,
     stmts: &mut Vec<StmtId<'db>>,
@@ -123,13 +123,13 @@ fn lower_lambda_destructuring_component<'db>(
                 .find(|t| t.kind() == SyntaxKind::IDENT)
                 .map(|t| {
                     (
-                        SmolStr::new(vlie_parser::identifier_name(t.text())),
+                        SmolStr::new(vlie_parse_queries::identifier_name(t.text())),
                         t.text_range(),
                     )
                 })
         }
         rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some((
-            SmolStr::new(vlie_parser::identifier_name(t.text())),
+            SmolStr::new(vlie_parse_queries::identifier_name(t.text())),
             t.text_range(),
         )),
         _ => None,
@@ -273,7 +273,7 @@ pub(in crate::lower::lower_kotlin) fn named_type_operand(node: &SyntaxNode) -> O
         return None;
     }
     path.push(node_ident_text(&callee)?);
-    let mut path = path.iter().rev().map(|n| vlie_def::Name::new(n.as_str()));
+    let mut path = path.iter().rev().map(|n| vlie_item_tree::Name::new(n.as_str()));
     let name = path.next_back()?;
     Some(TypeRef::named(path.collect::<Box<[_]>>(), name))
 }

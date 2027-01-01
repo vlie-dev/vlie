@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_hir::{BindingId, BodyWithSourceMap, DefKind, ScopeIdx};
+use vlie_hir_queries::{BindingId, BodyWithSourceMap, DefKind, ScopeIdx};
 use vlie_salsa::VlieDatabase;
 
 use crate::navigation::symbol_at;
@@ -37,8 +37,8 @@ pub(super) fn shadowing<'db>(
             body_owner,
             binding,
         } => {
-            let body = vlie_hir::function_body(db, *body_owner);
-            let body_base = vlie_hir::body_base_offset(db, *body_owner);
+            let body = vlie_hir_queries::function_body(db, *body_owner);
+            let body_base = vlie_hir_queries::body_base_offset(db, *body_owner);
             let declared = body.source_map.binding_source(*binding)?.as_ref()?;
             let end = body
                 .source_map
@@ -46,8 +46,8 @@ pub(super) fn shadowing<'db>(
                 .map(|(ptr, _)| ptr.file_range(body_base).end())
                 .max()?;
             let source = db.lookup_file(body_owner.file(db))?;
-            let root = vlie_parser::SyntaxNode::new_root(
-                vlie_parser::queries::full_cst(db, source).green().clone(),
+            let root = vlie_parse_queries::SyntaxNode::new_root(
+                vlie_parse_queries::queries::full_cst(db, source).green().clone(),
             );
             let declared_end = declared.file_range(body_base).end();
             let after = TextRange::new(declared_end, end.max(declared_end));
@@ -88,8 +88,8 @@ pub(super) fn shadowing<'db>(
                 let Some(source) = db.lookup_file(file) else {
                     continue;
                 };
-                let root = vlie_parser::SyntaxNode::new_root(
-                    vlie_parser::queries::full_cst(db, source).green().clone(),
+                let root = vlie_parse_queries::SyntaxNode::new_root(
+                    vlie_parse_queries::queries::full_cst(db, source).green().clone(),
                 );
                 let mut simple = Vec::new();
                 for (i, &(_, range)) in group.iter().enumerate() {
@@ -107,8 +107,8 @@ pub(super) fn shadowing<'db>(
                 }
                 for func in crate::navigation::file_bodies(db, source) {
                     db.unwind_if_revision_cancelled();
-                    let body = vlie_hir::function_body(db, func);
-                    let body_base = vlie_hir::body_base_offset(db, func);
+                    let body = vlie_hir_queries::function_body(db, func);
+                    let body_base = vlie_hir_queries::body_base_offset(db, func);
                     let matching_bindings: FxHashMap<BindingId<'_>, TextSize> = body
                         .source_map
                         .binding_source_entries()
@@ -201,10 +201,10 @@ pub(super) fn expression_scopes<'db>(
 /// The identifiers spelled `name` in `range` of `root` that stand alone,
 /// with no receiver or qualifier before them.
 fn simple_names<'a>(
-    root: &'a vlie_parser::SyntaxNode,
+    root: &'a vlie_parse_queries::SyntaxNode,
     range: TextRange,
     name: &'a str,
-) -> impl Iterator<Item = vlie_parser::SyntaxToken> + 'a {
+) -> impl Iterator<Item = vlie_parse_queries::SyntaxToken> + 'a {
     root.descendants_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
         .filter(move |token| {
@@ -217,7 +217,7 @@ fn simple_names<'a>(
 
 /// Whether `token` stands alone, with no `.`, `?.` or `::` before it, so a
 /// local of its name would hide what it names.
-pub(super) fn is_simple_name(token: &vlie_parser::SyntaxToken) -> bool {
+pub(super) fn is_simple_name(token: &vlie_parse_queries::SyntaxToken) -> bool {
     let mut before = token.prev_token();
     while let Some(previous) = before.as_ref().filter(|t| t.kind().is_trivia()) {
         before = previous.prev_token();

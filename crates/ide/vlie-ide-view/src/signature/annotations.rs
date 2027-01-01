@@ -6,10 +6,12 @@
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_def::{DeclKind, KotlinValueParam, MemberDeclKind, Modifiers, Name, TypeRef};
-use vlie_hir::{DefKind, Expr, MemberId};
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_binary_declarations::KotlinValueParam;
+use vlie_item_tree::{Modifiers, Name, TypeRef};
+use vlie_hir_queries::{DefKind, Expr, MemberId};
 use vlie_salsa::TypeId;
-use vlie_types::Nullability;
+use vlie_type_model::Nullability;
 
 use super::arguments::{Lambda, Parameters};
 use super::candidates::{call_expr, constructed, dotted_name};

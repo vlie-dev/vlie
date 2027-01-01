@@ -97,10 +97,10 @@ only the already-materialized `SyntaxNode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-runtime/src/server/tests.rs,
-  crates/app/vlie-lsp-runtime/src/usages/tests.rs,
+- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
+  crates/app/vlie-lsp-session/src/usages/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/frontend/vlie-resolve/src/subtype_edges.rs,
+  crates/frontend/vlie-source-index/src/subtype_edges.rs,
   tests/crates/vlie-service-tests/tests/core/usages_tests.rs]
 
 Background indexing of files that are not open MUST NOT trigger a full
@@ -203,10 +203,10 @@ engine hosted by `vlied`.
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/memory.rs,
   crates/tools/vlie-bench-harness/src/lsp_client/process.rs,
-  tests/crates/vlie-def-tests/tests/it/warm_top_levels.rs,
-  tests/crates/vlie-def-tests/tests/it/warm_types.rs,
-  crates/app/vlie-lsp-runtime/src/idle.rs,
-  crates/app/vlie-lsp-runtime/src/idle/mapped_pages.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
+  crates/app/vlie-lsp-session/src/idle.rs,
+  crates/app/vlie-lsp-session/src/idle/mapped_pages.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The language server SHOULD use under 2 GB of resident memory, and a
@@ -337,16 +337,16 @@ persistent stub caches by toolchain identity with bounded eviction.
 - revised: 2026-12-27
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
-  tests/crates/vlie-resolve-tests/tests/it/hierarchy.rs,
-  tests/crates/vlie-resolve-tests/tests/it/body_hierarchy.rs,
-  tests/crates/vlie-resolve-tests/tests/it/supertypes.rs,
-  tests/crates/vlie-resolve-tests/tests/it/implicit_supertypes.rs,
-  tests/crates/vlie-resolve-tests/tests/it/classpath_supertypes.rs,
-  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs,
-  tests/crates/vlie-resolve-tests/tests/it/override_visibility.rs,
-  tests/crates/vlie-resolve-tests/tests/it/internal_names.rs,
-  tests/crates/vlie-resolve-tests/tests/it/value_class_abi.rs,
-  crates/frontend/vlie-resolve/src/import_map.rs]
+  tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/body_hierarchy.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/supertypes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/implicit_supertypes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/classpath_supertypes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/override_visibility.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/internal_names.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/value_class_abi.rs,
+  crates/frontend/vlie-name-resolution/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict
 acyclic crate boundaries with cross-language Kotlin-to-Java projection
@@ -366,7 +366,7 @@ duplicate import resolution or cyclic optional features.
   crates/app/vlied/src/daemon/host.rs,
   crates/app/vlied/src/daemon/listen.rs,
   crates/app/vlied/src/daemon/reclaim.rs,
-  crates/app/vlie-lsp-runtime/src/host_link.rs,
+  crates/app/vlie-lsp-session/src/host_link.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
@@ -386,7 +386,7 @@ duplicate import resolution or cyclic optional features.
   crates/workspace/vlie-workspace/src/config.rs,
   crates/workspace/vlie-workspace/src/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
-  crates/app/vlie-lsp-proto/src/uri.rs,
+  crates/app/vlie-lsp-protocol/src/uri.rs,
   crates/app/vlied/src/daemon/path_stream.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
@@ -453,7 +453,7 @@ report it where its user reads warnings rather than silently drop it.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/frontend/vlie-stubs/src/class_parser.rs]
+- tests: [crates/frontend/vlie-class-file/src/class_parser.rs]
 
 The class file parser MUST tolerate unknown attributes without failing.
 Before decoding, the reader MUST bound expanded pool references and
@@ -466,8 +466,8 @@ slot.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/frontend/vlie-stubs/src/class_parser.rs,
-  crates/frontend/vlie-stubs/src/signature.rs]
+- tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  crates/frontend/vlie-class-file/src/signature.rs]
 
 The class file parser MUST extract generic type information from the JVM
 `Signature` attribute and round-trip real JDK class files. It MUST
@@ -482,9 +482,9 @@ replacing descriptor facts.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
-  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
-  crates/frontend/vlie-stubs/src/kotlin_proto.rs]
+- tests: [crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_proto.rs]
 
 The stub layer MUST decode the `@kotlin.Metadata` annotation of a Kotlin
 library class and attach its nullability, suspend markers, extension
@@ -497,8 +497,8 @@ pass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
-  crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs]
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+  crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when
 `vlie check` starts, with its types resolving lazily through

@@ -6,10 +6,11 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, Language};
-use vlie_def::{DeclKind, MemberItem, Modifiers, Visibility};
-use vlie_hir::DefKind;
-use vlie_parser::ast::java::{make, modifier_annotations};
-use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
+use vlie_declaration_types::DeclKind;
+use vlie_item_tree::{MemberItem, Modifiers, Visibility};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::ast::java::{make, modifier_annotations};
+use vlie_parse_queries::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, SourceFile, VlieDatabase, WellKnownAnnotation};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -70,12 +71,12 @@ impl FixProvider for AddOverride {
 }
 
 fn at_header(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<SymbolId> {
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     if !root.text_range().contains_range(range) {
         return None;
     }
-    let method = vlie_parser::positioning::token_at_offset(&root, range.start())
+    let method = vlie_parse_queries::positioning::token_at_offset(&root, range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|node| node.kind() == SyntaxKind::METHOD_DECL)?;
@@ -120,9 +121,9 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     // No action where neither spelling of the annotation resolves.
     spelling(db, file, &token)?;
     let owner = navigation::source_type(db, file, &class)?;
-    let tree = vlie_def::queries::item_tree(db, file);
-    let item = vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?;
-    let names = vlie_hir::decl_name_ranges(db, file);
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    let item = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(db))?;
+    let names = vlie_hir_queries::decl_name_ranges(db, file);
     let index = item.members.iter().position(|m| {
         matches!(m, MemberItem::Method(f)
         if names.get(f.ast_id.0 as usize) == Some(&token.text_range()))
@@ -153,7 +154,7 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
         }
     }
     let index = u32::try_from(index).ok()?;
-    let overrides = vlie_infer::overridden_methods(db, file.file_id(db), owner)?;
+    let overrides = vlie_inference_bodies::overridden_methods(db, file.file_id(db), owner)?;
     let overridden = overrides.get(&index)?;
     if overridden.is_empty() {
         return None;
@@ -162,7 +163,7 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     // permits it for interface implementations. A superclass match suffices.
     if vlie_salsa::resolve_target_versions(db, file.file_id(db)).java < JavaVersion(6)
         && overridden.iter().all(|(owner, _)| {
-            let kind = vlie_def::type_decl_from(db, file.file_id(db), *owner).kind(db);
+            let kind = vlie_declaration_index::type_decl_from(db, file.file_id(db), *owner).kind(db);
             kind.is_interface_like() || kind == DeclKind::AnnotationDecl
         })
     {
@@ -170,7 +171,7 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     }
     SymbolId::of(
         db,
-        &DefKind::Function(vlie_hir::MemberId::new(owner, index)),
+        &DefKind::Function(vlie_hir_queries::MemberId::new(owner, index)),
     )
 }
 
@@ -201,7 +202,7 @@ fn insert(
     let declared = current_method(db, file, method).ok_or_else(stale)?;
     // A splice edits the written tree, not the expanded one declarations are
     // located in.
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let span = (declared.text_range(), declared.kind());
     let node = navigation::declaration_node_at(&root, span).ok_or_else(stale)?;

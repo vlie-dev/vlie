@@ -38,7 +38,7 @@ struct DistinctArchiveProject {
 }
 
 fn distinct_archive_project(source: &str) -> Option<DistinctArchiveProject> {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         vlie_fixtures::testing::lacks("kotlin-stdlib", false);
         return None;
     };
@@ -90,7 +90,7 @@ fn distinct_archive_project(source: &str) -> Option<DistinctArchiveProject> {
 
     let model = json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "module_edges_complete": true,
         "jar_pool": [

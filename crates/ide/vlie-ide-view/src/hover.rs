@@ -18,13 +18,13 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_def::FileAstId;
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::FileAstId;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_def::ClassViewKey;
+use vlie_declaration_index::ClassViewKey;
 
 use crate::navigation::{def_location, symbol_at, symbol_view, type_decl, use_at};
 use crate::render::{kotlin_identifier, library_signature};
@@ -63,7 +63,7 @@ pub fn hover_linked(
     if level == AvailabilityLevel::Lexical {
         return None;
     }
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let token = use_at(&root, offset)?;
     if level == AvailabilityLevel::OpenFilesParsed {
@@ -88,7 +88,7 @@ pub fn hover_linked(
             body_owner,
             binding,
         } => {
-            let body = vlie_hir::function_body(db, *body_owner);
+            let body = vlie_hir_queries::function_body(db, *body_owner);
             let binding_data = &body.body.bindings[*binding];
             let ty = if level == AvailabilityLevel::FullyParsed {
                 written_type(&token)?
@@ -377,11 +377,11 @@ fn local_type(
     else {
         return None;
     };
-    let inference = vlie_infer::inference(db, *body_owner);
+    let inference = vlie_inference_bodies::inference(db, *body_owner);
     let mut ty = *inference.binding_types.get(*binding)?;
     if file.language(db) != Language::Java {
-        let body = vlie_hir::function_body(db, *body_owner);
-        let body_base = vlie_hir::body_base_offset(db, *body_owner);
+        let body = vlie_hir_queries::function_body(db, *body_owner);
+        let body_base = vlie_hir_queries::body_base_offset(db, *body_owner);
         if let Some(narrowed) = body
             .source_map
             .expr_sources()
@@ -393,15 +393,15 @@ fn local_type(
                     .flatten()
             })
             && narrowed != ty
-            && !matches!(narrowed.kind(db), vlie_types::TypeKind::Error)
-            && vlie_infer::SubtypeChecker::new(db, crate::navigation::view_of(db, file))
+            && !matches!(narrowed.kind(db), vlie_type_model::TypeKind::Error)
+            && vlie_inference_bodies::SubtypeChecker::new(db, crate::navigation::view_of(db, file))
                 .is_subtype(narrowed, ty)
         {
             ty = narrowed;
         }
     }
     let printer =
-        vlie_infer::TypePrinter::new(db).with_kotlin_style(file.language(db) != Language::Java);
+        vlie_inference_bodies::TypePrinter::new(db).with_kotlin_style(file.language(db) != Language::Java);
     Some(printer.display_type(ty))
 }
 
@@ -419,9 +419,9 @@ fn declared_node(
     }
     let location = def_location(db, symbol)?;
     let source = db.lookup_file(location.file)?;
-    let parse = vlie_parser::queries::diet_cst(db, source);
+    let parse = vlie_parse_queries::queries::diet_cst(db, source);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let nodes = vlie_def::declaration_nodes(&root, source.language(db));
+    let nodes = vlie_item_tree::declaration_nodes(&root, source.language(db));
     let index = location.ast_id.0 as usize;
     let node = nodes.get(index)?.clone();
     let declarator = crate::navigation::field_declarator(&node, &nodes, index);
@@ -446,8 +446,8 @@ fn container<'db>(
 ) -> Option<String> {
     if let DefKind::TypeAlias(loc) = symbol {
         let owner = match loc {
-            vlie_def::TypeAliasLoc::Member { owner, .. } => Some(*owner),
-            vlie_def::TypeAliasLoc::Library { facade, .. }
+            vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => Some(*owner),
+            vlie_declaration_index::TypeAliasLoc::Library { facade, .. }
                 if !type_decl(db, view, *facade).is_kotlin_file_facade(db) =>
             {
                 Some(*facade)
@@ -464,7 +464,7 @@ fn container<'db>(
                     format!("{}.{path}", fqn.package)
                 }
             }
-            None => vlie_def::alias_declaration(db, view, *loc)?
+            None => vlie_extension_declarations::alias_declaration(db, view, *loc)?
                 .package
                 .to_string(),
         };
@@ -642,9 +642,9 @@ fn hugs(before: Option<SyntaxKind>, next: &SyntaxToken) -> bool {
 /// query.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn doc_comment(db: &dyn Db, file: SourceFile, ast_id: FileAstId) -> Option<Arc<str>> {
-    let parse = vlie_parser::queries::diet_cst(db, file);
+    let parse = vlie_parse_queries::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let nodes = vlie_def::declaration_nodes(&root, file.language(db));
+    let nodes = vlie_item_tree::declaration_nodes(&root, file.language(db));
     let markdown = node_documentation(nodes.get(ast_id.0 as usize)?, file.language(db))?;
     Some(Arc::from(markdown))
 }

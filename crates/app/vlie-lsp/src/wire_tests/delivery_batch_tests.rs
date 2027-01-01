@@ -15,11 +15,12 @@ use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_service::diagnostics::Demand;
 
 use crate::delivery::*;
-use crate::executor::{Reruns, Snapshots, on_job, spawn_resuming_job};
-use crate::priority::Budget;
+use vlie_lsp_scheduling::revisions::Reruns;
+use crate::executor::{Snapshots, on_job, spawn_resuming_job};
+use vlie_lsp_scheduling::priority::Budget;
 use crate::uri;
 use crate::wire_tests::Wire;
-use vlie_lsp_runtime::guard::tests::hold_until_cancelled;
+use vlie_lsp_tests::wire::hold_until_cancelled;
 
 /// The jobs the scenario's client asks for, as a 16-CPU host has.
 const JOBS: usize = 16;
@@ -103,7 +104,7 @@ struct Converged {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
     use crate::executor::{Resuming, run_on_snapshot};
-    use vlie_lsp_runtime::guard::Update;
+    use vlie_lsp_session::guard::Update;
     use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
 
     struct Edit(FileId);
@@ -249,7 +250,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
     let (release, released) = mpsc::channel::<()>();
     let released = Arc::new(parking_lot::Mutex::new(released));
     let hold_again = Arc::new(AtomicBool::new(true));
-    let priority = crate::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
+    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
     let first = edited.clone();
     let mut wire = Wire::serve_with_priority(&priority, move |router| {
         router.request::<HeldBatch, _>(move |state, _| {
@@ -430,7 +431,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
         "the batch leaves two permits for requests: {live}"
     );
     assert!(
-        snapshots <= vlie_lsp_runtime::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
+        snapshots <= vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS as u64,
         "a lone batch leaves the guard headroom: {live}"
     );
 
@@ -476,7 +477,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
         "round two leaves two permits for requests: {live}"
     );
     assert!(
-        snapshots <= vlie_lsp_runtime::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
+        snapshots <= vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS as u64,
         "round two leaves the guard headroom: {live}"
     );
     let _ = release.send(());
@@ -546,7 +547,7 @@ async fn a_workspace_pull_leaves_document_requests_room() {
         assert!(written.is_ok(), "{written:?}");
     }
     let edited = uri::from_path(&workspace.path().join(EDITED)).0;
-    let priority = crate::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
+    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
     let mut wire = Wire::serve_with_priority(&priority, |router| {
         router.request::<Live, _>(|state, _| {
             let budget = state.background.as_ref();
@@ -617,7 +618,7 @@ async fn workspace_pull_after_body_edit_reuses_untouched_files_past_lru_cap() {
         assert!(written.is_ok(), "{written:?}");
     }
     let edited = uri::from_path(&workspace.path().join(EDITED)).0;
-    let priority = crate::priority::PriorityLayer::for_jobs(Jobs::Serial);
+    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::Serial);
     let mut wire = Wire::serve_with_priority(&priority, |router| {
         router.request::<Live, _>(|state, _| {
             std::future::ready(Ok(json!({
@@ -757,7 +758,7 @@ async fn workspace_pull_preserves_delivery_order_across_cached_and_uncached_targ
         std::fs::write(workspace.path().join(name), content).unwrap();
     }
     let u = |name: &str| uri::from_path(&workspace.path().join(name)).0;
-    let priority = crate::priority::PriorityLayer::for_jobs(Jobs::Serial);
+    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::Serial);
     let mut wire = Wire::serve_with_priority(&priority, |router| {
         router.request::<Live, _>(|state, _| {
             std::future::ready(Ok(json!({
@@ -846,7 +847,7 @@ struct Stages {
 fn stages(db: &VlieDatabase, unit: SourceFile) -> Option<Stages> {
     // The queries leave no partial state on cancellation.
     salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| Stages {
-        syntax: vlie_parser::queries::syntax_diagnostics(db, unit),
+        syntax: vlie_parse_queries::queries::syntax_diagnostics(db, unit),
         semantic: vlie_analysis::semantic_diagnostics(db, unit),
     }))
     .ok()

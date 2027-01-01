@@ -20,9 +20,10 @@ vlie-ide-view = { path = "../vlie-ide-view" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-completion = { path = "../vlie-ide-completion" }
 vlie-ide-rename = { path = "../vlie-ide-rename" }
-vlie-ide-change-sig = { path = "../vlie-ide-change-sig" }
-vlie-ide-refactor-sig = { path = "../vlie-ide-refactor-sig" }
-vlie-ide-refactor = { path = "../vlie-ide-refactor" }
+vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }
+vlie-ide-change-signature = { path = "../vlie-ide-change-signature" }
+vlie-ide-extract-local = { path = "../vlie-ide-extract-local" }
+vlie-ide-quick-fixes = { path = "../vlie-ide-quick-fixes" }
 pulldown-cmark = { workspace = true }
 rkyv.workspace = true
 fst = { version = "0.4.7", features = ["levenshtein"] }
@@ -37,20 +38,21 @@ smol_str = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-cfg = { path = "../../analysis/vlie-cfg" }
+vlie-cfg-queries = { path = "../../analysis/vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-ext-abi = { path = "../../ext/vlie-ext-abi" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-infer = { path = "../../infer/vlie-infer" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-resolve = { path = "../../frontend/vlie-resolve" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
 vlie-store = { path = "../../base/vlie-store" }
-vlie-types = { path = "../../frontend/vlie-types" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 xxhash-rust = { workspace = true }
 
@@ -63,5 +65,5 @@ serde_json = { workspace = true }
 parking_lot = { workspace = true }
 mimalloc = { workspace = true }
 vlie-gold = { path = "../../../tests/crates/vlie-gold" }
-vlie-ext-starlark = { path = "../../ext/vlie-ext-starlark" }
+vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

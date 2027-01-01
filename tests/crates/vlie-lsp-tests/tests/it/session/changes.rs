@@ -134,7 +134,7 @@ async fn several_changes_in_one_notification_reparse_one_body() {
         // A workspace pull, which reports each document's version, covers a
         // project model's sources.
         let model = json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".", "dependencies": [],

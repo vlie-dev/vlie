@@ -40,31 +40,31 @@ both in javac lint category `static`, off by default), matching
 
 | Code     | Variant                                     | Level   | Lint     | Fixtures | Emitting crates               |
 | -------- | ------------------------------------------- | ------- | -------- | -------- | ----------------------------- |
-| `J07001` | `NonStaticReferenceFromStaticContext`       | Error   | —        | 23       | `vlie-analysis`, `vlie-infer` |
+| `J07001` | `NonStaticReferenceFromStaticContext`       | Error   | —        | 23       | `vlie-analysis`, `vlie-inference-bodies` |
 | `J07002` | `EnclosingInstanceRequired`                 | Error   | —        | 8        | `vlie-analysis`               |
-| `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-infer`                  |
-| `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 6        | `vlie-infer`                  |
-| `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 6        | `vlie-infer`                  |
-| `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 3        | `vlie-infer`                  |
-| `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 4        | `vlie-infer`                  |
-| `J07008` | `AnonymousInterfaceQualifiedNew`            | Error   | —        | 2        | `vlie-infer`                  |
+| `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-inference-bodies`                  |
+| `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 6        | `vlie-inference-bodies`                  |
+| `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 6        | `vlie-inference-bodies`                  |
+| `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 3        | `vlie-inference-bodies`                  |
+| `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 4        | `vlie-inference-bodies`                  |
+| `J07008` | `AnonymousInterfaceQualifiedNew`            | Error   | —        | 2        | `vlie-inference-bodies`                  |
 | `J07009` | `AssignmentToThis`                          | Error   | —        | 2        | `vlie-analysis`               |
 | `J07010` | `ConstructorReceiverInTopLevelClass`        | Error   | —        | 2        | `vlie-analysis`               |
 | `J07011` | `IncorrectConstructorReceiver`              | Error   | —        | 2        | `vlie-analysis`               |
 | `J07012` | `IncorrectReceiverName`                     | Error   | —        | 2        | `vlie-analysis`               |
-| `J07013` | `WrongReceiverName`                         | Error   | —        | 1        | `vlie-parser`                 |
+| `J07013` | `WrongReceiverName`                         | Error   | —        | 1        | `vlie-parse-queries`                 |
 | `J07014` | `LocalClassFromStaticContext`               | Error   | —        | 2        | `vlie-analysis`               |
 | `J07015` | `NoEnclosingInstanceInScope`                | Error   | —        | 2        | `vlie-analysis`               |
-| `J07016` | `StaticMemberOfUnnamedClassThroughInstance` | Warning | `static` | 2        | `vlie-infer`                  |
-| `J07017` | `StaticInterfaceMethodThroughInstance`      | Error   | —        | 2        | `vlie-infer`                  |
+| `J07016` | `StaticMemberOfUnnamedClassThroughInstance` | Warning | `static` | 2        | `vlie-inference-bodies`                  |
+| `J07017` | `StaticInterfaceMethodThroughInstance`      | Error   | —        | 2        | `vlie-inference-bodies`                  |
 | `J07018` | `NonDenotableEnclosingType`                 | Error   | —        | 2        | `vlie-analysis`               |
-| `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 2        | `vlie-infer`                  |
+| `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 2        | `vlie-inference-bodies`                  |
 
 - **Emitting stages**: `vlie-parser-java`
-  (`declarations/05_parameter_lists.rs`), `vlie-infer-java-call`
-  (`call.rs`), `vlie-infer` (`expr.rs`), `vlie-infer-resolve`
-  (`lib.rs`), `vlie-infer-checks` (`lint.rs`), and
-  `vlie-analysis-java-decl` (`context.rs`).
+  (`declarations/05_parameter_lists.rs`), `vlie-inference-invocation-java`
+  (`call.rs`), `vlie-inference-bodies` (`expr.rs`), `vlie-inference-receiver-lookup`
+  (`lib.rs`), `vlie-inference-diagnostics` (`lint.rs`), and
+  `vlie-analysis-declarations-java` (`context.rs`).
 
 ## Scope
 
@@ -84,13 +84,13 @@ non-denotable enclosing types.
   its receiver or context is invalid, so the binding is retained for
   hover and navigation.
 - Emission spans three stages:
-- `vlie-parser` (`parser/java/declarations/05_parameter_lists.rs`,
+- `vlie-parse-queries` (`parser/java/declarations/05_parameter_lists.rs`,
   `stage = Parser`) emits `J07013`.
-- `vlie-analysis-java-decl` (`context.rs`) emits `J07001` (receiver
+- `vlie-analysis-declarations-java` (`context.rs`) emits `J07001` (receiver
   parameters, static-context type references, and inner superclasses
   across static code), `J07002`, `J07009`, `J07010`, `J07011`, `J07012`,
   `J07014`, `J07015`, and `J07018`.
-- `vlie-infer` emits `J07001` (`walk/resolve.rs`, `walk/call.rs`,
+- `vlie-inference-bodies` emits `J07001` (`walk/resolve.rs`, `walk/call.rs`,
   `walk/expr.rs`), `J07003` (`walk/expr.rs`), `J07004` and `J07008`
   (`walk/expr.rs`, resolving qualified `outer.new C` against the outer
   instance's type per JLS 15.9.1), `J07005` (`walk/call.rs`), `J07006`
@@ -114,7 +114,7 @@ Fires when code accesses `this`, `super`, an instance member, enclosing
 type variable, inner class of a generic enclosing class, or receiver
 parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
 
-- In `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call`
+- In `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-invocation-java`
   (`call.rs`), a simple field or method name needs an instance of the
   nearest lexical class that declares or inherits the selected member. A
   type qualifier supplies no instance for `Type.field` or
@@ -133,7 +133,7 @@ parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
   access only beyond itself. An instance body of a class created in
   static code retains its own receiver, including for inherited members.
   Inference records the resolved type even when it reports the error.
-- In `vlie-analysis-java-decl` (`context.rs`): `ReceiverParameterCheck`
+- In `vlie-analysis-declarations-java` (`context.rs`): `ReceiverParameterCheck`
   reports a receiver parameter on a static method or a static nested
   class's constructor. Its method receiver type check compares resolved
   class identities (`SPC-1040`); `StaticContextTypeCheck` reports an
@@ -172,7 +172,7 @@ of `O`, reported at each constructor lacking `this(...)` or
   `"'{0}' is not an enclosing class here. Use the name of a class that lexically encloses this expression."`,
   where `{0}` is the qualifier class name.
 
-In `vlie-infer`, `walk/expr.rs` reports `Q.this` and `Q.super` when `Q`
+In `vlie-inference-bodies`, `walk/expr.rs` reports `Q.this` and `Q.super` when `Q`
 resolves to a class outside the lexical chain (REQ-4452, JLS 15.8.4). An
 interface qualifier of `super` requires a direct superinterface of the
 innermost type and an instance context (JLS 15.12.1). An invalid
@@ -189,7 +189,7 @@ enclosing class across a static boundary receives `J07001`.
   `"'{0}' is a static nested class and cannot be created with a qualified 'new' — use an unqualified 'new' with the qualified type name instead."`,
   where `{0}` is the nested class name.
 
-Emitted by `vlie-infer` (`expr.rs`). Fires when a qualified class
+Emitted by `vlie-inference-bodies` (`expr.rs`). Fires when a qualified class
 instance creation `outer.new S` or `outer.new S {}` resolves `S` as a
 member type of `outer`'s type that is static or implicitly static (such
 as a member `record`) rather than an inner class (REQ-4453, JLS 15.9.1).
@@ -198,7 +198,7 @@ is actually a member type of `outer`'s resolved type (`nested_type_in`),
 so an unresolved name never misreports `J07004` or `J07008` and a
 same-named type in an enclosing scope is ignored. For body-declared
 classes (`DeclOrigin::Local` or `DeclOrigin::Anonymous`), innerness is
-decided by `vlie_hir::is_inner_body_class` because `DeclProvider` has no
+decided by `vlie_hir_queries::is_inner_body_class` because `DeclProvider` has no
 entry for them.
 
 ### J07005 AbstractMemberAccessedDirectly
@@ -209,7 +209,7 @@ entry for them.
   `"Abstract method '{0}' cannot be accessed directly through 'super' — there is no implementation to call. Call a concrete implementation instead."`,
   where `{0}` is the method name.
 
-Emitted by `vlie-infer-java-call` (`call.rs`). Fires when `super.m(...)`
+Emitted by `vlie-inference-invocation-java` (`call.rs`). Fires when `super.m(...)`
 selects an abstract method without an implementation in the effective
 supertype scope (REQ-4454, JLS 15.12.3). The superclass can come from
 source or from a class file, such as `Record`, whose `toString`,
@@ -230,7 +230,7 @@ on `super` in a static context.
   where `{0}` is the qualified superinterface and `{1}` is the direct
   supertype extending it.
 
-Emitted by `vlie-infer-resolve` (`lib.rs`). Fires at `I.super` when
+Emitted by `vlie-inference-receiver-lookup` (`lib.rs`). Fires at `I.super` when
 `I.super.m(...)` names a direct superinterface `I` that another direct
 supertype of the class, the superclass included, already extends or
 implements (REQ-4455, JLS 15.12.3).
@@ -257,7 +257,7 @@ the variable's bounds beside this error.
 - **Message**:
   `"This static member is reached through an expression. Qualify it by its type instead."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at the `.` and
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at the `.` and
 member name when a field access or method call resolves to a `static`
 member (including an enum constant, JLS 8.9.1) through a receiver
 expression denoting a value rather than a type or package (REQ-4457, JLS
@@ -273,13 +273,13 @@ local class reports `J07016` instead.
   `"An anonymous class of the interface '{0}' takes no enclosing instance, because an interface is never inner. Remove the qualifier before 'new'."`,
   where `{0}` is the interface name.
 
-Emitted by `vlie-infer` (`expr.rs`). Fires at the qualifier when
+Emitted by `vlie-inference-bodies` (`expr.rs`). Fires at the qualifier when
 `o.new I {}` creates an anonymous class implementing a member interface
 (REQ-5434, JLS 15.9.1). Like `J07004`,
 `report_qualified_creation_of_non_inner` confirms via `nested_type_in`
 that `I` is a member type of `o`'s resolved type (ignoring same-named
 types in enclosing scopes and unresolved names) and consults
-`vlie_hir::is_inner_body_class` for body-declared classes
+`vlie_hir_queries::is_inner_body_class` for body-declared classes
 (`DeclOrigin::Local` or `DeclOrigin::Anonymous`).
 
 ### J07009 AssignmentToThis
@@ -348,7 +348,7 @@ name the declaring class (REQ-5438, JLS 8.4).
   `"Only a receiver parameter may have a qualified name, and it ends in 'this'. Give the parameter a simple name."`
 
 Emitted by the Java parser
-(`vlie-parser/src/parser/java/declarations/05_parameter_lists.rs`).
+(`vlie-parse-queries/src/parser/java/declarations/05_parameter_lists.rs`).
 Fires when a formal parameter carries a qualified name that does not end
 in `this` (REQ-5439, JLS 8.4). The diagnostic covers the qualified
 suffix (`.next` in `next.next`) and records `reported_at` on the token
@@ -390,7 +390,7 @@ keyword (REQ-5441, JLS 8.8.7.1).
 - **Message**:
   `"This static method of an anonymous or local class is called through an expression, though the method is static. Make it an instance method, or move it to a named class."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at the `.` and
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at the `.` and
 method name when a method call reaches a `static` method of an anonymous
 or local class through a receiver expression denoting a value, because
 the unnamed or local class has no accessible static qualifier (REQ-5442,
@@ -404,7 +404,7 @@ JLS 15.12.4.1).
   `"A static method of the interface '{0}' is called only through the interface's name. Write '{0}.' before the method instead of the expression."`,
   where `{0}` is the interface name.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass, unconditional
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass, unconditional
 regardless of lint configuration). Fires at the argument list when a
 call invokes an interface's `static` method through a value expression
 rather than through the interface's name (REQ-5443, JLS 15.12.3).
@@ -433,7 +433,7 @@ non-denotable enclosing instance type (REQ-5444, JLS 5.1.10).
   where `{0}` is the qualified interface, `{1}` is the method name, and
   `{2}` is the overriding direct supertype.
 
-Emitted by `vlie-infer` (`walk/resolve.rs`, invoked from
+Emitted by `vlie-inference-bodies` (`walk/resolve.rs`, invoked from
 `walk/call.rs`). Fires when `K.super.m(...)` invokes an interface method
 that another direct supertype overrides in a subtype of the method's
 declaring interface, matched by name and written parameter types

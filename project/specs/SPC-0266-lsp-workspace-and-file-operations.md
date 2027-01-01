@@ -29,7 +29,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                  |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                                                                                                                            |
-| Owning modules | `crates/app/vlie-lsp-runtime/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/app/vlie-lsp-runtime/src/disk_sync.rs` (`disk_sync/{command,membership,rescan}.rs`), `crates/app/vlie-lsp-runtime/src/watch.rs` (`watch/registration.rs`), `crates/ide/vlie-ide-rename/src/file_moves.rs` |
+| Owning modules | `crates/app/vlie-lsp-session/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/app/vlie-lsp-session/src/disk_sync.rs` (`disk_sync/{command,membership,rescan}.rs`), `crates/app/vlie-lsp-session/src/watch.rs` (`watch/registration.rs`), `crates/ide/vlie-ide-rename/src/file_moves.rs` |
 
 Workspace folder updates, editor settings (`workspace/configuration` +
 `vlie lsp --settings-schema`), dynamic and native fallback file
@@ -95,7 +95,7 @@ configuration across a daemon restart (SPC-0755).
   connection's spelling on ties) for existing files, diagnostic
   `relatedInformation` locations, and newly created paths
   (`UriMapper::path_uri`). Workspace-folder ownership lookups use
-  `vlie_project::folder_holding`, which resolves the longest existing
+  `vlie_sync_dispatch::folder_holding`, which resolves the longest existing
   ancestor of the path and each candidate folder. It normalizes parent
   segments below a missing directory and selects the deepest match. VFS
   comparisons use `Vfs::canonical_path`. Both handle symlinks (such as
@@ -106,7 +106,7 @@ configuration across a daemon restart (SPC-0755).
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
 - **Settings schema
-  (`crates/app/vlie-lsp-proto/src/settings.rs::SETTINGS`, `REQ-9951`)**:
+  (`crates/app/vlie-lsp-protocol/src/settings.rs::SETTINGS`, `REQ-9951`)**:
   All ten editor settings live in one static `SETTINGS` table read by
   `EditorSettings::from_sections` and exported as a JSON Schema (draft
   2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). The same table

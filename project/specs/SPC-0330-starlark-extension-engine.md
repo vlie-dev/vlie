@@ -89,14 +89,14 @@ states:
   ]
 ---
 
-# Starlark extension engine (`vlie-ext-starlark`)
+# Starlark extension engine (`vlie-extension-starlark`)
 
 ## Status
 
 | Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crates        | `crates/ext/vlie-ext-abi` (versioned data model, host contract), `crates/ext/vlie-ext-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host), `crates/frontend/vlie-def-ext/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-def-ext/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-ext/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-ext/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-ext/src/scripts.rs` (script discovery), `crates/app/vlied-engine/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-java-meta/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-runtime/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Owning crates        | `crates/ext/vlie-extension-abi` (versioned data model, host contract), `crates/ext/vlie-extension-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host), `crates/frontend/vlie-extension-declarations/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-extension-declarations/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-extensions/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-extensions/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-extensions/src/scripts.rs` (script discovery), `crates/app/vlied-engine/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-compilation/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-session/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
@@ -142,24 +142,24 @@ flowchart LR
  Cfg["Extension config files + imports"] --> Ws
  Toml[".vlie.toml [extensions]"] --> Ws
  Ws --> Inputs["Salsa inputs: ActiveExtensions, ExtensionConfigFiles"]
- Inputs --> Def["vlie-def::extensions (java_declarations, extension_config)"]
- Ws --> Star["vlie-ext-starlark (StarlarkHost, Manifest, Extension, prelude.star)"]
+ Inputs --> Def["vlie-declaration-index::extensions (java_declarations, extension_config)"]
+ Ws --> Star["vlie-extension-starlark (StarlarkHost, Manifest, Extension, prelude.star)"]
  Def -->|"Db::extension_host"| Host["ExtensionHost"]
  Star -->|"implements"| Host
- Abi["vlie-ext-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
+ Abi["vlie-extension-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
  Abi -.->|"data model"| Star
  Disk --> Scripts["vlie-workspace::scripts"]
  Scripts --> Host["vlie-script (script host)"]
  Host --> Star
- Host --> Svc["vlie-service, vlie-def, vlie-analysis (through the caller)"]
- Def --> HirCfg["vlie-hir / vlie-cfg (field_init, default ctor)"]
- Def --> Res["vlie-resolve (field constants, WrittenNames)"]
- Def --> Inf["vlie-infer (processor_facts, delegates)"]
+ Host --> Svc["vlie-service, vlie-declaration-index, vlie-analysis (through the caller)"]
+ Def --> HirCfg["vlie-hir-queries / vlie-cfg-queries (field_init, default ctor)"]
+ Def --> Res["vlie-name-resolution (field constants, WrittenNames)"]
+ Def --> Inf["vlie-inference-bodies (processor_facts, delegates)"]
  Def --> Ana["vlie-analysis (J33058, J33059, J33060)"]
  Lsp["vlie-lsp::workspace (file watchers)"] --> Inputs
 ```
 
-`vlie-ext-abi` owns the `ExtensionHost: Send + Sync` interface,
+`vlie-extension-abi` owns the `ExtensionHost: Send + Sync` interface,
 structural `ActiveExtensions` and `ExtensionInfo` descriptors, and the
 data model every extension runtime shares: the declaration view a plugin
 reads (`ClassDecl` and its member declarations), the member outputs
@@ -171,15 +171,15 @@ depends only on `vlie-core` among Vlie crates and on no runtime, Salsa,
 or `rowan`, so code that reads a plugin's output needs no Starlark. The
 WebAssembly binding of the same model is `SPC-0333`.
 
-`vlie-ext-starlark` depends on `vlie-ext-abi` and no other Vlie crate;
+`vlie-extension-starlark` depends on `vlie-extension-abi` and no other Vlie crate;
 it owns the manifest parser (`manifest.rs`), a script's argument
 declaration and its checks (`args.rs`), the Starlark prelude
 (`prelude.star`), conversion between Starlark values and the data model
 (`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
 `sandbox`). `vlie-script` runs a script over a Salsa snapshot; it sits
 above `vlie-service` and below the binaries that call it.
-`vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from
-the `vlie_ext_abi` types inside tracked Salsa queries, and
+`vlie-declaration-index/src/extensions.rs` adapts `ItemTree` declarations to and from
+the `vlie_extension_abi` types inside tracked Salsa queries, and
 `vlie-workspace/src/extensions.rs` loads extension sources and
 configuration files and installs the immutable `StarlarkHost` alongside
 the Wasmtime host in `ExtensionHosts` identically for `vlie check` and
@@ -209,7 +209,7 @@ library = "org.projectlombok:lombok"
 library_versions = ">=1.18.0, <1.19.0"
 ```
 
-`Manifest::parse` (`crates/ext/vlie-ext-starlark/src/manifest.rs`)
+`Manifest::parse` (`crates/ext/vlie-extension-starlark/src/manifest.rs`)
 validates every manifest as untrusted input with
 `#[serde(deny_unknown_fields)]` before any Starlark runs:
 
@@ -217,11 +217,11 @@ validates every manifest as untrusted input with
   digits, `-`, and `_`.
 - `extension.version`: valid SemVer.
 - `extension.api`: valid SemVer range that must match either
-  `vlie_ext_abi::API_VERSION` (`2.0.0`) or the supported interface
+  `vlie_extension_abi::API_VERSION` (`2.0.0`) or the supported interface
   version `1.5.0`, or the extension is refused. A minor API version may
   add a `cls` field, a constructor, a kind, or a manifest table; major
   versions may remove or rename them. The version check reads this range
-  alone. `vlie_ext_abi::compatible`, the rule for a WebAssembly pack's
+  alone. `vlie_extension_abi::compatible`, the rule for a WebAssembly pack's
   version (`SPC-0333`), decides nothing about which Starlark extensions
   load, and `Manifest::parse` doesn't call it.
 - `extension.script_api`: optional SemVer range of the script API; see
@@ -255,11 +255,11 @@ seeded by the bundled manifest (see `SPC-0790`).
 load the Starlark host, compose it with the WebAssembly host, and
 install the structural `ActiveExtensions` Salsa input for both
 `vlie check` (`crates/app/vlied-engine/src/load/config.rs`) and
-`vlie lsp` (`crates/app/vlie-lsp-runtime/src/server.rs`):
+`vlie lsp` (`crates/app/vlie-lsp-session/src/server.rs`):
 
 | Source         | Location                                             | Loading                                                                                                                 |
 | -------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Bundled        | `extensions/<id>/` compiled into `vlie-ext-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
+| Bundled        | `extensions/<id>/` compiled into `vlie-extension-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
 | In the project | `.vlie/extensions/<dir>/vlie-extension.toml`         | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
 
 No user-level extension directory is read. The loader checks workspace
@@ -321,13 +321,13 @@ loaded plugins run on a `SourceFile` (`REQ-1446`):
 Repository rules are plain `*.star` files stored in the repository and
 loaded directly from source with no manifest and no build step
 (`REQ-1433`). The discovery and loading APIs below are library functions
-in `vlie-workspace` and `vlie-ext-starlark`; neither `vlie check` nor
+in `vlie-workspace` and `vlie-extension-starlark`; neither `vlie check` nor
 `vlie lsp` invokes them, so repository rule files currently produce no
 diagnostics.
 
-- **Discovery (`crates/workspace/vlie-workspace-ext/src/rules.rs`)**:
+- **Discovery (`crates/workspace/vlie-workspace-extensions/src/rules.rs`)**:
   `collect_rule_files` and `collect_rule_files_from_config` emit any
-  bundled rule files compiled into `vlie_ext_starlark::BUNDLED_RULES`
+  bundled rule files compiled into `vlie_extension_starlark::BUNDLED_RULES`
   (`RuleOrigin::Bundled`) and then walk each relative directory listed
   in `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`,
   `REQ-8894`) in configured order. Within each directory, `*.star` files
@@ -341,7 +341,7 @@ diagnostics.
   exceeding `MAX_SOURCE_BYTES` are refused in `RefusedRuleFile`. In an
   untrusted workspace (`ExtensionTrust::Untrusted`), user rule paths are
   recorded in `skipped` without reading their contents (`REQ-0792`).
-- **Evaluation (`crates/ext/vlie-ext-starlark/src/rules.rs`)**:
+- **Evaluation (`crates/ext/vlie-extension-starlark/src/rules.rs`)**:
   `RuleModule::load` (wrapped by `vlie_workspace::load_rule_file`)
   parses, evaluates, and freezes each `.star` file under the same
   sandboxed globals
@@ -357,7 +357,7 @@ diagnostics.
 The threat model that states what an extension may reach, the actors,
 and the test for each limit is `SPC-0332`.
 
-`crates/ext/vlie-ext-starlark/src/engine.rs` evaluates Starlark on
+`crates/ext/vlie-extension-starlark/src/engine.rs` evaluates Starlark on
 `starlark = "=0.14.3"` (an exact pin, because which calls the bytecode
 compiler inlines decides which calls tick) inside an isolated temporary
 heap per call:
@@ -429,7 +429,7 @@ reports `J33058`.
 Every returned Starlark value crosses a strict validation boundary in
 `convert.rs` (checking Java identifiers via `is_java_identifier`, access
 levels, type shapes, and constant ranges) and a class-level validation
-boundary in `vlie-def`'s `Checked::of` (checking slot bounds, causes,
+boundary in `vlie-declaration-index`'s `Checked::of` (checking slot bounds, causes,
 field names, and annotations) so a plugin's output applies atomically or
 not at all (`REQ-1448`).
 
@@ -479,7 +479,7 @@ description = "Most files read, callers listed for one declaration and calls lis
   of `SPC-0220`, which arrives as the declaration it selects). An
   argument without `default` is required.
 
-`vlie_ext_starlark::args::ArgSchema` checks an invocation against this
+`vlie_extension_starlark::args::ArgSchema` checks an invocation against this
 declaration before the script runs, for `--arg name=value` text and for
 MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
 client-supplied absolute `path` argument is first translated to a
@@ -741,7 +741,7 @@ its `commit` writes what `vlie run --apply` writes. The result value is
 
 #### Script API and stability
 
-`vlie_ext_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host calls
+`vlie_extension_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host calls
 apart from the extension API. Each binding and value type of
 `vlie_script` is declared beside its Rust code with its names,
 parameter, field and return types, descriptions, errors, limits,
@@ -1023,7 +1023,7 @@ caller's error.
 #### Discovery and trust of scripts
 
 `vlie_workspace::collect_scripts` reads the bundled scripts
-(`vlie_ext_starlark::BUNDLED_SCRIPTS`) and those under a trusted
+(`vlie_extension_starlark::BUNDLED_SCRIPTS`) and those under a trusted
 workspace's `.vlie/extensions/`. It parses each entry file, which finds
 a syntax error or a `load`, and evaluates none. A project extension
 replaces a bundled one with the same `id`. Two project scripts with one
@@ -1141,7 +1141,7 @@ because the extension function type has no context field.
 
 #### Output constructors (members, types, and facts)
 
-The prelude (`crates/ext/vlie-ext-starlark/src/prelude.star`) provides
+The prelude (`crates/ext/vlie-extension-starlark/src/prelude.star`) provides
 constructors for members, types, and facts across API versions `1.0`
 through `2.0`:
 
@@ -1173,7 +1173,7 @@ Key invariants and validation rules on plugin outputs:
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
   data computed from one file with written types and classified Java
   nullability annotations, never Starlark callbacks invoked during
-  inference. `vlie-def` performs no name or type resolution on facts;
+  inference. `vlie-declaration-index` performs no name or type resolution on facts;
   `plugin_outputs` and `java_declarations` are Salsa memos unaffected by
   body-only edits, and each downstream Java-only stage resolves written
   types in the class's scope. The fact constructors are a fixed set, and
@@ -1186,7 +1186,7 @@ Key invariants and validation rules on plugin outputs:
   empty `TextRange` (no source tokens) with written names resolved
   lazily by consumers in the class's scope.
 - **Constructor `assigns` and `origin` (`constructor_init` in
-  `crates/frontend/vlie-def-ext/src/extensions.rs`)**: `assigns = None`
+  `crates/frontend/vlie-extension-declarations/src/extensions.rs`)**: `assigns = None`
   opts out of field-initialization checking. Passing `origin` when
   `assigns` is `None`, naming an unknown field in `assigns`, or naming
   an `origin` annotation not carried by the cause declaration fails the
@@ -1197,7 +1197,7 @@ Key invariants and validation rules on plugin outputs:
   constructor delegation, conditional assignments, or pre-assignment
   field reads.
 - **Synthetic constant fields (`field_constant` in
-  `crates/ext/vlie-ext-starlark/src/convert.rs`)**:
+  `crates/ext/vlie-extension-starlark/src/convert.rs`)**:
   `field(..., constant = ...)` requires both `static = True` and
   `final = True` and must fit the field's declared type (`bool` for
   `boolean`, in-range `i64` for `byte`/`short`/`char`/`int`/`long`,
@@ -1249,7 +1249,7 @@ their original manifests.
 
 ### Salsa integration and downstream consumers
 
-`crates/frontend/vlie-def-ext/src/extensions.rs` exposes the tracked
+`crates/frontend/vlie-extension-declarations/src/extensions.rs` exposes the tracked
 queries that feed every downstream Java stage:
 
 - `loaded_extension(db, id)`: reads one extension's structural
@@ -1301,26 +1301,26 @@ queries that feed every downstream Java stage:
   (`REQ-1484`, `REQ-1497`).
 - `extension_local_types(db, file)`, `extension_helpers(db, file)`,
   `extension_stripped_elements(db, file)`: per-file slices read by
-  `vlie-infer` and `vlie-analysis`.
+  `vlie-inference-bodies` and `vlie-analysis`.
 - `has_default_constructor(db, file, loc)`: reads `source_declarations`,
   ensuring a class whose only constructors come from a plugin has no
-  implicit default constructor in `vlie-hir` or `vlie-cfg` (`REQ-1491`).
+  implicit default constructor in `vlie-hir-queries` or `vlie-cfg-queries` (`REQ-1491`).
 
 Downstream stage integration:
 
-- **`vlie-hir` and `vlie-cfg`**: `FieldInit::PluginConstructor` lowers
+- **`vlie-hir-queries` and `vlie-cfg-queries`**: `FieldInit::PluginConstructor` lowers
   plugin constructors that specify `assigns` as bodies running
   field/instance initializers followed by one assignment per named
   field, checked alongside source constructors for `J21001`/`J21002`
   (`REQ-1509`) and honoring `modify(final = True)`. Lowering runs only
   when the class has a blank `final` field or an initializer block,
   avoiding flow work on classes without them.
-- **`vlie-resolve`**: `vlie_resolve::constant::source_field_constant`
+- **`vlie-name-resolution`**: `vlie_resolve::constant::source_field_constant`
   reads `SyntheticMember::constant` directly (rather than reading the
   `cause` field's source initializer) as a JLS 4.12.4 constant variable
   for annotation values, switch labels, definite assignment, and
   constant folding (`REQ-5869`).
-- **`vlie-infer`**: `walk/processor_facts.rs` and `delegates.rs` consume
+- **`vlie-inference-bodies`**: `walk/processor_facts.rs` and `delegates.rs` consume
   `extension_local_types`, `SneakyThrows`, `ExtensionMethods`
   (`BeforeBase`/`AfterBase`), `Delegate`, and `extension_helpers`.
   `extension_methods` searches extension classes from the innermost
@@ -1351,7 +1351,7 @@ paths, `~/` paths, `<ENV>`-expanded paths, and `archive!/entry` zip/jar
 entries, bounded by the same size and total-file caps and deduplicated
 to terminate cycles (`REQ-1498`).
 
-In `crates/app/vlie-lsp-runtime/src/watch.rs`, the language server
+In `crates/app/vlie-lsp-session/src/watch.rs`, the language server
 watches both the declared configuration file names under every workspace
 folder and any imported configuration files, including files of other
 names located inside or outside workspace folders and explicitly named
@@ -1377,7 +1377,7 @@ only the current generation and revision (`SPC-0266`).
 qualified Java annotation names (for example `lombok.SneakyThrows` in
 `extensions/lombok/lombok.star`).
 `vlie_def::extensions::extension_sneaky_throws_annotations(db, file)`
-exposes these names to `vlie-infer`'s `J23001` walk so annotated methods
+exposes these names to `vlie-inference-bodies`'s `J23001` walk so annotated methods
 and constructors of local and anonymous classes are exempted from
 checked-exception diagnostics.
 

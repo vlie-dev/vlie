@@ -9,7 +9,7 @@ use vlie::cli::{OutputFormat, QueryWorkspace};
 use vlie_service::rename::rename_declaration;
 use vlie_service::target::{TargetError, resolve_target_in_root};
 use vlie_service::transaction::admit;
-use vlie_workspace::write::WriteOptions;
+use vlie_workspace_writes::write::WriteOptions;
 use vlied::Session;
 use vlied::transaction::{render_unified_diff, to_write_batch_with_reader, write_batch};
 

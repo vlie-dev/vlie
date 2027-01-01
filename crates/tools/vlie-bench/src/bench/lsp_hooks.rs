@@ -10,7 +10,7 @@ use std::path::Path;
 use vlie_bench_harness::facts::positions::{Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
 use vlie_bench_servers::lsp::LspHooks;
-use vlie_parser::{ParseMode, SyntaxNode, parse_kotlin};
+use vlie_parse_queries::{ParseMode, SyntaxNode, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::keystroke::keystroke_line;
@@ -95,7 +95,7 @@ mod tests {
     use serde_json::json;
     use vlie_bench_harness::lsp_client::test_support::{connected, frame, read_frame};
     use vlie_bench_servers::lsp::{KEYSTROKES, keystrokes_with};
-    use vlie_parser::{Language, ParseMode, TextEdit};
+    use vlie_parse_queries::{Language, ParseMode, TextEdit};
 
     use super::*;
 
@@ -276,10 +276,10 @@ mod tests {
             };
 
             for mode in [ParseMode::Full, ParseMode::Diet] {
-                let parsed = vlie_parser::parse_text("", text, language, mode);
+                let parsed = vlie_parse_queries::parse_text("", text, language, mode);
                 let mut green = parsed.green().clone();
                 let mut errors = parsed.errors.to_vec();
-                let mut tokens = vlie_parser::token_cache::TokenCache::new(language, text.into());
+                let mut tokens = vlie_parse_queries::token_cache::TokenCache::new(language, text.into());
                 for (idx, change) in changes.iter().enumerate() {
                     let current = tokens.snapshot().source_arc().clone();
                     let start = line_offset(
@@ -295,10 +295,10 @@ mod tests {
                     let inserted = change["text"].as_str().unwrap();
                     let edit = TextEdit::new(TextRange::new(start, end), inserted);
                     let next: std::sync::Arc<str> =
-                        vlie_parser::apply_edits(&current, std::slice::from_ref(&edit)).into();
-                    let token_edit = vlie_parser::token_cache::Edit::of(&edit).unwrap();
+                        vlie_parse_queries::apply_edits(&current, std::slice::from_ref(&edit)).into();
+                    let token_edit = vlie_parse_queries::token_cache::Edit::of(&edit).unwrap();
                     tokens.edit(next, &[token_edit]);
-                    let reparsed = vlie_parser::incremental_reparse(
+                    let reparsed = vlie_parse_queries::incremental_reparse(
                         &green,
                         &errors,
                         &current,
@@ -361,20 +361,20 @@ mod tests {
                 .map_or(0, |(idx, _)| idx + 1),
         )
         .unwrap();
-        let script_edit = vlie_parser::TextEdit::new(rowan::TextRange::empty(script_at), " ");
+        let script_edit = vlie_parse_queries::TextEdit::new(rowan::TextRange::empty(script_at), " ");
         let script_after: std::sync::Arc<str> =
-            vlie_parser::apply_edits(script, std::slice::from_ref(&script_edit)).into();
-        let mut script_tokens = vlie_parser::token_cache::TokenCache::new(
-            vlie_parser::Language::KotlinScript,
+            vlie_parse_queries::apply_edits(script, std::slice::from_ref(&script_edit)).into();
+        let mut script_tokens = vlie_parse_queries::token_cache::TokenCache::new(
+            vlie_parse_queries::Language::KotlinScript,
             script.into(),
         );
-        let script_token_edit = vlie_parser::token_cache::Edit::of(&script_edit).unwrap();
+        let script_token_edit = vlie_parse_queries::token_cache::Edit::of(&script_edit).unwrap();
         script_tokens.edit(script_after, &[script_token_edit]);
-        for mode in [vlie_parser::ParseMode::Full, vlie_parser::ParseMode::Diet] {
+        for mode in [vlie_parse_queries::ParseMode::Full, vlie_parse_queries::ParseMode::Diet] {
             let parsed =
-                vlie_parser::parse_text("", script, vlie_parser::Language::KotlinScript, mode);
+                vlie_parse_queries::parse_text("", script, vlie_parse_queries::Language::KotlinScript, mode);
             assert!(
-                vlie_parser::incremental_reparse(
+                vlie_parse_queries::incremental_reparse(
                     parsed.green(),
                     &parsed.errors,
                     script,

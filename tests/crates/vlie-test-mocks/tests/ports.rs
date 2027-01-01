@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use vlie_analysis::{CostKey, CostLedger};
 use vlie_compiler_options::{JavacOptions, PathProbe};
 use vlie_core::{ContentHash, OsProcessRunner, ProcessOutput, ProcessRequest, ProcessRunner};
-use vlie_ext_abi::{
+use vlie_extension_abi::{
     Access, CallError, ClassDecl, ClassKind, ExtensionHost, Modality, PluginFailure, PluginOutput,
 };
 use vlie_release_check::{Clock, ReleaseTransport, SystemClock, UreqReleaseTransport, check_with};
@@ -147,7 +147,7 @@ fn persisted_reader_contract_holds_for_mock_and_store_adapter() {
     store
         .write(|writer| writer.put_raw(vlie_store::Table::ItemTree, &key, payload))
         .unwrap();
-    let checkout = vlie_def_item_tree::persist::CheckoutStore::new(store, dir.path());
+    let checkout = vlie_item_tree::persist::CheckoutStore::new(store, dir.path());
     let reader = checkout.reader();
     assert_persisted_reader_contract(reader.as_ref(), "item_tree", &key, payload);
     assert!(reader.is_corrupt());
@@ -209,13 +209,13 @@ fn extension_host_contract_holds_for_mock_and_starlark_host() {
     );
 
     // Real StarlarkHost loaded with the bundled Lombok extension.
-    let bundled = vlie_ext_starlark::BUNDLED[0];
-    let source = vlie_ext_starlark::ExtensionSource {
-        origin: vlie_ext_starlark::ExtensionOrigin::Bundled,
+    let bundled = vlie_extension_starlark::BUNDLED[0];
+    let source = vlie_extension_starlark::ExtensionSource {
+        origin: vlie_extension_starlark::ExtensionOrigin::Bundled,
         manifest: Arc::from(bundled.manifest),
         entry: Arc::from(bundled.entry),
     };
-    let starlark = vlie_ext_starlark::StarlarkHost::from_sources(&[source]).unwrap();
+    let starlark = vlie_extension_starlark::StarlarkHost::from_sources(&[source]).unwrap();
     assert_extension_host_contract(&starlark, "lombok", &decl);
 }
 
@@ -705,14 +705,25 @@ fn eval_host_contract_holds_for_mock_and_daemon_script_host() {
     assert_eq!(mock.recorded_outputs(), vec!["hello\n".to_owned()]);
     assert_eq!(mock.recorded_evals().len(), 1);
 
-    // Real daemon ScriptHost adapter evaluating `"1 + 1"` through ScriptWorkspace.
+    // Construct the real workspace before exchanging protocol frames. The
+    // port contract measures delivery of an evaluation on an opened workspace;
+    // first-time classpath discovery belongs to workspace setup.
+    let workspace = Mutex::new(
+        vlied::script::ScriptWorkspace::open(
+            &root,
+            None,
+            &[],
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {},
+        )
+        .expect("open the script workspace"),
+    );
     let captured_prints = Arc::new(Mutex::new(Vec::<String>::new()));
     let prints_clone = Arc::clone(&captured_prints);
     let real_host = vlied::mcp::ScriptHost::new(
         |script, options, cancelled| {
-            let workspace =
-                vlied::script::ScriptWorkspace::open(&options.root, None, &[], cancelled, |_| {})?;
-            let output = workspace.run(
+            assert_eq!(options.root, root);
+            let output = workspace.lock().run(
                 script,
                 vlie_script::Arguments::Json(&options.args),
                 options.max_steps,

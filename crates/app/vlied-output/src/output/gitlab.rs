@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_diagnostics::Severity;
-use vlie_lsp_proto::text_source::TextSource;
+use vlie_lsp_protocol::text_source::TextSource;
 
 use crate::FileDiagnostic;
 

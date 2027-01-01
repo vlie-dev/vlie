@@ -17,15 +17,15 @@
 //! a HIR check (`crate::hir`).
 
 use smol_str::SmolStr;
-use vlie_def::{Name, TypeRef};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_infer::SuperAccess;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_inference_bodies::SuperAccess;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::resolution::is_type_node;
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// Whether a Kotlin node introduces a class or anonymous object scope.
 pub(super) fn is_class_like(kind: SyntaxKind) -> bool {
@@ -61,7 +61,7 @@ pub(super) fn enclosing_classifier(node: &SyntaxNode) -> Option<SyntaxNode> {
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|token| token.kind() == SyntaxKind::IDENT)?;
-    let label = vlie_parser::identifier_name(label.text());
+    let label = vlie_parse_queries::identifier_name(label.text());
     classifiers.find(|class| decl_name(class).is_some_and(|name| name == label))
 }
 
@@ -71,7 +71,7 @@ pub(super) fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
     name.children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
 }
 
 /// Does a function/property declaration carry an extension receiver type?
@@ -228,7 +228,7 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
         let Some(member_tok) = dot_selector_token(&dot) else {
             return;
         };
-        let member = Name::new(vlie_parser::identifier_name(member_tok.text()));
+        let member = Name::new(vlie_parse_queries::identifier_name(member_tok.text()));
 
         // The enclosing class whose supertype list is consulted.
         let Some(class) = enclosing_classifier(node) else {
@@ -239,7 +239,7 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KAmbiguousSuper,
                 member_tok.text_range(),
-                [SmolStr::new(vlie_parser::identifier_name(
+                [SmolStr::new(vlie_parse_queries::identifier_name(
                     member_tok.text(),
                 ))],
             ));
@@ -258,7 +258,7 @@ pub(super) fn super_candidates<'db>(
     let direct: Vec<TypeId<'db>> = direct_supertype_nodes(class)
         .iter()
         .filter_map(|super_type| {
-            let type_ref = vlie_def::kotlin_type_ref(super_type);
+            let type_ref = vlie_item_tree::kotlin_type_ref(super_type);
             let TypeRef::Named { name, .. } = type_ref.unannotated() else {
                 return None;
             };
@@ -271,7 +271,7 @@ pub(super) fn super_candidates<'db>(
     let access = call_suffixes(dot).map_or(SuperAccess::Property, |call| SuperAccess::Call {
         arguments: call.value_args.len() + call.lambdas,
     });
-    vlie_infer::kotlin_super_candidates(cx.db(), cx.view(), &direct, member, access)
+    vlie_inference_bodies::kotlin_super_candidates(cx.db(), cx.view(), &direct, member, access)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

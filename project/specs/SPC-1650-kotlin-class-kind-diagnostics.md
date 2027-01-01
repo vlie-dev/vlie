@@ -58,10 +58,10 @@ states:
 - **Emitting crates:**
 - `vlie-syntax-check-kotlin` (`class_object.rs`): 25 syntax-analysis
   codes (`K14001`–`K14017`, `K14019`–`K14024`, `K14027`, `K14037`).
-- `vlie-analysis-java-decl` (`inheritance.rs`, `class_kind.rs`): 9
+- `vlie-analysis-declarations-java` (`inheritance.rs`, `class_kind.rs`): 9
   semantic-analysis checks (`K14007` inherited-member facet, `K14018`,
   `K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`).
-- `vlie-infer` (`crates/infer/vlie-infer-flow/src/flow.rs` and
+- `vlie-inference-bodies` (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs` and
   `walk/call.rs`, `walk/callable_ref.rs`): 4 inference codes (`K14030`,
   `K14031`, `K14032`, `K14035`).
 
@@ -74,11 +74,11 @@ constructor shape. It holds 37 implemented codes (`K14001`–`K14037`).
 
 ## Boundary
 
-- Structural checks run in `vlie-parser` over the CST; model-level
+- Structural checks run in `vlie-parse-queries` over the CST; model-level
   supertype, recursion, and inherited-member checks run in
   `vlie-analysis` over the resolved item tree; enum comparison and
   instantiation checks (`K14030`, `K14031`, `K14032`, `K14035`) emit
-  during the `vlie-infer` walk.
+  during the `vlie-inference-bodies` walk.
 - **Sound-subset boundary:** Following `SPC-1500`'s catalog-wide
   sound-subset policy (preferring under-reporting over false positives
   on valid compiling Kotlin code), model-level class-kind checks stay
@@ -137,12 +137,12 @@ Every descriptor in theme `14` has severity `Error`.
 | `K14027` | `KEnumEntryConstructorArityMismatch`            | Error    | `kotlinc["NO_VALUE_FOR_PARAMETER", "TOO_MANY_ARGUMENTS"]`                                                                                             | `vlie-syntax-check-kotlin` (`class_object.rs`)                                                                |
 | `K14028` | `KSealedInheritorInDifferentPackage`            | Error    | `kotlinc["SEALED_INHERITOR_IN_DIFFERENT_PACKAGE"]`                                                                                                    | `vlie-analysis-kotlin` (`semantic/inheritance.rs`)                                                            |
 | `K14029` | `KSealedSupertypeInLocalClass`                  | Error    | `kotlinc["SEALED_SUPERTYPE_IN_LOCAL_CLASS"]`                                                                                                          | `vlie-analysis-kotlin` (`semantic/inheritance/class_kind.rs`)                                                 |
-| `K14030` | `KIncompatibleEnumComparison`                   | Error    | `kotlinc["INCOMPATIBLE_ENUM_COMPARISON_ERROR", "EQUALITY_NOT_APPLICABLE"]`                                                                            | `vlie-infer-flow` (`flow.rs`)                                                                                 |
-| `K14031` | `KAbstractClassInstantiated`                    | Error    | `kotlinc["CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS"]`                                                                                                   | `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-plugins` (`callable_ref_mod.rs`)                           |
-| `K14032` | `KSealedClassInstantiated`                      | Error    | `kotlinc["SEALED_CLASS_CONSTRUCTOR_CALL"]`                                                                                                            | `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-plugins` (`callable_ref_mod.rs`)                           |
+| `K14030` | `KIncompatibleEnumComparison`                   | Error    | `kotlinc["INCOMPATIBLE_ENUM_COMPARISON_ERROR", "EQUALITY_NOT_APPLICABLE"]`                                                                            | `vlie-inference-expressions` (`flow.rs`)                                                                                 |
+| `K14031` | `KAbstractClassInstantiated`                    | Error    | `kotlinc["CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS"]`                                                                                                   | `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`)                           |
+| `K14032` | `KSealedClassInstantiated`                      | Error    | `kotlinc["SEALED_CLASS_CONSTRUCTOR_CALL"]`                                                                                                            | `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`)                           |
 | `K14033` | `KDataClassInheritedMemberConflict`             | Error    | `kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"]`                                                                                                             | `vlie-analysis-kotlin` (`semantic/inheritance/class_kind.rs`)                                                 |
 | `K14034` | `KDataClassCopyOverrideDefaultValues`           | Error    | `kotlinc["DATA_CLASS_OVERRIDE_DEFAULT_VALUES"]`                                                                                                       | `vlie-analysis-kotlin` (`semantic/inheritance/class_kind.rs`)                                                 |
-| `K14035` | `KObjectOrInterfaceInstantiated`                | Error    | `kotlinc["INTERFACE_AS_FUNCTION", "FUNCTION_EXPECTED"]`                                                                                               | `vlie-infer-java-call` (`call.rs`)                                                                            |
+| `K14035` | `KObjectOrInterfaceInstantiated`                | Error    | `kotlinc["INTERFACE_AS_FUNCTION", "FUNCTION_EXPECTED"]`                                                                                               | `vlie-inference-invocation-java` (`call.rs`)                                                                            |
 | `K14036` | `KSealedInheritorInDifferentModule`             | Error    | `kotlinc["SEALED_INHERITOR_IN_DIFFERENT_MODULE"]`                                                                                                     | `vlie-analysis-kotlin` (`semantic/inheritance.rs`)                                                            |
 
 ### Companion, object, and constructor shape (syntax analysis)
@@ -277,7 +277,7 @@ Every descriptor in theme `14` has severity `Error`.
 
 - **K14007 FunInterfaceInvalidMembers:** Checked in two complementary
   passes, both anchored at the interface name:
-  - Syntax analysis (`FunInterfaceInvalidMembers` in `vlie-parser`):
+  - Syntax analysis (`FunInterfaceInvalidMembers` in `vlie-parse-queries`):
     flags any `fun interface` declaring more than one own abstract
     `KT_FUN_DECL` (no `KT_BLOCK` and no `=` body), or zero own abstract
     methods when no supertypes (`KT_SUPER_TYPE_LIST` with any

@@ -18,8 +18,8 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use rowan::{TextRange, TextSize};
-use vlie_parser::token_cache::{Edit, TokenCache};
-use vlie_parser::{Language, ParseMode, TextEdit};
+use vlie_parse_queries::token_cache::{Edit, TokenCache};
+use vlie_parse_queries::{Language, ParseMode, TextEdit};
 
 use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 
@@ -250,7 +250,7 @@ fn measure(
     let mut whole = Vec::new();
     for _ in 0..5 {
         let started = Instant::now();
-        std::hint::black_box(vlie_parser::parse_text(
+        std::hint::black_box(vlie_parse_queries::parse_text(
             "",
             std::hint::black_box(text),
             language,
@@ -265,7 +265,7 @@ fn measure(
     if lines.is_empty() {
         bail!("no line inside a body to edit");
     }
-    let initial = vlie_parser::parse_text("", text, language, mode);
+    let initial = vlie_parse_queries::parse_text("", text, language, mode);
     let mut green = initial.green().clone();
     let mut errors = initial.errors.to_vec();
     let mut tokens = TokenCache::new(language, text.into());
@@ -281,14 +281,14 @@ fn measure(
         };
         let current = tokens.snapshot().source_arc().clone();
         let next: std::sync::Arc<str> =
-            vlie_parser::apply_edits(&current, std::slice::from_ref(&edit)).into();
+            vlie_parse_queries::apply_edits(&current, std::slice::from_ref(&edit)).into();
         let token_edit = Edit::of(&edit).context("the edit is too long")?;
         // A keystroke updates the file's tokens and reparses the body they are
         // in. A reparse the parser declines falls back to a whole parse, as
         // `full_cst` does, and the keystroke costs both.
         let started = Instant::now();
         tokens.edit(next.clone(), &[token_edit]);
-        let reparsed = std::hint::black_box(vlie_parser::incremental_reparse(
+        let reparsed = std::hint::black_box(vlie_parse_queries::incremental_reparse(
             &green,
             &errors,
             &current,
@@ -300,7 +300,7 @@ fn measure(
             Some(found) => found,
             None => {
                 declined += 1;
-                let parsed = vlie_parser::parse_text("", &next, language, mode);
+                let parsed = vlie_parse_queries::parse_text("", &next, language, mode);
                 (parsed.green().clone(), parsed.errors.to_vec())
             }
         };
@@ -350,8 +350,8 @@ fn reparseable_body_lines(
         return Vec::new();
     }
 
-    let full = vlie_parser::parse_text("", text, language, ParseMode::Full);
-    let diet = vlie_parser::parse_text("", text, language, ParseMode::Diet);
+    let full = vlie_parse_queries::parse_text("", text, language, ParseMode::Full);
+    let diet = vlie_parse_queries::parse_text("", text, language, ParseMode::Diet);
     let base_tokens = TokenCache::new(language, text.into());
     let midpoint = starts.len() / 2;
     let mut order: Vec<usize> = (0..starts.len()).collect();
@@ -369,11 +369,11 @@ fn reparseable_body_lines(
             continue;
         };
         let after_insert: std::sync::Arc<str> =
-            vlie_parser::apply_edits(text, std::slice::from_ref(&insert)).into();
+            vlie_parse_queries::apply_edits(text, std::slice::from_ref(&insert)).into();
         let mut inserted_tokens = base_tokens.clone();
         inserted_tokens.edit(after_insert.clone(), &[insert_token_edit]);
-        let reparses = |parsed: &vlie_parser::queries::ParseResult, mode: ParseMode| {
-            let (green, errors) = vlie_parser::incremental_reparse(
+        let reparses = |parsed: &vlie_parse_queries::queries::ParseResult, mode: ParseMode| {
+            let (green, errors) = vlie_parse_queries::incremental_reparse(
                 parsed.green(),
                 &parsed.errors,
                 text,
@@ -381,7 +381,7 @@ fn reparseable_body_lines(
                 inserted_tokens.snapshot(),
                 mode,
             )?;
-            vlie_parser::incremental_reparse(
+            vlie_parse_queries::incremental_reparse(
                 &green,
                 &errors,
                 &after_insert,

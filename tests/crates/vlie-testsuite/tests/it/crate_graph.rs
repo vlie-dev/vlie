@@ -17,161 +17,231 @@ use crate::sources;
 /// Each crate's layer, lowest first. A crate's `[dependencies]` and
 /// `[build-dependencies]` name only crates of a lower layer.
 const LAYERS: &[(&str, i8)] = &[
-    // Layer 0: foundational leaves with zero workspace dependencies.
+    // Layer 0.
     ("vlie-core", 0),
     ("vlie-ipc", 0),
     ("vlie-xtask-core", 0),
-    // Layer 1: direct consumers of vlie-core / vlie-xtask-core.
+    // Layer 1.
+    ("vlie-agent-setup", 1),
+    ("vlie-binary-declarations", 1),
     ("vlie-config", 1),
-    ("vlie-ext-abi", 1),
+    ("vlie-extension-abi", 1),
     ("vlie-syntax-kind", 1),
     ("vlie-xtask-release", 1),
-    // Layer 2: diagnostics, wasm host, release check, xtask-verify.
+    // Layer 2.
     ("vlie-diagnostics", 2),
-    ("vlie-ext-wasm", 2),
+    ("vlie-extension-wasm", 2),
+    ("vlie-metadata-kotlin", 2),
     ("vlie-release-check", 2),
     ("vlie-xtask-verify", 2),
-    // Layer 3: compiler options, fixtures, CLI client, xtask binary.
+    // Layer 3.
     ("vlie", 3),
+    ("vlie-class-file", 3),
     ("vlie-compiler-options", 3),
     ("vlie-fixtures", 3),
     ("vlie-xtask", 3),
-    // Layer 4: runtime ports & OS adapters.
+    // Layer 4.
     ("vlie-runtime", 4),
-    // Layer 5: Salsa DB, VFS, store, syntax tree, project model, MCP, Starlark.
-    ("vlie-ext-starlark", 5),
+    // Layer 5.
+    ("vlie-extension-starlark", 5),
     ("vlie-mcp", 5),
     ("vlie-project-model", 5),
     ("vlie-salsa", 5),
     ("vlie-store", 5),
     ("vlie-syntax", 5),
     ("vlie-vfs", 5),
-    // Layer 6: parsers, stubs, sync-core, types.
+    // Layer 6.
+    ("vlie-binary-archives", 6),
     ("vlie-parser-java", 6),
     ("vlie-parser-kotlin", 6),
-    ("vlie-stubs", 6),
     ("vlie-sync-core", 6),
-    ("vlie-types", 6),
-    // Layer 7: typed ASTs, doc comments, formatter, build-tool syncs, workspace bridge.
+    ("vlie-type-model", 6),
+    ("vlie-workspace-writes", 6),
+    // Layer 7.
     ("vlie-ast-java", 7),
     ("vlie-ast-kotlin", 7),
-    ("vlie-doc-comment", 7),
+    ("vlie-documentation-comment", 7),
     ("vlie-formatter", 7),
+    ("vlie-library-index", 7),
     ("vlie-sync-bazel", 7),
     ("vlie-sync-gradle", 7),
     ("vlie-sync-maven", 7),
-    ("vlie-workspace", 7),
-    ("vlie-workspace-ext", 7),
-    // Layer 8: project facade, syntax checks, git workspace integration.
-    ("vlie-project", 8),
+    ("vlie-workspace-extensions", 7),
+    // Layer 8.
+    ("vlie-sync-dispatch", 8),
     ("vlie-syntax-check-java", 8),
     ("vlie-syntax-check-kotlin", 8),
-    ("vlie-workspace-git", 8),
-    // Layer 9: parser facade, bench harness, compiler oracle.
+    ("vlie-workspace", 8),
+    // Layer 9.
     ("vlie-bench-harness", 9),
     ("vlie-oracle", 9),
-    ("vlie-parser", 9),
-    // Layer 10: bench servers, item tree.
+    ("vlie-parse-queries", 9),
+    ("vlie-workspace-git", 9),
+    // Layer 10.
     ("vlie-bench-servers", 10),
-    ("vlie-def-item-tree", 10),
-    // Layers 11-14: declaration model crates.
-    ("vlie-def-model", 11),
-    ("vlie-def-kotlin", 12),
-    ("vlie-def-ext", 13),
-    ("vlie-def", 14),
-    // Layers 15-17: HIR definition and lowering.
-    ("vlie-hir-def", 15),
+    ("vlie-item-tree", 10),
+    // Layer 11.
+    ("vlie-declaration-types", 11),
+    // Layer 12.
+    ("vlie-declaration-index", 12),
+    // Layer 13.
+    ("vlie-declarations-kotlin", 13),
+    // Layer 14.
+    ("vlie-extension-declarations", 14),
+    // Layer 15.
+    ("vlie-hir-model", 15),
+    // Layer 16.
     ("vlie-hir-lower-java", 16),
     ("vlie-hir-lower-kotlin", 16),
-    ("vlie-hir", 17),
-    // Layer 18: name resolution and corpus runner.
+    // Layer 17.
+    ("vlie-hir-queries", 17),
+    // Layer 18.
+    ("vlie-constant-evaluation", 18),
     ("vlie-corpus", 18),
-    ("vlie-resolve", 18),
-    // Layers 19-36: CFG core + type system + inference pipeline.
-    ("vlie-cfg-core", 19),
-    ("vlie-ty-base", 19),
-    ("vlie-ty-hierarchy", 20),
-    ("vlie-ty-subtype", 21),
-    ("vlie-infer-solver", 22),
-    ("vlie-ty-members", 22),
-    ("vlie-infer-solver-kt", 23),
-    ("vlie-ty-overrides", 23),
-    ("vlie-infer-ctx", 24),
-    ("vlie-infer-resolve", 25),
-    ("vlie-infer-solve", 26),
-    ("vlie-infer-java-func", 27),
-    ("vlie-infer-java-call", 28),
-    ("vlie-infer-kt-lookup", 29),
-    ("vlie-infer-kt-call", 30),
-    ("vlie-infer-kt-dispatch", 31),
-    ("vlie-infer-kt-plugins", 32),
-    ("vlie-infer-lowering", 32),
-    ("vlie-infer-kt-conventions", 33),
-    ("vlie-infer-flow", 34),
-    ("vlie-infer-checks", 35),
-    ("vlie-infer", 36),
-    // Layers 37-43: CFG and diagnostic analysis crates.
-    ("vlie-analysis-nav", 37),
-    ("vlie-cfg", 37),
-    ("vlie-analysis-jpms", 38),
-    ("vlie-analysis-java-decl", 39),
-    ("vlie-analysis-java-meta", 40),
-    ("vlie-analysis-java-hir", 41),
-    ("vlie-analysis-kotlin", 42),
-    ("vlie-analysis", 43),
-    // Layers 44-51: IDE engine and service facade.
-    ("vlie-ide-core", 44),
-    ("vlie-ide-view", 45),
-    ("vlie-ide-edit", 46),
-    ("vlie-ide-completion", 47),
-    ("vlie-ide-rename", 47),
-    ("vlie-ide-change-sig", 48),
-    ("vlie-ide-refactor-sig", 49),
-    ("vlie-ide-refactor", 50),
-    ("vlie-service", 51),
-    // Layers 52-57: scripting, LSP, daemon, benchmarks.
-    ("vlie-lsp-proto", 52),
-    ("vlie-script", 52),
-    ("vlie-lsp-runtime", 53),
-    ("vlied-output", 53),
-    ("vlie-lsp", 54),
-    ("vlied-engine", 55),
-    ("vlied", 56),
-    ("vlie-bench", 57),
-    // Layers 58-61: test infrastructure and integration-test crates (`tests/crates/`).
+    ("vlie-inference-interface", 18),
+    ("vlie-statement-flow", 18),
+    ("vlie-type-display", 18),
+    // Layer 19.
+    ("vlie-name-resolution", 19),
+    // Layer 20.
+    ("vlie-cfg-model", 20),
+    ("vlie-name-completion", 20),
+    ("vlie-source-index", 20),
+    ("vlie-type-views", 20),
+    // Layer 21.
+    ("vlie-type-hierarchy", 21),
+    // Layer 22.
+    ("vlie-type-relations", 22),
+    // Layer 23.
+    ("vlie-inference-constraints", 23),
+    ("vlie-inference-refinements", 23),
+    ("vlie-type-overrides", 23),
+    // Layer 24.
+    ("vlie-inference-constraints-java", 24),
+    ("vlie-inference-constraints-kotlin", 24),
+    ("vlie-type-nullability-java", 24),
+    // Layer 25.
+    ("vlie-inference-context", 25),
+    // Layer 26.
+    ("vlie-inference-receiver-lookup", 26),
+    // Layer 27.
+    ("vlie-inference-type-attribution", 27),
+    // Layer 28.
+    ("vlie-inference-functional", 28),
+    // Layer 29.
+    ("vlie-inference-dataframe-kotlin", 29),
+    ("vlie-inference-invocation-java", 29),
+    // Layer 30.
+    ("vlie-inference-overload-applicability", 30),
+    // Layer 31.
+    ("vlie-inference-candidate-mapping-kotlin", 31),
+    // Layer 32.
+    ("vlie-inference-refinement-kotlin", 32),
+    // Layer 33.
+    ("vlie-inference-lowering-facts", 33),
+    ("vlie-inference-references-kotlin", 33),
+    // Layer 34.
+    ("vlie-inference-nullability-kotlin", 34),
+    // Layer 35.
+    ("vlie-inference-call-completion-kotlin", 35),
+    // Layer 36.
+    ("vlie-inference-expressions", 36),
+    // Layer 37.
+    ("vlie-inference-diagnostics", 37),
+    // Layer 38.
+    ("vlie-inference-bodies", 38),
+    // Layer 39.
+    ("vlie-analysis-symbols", 39),
+    ("vlie-cfg-queries", 39),
+    // Layer 40.
+    ("vlie-analysis-semantic-context", 40),
+    ("vlie-analysis-suppression", 40),
+    // Layer 41.
+    ("vlie-analysis-modules", 41),
+    // Layer 42.
+    ("vlie-analysis-compilation", 42),
+    ("vlie-analysis-declarations-java", 42),
+    ("vlie-analysis-documentation", 42),
+    // Layer 43.
+    ("vlie-analysis-annotations-java", 43),
+    ("vlie-analysis-documentation-java", 43),
+    ("vlie-analysis-inheritance-java", 43),
+    ("vlie-analysis-references", 43),
+    // Layer 44.
+    ("vlie-analysis-hir-java", 44),
+    ("vlie-analysis-types-java", 44),
+    // Layer 45.
+    ("vlie-analysis-kotlin", 45),
+    // Layer 46.
+    ("vlie-analysis", 46),
+    // Layer 47.
+    ("vlie-ide-core", 47),
+    // Layer 48.
+    ("vlie-ide-view", 48),
+    // Layer 49.
+    ("vlie-ide-edit", 49),
+    // Layer 50.
+    ("vlie-ide-completion", 50),
+    ("vlie-ide-rename", 50),
+    // Layer 51.
+    ("vlie-ide-parameter-edits", 51),
+    // Layer 52.
+    ("vlie-ide-change-signature", 52),
+    ("vlie-ide-extract-local", 52),
+    // Layer 53.
+    ("vlie-ide-quick-fixes", 53),
+    // Layer 54.
+    ("vlie-service", 54),
+    // Layer 55.
+    ("vlie-lsp-protocol", 55),
+    ("vlie-script", 55),
+    // Layer 56.
+    ("vlie-lsp-scheduling", 56),
+    ("vlie-lsp-watch", 56),
+    ("vlied-output", 56),
+    // Layer 57.
+    ("vlie-lsp-session", 57),
+    // Layer 58.
+    ("vlie-lsp", 58),
     ("vlie-test-support", 58),
+    // Layer 59.
     ("vlie-gold", 59),
     ("vlie-test-mocks", 59),
+    ("vlied", 59),
+    ("vlied-engine", 59),
+    // Layer 60.
+    ("vlie-bench", 60),
     ("vlie-testsuite", 60),
+    // Layer 61.
     ("vlie-analysis-tests", 61),
     ("vlie-bench-harness-tests", 61),
     ("vlie-cfg-tests", 61),
     ("vlie-compiler-options-tests", 61),
     ("vlie-core-tests", 61),
     ("vlie-corpus-tests", 61),
-    ("vlie-def-tests", 61),
-    ("vlie-ext-abi-tests", 61),
-    ("vlie-ext-wasm-tests", 61),
+    ("vlie-declaration-tests", 61),
+    ("vlie-extension-abi-tests", 61),
+    ("vlie-extension-wasm-tests", 61),
     ("vlie-formatter-tests", 61),
     ("vlie-hir-tests", 61),
-    ("vlie-infer-tests", 61),
+    ("vlie-inference-tests", 61),
     ("vlie-ipc-tests", 61),
     ("vlie-lsp-tests", 61),
     ("vlie-mcp-tests", 61),
+    ("vlie-name-resolution-tests", 61),
     ("vlie-oracle-tests", 61),
     ("vlie-parser-tests", 61),
     ("vlie-project-tests", 61),
-    ("vlie-resolve-tests", 61),
     ("vlie-runtime-tests", 61),
     ("vlie-salsa-tests", 61),
     ("vlie-script-tests", 61),
     ("vlie-service-tests", 61),
     ("vlie-store-tests", 61),
-    ("vlie-stubs-tests", 61),
+    ("vlie-binary-library-tests", 61),
     ("vlie-tests", 61),
-    ("vlie-types-tests", 61),
+    ("vlie-type-tests", 61),
     ("vlie-vfs-tests", 61),
-    ("vlie-workspace-ext-tests", 61),
+    ("vlie-workspace-extensions-tests", 61),
     ("vlie-workspace-git-tests", 61),
     ("vlie-workspace-tests", 61),
     ("vlie-xtask-tests", 61),
@@ -628,58 +698,58 @@ fn workspace_bridge_sits_above_both_inputs() {
 const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie", 141),
     ("vlie-analysis", 75),
-    ("vlie-analysis-java-decl", 6),
-    ("vlie-analysis-java-hir", 19),
+    ("vlie-analysis-declarations-java", 6),
+    ("vlie-analysis-hir-java", 19),
     ("vlie-analysis-jpms", 79),
     ("vlie-analysis-kotlin", 22),
-    ("vlie-analysis-nav", 38),
+    ("vlie-analysis-symbols", 38),
     ("vlie-ast-java", 17),
     ("vlie-ast-kotlin", 14),
     ("vlie-bench", 96),
     ("vlie-bench-harness", 177),
     ("vlie-bench-servers", 148),
-    ("vlie-cfg", 7),
-    ("vlie-cfg-core", 15),
+    ("vlie-cfg-queries", 7),
+    ("vlie-cfg-model", 15),
     ("vlie-config", 16),
     ("vlie-core", 97),
     ("vlie-corpus", 254),
-    ("vlie-def-ext", 20),
-    ("vlie-def-item-tree", 105),
-    ("vlie-def-kotlin", 39),
+    ("vlie-extension-declarations", 20),
+    ("vlie-item-tree", 105),
+    ("vlie-declarations-kotlin", 39),
     ("vlie-def-model", 130),
     ("vlie-diagnostics", 100),
-    ("vlie-doc-comment", 13),
-    ("vlie-ext-abi", 8),
-    ("vlie-ext-starlark", 67),
-    ("vlie-ext-wasm", 35),
+    ("vlie-documentation-comment", 13),
+    ("vlie-extension-abi", 8),
+    ("vlie-extension-starlark", 67),
+    ("vlie-extension-wasm", 35),
     ("vlie-fixtures", 49),
     ("vlie-formatter", 8),
-    ("vlie-hir", 96),
-    ("vlie-hir-def", 16),
+    ("vlie-hir-queries", 96),
+    ("vlie-hir-model", 16),
     ("vlie-hir-lower-java", 9),
     ("vlie-hir-lower-kotlin", 20),
-    ("vlie-ide-change-sig", 81),
+    ("vlie-ide-parameter-edits", 81),
     ("vlie-ide-completion", 174),
     ("vlie-ide-core", 115),
     ("vlie-ide-edit", 84),
-    ("vlie-ide-refactor", 130),
-    ("vlie-ide-refactor-sig", 108),
+    ("vlie-ide-extract-local", 130),
+    ("vlie-ide-change-signature", 108),
     ("vlie-ide-rename", 164),
     ("vlie-ide-view", 235),
-    ("vlie-infer", 205),
-    ("vlie-infer-ctx", 7),
-    ("vlie-infer-solver", 33),
-    ("vlie-infer-solver-kt", 49),
+    ("vlie-inference-bodies", 205),
+    ("vlie-inference-context", 7),
+    ("vlie-inference-constraints", 33),
+    ("vlie-inference-constraints-kotlin", 49),
     ("vlie-ipc", 41),
     ("vlie-lsp", 108),
-    ("vlie-lsp-proto", 70),
-    ("vlie-lsp-runtime", 246),
+    ("vlie-lsp-protocol", 70),
+    ("vlie-lsp-session", 246),
     ("vlie-mcp", 22),
     ("vlie-oracle", 149),
-    ("vlie-parser", 125),
+    ("vlie-parse-queries", 125),
     ("vlie-parser-java", 4),
     ("vlie-parser-kotlin", 5),
-    ("vlie-project", 6),
+    ("vlie-sync-dispatch", 6),
     ("vlie-project-model", 186),
     ("vlie-release-check", 8),
     ("vlie-resolve", 227),
@@ -697,15 +767,15 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-syntax-check-java", 2),
     ("vlie-syntax-check-kotlin", 234),
     ("vlie-syntax-kind", 12),
-    ("vlie-ty-base", 67),
-    ("vlie-ty-hierarchy", 20),
+    ("vlie-type-views", 67),
+    ("vlie-type-hierarchy", 20),
     ("vlie-ty-members", 3),
-    ("vlie-ty-overrides", 8),
-    ("vlie-ty-subtype", 20),
-    ("vlie-types", 64),
+    ("vlie-type-overrides", 8),
+    ("vlie-type-relations", 20),
+    ("vlie-type-model", 64),
     ("vlie-vfs", 126),
     ("vlie-workspace", 157),
-    ("vlie-workspace-ext", 28),
+    ("vlie-workspace-extensions", 28),
     ("vlie-workspace-git", 34),
     ("vlie-xtask", 97),
     ("vlie-xtask-core", 66),

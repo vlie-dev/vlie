@@ -9,7 +9,7 @@ use std::{fs, path::Path};
 
 use vlie_core::ContentHash;
 use vlie_runtime::filesystem;
-use vlie_workspace::write::{
+use vlie_workspace_writes::write::{
     FileCreate, FileReplacement, WriteBatch, WriteError, WriteOptions, list_unfinished_runs,
     restore, write_batch, write_batch_stopping_after_commit,
 };
@@ -101,17 +101,17 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
 
     // Extension and fingerprint readers share the same boundary.
     assert_eq!(
-        vlie_workspace_ext::read_source_file(&source).unwrap(),
+        vlie_workspace_extensions::read_source_file(&source).unwrap(),
         "old"
     );
     assert!(
-        vlie_workspace_ext::read_source_file(&root)
+        vlie_workspace_extensions::read_source_file(&root)
             .unwrap_err()
             .contains("isn't a regular file")
     );
     let external = outside.join("outside.star");
     fs::write(&external, "secret").unwrap();
-    assert!(vlie_workspace_ext::read_source_file(&external).is_err());
+    assert!(vlie_workspace_extensions::read_source_file(&external).is_err());
     assert!(vlie_runtime::hash_authorized_classpath_entry_cached(&external).is_err());
     assert_eq!(
         vlie_runtime::hash_authorized_classpath_entry_cached(&source).unwrap(),
@@ -119,7 +119,7 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
     );
     let link = root.join("linked");
     link_dir(outside_temp.path(), &workspace.path().join("linked")).unwrap();
-    assert!(vlie_workspace_ext::read_source_file(&link.join("outside.star")).is_err());
+    assert!(vlie_workspace_extensions::read_source_file(&link.join("outside.star")).is_err());
     fs::write(
         outside.join("lombok.config"),
         "lombok.addLombokGeneratedAnnotation = true",
@@ -130,9 +130,9 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
         format!("import {}", external.display()),
     )
     .unwrap();
-    let config = vlie_workspace_ext::read_extension_config(
+    let config = vlie_workspace_extensions::read_extension_config(
         &root,
-        &vlie_workspace_ext::ConfigNames::bundled(),
+        &vlie_workspace_extensions::ConfigNames::bundled(),
     );
     assert_eq!(config.files.len(), 1);
     assert!(config.imported.is_empty());

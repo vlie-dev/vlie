@@ -553,7 +553,7 @@ fn a_type_alias_has_one_identity_in_refining_views() {
         let file = views.view(path, JVM).0;
         let at = TextSize::try_from(file.content(db).rfind(name).unwrap()).unwrap();
         let symbol = symbol_at(db, file, at).unwrap();
-        let vlie_hir::DefKind::TypeAlias(vlie_def::TypeAliasLoc::Source { file, .. }) = symbol
+        let vlie_hir_queries::DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Source { file, .. }) = symbol
         else {
             panic!("expected source alias");
         };

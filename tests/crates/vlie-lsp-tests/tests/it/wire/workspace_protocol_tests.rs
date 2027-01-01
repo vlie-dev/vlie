@@ -13,7 +13,7 @@ use vlie_lsp::router::Router;
 use vlie_lsp::server::ServerState;
 use vlie_lsp::uri;
 use vlie_lsp::workspace::register;
-use vlie_lsp_runtime::guard::tests::Wire;
+use vlie_lsp_tests::wire::Wire;
 
 #[tokio::test]
 async fn review_sync_unknown_watch_kind_does_not_change_the_document() {
@@ -470,7 +470,7 @@ async fn review_protocol_file_operation_filters_and_unsupported_will_create() {
         std::fs::create_dir(&src).unwrap();
         std::fs::create_dir(root.path().join(".vlie")).unwrap();
         std::fs::write(root.path().join(".vlie/project.json"), json!({"version":2,
-            "model_features":vlie_project::MODEL_FEATURES,"build_files":{},"modules":[{
+            "model_features":vlie_sync_dispatch::MODEL_FEATURES,"build_files":{},"modules":[{
                 "id":":app","path":".","source_roots":[{"path":"src","kind":"source","language":"java"}],"dependencies":[]
             }]}).to_string()).unwrap();
         let path = src.join("New.java");

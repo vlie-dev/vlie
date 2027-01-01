@@ -71,16 +71,16 @@ pub(super) type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
 /// A trusted automatic sync that can invoke build tools needs a process
 /// group of its own for cancellation.
 pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
-    vlie_project::is_workspace_trusted(root) && vlie_project::sync::needs_automatic_sync(root)
+    vlie_sync_dispatch::is_workspace_trusted(root) && vlie_sync_dispatch::sync::needs_automatic_sync(root)
 }
 
 /// Whether an automatic sync of `root` has to run the build tool: the model
 /// isn't current, and no sibling worktree left one for the same build files.
 pub(super) fn needs_build(root: &Path) -> bool {
-    let options = vlie_project::sync::SyncOptions::new(root.to_path_buf());
+    let options = vlie_sync_dispatch::sync::SyncOptions::new(root.to_path_buf());
     needs_worker_for_sync(root)
         // A template that can't be read is as good as none.
-        && !vlie_project::sync::try_reuse_template(root, &options).unwrap_or(false)
+        && !vlie_sync_dispatch::sync::try_reuse_template(root, &options).unwrap_or(false)
 }
 
 /// The one writer that `editor` and the editors of `slots` have, or `None`
@@ -192,11 +192,11 @@ impl DaemonHost {
             // A call never carries the token, so the daemon's own mustn't
             // keep it from matching.
             environment: std::env::vars_os()
-                .filter(|(name, _)| name != vlie::daemon::TOKEN_VAR)
+                .filter(|(name, _)| name != vlie_ipc::TOKEN_VAR)
                 .collect(),
             umask: vlie::daemon::umask(),
         };
-        let scheduler = vlie_lsp::priority::scheduler(vlie_analysis::Jobs::auto())?;
+        let scheduler = vlie_lsp_scheduling::priority::scheduler(vlie_analysis::Jobs::auto())?;
         let workspaces: Arc<Mutex<WorkspaceRegistry>> = Arc::default();
         let interner = Arc::new(ContentInterner::new());
         let watch_workspaces = Arc::clone(&workspaces);
@@ -525,7 +525,7 @@ impl DaemonHost {
                     pid: std::process::id(),
                     uptime_secs: self.started.elapsed().as_secs(),
                     rss_bytes: vlie_runtime::memory::current_rss(),
-                    stub_memo_size: vlie_stubs::stub_memo_size(),
+                    stub_memo_size: vlie_library_index::stub_memo_size(),
                     sessions: self.sessions(),
                     connected_clients: self.clients.load(Ordering::Relaxed),
                     log: self.log.as_ref().map(|log| log.clone().into_os_string()),
@@ -685,8 +685,8 @@ impl DaemonHost {
                 }
                 let Ok(errors) = self
                     .maintenance(|| {
-                        vlie_stubs::drain_stub_cache();
-                        vlie_stubs::clear_stub_memo();
+                        vlie_library_index::drain_stub_cache();
+                        vlie_library_index::clear_stub_memo();
                         vlie_store::Store::compact_open_stores()
                     })
                     .await
@@ -1176,7 +1176,7 @@ mod tests {
     fn stale_model_needs_a_worker_only_with_a_build_tool() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();
-        vlie_project::trust_workspace(root).unwrap();
+        vlie_sync_dispatch::trust_workspace(root).unwrap();
         assert!(!needs_worker_for_sync(root));
         std::fs::create_dir(root.join(".vlie")).unwrap();
         std::fs::write(
@@ -1194,7 +1194,7 @@ mod tests {
         assert!(!needs_worker_for_sync(root));
         std::fs::write(root.join("build.gradle"), "").unwrap();
         assert!(needs_worker_for_sync(root));
-        vlie_project::revoke_workspace(root).unwrap();
+        vlie_sync_dispatch::revoke_workspace(root).unwrap();
         assert!(!needs_worker_for_sync(root));
     }
 
@@ -1841,7 +1841,7 @@ mod tests {
             .iter()
             .map(|&id| {
                 let sf = db.lookup_file(id).unwrap();
-                vlie_def::persist::StoreEntry {
+                vlie_item_tree::persist::StoreEntry {
                     path: sf.path(&db).clone(),
                     compilation: None,
                     language: sf.language(&db),
@@ -1849,8 +1849,8 @@ mod tests {
                 }
             })
             .collect();
-        let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
-        let presence = vlie_def::persist::probe_paths(&store, &entries, &indexes);
+        let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
+        let presence = vlie_item_tree::persist::probe_paths(&store, &entries, &indexes);
         let stored_count = report
             .files_indexed
             .iter()

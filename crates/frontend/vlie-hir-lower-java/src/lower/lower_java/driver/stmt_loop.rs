@@ -5,7 +5,7 @@
 //! statement lowering steps for [`JavaLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{ForEachLowerState, ForLowerState, JavaLowerDriver, JavaLowerTask};
@@ -400,13 +400,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 }
                 part => vec![part],
             });
-        let extra_dims = vlie_def::java_dimensions(after_name);
+        let extra_dims = vlie_item_tree::java_dimensions(after_name);
         let declared_type = state
             .node
             .children()
             .find(|c| is_java_type(c.kind()))
-            .map(|t| vlie_def::java_type_ref(&t))
-            .map(|t| vlie_def::java_array_of(t, &extra_dims));
+            .map(|t| vlie_item_tree::java_type_ref(&t))
+            .map(|t| vlie_item_tree::java_array_of(t, &extra_dims));
         let let_stmt = self.ctx.alloc_stmt(
             Stmt::Let {
                 pat: binding_pat,

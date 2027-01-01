@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_def::SymbolUnit;
-use vlie_def::persist::PerFileIndex;
+use vlie_item_tree::SymbolUnit;
+use vlie_item_tree::persist::PerFileIndex;
 use vlie_salsa::{Language, TestDb};
 use vlie_service::callables::{CallableLookup, kotlin_callables};
 use vlie_service::usages::UsageIndex;
@@ -182,7 +182,7 @@ fn a_warm_start_answers_from_the_stored_indexes() {
     let Ok(store) = vlie_store::Store::shared(dir.path()) else {
         panic!("a store in the temporary directory");
     };
-    let store = vlie_def::persist::CheckoutStore::new(store, dir.path());
+    let store = vlie_item_tree::persist::CheckoutStore::new(store, dir.path());
     let indexes = vlie_service::content_indexes();
     let scope = SearchScope::Workspace;
 
@@ -190,12 +190,12 @@ fn a_warm_start_answers_from_the_stored_indexes() {
     build_module_indexes(&mut cold, 10);
     let expected = workspace_symbols(cold.db(), "m9999", &scope);
     assert_eq!(names(&expected).first(), Some(&"m9999"));
-    let persisted = vlie_def::persist::persist(cold.db(), &store, &files, &indexes);
+    let persisted = vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes);
     assert_eq!(persisted.ok(), Some(COUNT * indexes.len()));
 
     let (mut warm, files) = workspace(COUNT, 10);
     let started = Instant::now();
-    let loaded = vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+    let loaded = vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
     let answered = workspace_symbols(warm.db(), "m9999", &scope);
     let elapsed = started.elapsed();
     assert_eq!(loaded, COUNT);
@@ -230,17 +230,17 @@ fn stored_usages_are_validated_without_a_walk_per_file() {
         (db, files)
     };
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).unwrap(),
         dir.path(),
     );
     let indexes = vlie_service::workspace_indexes();
     let (cold, files) = open(None);
-    vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+    vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
     // The chain's last file reaches every other one, and its first none.
     for (changed, fresh) in [(None, COUNT), (Some(COUNT - 1), COUNT - 1), (Some(1), 1)] {
         let (mut warm, files) = open(changed);
-        vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+        vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
         let started = Instant::now();
         let own = store.checkout().id();
         let current = files
@@ -268,15 +268,15 @@ fn library_index_survives_a_restart() {
     const PHASE: &str = "VLIE_TEST_LIBRARY_PHASE";
     if let Ok(phase) = std::env::var(PHASE) {
         let start = Instant::now();
-        let cache = vlie_stubs::default_cache_dir(None);
+        let cache = vlie_library_index::default_cache_dir(None);
         assert_eq!(cache.exists(), phase == "warm");
-        let _library_cache = vlie_stubs::open_stub_cache();
+        let _library_cache = vlie_library_index::open_stub_cache();
         let mut db = TestDb::new();
         let (kotlin, _) = db.add_kotlin("package u\n");
         db.seal_workspace();
         let fixture = |name: &str| {
             let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../vlie-stubs-tests/tests/fixtures")
+                .join("../vlie-binary-library-tests/tests/fixtures")
                 .join(name);
             let bytes = std::fs::read(&archive).unwrap();
             let fingerprint = vlie_core::ContentHash::of_archive_bytes(&bytes);
@@ -324,7 +324,7 @@ fn library_index_survives_a_restart() {
         // is searched for Kotlin metadata, once for all processes.
         let named = CallableLookup::Name("renamed");
         assert_eq!(kotlin_callables(db.db(), kotlin, named).len(), 1);
-        let builds = vlie_stubs::index_builds();
+        let builds = vlie_library_index::index_builds();
         if phase == "cold" {
             assert!(
                 builds.class_indexes > 0 && builds.symbol_indexes > 0,
@@ -332,9 +332,9 @@ fn library_index_survives_a_restart() {
             );
             assert_eq!(builds.kotlin_searches, 4, "{builds:?}");
         } else {
-            assert_eq!(builds, vlie_stubs::IndexBuilds::default());
+            assert_eq!(builds, vlie_library_index::IndexBuilds::default());
         }
-        vlie_stubs::flush_stub_cache();
+        vlie_library_index::flush_stub_cache();
         assert!(cache.exists());
         if phase == "warm" {
             assert!(

@@ -100,6 +100,25 @@ pub const IPC_PROTOCOL_VERSION: u32 = 9;
 /// The oldest wire version this build speaks.
 pub const MIN_IPC_PROTOCOL_VERSION: u32 = 9;
 
+/// Names the directory that holds the run directory, in place of the
+/// platform's. Callers that set it have a daemon of their own.
+pub const DIRECTORY_VAR: &str = "VLIE_DAEMON_DIR";
+
+/// Holds the daemon address in place of the local per-user endpoint.
+pub const ADDRESS_VAR: &str = "VLIE_DAEMON_ADDRESS";
+
+/// Alias of [`ADDRESS_VAR`], read when [`ADDRESS_VAR`] is unset.
+pub const ADDRESS_ALIAS_VAR: &str = "VLIE_DAEMON_ADDR";
+
+/// Holds the bearer token of a `tcp://` address.
+pub const TOKEN_VAR: &str = "VLIE_DAEMON_TOKEN";
+
+/// Holds the path to a file containing the bearer token of a `tcp://` address.
+pub const TOKEN_FILE_VAR: &str = "VLIE_DAEMON_TOKEN_FILE";
+
+/// Holds semicolon-separated client-to-daemon path mappings.
+pub const PATH_MAP_VAR: &str = "VLIE_PATH_MAP";
+
 /// The range this build offers in its handshake.
 const SUPPORTED_VERSIONS: VersionRange = VersionRange {
     min: MIN_IPC_PROTOCOL_VERSION,

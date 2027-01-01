@@ -5,13 +5,11 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use vlie_core::Language;
-use vlie_stubs::kotlin_model::{
+use vlie_binary_declarations::kotlin_model::{
     KotlinClassifier, KotlinType, KotlinTypeAlias, KotlinTypeProjection, KotlinVariance,
     KotlinVisibility,
 };
-use vlie_stubs::{
-    ClassKind, ClassStub, KotlinMemberInfo, MemberKind, MemberStub, Modality, TypeRef,
-};
+use vlie_binary_declarations::{ClassKind, ClassStub, KotlinMemberInfo, MemberKind, MemberStub, Modality, TypeRef};
 
 use crate::render::{TypeArguments, callable, kotlin_class_modifier, kotlin_metadata_signature};
 use vlie_ide_core::identifier::{is_identifier, kotlin_name, kotlin_path};
@@ -60,7 +58,7 @@ fn param_name(member: &MemberStub, index: usize, language: Language) -> String {
 pub(super) fn is_enum_entry(stub: &ClassStub) -> bool {
     stub.kotlin_info
         .as_ref()
-        .is_some_and(|info| info.kind == vlie_stubs::KotlinClassKind::EnumEntry)
+        .is_some_and(|info| info.kind == vlie_binary_declarations::KotlinClassKind::EnumEntry)
 }
 
 /// Writes `stub` with `class`, then each of the classes `nested` in it at its
@@ -103,7 +101,7 @@ pub(super) fn render_java(stub: &ClassStub, nested: &[(usize, Arc<ClassStub>)]) 
 /// The header of a class `depth` classes deep, and its members.
 fn java_class(stub: &ClassStub, depth: usize, out: &mut String) {
     let indent = "    ".repeat(depth);
-    if stub.deprecation != vlie_stubs::Deprecation::None {
+    if stub.deprecation != vlie_binary_declarations::Deprecation::None {
         let _ = writeln!(out, "{indent}@Deprecated");
     }
     let name = stub_simple_name(&stub.fqn);
@@ -158,7 +156,7 @@ fn java_class(stub: &ClassStub, depth: usize, out: &mut String) {
         let _ = writeln!(out, "{inner}{};", names.join(", "));
     }
     for member in &stub.members {
-        if member.visibility == vlie_stubs::Visibility::Private || member.name.contains('$') {
+        if member.visibility == vlie_binary_declarations::Visibility::Private || member.name.contains('$') {
             continue;
         }
         java_member(stub, member, &inner, out);
@@ -308,12 +306,12 @@ fn java_member(stub: &ClassStub, member: &MemberStub, indent: &str, out: &mut St
     }
 }
 
-fn java_visibility(visibility: vlie_stubs::Visibility) -> &'static str {
+fn java_visibility(visibility: vlie_binary_declarations::Visibility) -> &'static str {
     match visibility {
-        vlie_stubs::Visibility::Public | vlie_stubs::Visibility::Internal => "public ",
-        vlie_stubs::Visibility::Protected => "protected ",
-        vlie_stubs::Visibility::Package => "",
-        vlie_stubs::Visibility::Private => "private ",
+        vlie_binary_declarations::Visibility::Public | vlie_binary_declarations::Visibility::Internal => "public ",
+        vlie_binary_declarations::Visibility::Protected => "protected ",
+        vlie_binary_declarations::Visibility::Package => "",
+        vlie_binary_declarations::Visibility::Private => "private ",
     }
 }
 
@@ -326,7 +324,7 @@ fn java_modality(modality: Modality) -> &'static str {
     }
 }
 
-fn java_type_params(params: &[vlie_stubs::TypeParam]) -> String {
+fn java_type_params(params: &[vlie_binary_declarations::TypeParam]) -> String {
     if params.is_empty() {
         return String::new();
     }
@@ -384,11 +382,11 @@ fn kotlin_class(stub: &ClassStub, depth: usize, out: &mut String) {
     let info = stub.kotlin_info.as_ref();
     let name = stub_simple_name(&stub.fqn);
     let keyword = match info.map(|k| &k.kind) {
-        Some(vlie_stubs::KotlinClassKind::Interface) => "interface",
-        Some(vlie_stubs::KotlinClassKind::EnumClass) => "enum class",
-        Some(vlie_stubs::KotlinClassKind::AnnotationClass) => "annotation class",
-        Some(vlie_stubs::KotlinClassKind::Object) => "object",
-        Some(vlie_stubs::KotlinClassKind::CompanionObject) => "companion object",
+        Some(vlie_binary_declarations::KotlinClassKind::Interface) => "interface",
+        Some(vlie_binary_declarations::KotlinClassKind::EnumClass) => "enum class",
+        Some(vlie_binary_declarations::KotlinClassKind::AnnotationClass) => "annotation class",
+        Some(vlie_binary_declarations::KotlinClassKind::Object) => "object",
+        Some(vlie_binary_declarations::KotlinClassKind::CompanionObject) => "companion object",
         _ => "class",
     };
     let modifier = info.map_or("", kotlin_class_modifier);
@@ -466,7 +464,7 @@ pub(super) fn rendered_kotlin_members(
         .filter_map(|n| n.as_deref())
         .collect();
     stub.members.iter().enumerate().filter(move |(_, member)| {
-        member.visibility != vlie_stubs::Visibility::Private
+        member.visibility != vlie_binary_declarations::Visibility::Private
             && !member.name.contains('$')
             && match member.kind {
                 MemberKind::Method { .. } => {
@@ -658,7 +656,7 @@ fn kotlin_member(stub: &ClassStub, member: &MemberStub, indent: &str, out: &mut 
     }
 }
 
-fn kotlin_type_params(params: &[vlie_stubs::TypeParam]) -> String {
+fn kotlin_type_params(params: &[vlie_binary_declarations::TypeParam]) -> String {
     if params.is_empty() {
         return String::new();
     }
@@ -682,9 +680,9 @@ fn kotlin_type(ty: &TypeRef) -> String {
 
 /// Compare the parsed type of a rendered declaration with its JVM spelling.
 /// Qualifiers and array element types distinguish same-arity JVM overloads.
-pub(super) fn matches_kotlin_type(written: &vlie_def::TypeRef, stub: &TypeRef) -> bool {
-    fn written_type(ty: &vlie_def::TypeRef) -> String {
-        use vlie_def::{TypeRef as T, WildcardBound};
+pub(super) fn matches_kotlin_type(written: &vlie_item_tree::TypeRef, stub: &TypeRef) -> bool {
+    fn written_type(ty: &vlie_item_tree::TypeRef) -> String {
+        use vlie_item_tree::{TypeRef as T, WildcardBound};
         match ty.unannotated() {
             T::Named {
                 qualifier,
@@ -730,11 +728,11 @@ mod tests {
     /// javac's `--release 17` output for an interface with a default, a
     /// static, a private and an abstract method (`vlie-stubs` fixture).
     const INTERFACE: &[u8] =
-        include_bytes!("../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/iface/I.class");
+        include_bytes!("../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class");
 
     #[test]
     fn a_bytecode_default_method_renders_default() {
-        let stub = vlie_stubs::parse_class_from_bytes(INTERFACE).unwrap();
+        let stub = vlie_class_file::parse_class_from_bytes(INTERFACE).unwrap();
         let text = render_java(&stub, &[]);
         assert!(text.contains("default void m() {}"), "{text}");
         assert!(!text.contains("default void a("), "{text}");

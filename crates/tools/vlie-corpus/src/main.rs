@@ -55,7 +55,7 @@ fn main() -> Result<ExitCode> {
         Command::CheckCorpus(args) => {
             let result = (|| {
                 tracing_subscriber::fmt()
-                    .with_env_filter("vlie_project::sync=warn")
+                    .with_env_filter("vlie_sync_dispatch::sync=warn")
                     .with_writer(std::io::stderr)
                     .with_ansi(false)
                     .with_target(false)

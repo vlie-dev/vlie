@@ -384,7 +384,7 @@ fn apply_preserves_utf8_bom_and_iso_8859_1_encoding() {
     std::fs::create_dir(latin_dir.path().join("src")).expect("mkdir src");
     std::fs::write(
         latin_dir.path().join(".vlie/project.json"),
-        serde_json::json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES, "build_files": {},"modules":[{"id":"app",
+        serde_json::json!({"version": 2, "model_features": vlie_sync_dispatch::MODEL_FEATURES, "build_files": {},"modules":[{"id":"app",
             "source_roots":[{"path":"src","kind":"source","language":"java"}],
             "compiler":{"java_compiler_args":["-encoding","ISO-8859-1"]}}]}).to_string(),
     )

@@ -17,6 +17,3 @@ thiserror = "2"
 toml = "1"
 vlie-core = { path = "../vlie-core" }
 
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

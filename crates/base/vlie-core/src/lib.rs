@@ -10,25 +10,25 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | The ASCII fast paths agree with the Unicode general category table for all 128 ASCII characters. | a pure data structure or algorithm | — | `java_ident::tests::the_ascii_fast_path_agrees_with_the_category_table` |
-//! | Java identifier character classes follow JLS 3.8 outside ASCII and differ from Rust's own predicates. | a pure data structure or algorithm | — | `java_ident::tests::an_identifier_follows_the_java_character_classes` |
-//! | A logical path is below its root at a segment boundary, also after a Windows verbatim prefix. | a pure data structure or algorithm | REQ-7423 | `path::tests::logical_paths_are_below_their_root_at_a_segment_boundary` |
-//! | A Windows root is found in each spelling, plain and escaped. | a pure data structure or algorithm | REQ-6222 | `path::tests::a_root_is_stripped_in_each_spelling` |
-//! | Relative path joins preserve native symlink parent traversal outside Windows verbatim roots. | a pure data structure or algorithm | — | `path::tests::join_path_preserves_native_join_for_ordinary_paths` |
-//! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `spelling::tests::picks_the_fewest_edits_and_the_first_of_equals` |
-//! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
-//! | A runtime image hashes all its bytes despite a ZIP-like footer. | pure data structure or algorithm | REQ-3108 | `file_id::tests::runtime_image_hash_includes_bytes_before_a_zip_like_tail` |
-//! | ZIP64 locator archives hash as whole files even with small legacy fields. | pure data structure or algorithm | REQ-3108 | `file_id::tests::zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields` |
-//! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `file_id::namespace::tests::valid_dense_and_sparse_snapshot_namespaces_succeed` |
-//! | Reserved, out-of-range, overly sparse, duplicate, and excess snapshot IDs are rejected. | an error path that no source file can reach | REQ-8253 | `file_id::namespace::tests::snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_ids` |
-//! | Every default named import is in the order its binary search needs. | a pure data structure or algorithm | — | `kmp::tests::every_default_named_import_is_found` |
-//! | A Kotlin release suffix leaves its language version, and a number no release has gives none. | configuration, project-model or command-line parsing | — | `version::tests::a_kotlin_release_suffix_leaves_its_language_version` |
-//! | A signed Kotlin version is malformed. | configuration, project-model or command-line parsing | — | `version::tests::a_signed_kotlin_version_is_malformed` |
-//! | A named language feature switch beats an opt-in flag in either order. | configuration, project-model or command-line parsing | — | `kotlin_features::tests::a_named_switch_beats_an_opt_in_flag_in_either_order` |
-//! | `-progressive` leaves off a change that kotlinc keeps out of it. | configuration, project-model or command-line parsing | — | `kotlin_features::tests::progressive_leaves_the_flexible_type_argument_change_off` |
-//! | `-Xintrinsic-const-evaluation` opts in to its feature. | configuration, project-model or command-line parsing | — | `kotlin_features::tests::the_intrinsic_const_evaluation_flag_opts_in` |
-//! | An annotation kotlinc never reads is ignored under every option. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::an_annotation_kotlinc_never_reads_stays_ignored_under_every_option` |
-//! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `file_id::tests::a_hash_reads_back_from_hexadecimal_digits_alone` |
+//! | The ASCII fast paths agree with the Unicode general category table for all 128 ASCII characters. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_ident.rs::the_ascii_fast_path_agrees_with_the_category_table` |
+//! | Java identifier character classes follow JLS 3.8 outside ASCII and differ from Rust's own predicates. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_ident.rs::an_identifier_follows_the_java_character_classes` |
+//! | A logical path is below its root at a segment boundary, also after a Windows verbatim prefix. | a pure data structure or algorithm | REQ-7423 | `tests/crates/vlie-core-tests/tests/paths.rs::logical_paths_are_below_their_root_at_a_segment_boundary` |
+//! | A Windows root is found in each spelling, plain and escaped. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-core-tests/tests/paths.rs::a_root_is_stripped_in_each_spelling` |
+//! | Relative path joins preserve native symlink parent traversal outside Windows verbatim roots. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/paths.rs::join_path_preserves_native_join_for_ordinary_paths` |
+//! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/spelling.rs::picks_the_fewest_edits_and_the_first_of_equals` |
+//! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `tests/crates/vlie-core-tests/tests/versions.rs::primitive_patterns_preview_window` |
+//! | A runtime image hashes all its bytes despite a ZIP-like footer. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::runtime_image_hash_includes_bytes_before_a_zip_like_tail` |
+//! | ZIP64 locator archives hash as whole files even with small legacy fields. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields` |
+//! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `tests/crates/vlie-core-tests/tests/snapshot_namespace.rs::valid_dense_and_sparse_snapshot_namespaces_succeed` |
+//! | Reserved, out-of-range, overly sparse, duplicate, and excess snapshot IDs are rejected. | an error path that no source file can reach | REQ-8253 | `tests/crates/vlie-core-tests/tests/snapshot_namespace.rs::snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_ids` |
+//! | Every default named import is in the order its binary search needs. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/kmp.rs::every_default_named_import_is_found` |
+//! | A Kotlin release suffix leaves its language version, and a number no release has gives none. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/versions.rs::a_kotlin_release_suffix_leaves_its_language_version` |
+//! | A signed Kotlin version is malformed. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/versions.rs::a_signed_kotlin_version_is_malformed` |
+//! | A named language feature switch beats an opt-in flag in either order. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::a_named_switch_beats_an_opt_in_flag_in_either_order` |
+//! | `-progressive` leaves off a change that kotlinc keeps out of it. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::progressive_leaves_the_flexible_type_argument_change_off` |
+//! | `-Xintrinsic-const-evaluation` opts in to its feature. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::the_intrinsic_const_evaluation_flag_opts_in` |
+//! | An annotation kotlinc never reads is ignored under every option. | configuration, project-model or command-line parsing | REQ-9721 | `tests/crates/vlie-core-tests/tests/java_nullability.rs::an_annotation_kotlinc_never_reads_stays_ignored_under_every_option` |
+//! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/file_identity.rs::a_hash_reads_back_from_hexadecimal_digits_alone` |
 //! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `file_id::tests::a_change_time_out_of_range_never_settles` |
 //! | User roots are absolute. | configuration, project-model or command-line parsing | REQ-3316 | `user_config_path::tests::user_config_dir_ignores_empty_and_relative_values` |
 

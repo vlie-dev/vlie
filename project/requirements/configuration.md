@@ -214,7 +214,7 @@ displayed at its resolved severity.
   crates/ide/vlie-ide-edit/src/formatting.rs,
   crates/ide/vlie-ide-edit/src/imports/tests.rs,
   crates/ide/vlie-ide-rename/src/file_moves/tests.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/layout_tests.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/layout_tests.rs,
   crates/syntax/vlie-formatter/src/imports.rs,
   tests/crates/vlie-service-tests/tests/core/imports_rewrite_tests.rs,
   crates/app/vlied-engine/src/script/analysis.rs]

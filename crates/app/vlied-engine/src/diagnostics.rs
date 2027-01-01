@@ -90,7 +90,7 @@ pub struct Reporter<'a> {
     pub project_root: &'a Path,
     pub config: DiagnosticsConfig,
     /// Resolves the format settings that lay out a quick fix's text.
-    pub formats: &'a vlie_project::FormatConfigs,
+    pub formats: &'a vlie_sync_dispatch::FormatConfigs,
 }
 
 /// Physical files whose analyzed compilation views cannot safely offer fixes.
@@ -272,7 +272,7 @@ pub fn collect_with(
         vfs,
         project_root,
         config,
-        formats: &vlie_project::FormatConfigs::default(),
+        formats: &vlie_sync_dispatch::FormatConfigs::default(),
     };
     let mut diagnostics = Vec::new();
     for &file_id in file_ids {

@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use vlie_core::{KotlinVersion, Language, TargetPlatform, TargetVersions};
 use vlie_gold::{GoldWriter, infer::format_type};
-use vlie_hir::{Expr, ScopeKind};
+use vlie_hir_queries::{Expr, ScopeKind};
 use vlie_salsa::{
     ClasspathInput, Compilation, CompilationId, Db, FileCompilations, JarEntry, LanguageVersions,
     SourceFile, TestDb,
@@ -31,9 +31,9 @@ fn assert_receiver_bindings(
     expected: &[(&str, &str)],
 ) {
     let mut receivers = Vec::new();
-    for func in vlie_hir::file_functions(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let result = vlie_infer::inference(db, func);
+    for func in vlie_hir_queries::file_functions(db, file) {
+        let body = vlie_hir_queries::function_body(db, func);
+        let result = vlie_inference_bodies::inference(db, func);
         for (scope, data) in body.scopes.iter() {
             if data.kind == ScopeKind::Lambda {
                 let (ty, label) = result
@@ -101,8 +101,8 @@ fn ktor_library_lambdas_bind_their_declared_receivers() {
 
 #[test]
 fn ktor_common_metadata_lambdas_bind_their_declared_receivers() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs-tests/tests/fixtures");
-    let source = include_str!("../../../vlie-stubs-tests/tests/fixtures/ktor-receivers/Use.kt");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let source = include_str!("../../../vlie-binary-library-tests/tests/fixtures/ktor-receivers/Use.kt");
     let stdlib = fixtures.join("stdlib-slice.jar");
     let stdlib_hash = vlie_runtime::hash_file(&stdlib).unwrap();
     for (archive, source_set) in [

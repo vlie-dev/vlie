@@ -6,7 +6,7 @@
 //! reports, and how configuration turns them and K20003 on, off and up
 //! (REQ-8583, REQ-8587).
 
-use vlie_cfg::flow_diagnostics;
+use vlie_cfg_queries::flow_diagnostics;
 use vlie_core::Language;
 use vlie_diagnostics::{Category, Severity};
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};

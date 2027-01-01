@@ -328,7 +328,7 @@ mod tests {
         let mut trees_a = FxHashMap::default();
         for &id in &report_a.bootstrap.files_indexed {
             let sf = db_a.lookup_file(id).unwrap();
-            let tree = vlie_def::queries::item_tree(&db_a, sf).clone();
+            let tree = vlie_item_tree::queries::item_tree(&db_a, sf).clone();
             trees_a.insert(id, tree);
         }
 
@@ -357,7 +357,7 @@ mod tests {
         for &id in &report_b.bootstrap.files_indexed {
             let sf_b = db_b.lookup_file(id).unwrap();
             let sf_a = db_a.lookup_file(id).unwrap();
-            let tree_b = vlie_def::queries::item_tree(&db_b, sf_b).clone();
+            let tree_b = vlie_item_tree::queries::item_tree(&db_b, sf_b).clone();
             if sf_b.path(&db_b).ends_with("C3.java") {
                 assert!(!Arc::ptr_eq(sf_a.content(&db_a), sf_b.content(&db_b)));
                 assert!(!Arc::ptr_eq(&trees_a[&id], &tree_b));
@@ -488,7 +488,7 @@ mod tests {
         let mut trees_a = FxHashMap::default();
         for &id in &report_a.bootstrap.files_indexed {
             let sf = db_a.lookup_file(id).unwrap();
-            trees_a.insert(id, vlie_def::queries::item_tree(&db_a, sf).clone());
+            trees_a.insert(id, vlie_item_tree::queries::item_tree(&db_a, sf).clone());
         }
 
         let mut db_b = VlieDatabase::new();
@@ -512,7 +512,7 @@ mod tests {
             if sf_b.path(&db_b).ends_with("Added.java") {
                 continue;
             }
-            let tree_b = vlie_def::queries::item_tree(&db_b, sf_b).clone();
+            let tree_b = vlie_item_tree::queries::item_tree(&db_b, sf_b).clone();
             assert!(
                 Arc::ptr_eq(&trees_a[&id], &tree_b),
                 "unchanged file preserved FileId and Arc<ItemTree>"
@@ -867,7 +867,7 @@ mod tests {
         // Populate ItemTree in interner for A.java only.
         let a_id = vfs_a.lookup(&base_dir.join("src/A.java")).unwrap();
         let sf_a = db_a.lookup_file(a_id).unwrap();
-        let _ = vlie_def::queries::item_tree(&db_a, sf_a);
+        let _ = vlie_item_tree::queries::item_tree(&db_a, sf_a);
 
         let vfs_b = Vfs::new();
         let reader = vfs_b.disk_reader();

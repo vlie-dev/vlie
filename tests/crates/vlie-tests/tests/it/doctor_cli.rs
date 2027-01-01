@@ -243,7 +243,7 @@ fn doctor_checks_wrapper_access_and_build_launcher_jvm_without_executing_them() 
     fs::create_dir(&shims).unwrap();
     let java = shims.join("java");
     launcher(&java, &root.join("ran-java"));
-    vlie_project::trust::trust_workspace_in(&workspace, Some(&root.join("config/vlie"))).unwrap();
+    vlie_sync_dispatch::trust::trust_workspace_in(&workspace, Some(&root.join("config/vlie"))).unwrap();
 
     let run = || {
         json(
@@ -372,7 +372,7 @@ fn doctor_distinguishes_unusable_and_missing_kotlin_archives() {
     let missing = root.join("missing-stdlib.jar");
     let model = serde_json::json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [],
         "jar_pool": [{

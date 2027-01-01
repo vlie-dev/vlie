@@ -9,14 +9,14 @@ pub use vlie_analysis::body_classes::{anonymous_at, body_class_at, body_class_ta
 
 use rowan::TextSize;
 use smol_str::SmolStr;
-use vlie_hir::DefKind;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, FqName, SourceFile, TypeId, VlieDatabase};
 
 use crate::navigation::{Destination, symbol_at, symbols_at};
 use crate::references::ReferenceKind;
 use crate::structure::SymbolKind;
 
-pub use vlie_infer::{warm_subtypes, workspace_subtypes as subtypes};
+pub use vlie_inference_bodies::{warm_subtypes, workspace_subtypes as subtypes};
 
 /// One entry of a type or call hierarchy.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +69,7 @@ pub fn dotted(fqn: &FqName) -> SmolStr {
 /// hierarchy belongs to no document's compilation, so a library class's
 /// come from the pool's first copy (ADR-0571).
 pub fn supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
-    vlie_infer::direct_supertypes(db, vlie_def::ClassViewKey::POOL, tid)
+    vlie_inference_bodies::direct_supertypes(db, vlie_declaration_index::ClassViewKey::POOL, tid)
 }
 
 /// The methods, constructors or Kotlin properties the name at `offset`

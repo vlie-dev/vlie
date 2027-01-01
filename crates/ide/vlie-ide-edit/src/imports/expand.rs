@@ -9,9 +9,9 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::{FileImportMap, Namespace, ResolvedName};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName};
 use vlie_salsa::{Db, SourceFile, TypeId, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -224,7 +224,7 @@ fn static_sources<'db>(db: &'db dyn Db, file: SourceFile, decls: &[Decl]) -> Vec
             let all = Decl::new(ImportGroup::Static, format!("{}.*", decl.qualifier()));
             let map = map_of(db, file, std::slice::from_ref(&all));
             let owner = map.on_demand.iter().find_map(|star| match star.source {
-                vlie_resolve::StarImportSource::Static(owner) => Some(owner),
+                vlie_name_resolution::StarImportSource::Static(owner) => Some(owner),
                 _ => None,
             })?;
             Some(Source {
@@ -276,7 +276,7 @@ fn uses<'db>(db: &'db dyn Db, file: SourceFile, root: &SyntaxNode) -> Vec<Use<'d
     }
     unqualified_identifiers(root)
         .map(|token| {
-            let name = SmolStr::new(vlie_parser::identifier_name(token.text()));
+            let name = SmolStr::new(vlie_parse_queries::identifier_name(token.text()));
             let symbol = resolved.get(&token.text_range()).copied();
             (token, name, symbol)
         })
@@ -294,11 +294,11 @@ fn is_enum_label<'db>(
     name: &str,
     owner: TypeId<'db>,
 ) -> bool {
-    let decl = vlie_def::type_decl(db, owner);
+    let decl = vlie_declaration_index::type_decl(db, owner);
     let constant = decl
-        .members_by_name(db, &vlie_def::Name::new(name))
+        .members_by_name(db, &vlie_item_tree::Name::new(name))
         .iter()
-        .any(|member| matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant));
+        .any(|member| matches!(member.kind, vlie_declaration_types::MemberDeclKind::EnumConstant));
     let in_label = token
         .parent_ancestors()
         .find(|node| {
@@ -333,7 +333,7 @@ fn selector_type<'db>(
         selector = selector.first_child()?;
     }
     let (func, expr) = crate::fixes::lowered_expr_in_file(db, file, &selector)?;
-    let inference = vlie_infer::inference(db, func);
+    let inference = vlie_inference_bodies::inference(db, func);
     let ty = inference.expr_types.get(expr)?;
     crate::implementation::class_of(db, ty)
 }
@@ -386,7 +386,7 @@ impl<'db> Naming<'_, 'db> {
             .any(|(_, used, symbol)| used == name && *symbol != Some(DefKind::Type(id)));
         let simple = if hidden {
             SimpleName::Hidden
-        } else if vlie_resolve::java_file_scope(db, &self.map, name, Namespace::Type).is_empty()
+        } else if vlie_name_resolution::java_file_scope(db, &self.map, name, Namespace::Type).is_empty()
             && block.conflicting(name, &path).is_none()
             && !declares_top_level(db, file, name)
         {
@@ -465,7 +465,7 @@ fn request(
         return None;
     }
     let token = unqualified_identifiers(root).find(|t| t.text_range().contains_range(range))?;
-    let name = SmolStr::new(vlie_parser::identifier_name(token.text()));
+    let name = SmolStr::new(vlie_parse_queries::identifier_name(token.text()));
     decls
         .iter()
         .any(|d| is_static(d) && (d.is_on_demand() || d.simple() == name))

@@ -19,8 +19,8 @@ use la_arena::Idx;
 use rowan::TextRange;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;

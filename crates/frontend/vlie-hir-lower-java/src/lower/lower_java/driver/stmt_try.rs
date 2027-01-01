@@ -5,9 +5,9 @@
 //! [`JavaLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::ast::java::{HasBlock, HasBody, TryStmt};
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::ast::java::{HasBlock, HasBody, TryStmt};
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{

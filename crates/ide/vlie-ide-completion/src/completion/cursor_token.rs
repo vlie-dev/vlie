@@ -6,8 +6,8 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_parser::token_cache::TokenSnapshot;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::token_cache::TokenSnapshot;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::ranking::{by_rank, name_score};
@@ -74,7 +74,7 @@ pub(super) fn cursor_token(
     lexed: &TokenSnapshot,
 ) -> CursorToken {
     let kotlin = lexed.language().is_kotlin();
-    for token in vlie_parser::positioning::token_at_offset(root, offset) {
+    for token in vlie_parse_queries::positioning::token_at_offset(root, offset) {
         let range = token.text_range();
         if range.start() >= offset || (range.end() == offset && !open_at_end(&token, lexed)) {
             continue;
@@ -212,7 +212,7 @@ pub(super) fn is_word_token(token: &SyntaxToken) -> bool {
 
 /// The word characters before the cursor and their range.
 pub(super) fn typed_prefix(root: &SyntaxNode, offset: TextSize) -> (String, TextRange) {
-    match vlie_parser::positioning::token_at_offset(root, offset).left_biased() {
+    match vlie_parse_queries::positioning::token_at_offset(root, offset).left_biased() {
         Some(token) if is_word_token(&token) && token.text_range().start() < offset => {
             let start = token.text_range().start();
             let length = usize::from(offset - start);

@@ -14,7 +14,7 @@ use std::io::{Cursor, Write as _};
 
 use libfuzzer_sys::fuzz_target;
 use vlie_fuzz::on_analysis_stack;
-use vlie_stubs::{JarReader, ProjectStructure};
+use vlie_binary_archives::{JarReader, ProjectStructure};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -26,7 +26,7 @@ fn read(data: &[u8]) {
     };
     match selector % 4 {
         0 => {
-            let _ = vlie_stubs::parse_kotlin_module(bytes);
+            let _ = vlie_metadata_kotlin::parse_kotlin_module(bytes);
         }
         1 => {
             let jar = stored(&[("kotlin/kotlin.kotlin_builtins", bytes)]);
@@ -39,7 +39,7 @@ fn read(data: &[u8]) {
                 ("default/linkdata/package_p/0_p.knm", bytes),
             ]);
             let mut klib = ZipArchive::new(klib).expect("the archive is well formed");
-            let _ = vlie_stubs::read_klib(&mut klib);
+            let _ = vlie_binary_archives::read_klib(&mut klib);
         }
         _ => {
             let _ = ProjectStructure::parse(bytes);

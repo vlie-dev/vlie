@@ -26,7 +26,7 @@ use crate::{DeclarationHash, file_declaration_hash};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrossFileSurface {
     declarations: DeclarationHash,
-    contracts: Box<[Arc<[vlie_def::ContractEffect]>]>,
+    contracts: Box<[Arc<[vlie_declaration_types::ContractEffect]>]>,
 }
 
 /// Compute `file`'s [`CrossFileSurface`] on `db`.
@@ -37,7 +37,7 @@ pub struct CrossFileSurface {
 /// lowering.
 pub fn file_cross_file_surface(db: &VlieDatabase, file: SourceFile) -> CrossFileSurface {
     let declarations = file_declaration_hash(db, file);
-    let contracts = vlie_hir::file_contracts(db, file);
+    let contracts = vlie_hir_queries::file_contracts(db, file);
     CrossFileSurface {
         declarations,
         contracts,

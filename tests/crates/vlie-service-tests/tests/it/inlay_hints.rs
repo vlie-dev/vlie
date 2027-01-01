@@ -188,7 +188,7 @@ fn a_trailing_parameter_is_not_a_second_vararg_hint() {
 
 #[test]
 fn kotlin_library_constructors_use_metadata_names() {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };
@@ -329,10 +329,10 @@ fn a_type_part_names_its_class() {
 /// on its classpath, or `None` where one isn't there to find outside CI.
 fn with_stdlib(text: &str) -> Option<(TestDb, SourceFile)> {
     let (Some(jdk), Some(stdlib)) = (
-        vlie_stubs::detect_jdk()
+        vlie_binary_archives::detect_jdk()
             .path()
             .map(std::path::Path::to_path_buf),
-        vlie_stubs::detect_kotlin_stdlib(),
+        vlie_binary_archives::detect_kotlin_stdlib(),
     ) else {
         assert!(std::env::var_os("CI").is_none());
         return None;

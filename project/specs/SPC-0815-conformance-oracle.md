@@ -401,7 +401,7 @@ prevent section and directive drift:
 
 `--project <dir>...` (`crates/tools/vlie-oracle/src/oracle/project.rs`)
 compares synced Java projects against `javac` by planning compilations
-directly from `.vlie/project.json` through `vlie_project` rather than
+directly from `.vlie/project.json` through `vlie_sync_dispatch` rather than
 invoking Maven or Gradle builds directly, so the oracle cannot drift
 from `vlie sync`, avoids running build or test plugins offline, and
 keeps compiler diagnostics cleanly separated from build output:

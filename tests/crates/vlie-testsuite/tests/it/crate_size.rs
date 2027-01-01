@@ -24,13 +24,7 @@ const FILE_PROD_LINE_LIMIT: usize = 3_000;
 /// Cohesive production crates explicitly permitted above 15,000 production
 /// lines, each documented in `project/specs/SPC-0100-vlie-architecture.md`
 /// with its own ceiling.
-const DOCUMENTED_CRATE_EXCEPTIONS: &[(&str, usize)] = &[
-    ("vlie", 16_500),
-    ("vlie-def-model", 17_000),
-    ("vlie-lsp-runtime", 18_000),
-    ("vlie-resolve", 20_000),
-    ("vlie-stubs", 21_000),
-];
+const DOCUMENTED_CRATE_EXCEPTIONS: &[(&str, usize)] = &[];
 
 /// Generated source files excluded from the handwritten file size check.
 const GENERATED_FILES: &[&str] = &[

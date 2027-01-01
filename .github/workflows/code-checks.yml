@@ -77,7 +77,7 @@ jobs:
           XDG_CONFIG_HOME: ${{ runner.temp }}/doctest-config
 
   # The official EditorConfig core tests drive the resolver through the
-  # `editorconfig` example of `vlie-project`. The pinned commit of the suite
+  # `editorconfig` example of `vlie-sync-dispatch`. The pinned commit of the suite
   # is the one for specification 0.17.2.
   editorconfig:
     name: EditorConfig
@@ -87,7 +87,7 @@ jobs:
       - *checkout
       - *toolchain
       - *cache
-      - run: cargo build --locked -p vlie-project --example editorconfig
+      - run: cargo build --locked -p vlie-sync-dispatch --example editorconfig
       # After the cache: restoring a partial match cleans `target/`, which
       # would delete a suite checked out before it.
       - name: Check out the core test suite

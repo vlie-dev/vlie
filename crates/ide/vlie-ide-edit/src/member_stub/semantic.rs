@@ -7,9 +7,10 @@
 
 use smol_str::SmolStr;
 use vlie_core::TargetPlatform;
-use vlie_def::{ClassViewKey, Name, PrimitiveType, TypeRef, WildcardBound};
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::{Name, PrimitiveType, TypeRef, WildcardBound};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 /// How many nested types a type is read through.
 const MAX_DEPTH: u8 = 32;
@@ -85,7 +86,7 @@ impl<'db> Semantic<'db> {
                 class(&name, nullable, args.into())
             }
             TypeKind::TypeParam { owner, index } => TypeRef::TypeVariable {
-                name: vlie_hir::class_type_params(db, self.view, *owner)
+                name: vlie_hir_queries::class_type_params(db, self.view, *owner)
                     .get(usize::from(*index))?
                     .name
                     .clone(),
@@ -194,14 +195,14 @@ impl<'db> Semantic<'db> {
         }
         let dotted = format!("{}.{path}", fqn.package);
         if self.kotlin {
-            return vlie_stubs::receiver_key(&dotted);
+            return vlie_metadata_kotlin::receiver_key(&dotted);
         }
         let primitive = dotted
             .strip_prefix("kotlin.")
-            .and_then(vlie_types::PrimitiveType::from_kotlin_name);
+            .and_then(vlie_type_model::PrimitiveType::from_kotlin_name);
         match primitive {
             Some(primitive) => primitive.boxed_class_name().into(),
-            None => vlie_def::jvm_mapped_name(&dotted, TargetPlatform::Jvm).into(),
+            None => vlie_declaration_types::jvm_mapped_name(&dotted, TargetPlatform::Jvm).into(),
         }
     }
 }
@@ -221,15 +222,15 @@ fn class(dotted: &str, nullable: Nullability, args: Box<[TypeRef]>) -> TypeRef {
     }
 }
 
-fn declared_primitive(primitive: vlie_types::PrimitiveType) -> PrimitiveType {
+fn declared_primitive(primitive: vlie_type_model::PrimitiveType) -> PrimitiveType {
     match primitive {
-        vlie_types::PrimitiveType::Boolean => PrimitiveType::Boolean,
-        vlie_types::PrimitiveType::Byte => PrimitiveType::Byte,
-        vlie_types::PrimitiveType::Short => PrimitiveType::Short,
-        vlie_types::PrimitiveType::Int => PrimitiveType::Int,
-        vlie_types::PrimitiveType::Long => PrimitiveType::Long,
-        vlie_types::PrimitiveType::Float => PrimitiveType::Float,
-        vlie_types::PrimitiveType::Double => PrimitiveType::Double,
-        vlie_types::PrimitiveType::Char => PrimitiveType::Char,
+        vlie_type_model::PrimitiveType::Boolean => PrimitiveType::Boolean,
+        vlie_type_model::PrimitiveType::Byte => PrimitiveType::Byte,
+        vlie_type_model::PrimitiveType::Short => PrimitiveType::Short,
+        vlie_type_model::PrimitiveType::Int => PrimitiveType::Int,
+        vlie_type_model::PrimitiveType::Long => PrimitiveType::Long,
+        vlie_type_model::PrimitiveType::Float => PrimitiveType::Float,
+        vlie_type_model::PrimitiveType::Double => PrimitiveType::Double,
+        vlie_type_model::PrimitiveType::Char => PrimitiveType::Char,
     }
 }

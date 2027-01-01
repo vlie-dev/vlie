@@ -11,7 +11,7 @@ pub mod tests {
     use crate::references_tests::{at, refs};
     use rowan::TextRange;
     use vlie_analysis::references::ReferenceKind;
-    use vlie_hir::DefKind;
+    use vlie_hir_queries::DefKind;
     use vlie_service::references::find_references;
     use vlie_service::symbol_at;
 

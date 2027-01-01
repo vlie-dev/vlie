@@ -9,15 +9,15 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::Item;
-use vlie_hir::{DefKind, FunctionLoc, MemberId};
-use vlie_infer::ExtensionKind;
-use vlie_parser::positioning::significant_token_before;
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::CompletionCandidateKind;
+use vlie_item_tree::Item;
+use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
+use vlie_inference_bodies::ExtensionKind;
+use vlie_parse_queries::positioning::significant_token_before;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_name_completion::CompletionCandidateKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::TypeKind;
+use vlie_type_model::TypeKind;
 
 use super::expected::score_member;
 use super::items::parameter_texts;
@@ -109,7 +109,7 @@ fn extensions<'db>(site: &Site<'db>, receiver: &Value<'db>, typed: &str) -> Vec<
         })
         .collect();
     let targets: Vec<_> = found.iter().map(|(target, ..)| *target).collect();
-    let accepted = vlie_infer::extensions_accepting(db, func, receiver.ty, &targets);
+    let accepted = vlie_inference_bodies::extensions_accepting(db, func, receiver.ty, &targets);
     found
         .into_iter()
         .zip(accepted)
@@ -182,7 +182,7 @@ fn item<'db>(
     let declared_type = || match member.owner.origin(db) {
         // A source file's facade numbers its members as the file's items.
         DeclOrigin::Source(file) => {
-            let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+            let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
             match tree.items.get(member.index as usize)? {
                 Item::Function(function) => function.return_type.clone(),
                 Item::Property(property) => property.type_ref.clone(),
@@ -342,12 +342,12 @@ pub(super) fn object_members<'db>(
     prefix: &str,
 ) -> Vec<CompletionItem> {
     let db = site.access.db;
-    let companion = vlie_def::companion_type_id_in(db, site.access.view, owner);
+    let companion = vlie_declaration_index::companion_type_id_in(db, site.access.view, owner);
     let object = companion.or_else(|| {
         let kind = crate::navigation::type_decl(db, site.access.view, owner).kind(db);
         matches!(
             kind,
-            vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
+            vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
         )
         .then_some(owner)
     });
@@ -407,13 +407,13 @@ pub(super) fn callable_references(
     // A local variable has no reference, a local function has one.
     let mut found =
         crate::cursor_scope::cursor_scope(db, file, root, gap).map_or_else(Vec::new, |cursor| {
-            let mut visible = vlie_resolve::visible_names_at(
+            let mut visible = vlie_name_completion::visible_names_at(
                 db,
                 cursor.func,
                 cursor.scope,
-                vlie_resolve::Namespace::Value,
+                vlie_name_resolution::Namespace::Value,
                 None,
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             );
             visible.retain(|candidate| declares_function(db, cursor.func, candidate));
             let mut functions = locals(site, root, at, last.as_ref(), &cursor, &visible);
@@ -433,15 +433,15 @@ pub(super) fn callable_references(
 /// function.
 fn declares_function<'db>(
     db: &'db dyn Db,
-    func: vlie_hir::FunctionLoc<'db>,
-    candidate: &vlie_resolve::CompletionCandidate<'db>,
+    func: vlie_hir_queries::FunctionLoc<'db>,
+    candidate: &vlie_name_completion::CompletionCandidate<'db>,
 ) -> bool {
     let (func, binding) = match candidate.kind {
         CompletionCandidateKind::Local(binding) => (func, binding),
         CompletionCandidateKind::Captured { owner, binding } => (owner, binding),
         _ => return false,
     };
-    vlie_hir::function_body(db, func)
+    vlie_hir_queries::function_body(db, func)
         .source_map
         .binding_source(binding)
         .and_then(Option::as_ref)

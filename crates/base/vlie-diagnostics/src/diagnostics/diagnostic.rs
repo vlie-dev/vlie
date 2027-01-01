@@ -133,7 +133,7 @@ impl Diagnostic {
     /// source text a user can see and act on. A zero-width range means the
     /// emitting call site used a synthetic/desugared expression's own range
     /// instead of resolving to its nearest real ancestor (see
-    /// `vlie-infer`'s `InferenceContext::expr_diagnostic_range`). A missing
+    /// `vlie-inference-bodies`'s `InferenceContext::expr_diagnostic_range`). A missing
     /// token or the end of the file is a point, which
     /// [`Diagnostic::at_point`] makes.
     pub fn new(kind: DiagnosticKind, range: text_size::TextRange) -> Self {

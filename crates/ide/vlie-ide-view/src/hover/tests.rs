@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_def::TypeRef;
+use vlie_item_tree::TypeRef;
 use vlie_salsa::TestDb;
 
 use super::*;
@@ -162,14 +162,14 @@ fn kotlin_hover_and_signature_help_preserve_java_void_and_platform_substitution(
 
 #[test]
 fn kotlin_hover_signature_marks_nullable_arrays() {
-    use vlie_types::Nullability;
+    use vlie_type_model::Nullability;
 
     for (nullable, expected) in [
         (Nullability::Nullable, "Array<String!>?"),
         (Nullability::Unknown, "Array<String!>!"),
     ] {
         let ty = TypeRef::Array {
-            element: Box::new(TypeRef::named([], vlie_def::Name::new("String"))),
+            element: Box::new(TypeRef::named([], vlie_item_tree::Name::new("String"))),
             nullable,
         };
         assert_eq!(type_ref_text(&ty, true), expected);
@@ -640,7 +640,7 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
 /// without a JDK.
 #[test]
 fn a_library_constructor_shows_no_return_type() {
-    let Some(image) = vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
         return;
     };
     let text = "class A { Object f() { return new StringBuilder(\"x\"); } }";

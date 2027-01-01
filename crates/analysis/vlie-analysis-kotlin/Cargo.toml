@@ -12,23 +12,26 @@ description = "Kotlin semantic and HIR analyses for the Vlie platform"
 workspace = true
 
 [dependencies]
-vlie-analysis-nav = { path = "../vlie-analysis-nav" }
-vlie-analysis-jpms = { path = "../vlie-analysis-jpms" }
-vlie-analysis-java-hir = { path = "../vlie-analysis-java-hir" }
-vlie-cfg = { path = "../vlie-cfg" }
+vlie-analysis-suppression = { path = "../vlie-analysis-suppression" }
+vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
+vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
+vlie-analysis-hir-java = { path = "../vlie-analysis-hir-java" }
+vlie-cfg-queries = { path = "../vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 rustc-hash = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-types = { path = "../../frontend/vlie-types" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-resolve = { path = "../../frontend/vlie-resolve" }
-vlie-infer = { path = "../../infer/vlie-infer" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rowan = "0.17"
 salsa = "0.28"
 smol_str = { workspace = true }

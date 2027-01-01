@@ -19,7 +19,7 @@ pub fn suppress_baseline(
     diagnostics: &mut Vec<FileDiagnostic>,
     baseline: &vlie_workspace::Baseline,
 ) -> std::io::Result<()> {
-    let roots = vlie_project::path_map::SessionPaths::in_worker()?
+    let roots = vlie_sync_dispatch::path_map::SessionPaths::in_worker()?
         .map(|session| path_translation::mapped_roots(session.map()))
         .unwrap_or_default();
     let mut remaining = baseline.clone();

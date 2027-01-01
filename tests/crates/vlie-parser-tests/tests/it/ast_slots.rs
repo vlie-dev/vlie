@@ -5,8 +5,8 @@
 //! the child of another slot, also when the child it names is missing or stands
 //! in an `ERROR` node.
 
-use vlie_parser::ast::{java, kotlin};
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
+use vlie_parse_queries::ast::{java, kotlin};
+use vlie_parse_queries::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 
 /// The first `N` in a Java method body.
 fn in_java<N: AstNode>(statements: &str) -> N {

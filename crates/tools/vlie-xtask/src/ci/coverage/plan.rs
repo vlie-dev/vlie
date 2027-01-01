@@ -24,9 +24,11 @@ const LANGUAGES: [&str; 2] = ["java", "kotlin"];
 /// each gets before another one starts.
 const GOLD_JOBS: usize = 8;
 const FIXTURES_PER_JOB: usize = 150;
-/// The same for the crates whose unit tests run no build. Each crate is built
-/// and measured on its own, which takes minutes.
-const UNIT_JOBS: usize = 8;
+/// Each crate is built and measured on its own. In CI run 53122666182, the
+/// eight shared unit jobs took between 18 and 29 minutes, with individual
+/// crate measurements ranging from seconds to over seven minutes. Spread
+/// the dependency-heavy packages across more jobs as the workspace grows.
+const UNIT_JOBS: usize = 12;
 const CRATES_PER_JOB: usize = 4;
 
 #[derive(Args)]
@@ -146,28 +148,52 @@ impl Job {
 }
 
 /// A job for each crate whose tests run builds, which take minutes. The others
-/// are dealt out in turn to a few jobs.
-fn unit_jobs(selected: &BTreeSet<String>, graph: &WorkspaceGraph) -> Vec<Job> {
+/// share jobs by estimated build work, using the current dependency graph
+/// rather than fixed weights for named packages.
+fn unit_jobs(selected: &BTreeSet<String>, graph: &WorkspaceGraph) -> Result<Vec<Job>> {
     let tools = |krate: &str| graph.test_tools.get(krate).into_iter().flatten().copied();
     let (slow, quick): (Vec<_>, Vec<_>) = selected
         .iter()
         .cloned()
         .partition(|krate| tools(krate).any(TestTool::is_build_tool));
     let shards = quick.len().div_ceil(CRATES_PER_JOB).min(UNIT_JOBS);
-    let shared = (1..=shards).map(|shard| {
-        let share = quick.iter().skip(shard - 1).step_by(shards).cloned();
-        (format!("unit-{shard}-of-{shards}"), share.collect())
-    });
+    let weights = quick
+        .into_iter()
+        .map(|krate| {
+            // Each measurement has its own report, and the nextest build
+            // includes test dependencies and executable targets. A larger
+            // closure estimates more compilation/linking work. The runner
+            // also reuses artifacts between packages in the same job.
+            let dependencies = graph.tested_dependency_closure(&BTreeSet::from([krate.clone()]))?;
+            Ok((krate, 1 + dependencies.len()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let shared = balance_unit_jobs(weights, shards)
+        .into_iter()
+        .enumerate()
+        .map(|(index, share)| (format!("unit-{}-of-{shards}", index + 1), share));
     let own = slow
         .into_iter()
         .map(|krate| (format!("unit-{krate}"), vec![krate]));
-    shared
+    Ok(shared
         .chain(own)
         .map(|(name, crates)| {
             let tools = crates.iter().flat_map(|krate| tools(krate)).collect();
             Job::new(name, Work::Unit { crates }, tools)
         })
-        .collect()
+        .collect())
+}
+
+fn balance_unit_jobs(mut weights: Vec<(String, usize)>, shards: usize) -> Vec<Vec<String>> {
+    weights.sort_by(|(a, aw), (b, bw)| bw.cmp(aw).then_with(|| a.cmp(b)));
+    let mut shares = vec![(0, Vec::new()); shards];
+    for (krate, weight) in weights {
+        if let Some((total, share)) = shares.iter_mut().min_by_key(|(total, _)| *total) {
+            *total += weight;
+            share.push(krate);
+        }
+    }
+    shares.into_iter().map(|(_, share)| share).collect()
 }
 
 /// The fixtures of one gold tree and language, as the gold runners name them.
@@ -263,7 +289,19 @@ pub(super) fn make(
         })
         .collect();
     let selected = changed.unwrap_or(&graph.all_packages);
-    let mut jobs = unit_jobs(selected, graph);
+    let mut jobs = unit_jobs(selected, graph)?;
+    let planned: Vec<_> = jobs
+        .iter()
+        .flat_map(|job| match &job.work {
+            Work::Unit { crates } => crates.as_slice(),
+            Work::Gold { .. } => &[],
+        })
+        .cloned()
+        .collect();
+    ensure!(
+        planned.len() == selected.len() && planned.into_iter().collect::<BTreeSet<_>>() == *selected,
+        "unit coverage jobs must measure every selected package exactly once"
+    );
     if changed.is_none() {
         jobs.extend(gold_jobs(root)?);
     }
@@ -383,9 +421,9 @@ mod tests {
     fn many_crates_are_divided_among_a_few_jobs() {
         let graph = WorkspaceGraph::load(&workspace_root().expect("the root")).expect("a graph");
         let named = |count: usize| (0..count).map(|n| format!("c{n:02}")).collect();
-        for (count, jobs) in [(0, 0), (4, 1), (5, 2), (33, 8), (100, 8)] {
+        for (count, jobs) in [(0, 0), (4, 1), (5, 2), (33, 9), (100, 12)] {
             let crates: BTreeSet<String> = named(count);
-            let planned = unit_jobs(&crates, &graph);
+            let planned = unit_jobs(&crates, &graph).expect("unit jobs");
             assert_eq!(planned.len(), jobs, "{count} crates");
             let mut measured = Vec::new();
             for job in &planned {
@@ -398,6 +436,16 @@ mod tests {
             measured.sort();
             assert_eq!(measured, Vec::from_iter(crates), "each crate once");
         }
+    }
+
+    #[test]
+    fn coverage_jobs_balance_dependency_weight_instead_of_crate_count() {
+        let weights = [("a", 12), ("b", 8), ("c", 5), ("d", 3), ("e", 2)]
+            .map(|(name, weight)| (name.to_owned(), weight));
+        assert_eq!(
+            balance_unit_jobs(weights.into(), 2),
+            [vec!["a", "d"], vec!["b", "c", "e"]]
+        );
     }
 
     /// The repository's own trees and manifests give a job for every kind and
@@ -424,7 +472,7 @@ mod tests {
         for tools in ["vlie-gold", "vlie-testsuite", "vlie-test-support"] {
             assert!(plan.crates[tools].test_crate, "{tools}");
         }
-        assert!(plan.crates["vlie-infer"].analysis);
+        assert!(plan.crates["vlie-inference-bodies"].analysis);
         assert!(!plan.crates["vlie-xtask"].analysis);
     }
 }

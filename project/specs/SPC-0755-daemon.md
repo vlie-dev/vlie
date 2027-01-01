@@ -634,7 +634,7 @@ the root-removal watcher (`RootWatcher`). A finite `check`,
 daemon takes a session for its canonical root. When a trusted workspace
 has a build descriptor and no model, or a stale model and a selectable
 build tool, `vlied` first tries in-process build-fingerprint template
-reuse (`vlie_project::sync::try_reuse_template`); a template hit
+reuse (`vlie_sync_dispatch::sync::try_reuse_template`); a template hit
 materializes `.vlie/project.json` without running Maven or Gradle and
 proceeds in-process, while a miss delegates to a worker sync process for
 that worktree alone (`REQ-6223`). `needs_automatic_sync` uses the

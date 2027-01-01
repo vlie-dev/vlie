@@ -34,11 +34,11 @@ states:
   (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`,
   `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
-- `vlie-analysis-java-decl` (`construction.rs`): `J24002`,
+- `vlie-analysis-declarations-java` (`construction.rs`): `J24002`,
   `J24003`–`J24009`, `J24012`–`J24015`.
-- `vlie-analysis-jpms` (`module_graph/warnings.rs`): `J24010`.
-- `vlie-analysis-java-hir` (`java/this_escape/`): `J24011`.
-- `vlie-analysis-java-hir` (`java/construction.rs`): `J24001` and
+- `vlie-analysis-modules` (`module_graph/warnings.rs`): `J24010`.
+- `vlie-analysis-hir-java` (`java/this_escape/`): `J24011`.
+- `vlie-analysis-hir-java` (`java/construction.rs`): `J24001` and
   `J24002`.
 
 ## Scope
@@ -59,7 +59,7 @@ instance-initialization reads of static fields (`J24013`).
 - **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization
   and construction checks run as semantic visitors, or as HIR file
   checks where they read a resolution (`J24001`, `J24002`, `J24011`), in
-  `vlie-analysis` rather than in `vlie-cfg` because they inspect
+  `vlie-analysis` rather than in `vlie-cfg-queries` because they inspect
   class-wide facts (field declaration order, constructor prologue
   structure, constructor `this(...)` delegation graphs, and enum
   constructor rules) that span a class body rather than a single
@@ -300,7 +300,7 @@ and `new`), instance field initializers and instance initializer blocks,
 member/local/anonymous class creations (using the explicit outer
 qualifier's type for `outer.new Inner()`, the constructed type for
 implicit outer capture, concrete override dispatch via
-`vlie_infer::overridden_methods` for single-type in-scope receivers, and
+`vlie_inference_bodies::overridden_methods` for single-type in-scope receivers, and
 non-public outer filtering), deferred lambdas and method references
 (producing `INDIRECT` references when their body or target would leak or
 return a tracked reference), return values of followed methods, arrays

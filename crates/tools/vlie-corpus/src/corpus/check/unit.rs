@@ -6,8 +6,8 @@
 
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_parser::AstNode;
-use vlie_parser::parser::Parse;
+use vlie_parse_queries::AstNode;
+use vlie_parse_queries::parser::Parse;
 
 use super::report::{
     Allowlist, DiagnosticRecord, DiagnosticStage, UnitReport, diagnostic_records, language_label,
@@ -108,8 +108,8 @@ fn silent_error_nodes(
 /// The lexer's diagnostics for `unit`, empty for a language without a lexer.
 fn lexer_diagnostics(unit: &SourceUnit) -> Vec<vlie_diagnostics::Diagnostic> {
     match unit.language {
-        Language::Java => vlie_parser::lexer::java::token_stream(&unit.source).diagnostics,
-        Language::Kotlin => vlie_parser::lexer::kotlin::token_stream(&unit.source).diagnostics,
+        Language::Java => vlie_parse_queries::lexer::java::token_stream(&unit.source).diagnostics,
+        Language::Kotlin => vlie_parse_queries::lexer::kotlin::token_stream(&unit.source).diagnostics,
         _ => Vec::new(),
     }
 }
@@ -133,11 +133,11 @@ fn parse_unit(unit: &SourceUnit) -> Option<ParsedUnit> {
     match unit.language {
         Language::Java => Some(check_parse(
             unit,
-            &vlie_parser::parse_java_at(&unit.name, &unit.source, vlie_parser::ParseMode::Full),
+            &vlie_parse_queries::parse_java_at(&unit.name, &unit.source, vlie_parse_queries::ParseMode::Full),
         )),
         Language::Kotlin => Some(check_parse(
             unit,
-            &vlie_parser::parse_kotlin(&unit.source, vlie_parser::ParseMode::Full),
+            &vlie_parse_queries::parse_kotlin(&unit.source, vlie_parse_queries::ParseMode::Full),
         )),
         _ => None,
     }
@@ -150,9 +150,9 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
     diagnostics.extend(diagnostic_records(parse.errors(), DiagnosticStage::Parser));
     let root = parse.tree().syntax().clone();
 
-    let parent_map = vlie_parser::analysis::ParentMap::build(&root);
-    let checks = vlie_parser::analysis::builtin_syntax_checks(unit.language);
-    let analysis_diagnostics = vlie_parser::analysis::run_checks(
+    let parent_map = vlie_parse_queries::analysis::ParentMap::build(&root);
+    let checks = vlie_parse_queries::analysis::builtin_syntax_checks(unit.language);
+    let analysis_diagnostics = vlie_parse_queries::analysis::run_checks(
         &root,
         &parent_map,
         vlie_core::FileId::new(0),
@@ -172,7 +172,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
             .unwrap_or_else(|| "content differs".to_string())
     });
 
-    let structural_failures = vlie_parser::structural::validate_cst(&root);
+    let structural_failures = vlie_parse_queries::structural::validate_cst(&root);
 
     let error_nodes = root
         .descendants()
@@ -265,7 +265,7 @@ pub(super) mod tests {
     fn a_tree_that_loses_text_is_a_round_trip_failure_with_its_reconstruction() {
         let (_, unit) = project_and_unit(Language::Kotlin, "fun a() {}\nfun b() {}");
         // Parse a prefix of the source, as a lexer that dropped a token would.
-        let parse = vlie_parser::parse_kotlin("fun a() {}\nfun b(", vlie_parser::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_kotlin("fun a() {}\nfun b(", vlie_parse_queries::ParseMode::Full);
         let parsed = check_parse(&unit, &parse);
         assert_eq!(
             parsed.roundtrip_failure.as_deref(),

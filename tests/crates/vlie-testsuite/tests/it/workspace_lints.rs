@@ -161,7 +161,7 @@ fn clippy_toml_configures_thresholds_and_disallowed_types() {
         .filter_map(|entry| entry.get("path").and_then(toml::Value::as_str))
         .collect();
     assert!(
-        methods.contains("vlie_types::kind::Type::new_raw"),
+        methods.contains("vlie_type_model::kind::Type::new_raw"),
         "clippy.toml must keep Type::new_raw in disallowed-methods"
     );
     assert!(

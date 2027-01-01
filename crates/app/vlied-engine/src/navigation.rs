@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie::cli::{KindFilter, NavigationOperation, SymbolScope};
-use vlie_parser::LineIndex;
+use vlie_parse_queries::LineIndex;
 use vlie_salsa::VlieDatabase;
 use vlie_service::navigation::{Destination, declaration_for_target, destination, symbol_at};
 use vlie_service::target::{TargetError, canonical_target, resolve_target, target_path};
@@ -148,8 +148,8 @@ impl crate::WorkspaceSession {
             let root = vlie_vfs::Vfs::canonical_path(root);
             let stop = self.cancellation.clone().unwrap_or_default();
             let settings = match config {
-                Some(path) => vlie_project::load(path)?,
-                None => vlie_project::load_from(config_dir)?,
+                Some(path) => vlie_sync_dispatch::load(path)?,
+                None => vlie_sync_dispatch::load_from(config_dir)?,
             };
             let mut restarts = Restarts::default();
             let result = loop {
@@ -220,7 +220,7 @@ impl crate::WorkspaceSession {
         config: Option<&Path>,
         request: &Request,
         warning: &mut dyn FnMut(&str),
-    ) -> Result<Answer, vlie_project::ConfigError> {
+    ) -> Result<Answer, vlie_sync_dispatch::ConfigError> {
         let prepared = self.prepare(root, config, None, None, crate::Sources::Project, warning)?;
         Ok(answer(
             &prepared.loaded.db,
@@ -438,7 +438,7 @@ fn navigate<'db>(
         }
         Implementations => {
             let symbol = expanded_type(db, symbol).map_or(symbol, DefKind::Type);
-            implementation::implementations(db, vlie_def::ClassViewKey::POOL, &symbol)
+            implementation::implementations(db, vlie_declaration_index::ClassViewKey::POOL, &symbol)
                 .into_iter()
                 .filter_map(|nav| location(workspace, Destination::Workspace(nav)))
                 .collect()

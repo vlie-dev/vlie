@@ -10,9 +10,9 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::TypeRef;
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::TypeRef;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId, UsageCounts};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -464,9 +464,9 @@ fn in_parameter_type(cursor: &CursorSyntax, kotlin: bool) -> bool {
     };
     let is_type = |node: &SyntaxNode| {
         let written = if kotlin {
-            vlie_def::kotlin_type_ref(node)
+            vlie_item_tree::kotlin_type_ref(node)
         } else {
-            vlie_def::java_type_ref(node)
+            vlie_item_tree::java_type_ref(node)
         };
         !matches!(written, TypeRef::Error)
     };

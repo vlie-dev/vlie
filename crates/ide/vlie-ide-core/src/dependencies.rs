@@ -25,16 +25,16 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
-use vlie_def::ImportItem;
-use vlie_ext_abi::qualified_name_candidates;
+use vlie_item_tree::ImportItem;
+use vlie_extension_abi::qualified_name_candidates;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 use xxhash_rust::xxh3::Xxh3;
 
 use self::graph::{Condensation, Unordered};
 use crate::declarations::{environment_fingerprint, hash_compiled_declarations};
 use crate::references::file_references;
-use vlie_resolve::subtype_edges::{
+use vlie_source_index::subtype_edges::{
     DeclarationLinks, NameKey, Subtype, file_links, file_type_edges, spelled_names,
 };
 
@@ -138,8 +138,8 @@ fn declaration_graph(db: &dyn Db) -> Arc<DeclarationGraph> {
 struct NamedOutside {
     /// The classes the classpath declares and those its class files name.
     library: Option<(
-        Arc<vlie_stubs::MergedClassIndex>,
-        Arc<vlie_stubs::ClassReferences>,
+        Arc<vlie_library_index::MergedClassIndex>,
+        Arc<vlie_class_file::ClassReferences>,
     )>,
     /// The classes the extensions and their configuration name.
     extensions: Arc<FxHashSet<u64>>,
@@ -150,8 +150,8 @@ impl NamedOutside {
         NamedOutside {
             library: db.classpath().map(|classpath| {
                 (
-                    vlie_stubs::classpath_class_index(db, classpath),
-                    vlie_stubs::classpath_class_references(db, classpath),
+                    vlie_library_index::classpath_class_index(db, classpath),
+                    vlie_library_index::classpath_class_references(db, classpath),
                 )
             }),
             extensions: extension_class_names(db),
@@ -167,7 +167,7 @@ impl NamedOutside {
         }
         file_type_edges(db, file).iter().any(|edges| {
             let (Subtype::Class(name) | Subtype::Alias(name)) = &edges.subtype;
-            let key = vlie_stubs::top_level_class_key(name);
+            let key = vlie_class_file::top_level_class_key(name);
             self.extensions.contains(&key)
                 || self.library.as_ref().is_some_and(|(declared, named)| {
                     named.may_name(key) || declared.location(&name.replace('/', ".")).is_some()
@@ -199,7 +199,7 @@ fn extension_class_names(db: &dyn Db) -> Arc<FxHashSet<u64>> {
         let ends = binary.match_indices('/').map(|(at, _)| at);
         for end in ends.chain([binary.len()]) {
             if binary[..end].contains('/') {
-                keys.insert(vlie_stubs::top_level_class_key(&binary[..end]));
+                keys.insert(vlie_class_file::top_level_class_key(&binary[..end]));
             }
         }
     }
@@ -237,7 +237,7 @@ pub fn closure_fingerprint(db: &dyn Db, file: SourceFile) -> u64 {
 #[salsa::tracked(returns(clone))]
 pub fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
     let graph = declaration_graph(db);
-    let imports = &vlie_def::queries::item_tree(db, file).imports;
+    let imports = &vlie_item_tree::queries::item_tree(db, file).imports;
     let imports_members = imports.iter().any(|import| match import {
         ImportItem::StaticNamed { path, .. } | ImportItem::StaticStar { path } => path
             .iter()
@@ -252,8 +252,8 @@ pub fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
     let mut nodes = FxHashSet::default();
     let own = file.file_id(db);
     for (symbol, _) in file_references(db, file).iter() {
-        if let vlie_hir::DefKind::TypeAlias(loc) = symbol {
-            let declaring_file = vlie_def::source_alias_item(db, *loc).map(|(declaring, _)| {
+        if let vlie_hir_queries::DefKind::TypeAlias(loc) = symbol {
+            let declaring_file = vlie_declarations_kotlin::source_alias_item(db, *loc).map(|(declaring, _)| {
                 if declaring != own {
                     let Some(&node) = graph.files.get(&declaring) else {
                         return Err(());
@@ -267,10 +267,10 @@ pub fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
                 Some(Ok(declaring)) => db.lookup_file(declaring).unwrap_or(file),
                 None => file,
             };
-            if let Some(ty) = vlie_def::aliased_type(db, own, *loc)
-                && let Some(expanded) = vlie_resolve::resolve_type_ref_to_id(
+            if let Some(ty) = vlie_declarations_kotlin::aliased_type(db, own, *loc)
+                && let Some(expanded) = vlie_name_resolution::resolve_type_ref_to_id(
                     db,
-                    &vlie_resolve::file_import_map(db, resolve_in_file),
+                    &vlie_name_resolution::file_import_map(db, resolve_in_file),
                     &ty,
                 )
             {
@@ -298,7 +298,7 @@ pub fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
             nodes.insert(node);
         }
         queue.extend(
-            vlie_infer::direct_supertypes(db, view, class)
+            vlie_inference_bodies::direct_supertypes(db, view, class)
                 .into_iter()
                 .filter(|&supertype| seen.insert(supertype)),
         );
@@ -316,7 +316,7 @@ fn met_classes<'db>(db: &'db dyn Db, file: SourceFile) -> FxHashSet<TypeId<'db>>
     let mut seen: FxHashSet<Type<'db>> = FxHashSet::default();
     let mut queue: Vec<Type<'db>> = Vec::new();
     for body in crate::navigation::file_bodies(db, file) {
-        let inference = vlie_infer::inference(db, body);
+        let inference = vlie_inference_bodies::inference(db, body);
         let types = inference.expr_types.values();
         queue.extend(
             types

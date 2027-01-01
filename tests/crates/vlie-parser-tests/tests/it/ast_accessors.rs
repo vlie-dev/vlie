@@ -17,9 +17,9 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 
 use rowan::NodeOrToken;
-use vlie_parser::ast::java::make as java_make;
-use vlie_parser::ast::kotlin::{labels, make as kotlin_make};
-use vlie_parser::{
+use vlie_parse_queries::ast::java::make as java_make;
+use vlie_parse_queries::ast::kotlin::{labels, make as kotlin_make};
+use vlie_parse_queries::{
     AstNode, ParseMode, SyntaxNode, SyntaxToken, lexer, parse_java, parse_java_module,
     parse_kotlin, parse_kotlin_script,
 };
@@ -72,10 +72,10 @@ impl Language {
     fn grammar(self) -> TreeGrammar {
         TreeGrammar::new(match self {
             Self::Java => {
-                include_str!("../../../../../crates/syntax/vlie-parser/src/grammar/java.ungram")
+                include_str!("../../../../../crates/syntax/vlie-parse-queries/src/grammar/java.ungram")
             }
             Self::Kotlin => {
-                include_str!("../../../../../crates/syntax/vlie-parser/src/grammar/kotlin.ungram")
+                include_str!("../../../../../crates/syntax/vlie-parse-queries/src/grammar/kotlin.ungram")
             }
         })
     }
@@ -361,7 +361,7 @@ fn for_each_damaged_tree(language: Language, check: impl Fn(&SyntaxNode)) {
 
 #[test]
 fn java_accessors_share_no_child_of_a_damaged_tree() {
-    use vlie_parser::ast::java::{
+    use vlie_parse_queries::ast::java::{
         AnnotatedDeclarations, Annotation, Block, CallExpr, Expr, ExprStmt, MethodDecl, RecordDecl,
         modifier_annotations,
     };
@@ -410,7 +410,7 @@ fn java_accessors_share_no_child_of_a_damaged_tree() {
 
 #[test]
 fn kotlin_accessors_share_no_child_of_a_damaged_tree() {
-    use vlie_parser::ast::kotlin::KtExpr;
+    use vlie_parse_queries::ast::kotlin::KtExpr;
 
     let grammar = Language::Kotlin.grammar();
     let nodes = by_name(Language::Kotlin);

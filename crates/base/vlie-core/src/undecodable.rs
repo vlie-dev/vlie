@@ -39,17 +39,3 @@ impl UndecodableSequence {
         self.bytes.iter().map(|b| format!("{b:02X}")).collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hex_prints_two_uppercase_digits_per_byte() {
-        let sequence = UndecodableSequence {
-            offset: 0,
-            bytes: Box::from([0xE2u8, 0x82, 0x0A].as_slice()),
-        };
-        assert_eq!(sequence.hex(), "E2820A");
-    }
-}

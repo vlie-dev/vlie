@@ -5,8 +5,8 @@
 //! (REQ-1335).
 
 use vlie_core::FileId;
-use vlie_def::Visibility;
-use vlie_hir::DefKind;
+use vlie_item_tree::Visibility;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -38,7 +38,7 @@ fn declaring_file(db: &dyn Db, symbol: &DefKind<'_>) -> Option<FileId> {
     match symbol {
         DefKind::Local { body_owner, .. } => Some(body_owner.file(db)),
         DefKind::Type(tid) => source_file(&tid.origin(db)),
-        DefKind::TypeAlias(loc) => vlie_def::source_alias_item(db, *loc).map(|(file, _)| file),
+        DefKind::TypeAlias(loc) => vlie_declarations_kotlin::source_alias_item(db, *loc).map(|(file, _)| file),
         DefKind::Function(member)
         | DefKind::Field(member)
         | DefKind::Property(member)
@@ -52,9 +52,9 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
     let declaring = match symbol {
         DefKind::Local { body_owner, .. } => return vec![body_owner.file(db)],
         DefKind::TypeAlias(loc) => {
-            if let Some((file, alias)) = vlie_def::source_alias_item(db, *loc) {
+            if let Some((file, alias)) = vlie_declarations_kotlin::source_alias_item(db, *loc) {
                 let mut visibility = alias.visibility;
-                if let vlie_def::TypeAliasLoc::Member { owner, .. } = loc {
+                if let vlie_declaration_index::TypeAliasLoc::Member { owner, .. } = loc {
                     visibility = narrower(visibility, enclosing_visibility(db, *owner));
                 }
                 return files_for_visibility(db, file, visibility);
@@ -81,7 +81,7 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
     ) {
         return vec![file];
     }
-    let decl = vlie_def::type_decl(db, owner);
+    let decl = vlie_declaration_index::type_decl(db, owner);
     let class_visibility = enclosing_visibility(db, owner);
     let visibility = match member {
         None => class_visibility,
@@ -150,11 +150,11 @@ fn files_for_visibility(db: &dyn Db, file: FileId, visibility: Visibility) -> Ve
 /// a private class is no more visible than that class (REQ-1335).
 fn enclosing_visibility(db: &dyn Db, owner: TypeId<'_>) -> Visibility {
     let fqn = owner.fqn(db);
-    let mut visibility = vlie_def::type_decl(db, owner).visibility(db);
+    let mut visibility = vlie_declaration_index::type_decl(db, owner).visibility(db);
     for depth in 1..fqn.class_path.len() {
         let outer = vlie_salsa::FqName::new(fqn.package.clone(), fqn.class_path[..depth].into());
         let outer = TypeId::new(db, owner.origin(db), outer);
-        visibility = narrower(visibility, vlie_def::type_decl(db, outer).visibility(db));
+        visibility = narrower(visibility, vlie_declaration_index::type_decl(db, outer).visibility(db));
     }
     visibility
 }
@@ -193,8 +193,8 @@ fn parameter_owner<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Option<DefKin
         return None;
     }
     let target = def_target(db, symbol)?;
-    let root = vlie_parser::queries::full_cst(db, source).cst();
-    let parameter = vlie_parser::positioning::token_at_offset(&root, target.focus_range.start())
+    let root = vlie_parse_queries::queries::full_cst(db, source).cst();
+    let parameter = vlie_parse_queries::positioning::token_at_offset(&root, target.focus_range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|n| matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_CLASS_PARAM))?;

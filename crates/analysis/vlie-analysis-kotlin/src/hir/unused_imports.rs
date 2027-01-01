@@ -17,18 +17,16 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
-use vlie_hir::{ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body};
-use vlie_infer::inference;
-use vlie_parser::positioning::significant_range;
-use vlie_parser::{SyntaxNode, SyntaxToken, identifier_name, kotlin_string_ref_name};
-use vlie_resolve::{
-    ConventionName, ImportTarget, is_component_name, operator_functions, operator_tokens,
-};
+use vlie_hir_queries::{ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body};
+use vlie_inference_bodies::inference;
+use vlie_parse_queries::positioning::significant_range;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken, identifier_name, kotlin_string_ref_name};
+use vlie_name_resolution::{ConventionName, ImportTarget, is_component_name, operator_functions, operator_tokens};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_java_hir::HirFileCheck;
-use vlie_analysis_jpms::semantic::SemanticContext;
+use vlie_analysis_hir_java::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// The check that reports K50001 on each unused Kotlin import.
 pub struct UnusedImports;
@@ -351,7 +349,7 @@ impl<'db> Bodies<'db> {
         let bodies = crate::navigation::file_bodies(db, file);
         for func in bodies {
             let body = function_body(db, func);
-            let body_base = vlie_hir::body_base_offset(db, func);
+            let body_base = vlie_hir_queries::body_base_offset(db, func);
             let infer = inference(db, func);
             uses.broken |= infer
                 .diagnostics
@@ -648,7 +646,7 @@ mod tests {
         let (file, _) = db.add_kotlin("package app\nimport a.xfoo\nfun use() = 1\n");
         db.seal_workspace();
         let cx = SemanticContext::new(db.db(), file);
-        let top = vlie_def::source_package_members(db.db(), file.file_id(db.db()), "a.x", "foo");
+        let top = vlie_declaration_index::source_package_members(db.db(), file.file_id(db.db()), "a.x", "foo");
         let first = top.first().expect("a.x.foo");
         let fake_import = NamedImport {
             path: SmolStr::new("a.xfoo"),

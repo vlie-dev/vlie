@@ -12,15 +12,16 @@ description = "Kotlin CST-to-HIR lowering, class initialization parts, detached 
 workspace = true
 
 [dependencies]
-vlie-hir-def = { path = "../vlie-hir-def" }
+vlie-hir-model = { path = "../vlie-hir-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-def = { path = "../vlie-def" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-types = { path = "../vlie-types" }
+vlie-declaration-types = { path = "../vlie-declaration-types" }
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-type-model = { path = "../vlie-type-model" }
 rowan = "0.17"
 la-arena = "0.3"
 rustc-hash = { workspace = true }
@@ -29,6 +30,8 @@ smol_str = { workspace = true }
 text-size = { workspace = true }
 
 [dev-dependencies]
-vlie-hir-def = { path = "../vlie-hir-def", features = ["test-utils"] }
+vlie-declarations-kotlin = { path = "../vlie-declarations-kotlin" }
+vlie-extension-declarations = { path = "../vlie-extension-declarations" }
+vlie-hir-model = { path = "../vlie-hir-model", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

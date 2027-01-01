@@ -5,10 +5,10 @@
 
 use rowan::TextSize;
 use vlie_core::Language;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use super::callables;
 use super::receiver::{
@@ -134,7 +134,7 @@ fn import_context<'db>(import: &SyntaxNode, before: &SyntaxToken) -> Context<'db
 pub(super) fn dotted_name(segments: &[SyntaxToken]) -> String {
     let names: Vec<&str> = segments
         .iter()
-        .map(|t| vlie_parser::identifier_name(t.text()))
+        .map(|t| vlie_parse_queries::identifier_name(t.text()))
         .collect();
     names.join(".")
 }
@@ -190,11 +190,11 @@ fn qualified_context<'db>(db: &'db dyn Db, file: SourceFile, before: &SyntaxToke
     };
     let value = |owner| {
         let mut value = receiver_value(db, file, &receiver, owner)?;
-        if before.text() == "?." && value.ty.nullability(db) == vlie_types::Nullability::Nullable {
+        if before.text() == "?." && value.ty.nullability(db) == vlie_type_model::Nullability::Nullable {
             value.ty = Type::new(
                 db,
                 value.ty.kind(db).clone(),
-                vlie_types::Nullability::NotNull,
+                vlie_type_model::Nullability::NotNull,
             );
         }
         Some(value)
@@ -219,7 +219,7 @@ fn qualified_context<'db>(db: &'db dyn Db, file: SourceFile, before: &SyntaxToke
             qualifier: dotted_name(&crate::navigation::name_segments(&receiver)),
             types: false,
         },
-        (Some(Receiver::Array), "::") => vlie_def::resolve_type_id(db, "java.lang", "Object")
+        (Some(Receiver::Array), "::") => vlie_declaration_index::resolve_type_id(db, "java.lang", "Object")
             .map_or(Context::Untyped, |owner| Context::MethodReference {
                 owner: Some(owner),
                 value: None,

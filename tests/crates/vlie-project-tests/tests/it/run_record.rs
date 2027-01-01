@@ -9,7 +9,7 @@ use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use vlie_project::{
+use vlie_sync_dispatch::{
     BuildSystemOverride, ModelSyncOutcome, SyncCheckMode, SyncError, ensure_model_current, sync,
 };
 
@@ -64,7 +64,7 @@ fn a_sync_that_waits_for_another_one_can_be_cancelled() {
     workspace.write("build.gradle.kts", "plugins { java }\n");
     gradle_wrapper(&root, &runs, &pause(&started, &release), EMPTY_GRADLE_MODEL);
     let cancel = Arc::new(AtomicBool::new(false));
-    let run = |options: vlie_project::SyncOptions| {
+    let run = |options: vlie_sync_dispatch::SyncOptions| {
         let root = root.clone();
         spawn_reporting(move || sync(&root, &options))
     };

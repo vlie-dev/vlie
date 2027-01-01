@@ -102,13 +102,13 @@ struct ParsedRefDiff {
 
 struct RefExtraInputs {
     referenced_build: FxHashSet<PathBuf>,
-    config_names: vlie_workspace_ext::ConfigNames,
+    config_names: vlie_workspace_extensions::ConfigNames,
     extension_paths: FxHashSet<PathBuf>,
 }
 
 impl RefExtraInputs {
     fn is_extension_input(&self, path: &Path) -> bool {
-        path.starts_with(vlie_workspace_ext::PROJECT_EXTENSIONS_DIR)
+        path.starts_with(vlie_workspace_extensions::PROJECT_EXTENSIONS_DIR)
             || path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -606,7 +606,7 @@ impl GitScope {
             "*.java",
             "*.kt",
             "*.kts",
-            vlie_workspace_ext::PROJECT_EXTENSIONS_DIR,
+            vlie_workspace_extensions::PROJECT_EXTENSIONS_DIR,
         ]);
         for name in extra.config_names.names() {
             command.arg(name.as_str());
@@ -654,11 +654,11 @@ impl GitScope {
         )
         .into_iter()
         .collect();
-        let config_names = vlie_workspace_ext::ConfigNames::for_workspace(
+        let config_names = vlie_workspace_extensions::ConfigNames::for_workspace(
             &self.root,
-            vlie_workspace_ext::ExtensionTrust::Trusted,
+            vlie_workspace_extensions::ExtensionTrust::Trusted,
         );
-        let extension_config = vlie_workspace_ext::read_extension_config(&self.root, &config_names);
+        let extension_config = vlie_workspace_extensions::read_extension_config(&self.root, &config_names);
         let extension_paths: FxHashSet<PathBuf> = extension_config
             .watched_paths()
             .into_iter()

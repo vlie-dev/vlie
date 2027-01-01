@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use super::changes::rust_diff;
 use super::graph::WorkspaceGraph;
 use super::scope::ChangeScope;
-use super::{EditScope, archives, selection};
+use super::{EditScope, TESTSUITE, archives, selection};
 use vlie_xtask_core::workspace::workspace_root;
 
 pub(super) mod split;
@@ -167,6 +167,8 @@ struct Suite {
 struct TestCase {
     #[serde(rename = "filter-match")]
     filter: FilterMatch,
+    #[serde(default)]
+    ignored: bool,
 }
 
 #[derive(Deserialize)]
@@ -183,7 +185,7 @@ impl TestList {
             let tests = suite
                 .testcases
                 .values()
-                .filter(|test| test.filter.status == "matches")
+                .filter(|test| !test.ignored && test.filter.status == "matches")
                 .count();
             if tests > 0 {
                 *crates.entry(suite.package.as_str()).or_default() += tests;
@@ -237,6 +239,31 @@ impl TestList {
     pub(super) fn suites(&self) -> impl Iterator<Item = &str> {
         self.suites.keys().map(String::as_str)
     }
+}
+
+/// A full run reaches every package through its own runnable tests, the
+/// dependencies and programs of those tests, or the gold runners. A package
+/// without runnable tests never needs an empty nextest job.
+fn validate_test_coverage(list: &TestList, graph: &WorkspaceGraph) -> Result<()> {
+    let mut roots: BTreeSet<_> = list.crates().into_keys().map(str::to_owned).collect();
+    let unknown: Vec<_> = roots.difference(&graph.all_packages).cloned().collect();
+    ensure!(
+        unknown.is_empty(),
+        "unknown test packages: {}",
+        unknown.join(", ")
+    );
+    if graph.all_packages.contains(TESTSUITE) {
+        roots.insert(TESTSUITE.to_owned());
+    }
+    let mut reached = graph.tested_dependency_closure(&roots)?;
+    reached.extend(graph.gold_crates.iter().cloned());
+    let missing: Vec<_> = graph.all_packages.difference(&reached).cloned().collect();
+    ensure!(
+        missing.is_empty(),
+        "workspace packages outside the full test plan: {}",
+        missing.join(", ")
+    );
+    Ok(())
 }
 
 /// Each crate that has tests and is `selected`; `None` selects all of them.
@@ -347,6 +374,7 @@ pub fn plan_with_programs(
         "{} lists no test",
         args.tests.display()
     );
+    validate_test_coverage(&list, &graph)?;
 
     let (selected, edits) = match &args.base {
         Some(base) => {
@@ -441,6 +469,7 @@ pub(super) mod tests {
     fn a_full_run_tests_every_crate() {
         let (_, graph) = workspace();
         let list = listing(&graph);
+        validate_test_coverage(&list, &graph).expect("every package belongs to the test plan");
         let tested = tested_crates(&list, &graph, None);
         let expected: Vec<_> = graph.all_packages.iter().map(String::as_str).collect();
         assert_eq!(names(&tested), expected);
@@ -500,7 +529,7 @@ pub(super) mod tests {
             );
             assert!(!builds.tools.contains(&TestTool::Android));
         }
-        let project = of("vlie-project");
+        let project = of("vlie-sync-dispatch");
         assert_eq!((&*project.mise, &*project.sync), ("gradle maven", ""));
         assert_eq!((&*project.filter, &*project.partition), ("", ""));
         assert_eq!(of("vlie-oracle").mise, "kotlin");
@@ -560,16 +589,16 @@ pub(super) mod tests {
         );
         // The crates that use an analysis crate, and the suite over its
         // diagnostics, but not those whose tests run builds.
-        let def = selected(&["crates/frontend/vlie-def/src/lib.rs"]);
+        let def = selected(&["crates/frontend/vlie-declaration-index/src/lib.rs"]);
         for krate in [
-            "vlie-def",
-            "vlie-def-tests",
-            "vlie-resolve",
+            "vlie-declaration-index",
+            "vlie-declaration-tests",
+            "vlie-name-resolution",
             "vlie-testsuite",
         ] {
             assert!(def.iter().any(|name| name == krate), "{krate}: {def:?}");
         }
-        for krate in ["vlie-project", "vlie-workspace"] {
+        for krate in ["vlie-sync-dispatch", "vlie-workspace"] {
             assert!(def.iter().all(|name| name != krate), "{krate}: {def:?}");
         }
         let everything = scope(&graph, &[".config/nextest.toml"]).pull_request_crates(&graph);
@@ -635,6 +664,37 @@ pub(super) mod tests {
         }}))
         .expect("a test list");
         assert_eq!(names(&tested_crates(&list, &graph, None)), ["vlie-config"]);
+    }
+
+    #[test]
+    fn testless_dependencies_are_accounted_for_but_orphans_are_reported() {
+        use super::super::graph::tests::package;
+
+        let packages = || {
+            vec![
+                package("library", &[]),
+                package("test-driver", &["library"]),
+            ]
+        };
+        let graph = WorkspaceGraph::new(packages());
+        let list = serde_json::from_value(json!({"rust-suites": {
+            "test-driver": {
+                "package-name": "test-driver",
+                "testcases": {"works": {"filter-match": {"status": "matches"}}},
+            },
+            "orphan": {
+                "package-name": "orphan",
+                "testcases": {"ignored": {"ignored": true, "filter-match": {"status": "matches"}}},
+            },
+        }}))
+        .expect("a test list");
+        validate_test_coverage(&list, &graph).expect("the test covers its library");
+        let mut packages = packages();
+        packages.push(package("orphan", &[]));
+        let graph = WorkspaceGraph::new(packages);
+        let error = validate_test_coverage(&list, &graph).expect_err("unmapped package");
+        assert!(error.to_string().contains("orphan"));
+        assert_eq!(names(&tested_crates(&list, &graph, None)), ["test-driver"]);
     }
 
     #[test]

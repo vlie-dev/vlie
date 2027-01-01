@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
-use vlie_lsp_proto::library_uris::text_hash;
-use vlie_lsp_runtime::refresh::changed_library_documents;
+use vlie_lsp_protocol::library_uris::text_hash;
+use vlie_lsp_session::refresh::changed_library_documents;
 use vlie_salsa::VlieDatabase;
 
 /// REQ-9875: a served document whose text the classpath now gives
@@ -14,7 +14,7 @@ use vlie_salsa::VlieDatabase;
 /// is now isn't. A machine without a JDK has no class to serve.
 #[test]
 fn a_served_document_with_new_text_is_changed() {
-    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         return;
     };
     let mut db = VlieDatabase::new();

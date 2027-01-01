@@ -29,7 +29,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Owning crates        | `vlie-core` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis-java-hir` (`java/version_gates.rs`), `vlie-analysis-jpms` (`module_graph/diagnostics.rs`) |
+| Owning crates        | `vlie-core` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parse-queries` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis-hir-java` (`java/version_gates.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`) |
 
 ## Scope
 
@@ -75,7 +75,7 @@ on: class files, `@Metadata` annotations and `.kotlin_module` files
 
 `JavaVersion`, `KotlinVersion`, `KotlinCompilerVersion`,
 `KotlinFeatures`, and `TargetVersions` live in `vlie-core` so
-`vlie-project`, `vlie-salsa`, `vlie-workspace`, `vlie-parser`, and
+`vlie-sync-dispatch`, `vlie-salsa`, `vlie-workspace`, `vlie-parse-queries`, and
 `vlie-analysis` share them without a crate dependency cycle.
 `vlie_core::TargetVersions` carries eight per-file fields (defaulting to
 Java 27, Kotlin 2.5, preview off, compiler JDK 27, no Kotlin
@@ -173,11 +173,11 @@ physical file participates in multiple compilations) through the
 ```mermaid
 flowchart TD
  P[".vlie/project.json (per-compilation / module release, source, preview, toolchain)"] --> B["vlie-workspace::apply_workspace_scan"]
- C["vlie-project::detect_project (convention regex scan)"] --> B
+ C["vlie-sync-dispatch::detect_project (convention regex scan)"] --> B
  B --> T["vlie-workspace::apply_language_versions (.vlie.toml [project] replaces default only)"]
  T --> LV["vlie_salsa::LanguageVersions (BTreeMap<FileId, TargetVersions> + default)"]
  LV --> R["vlie_salsa::resolve_target_versions(db, file_id)"]
- R --> S["vlie-parser::syntax_check_diagnostics / vlie-analysis semantic & module checks"]
+ R --> S["vlie-parse-queries::syntax_check_diagnostics / vlie-analysis semantic & module checks"]
  R --> A["vlie-service::fixes language level bounds (SPC-0370)"]
 ```
 
@@ -209,7 +209,7 @@ flowchart TD
 ### Java feature table and version gates
 
 `run_parser`, `parse_java`, and `parse_kotlin`
-(`crates/syntax/vlie-parser/src/queries.rs:62-86`) deliberately take no
+(`crates/syntax/vlie-parse-queries/src/queries.rs:62-86`) deliberately take no
 target version so every gated construct produces the identical lossless
 CST at every target, preserving the resilience invariant that a CST is
 always built; version gates only add diagnostics (REQ-1172). Revisit
@@ -262,7 +262,7 @@ release and preview windows.
 
 #### Java shared-code (`J27014 JFeatureBelowMinVersion`) gates
 
-`FeatureGateCheck` (`vlie-parser/src/analysis/java/version_gates.rs`)
+`FeatureGateCheck` (`vlie-parse-queries/src/analysis/java/version_gates.rs`)
 and HIR-analysis file checks
 (`vlie-analysis/src/hir/java/version_gates.rs`) enforce the remaining
 `JAVA_FEATURES` rows:
@@ -307,7 +307,7 @@ registered in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`:
 | `K27009` | `NestedTypeAliasBelowMinVersion`             | Kotlin < 2.3, no `-Xnested-type-aliases`        | `KT_TYPEALIAS_DECL` with parent `KT_CLASS_BODY`                                            |
 | `K27006` | `ContextReceiverBelowMinVersion`             | Kotlin < 2.4, no matching opt-in                | `KT_CONTEXT_RECEIVER_LIST` (REQ-6856)                                                      |
 | `K27011` | `MultiDollarInterpolationBelowMinVersion`    | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `INTERPOLATION_PREFIX` (`$$"..."`, REQ-6863)                                               |
-| `K27013` | `BreakContinueInInlineLambdaBelowMinVersion` | Kotlin < 2.2, no `-Xnon-local-break-continue`   | a jump that crosses only inline lambdas, reported by `vlie-cfg` (REQ-6850)                 |
+| `K27013` | `BreakContinueInInlineLambdaBelowMinVersion` | Kotlin < 2.2, no `-Xnon-local-break-continue`   | a jump that crosses only inline lambdas, reported by `vlie-cfg-queries` (REQ-6850)                 |
 | `K27014` | `ExplicitBackingFieldBelowMinVersion`        | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `KT_BACKING_FIELD` (REQ-6957)                                                              |
 | `K27015` | `LocalTypeAliasNotEnabled`                   | no `-Xlocal-type-aliases`                       | `KT_TYPEALIAS_DECL` in a body (REQ-6879)                                                   |
 | `K27016` | `CollectionLiteralNotEnabled`                | no `-Xcollection-literals`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation (REQ-6881)                              |
@@ -381,7 +381,7 @@ compiler.
 ### Version conditions on other checks
 
 - `J02001`–`J02003` (`VarCheck`,
-  `vlie-parser/src/analysis/java/var.rs`): Active only when
+  `vlie-parse-queries/src/analysis/java/var.rs`): Active only when
   `java_version.restricts_type_name("var")` (Java >= 10); below 10,
   `var` is treated as an ordinary type name.
 - `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
@@ -390,7 +390,7 @@ compiler.
 - `JRedundantStrictfp` (`modifier.rs:286`): Default-enabled from Java 17
   via `vlie_salsa::check_enabled`.
 - `JExtraneousSemicolon` vs `JExtraneousSemicolonBeforeImport`
-  (`vlie-parser/src/queries.rs:242-255`): Error from Java 21, warning
+  (`vlie-parse-queries/src/queries.rs:242-255`): Error from Java 21, warning
   below 21.
 - `J25011 ImportModuleNotFound`, `J25012 ImportModuleDoesNotRead`,
   `J25045 ImportModuleDoesNotReadUnnamed`

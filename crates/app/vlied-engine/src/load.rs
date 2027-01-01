@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_core::FileId;
-use vlie_def::persist::CheckoutStore;
+use vlie_item_tree::persist::CheckoutStore;
 use vlie_diagnostics::Severity;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
@@ -25,10 +25,10 @@ pub use self::config::{
 use crate::{CallCancellation, CheckError, SharingContext, SourceStats, Waves};
 
 /// The declaration indexes persisted to and loaded from the workspace store.
-pub fn declaration_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 2] {
+pub fn declaration_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 2] {
     [
-        vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
-        vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
+        vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>(),
+        vlie_item_tree::persist::erased::<vlie_item_tree::persist::TypeIndexPersist>(),
     ]
 }
 
@@ -59,7 +59,7 @@ pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<Che
     let cache = TEST_WORKSPACE_CACHE.with(|cache| cache.path().to_path_buf());
     #[cfg(not(test))]
     let cache = vlie_core::user_cache_dir();
-    vlie_def::persist::open_workspace_store_for_model_in(
+    vlie_item_tree::persist::open_workspace_store_for_model_in(
         project_root,
         &cache,
         model_fingerprint,
@@ -121,7 +121,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
     pub skipped_extensions: Vec<PathBuf>,
     /// The budgets of a script run.
-    pub starlark: vlie_project::StarlarkSection,
+    pub starlark: vlie_sync_dispatch::StarlarkSection,
     /// The memo caps the pool runs with, which a rebuilt database takes too.
     pub memo_budget: vlie_core::MemoBudget,
     /// The user's diet-tree cap (REQ-9897).
@@ -131,7 +131,7 @@ pub struct Loaded {
     pub jar_stats: (usize, u64),
     /// The classpath prefetch, still running. Whoever holds it decides whether
     /// to wait for it; dropping it cancels what it has not claimed yet.
-    pub prefetch: Option<vlie_stubs::Prefetch>,
+    pub prefetch: Option<vlie_library_index::Prefetch>,
 }
 
 /// How much more weight a byte of classpath archive carries than a byte of
@@ -175,10 +175,10 @@ impl PrefetchPolicy {
 /// Run `analyze` once `prefetch` is joined, or beside it, as `policy` says,
 /// and return how long the join waited, if there was one.
 ///
-/// Dropping a [`vlie_stubs::Prefetch`] cancels its queue, so an unjoined one
+/// Dropping a [`vlie_library_index::Prefetch`] cancels its queue, so an unjoined one
 /// is held until `analyze` returns and only then dropped.
 pub fn analyze_beside_prefetch<T>(
-    prefetch: Option<vlie_stubs::Prefetch>,
+    prefetch: Option<vlie_library_index::Prefetch>,
     policy: PrefetchPolicy,
     analyze: impl FnOnce() -> T,
 ) -> (T, Option<std::time::Duration>) {
@@ -203,7 +203,7 @@ pub fn analyze_beside_prefetch<T>(
 pub fn size_memos(db: &mut VlieDatabase, budget: vlie_core::MemoBudget, diet_trees: Option<usize>) {
     vlie_analysis::set_memo_capacity(db, budget);
     if let Some(trees) = diet_trees {
-        vlie_parser::queries::set_diet_capacity(db, trees);
+        vlie_parse_queries::queries::set_diet_capacity(db, trees);
     }
 }
 
@@ -252,7 +252,7 @@ pub fn load(
     jobs_flag: Option<usize>,
     min_severity: Option<Severity>,
     on_warning: &mut dyn FnMut(&str),
-) -> Result<(Loaded, LoadTimings), vlie_project::ConfigError> {
+) -> Result<(Loaded, LoadTimings), vlie_sync_dispatch::ConfigError> {
     load_with_baseline(
         project_dir,
         config_path,
@@ -387,7 +387,7 @@ pub fn load_with_sharing(
             None => indexed,
         };
         if !uncached.is_empty() {
-            vlie_def::persist::load(&mut db, store, &uncached, &indexes);
+            vlie_item_tree::persist::load(&mut db, store, &uncached, &indexes);
         }
     }
     let workspace_bootstrap = started.elapsed();
@@ -475,8 +475,8 @@ fn finish_load(
         .iter()
         .filter_map(|warning| match warning {
             vlie_workspace::ClasspathWarning::UnresolvedArchive(
-                vlie_project::UnresolvedArchive::NotFound { path }
-                | vlie_project::UnresolvedArchive::Unreadable { path, .. },
+                vlie_sync_dispatch::UnresolvedArchive::NotFound { path }
+                | vlie_sync_dispatch::UnresolvedArchive::Unreadable { path, .. },
             ) => Some(path.clone()),
             _ => None,
         })
@@ -507,7 +507,7 @@ fn finish_load(
 
     let prefetch = db.classpath().map(|classpath| {
         let archives = classpath.jars(&db).to_vec();
-        vlie_stubs::prefetch_archives(archives, jobs.threads())
+        vlie_library_index::prefetch_archives(archives, jobs.threads())
     });
 
     // Warm the workspace-wide shared queries before anything is measured or
@@ -520,7 +520,7 @@ fn finish_load(
             for &id in ids {
                 vlie_runtime::cancellation::checkpoint();
                 if let Some(file) = db.lookup_file(id) {
-                    vlie_def::queries::item_tree(&db, file);
+                    vlie_item_tree::queries::item_tree(&db, file);
                 }
             }
         }
@@ -536,7 +536,7 @@ fn finish_load(
                     if !has_cached_item_tree(&db, file) {
                         parsed_any = true;
                     }
-                    vlie_def::queries::item_tree(&db, file);
+                    vlie_item_tree::queries::item_tree(&db, file);
                 }
             }
             if parsed_any {

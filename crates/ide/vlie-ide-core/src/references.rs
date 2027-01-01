@@ -15,8 +15,8 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_def::ClassViewKey;
-use vlie_hir::DefKind;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 use crate::navigation::def_target;
@@ -50,7 +50,7 @@ pub struct Reference {
 /// Whether `file` may spell one of `names`, by its word filter, which never
 /// omits a name the file spells (REQ-7431).
 pub fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool {
-    vlie_resolve::word_filter::may_spell(db, file, names)
+    vlie_source_index::word_filter::may_spell(db, file, names)
 }
 
 /// The name that a declaration contributes to references and highlights.
@@ -80,11 +80,11 @@ pub fn class_constructors<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<De
     if !matches!(owner.origin(db), DeclOrigin::Source(_)) {
         return Vec::new();
     }
-    vlie_def::type_decl(db, owner)
+    vlie_declaration_index::type_decl(db, owner)
         .members(db)
         .iter()
-        .filter(|member| matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. }))
-        .map(|member| DefKind::Constructor(vlie_hir::MemberId::new(owner, member.member_index)))
+        .filter(|member| matches!(member.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }))
+        .map(|member| DefKind::Constructor(vlie_hir_queries::MemberId::new(owner, member.member_index)))
         .collect()
 }
 
@@ -261,10 +261,10 @@ fn search_references_in<'db>(
                     && crate::navigation::def_name(db, member_view, &member).is_some_and(
                         |name| {
                             crate::navigation::type_decl(db, member_view, m.owner)
-                                .members_by_name(db, &vlie_def::Name::new(name.as_str()))
+                                .members_by_name(db, &vlie_item_tree::Name::new(name.as_str()))
                                 .iter()
                                 .filter(|d| {
-                                    matches!(d.kind, vlie_def::MemberDeclKind::Property { .. })
+                                    matches!(d.kind, vlie_declaration_types::MemberDeclKind::Property { .. })
                                 })
                                 .count()
                                 > 1
@@ -449,14 +449,14 @@ pub fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(FileId, Tex
 /// The views an override family is read in: each compilation's, where the
 /// workspace has compilations, because a library supertype can differ
 /// between them, and the pool's first copies.
-pub fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
-    let mut views = vec![vlie_def::ClassViewKey::POOL];
-    let mut seen = FxHashSet::from_iter([vlie_def::ClassViewKey::POOL]);
+pub fn family_views(db: &dyn Db) -> Vec<vlie_declaration_index::ClassViewKey<'_>> {
+    let mut views = vec![vlie_declaration_index::ClassViewKey::POOL];
+    let mut seen = FxHashSet::from_iter([vlie_declaration_index::ClassViewKey::POOL]);
     if let Some(compilations) = db.file_compilations() {
         for id in compilations.compilations(db).keys() {
             for view in [
-                vlie_def::ClassViewKey::of_compilation(db, id.clone()),
-                vlie_def::ClassViewKey::of_kotlin_compilation(db, id.clone()),
+                vlie_declaration_index::ClassViewKey::of_compilation(db, id.clone()),
+                vlie_declaration_index::ClassViewKey::of_kotlin_compilation(db, id.clone()),
             ] {
                 if seen.insert(view) {
                     views.push(view);

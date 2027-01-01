@@ -4,9 +4,11 @@
 //! The class of a resolved symbol and what its declaration says about it
 //! (SPC-0320).
 
-use vlie_def::{Annotation, ClassViewKey, DeclKind, MemberDeclKind, Modifiers};
-use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::{Annotation, Modifiers};
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use super::{TokenType, locals, modifier};
@@ -124,7 +126,7 @@ pub(super) fn def_class<'db>(
 pub(super) fn alias_modifiers<'db>(
     db: &'db dyn Db,
     file: SourceFile,
-    loc: vlie_def::TypeAliasLoc<'db>,
+    loc: vlie_declaration_index::TypeAliasLoc<'db>,
 ) -> u32 {
     let Some(tid) = crate::navigation::alias_class(db, file, loc) else {
         return 0;

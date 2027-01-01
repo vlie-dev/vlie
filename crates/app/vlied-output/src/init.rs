@@ -14,8 +14,8 @@ use std::fs::OpenOptions;
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use vlie_project::BuildSystemOverride;
-use vlie_project::config::CONFIG_FILE_NAME;
+use vlie_sync_dispatch::BuildSystemOverride;
+use vlie_sync_dispatch::config::CONFIG_FILE_NAME;
 
 /// The template: documented workspace tables and keys, commented out at their defaults.
 const TEMPLATE: &str = include_str!("init_template.toml");
@@ -82,11 +82,11 @@ mod tests {
     use super::*;
     use vlie_core::config_defaults as defaults;
     use vlie_core::{JavaVersion, KotlinVersion};
-    use vlie_project::config::{
+    use vlie_sync_dispatch::config::{
         self, AnalysisSection, Config, ExtensionsSection, LintSection, ProjectSection,
         StarlarkSection,
     };
-    use vlie_project::{FormatOverrides, FormatSection, FormatSettings};
+    use vlie_sync_dispatch::{FormatOverrides, FormatSection, FormatSettings};
 
     fn parse_text(text: &str) -> Config {
         config::parse(text, Path::new(CONFIG_FILE_NAME)).expect("the template parses")
@@ -214,20 +214,20 @@ mod tests {
         assert_eq!(compiler, Default::default());
         assert_eq!(
             sync.timeout_secs,
-            Some(vlie_project::sync::DEFAULT_BUILD_TIMEOUT.as_secs())
+            Some(vlie_sync_dispatch::sync::DEFAULT_BUILD_TIMEOUT.as_secs())
         );
         assert_eq!(sync.offline, Some(false));
         assert!(sync.environment.is_empty());
         assert_eq!(
             sync.maven,
-            vlie_project::MavenSyncSection {
+            vlie_sync_dispatch::MavenSyncSection {
                 daemon: Some(false),
                 ..Default::default()
             }
         );
         assert_eq!(sync.gradle, Default::default());
         assert_eq!(sync.bazel, Default::default());
-        assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));
+        assert_eq!(schema_version, Some(vlie_sync_dispatch::SUPPORTED_SCHEMA_VERSION));
         let rename = defaults::RenameOptions::default();
         assert_eq!(
             refactor.rename.rename_accessors,

@@ -190,7 +190,7 @@ every declaration's comment whatever its access.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
-  crates/app/vlie-lsp-runtime/src/server/project_config.rs,
+  crates/app/vlie-lsp-session/src/server/project_config.rs,
   crates/workspace/vlie-project-model/src/config/lint.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   crates/base/vlie-salsa/src/lint_scope.rs,
@@ -248,8 +248,8 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - verifier: person
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs,
-  crates/analysis/vlie-analysis-nav/src/suppression/comments.rs,
-  crates/analysis/vlie-analysis-nav/src/suppression/xml.rs,
+  crates/analysis/vlie-analysis-suppression/src/suppression/comments.rs,
+  crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,
   tests/diagnostics/java/50-unused-code/LineMarkers.java,
   tests/diagnostics/kotlin/50-unused-code/LineMarkers.kt]
 

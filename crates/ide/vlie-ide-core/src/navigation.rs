@@ -17,8 +17,8 @@
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -62,18 +62,18 @@ pub fn declared_names<'db>(
     db: &'db dyn Db,
     file: SourceFile,
 ) -> FxHashMap<TextRange, DefKind<'db>> {
-    let parse = vlie_parser::queries::diet_cst(db, file);
+    let parse = vlie_parse_queries::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let nodes = vlie_def::declaration_nodes(&root, file.language(db));
+    let nodes = vlie_item_tree::declaration_nodes(&root, file.language(db));
     let view = symbol_view(db, file);
     let here = vlie_salsa::declaring_file(db, file.file_id(db));
     let mut out = FxHashMap::default();
     let mut owners = Vec::new();
     for (index, node) in nodes.iter().enumerate() {
         if node.kind() == SyntaxKind::KT_TYPEALIAS_DECL {
-            let location = vlie_def::SourceLocation {
+            let location = vlie_declaration_types::SourceLocation {
                 file: here,
-                ast_id: vlie_def::FileAstId(index as u32),
+                ast_id: vlie_item_tree::FileAstId(index as u32),
             };
             if let Some(name) = header_name(node)
                 && let Some(symbol) = declared_at(db, file, &location, node)
@@ -98,7 +98,7 @@ pub fn declared_names<'db>(
             owners.push((tid, Some(node)));
         }
     }
-    owners.extend(vlie_def::source_facade(db, file).map(|facade| (facade, None)));
+    owners.extend(vlie_declaration_index::source_facade(db, file).map(|facade| (facade, None)));
     for (owner, class) in owners {
         let mut parameters: FxHashMap<SmolStr, SyntaxToken> = FxHashMap::default();
         for token in class
@@ -106,13 +106,13 @@ pub fn declared_names<'db>(
             .flat_map(header_parameters)
             .filter_map(|parameter| header_name(&parameter))
         {
-            let name = vlie_parser::identifier_name(token.text()).into();
+            let name = vlie_parse_queries::identifier_name(token.text()).into();
             parameters.entry(name).or_insert(token);
         }
         for member in type_decl(db, view, owner).members(db).iter() {
             let stored = matches!(
                 member.kind,
-                vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::Property { .. }
+                vlie_declaration_types::MemberDeclKind::Field { .. } | vlie_declaration_types::MemberDeclKind::Property { .. }
             );
             let parameter = parameters.get(member.name.as_str()).filter(|_| stored);
             let name = parameter.cloned().or_else(|| {

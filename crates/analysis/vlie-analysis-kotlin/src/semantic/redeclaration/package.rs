@@ -13,8 +13,8 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
-use vlie_def::{CompilationScope, FileAstId, Item, Modifiers, Visibility};
-use vlie_resolve::FileImportMap;
+use vlie_item_tree::{CompilationScope, FileAstId, Item, Modifiers, Visibility};
+use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, SourceFile};
 
 /// One Kotlin package within one compilation scope (a module's compilation).
@@ -62,12 +62,12 @@ pub(super) fn package_scope_of<'db>(
 /// The dotted package name of `source`, read from its file header (empty for
 /// the unnamed package).
 fn file_package(db: &dyn Db, source: SourceFile) -> SmolStr {
-    let header = vlie_def::queries::file_header(db, source);
+    let header = vlie_item_tree::queries::file_header(db, source);
     match header.package.as_ref() {
         Some(pkg) => pkg
             .segments()
             .iter()
-            .map(vlie_def::Name::as_str)
+            .map(vlie_item_tree::Name::as_str)
             .collect::<Vec<_>>()
             .join(".")
             .into(),
@@ -143,7 +143,7 @@ struct FileTopLevelSummary {
 }
 
 /// Whether `annotations` includes `@Deprecated(..., level = DeprecationLevel.HIDDEN)`.
-fn item_is_hidden_by_deprecation(annotations: &[vlie_def::Annotation]) -> bool {
+fn item_is_hidden_by_deprecation(annotations: &[vlie_item_tree::Annotation]) -> bool {
     annotations.iter().any(|ann| {
         ann.simple_name_is("Deprecated")
             && ann.arguments.iter().any(|arg| {
@@ -159,7 +159,7 @@ fn item_is_hidden_by_deprecation(annotations: &[vlie_def::Annotation]) -> bool {
 /// the enclosing package query.
 #[salsa::tracked(returns(clone))]
 fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSummary> {
-    let tree = vlie_def::queries::item_tree(db, source);
+    let tree = vlie_item_tree::queries::item_tree(db, source);
     let mut imports: Option<Arc<FileImportMap<'_>>> = None;
     let mut classifiers = Vec::new();
     let mut properties = Vec::new();
@@ -192,7 +192,7 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
                     Some(SmolStr::default())
                 } else {
                     let import_map =
-                        imports.get_or_insert_with(|| vlie_resolve::file_import_map(db, source));
+                        imports.get_or_insert_with(|| vlie_name_resolution::file_import_map(db, source));
                     top_level_receiver_and_context_key(db, import_map, p).map(SmolStr::from)
                 };
                 if let Some(signature_key) = signature_key {
@@ -380,7 +380,7 @@ fn ordered_collisions(
 fn top_level_receiver_and_context_key<'db>(
     db: &'db dyn Db,
     imports: &FileImportMap<'db>,
-    prop: &vlie_def::PropertyItem,
+    prop: &vlie_item_tree::PropertyItem,
 ) -> Option<String> {
     let scope = super::SignatureScope::File {
         db,

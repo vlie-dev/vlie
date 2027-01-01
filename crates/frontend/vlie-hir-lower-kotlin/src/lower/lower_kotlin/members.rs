@@ -6,8 +6,8 @@
 //! enum entry's creation, and the constructor a secondary one delegates to.
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{
@@ -341,10 +341,10 @@ pub(crate) fn lower_secondary_constructor<'db>(
 fn class_named(name: &str) -> TypeRef {
     TypeRef::Named {
         qualifier: Box::new([]),
-        name: vlie_def::Name::new(name),
+        name: vlie_item_tree::Name::new(name),
         type_args: Box::new([]),
         qualifier_args: Box::new([]),
-        nullable: vlie_types::Nullability::NotNull,
+        nullable: vlie_type_model::Nullability::NotNull,
     }
 }
 
@@ -395,7 +395,7 @@ pub(super) fn inner_bodies(
         .map(|f| crate::AnonMethodInfo {
             name: match f.kind() {
                 SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
-                    SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME)
+                    SmolStr::new_static(vlie_item_tree::CONSTRUCTOR_NAME)
                 }
                 _ => node_ident_text(&f).unwrap_or_else(|| SmolStr::new_inline("_")),
             },
@@ -451,7 +451,7 @@ pub(super) fn register_local_class(
     while let Some((node, parent, anonymous)) = stack.pop() {
         ann_args.extend(annotations::kotlin_args_on(&node));
         let file = ctx.func.file(ctx.db);
-        let Some(item) = vlie_def::class_item_from_node(file, &node, vlie_core::Language::Kotlin)
+        let Some(item) = vlie_item_tree::class_item_from_node(file, &node, vlie_core::Language::Kotlin)
         else {
             continue;
         };

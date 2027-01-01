@@ -7,8 +7,9 @@ use std::collections::BTreeSet;
 
 use rustc_hash::FxHashMap;
 use vlie_core::{FileId, Language};
-use vlie_hir::{BindingId, Expr, FunctionLoc, ItemLoc};
-use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName};
+use vlie_hir_queries::{BindingId, Expr, FunctionLoc, ItemLoc};
+use vlie_name_completion::CompletionCandidateKind;
+use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb, TypeId};
 
 use super::Observed;
@@ -23,13 +24,13 @@ fn path(db: &dyn Db, file: FileId) -> String {
 }
 
 fn binding_site<'db>(db: &'db dyn Db, owner: FunctionLoc<'db>, id: BindingId<'db>) -> String {
-    let body = vlie_hir::function_body(db, owner);
+    let body = vlie_hir_queries::function_body(db, owner);
     let site = body
         .source_map
-        .binding_name_range_at(id, vlie_hir::body_base_offset(db, owner))
+        .binding_name_range_at(id, vlie_hir_queries::body_base_offset(db, owner))
         .unwrap_or_else(|| {
             body.source_map
-                .binding_range_at(id, vlie_hir::body_base_offset(db, owner))
+                .binding_range_at(id, vlie_hir_queries::body_base_offset(db, owner))
         });
     format!(
         "{}@{site:?} in {}",
@@ -111,13 +112,13 @@ fn candidate_site<'db>(
 fn add_initializers<'db>(
     db: &'db dyn Db,
     file: FileId,
-    class: &vlie_def::ClassItem,
+    class: &vlie_item_tree::ClassItem,
     loc: &ItemLoc,
     owners: &mut Vec<FunctionLoc<'db>>,
 ) {
     owners.push(FunctionLoc::class_init(db, file, loc.clone()));
     for (i, member) in class.members.iter().enumerate() {
-        if let vlie_def::MemberItem::Nested(nested) = member {
+        if let vlie_item_tree::MemberItem::Nested(nested) = member {
             add_initializers(db, file, nested, &loc.clone().nested(i as u32), owners);
         }
     }
@@ -131,8 +132,8 @@ fn observe_names<'db>(
     func: FunctionLoc<'db>,
     out: &mut Vec<String>,
 ) {
-    let body = vlie_hir::function_body(db, func);
-    let map = vlie_resolve::file_import_map(db, sf);
+    let body = vlie_hir_queries::function_body(db, func);
+    let map = vlie_name_resolution::file_import_map(db, sf);
     let render = |answers: &[ResolvedName<'db>]| {
         answers
             .iter()
@@ -162,14 +163,14 @@ fn observe_names<'db>(
                     ..
                 } => {
                     uses.insert(method_name.clone());
-                    let calls = vlie_resolve::resolve_callee_in_body(
+                    let calls = vlie_name_resolution::resolve_callee_in_body(
                         db,
                         &map,
                         func,
                         &body,
                         scope,
                         method_name,
-                        &vlie_infer::InferredFacts,
+                        &vlie_inference_bodies::InferredFacts,
                     );
                     out.push(format!("call {method_name} {}", render(&calls)));
                 }
@@ -178,20 +179,20 @@ fn observe_names<'db>(
         }
         for ns in [Namespace::Value, Namespace::Type, Namespace::Both] {
             let mut names = uses.clone();
-            for candidate in vlie_resolve::visible_names_at(
+            for candidate in vlie_name_completion::visible_names_at(
                 db,
                 func,
                 scope,
                 ns,
                 None,
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             ) {
                 let site = candidate_site(db, func, &candidate.kind);
                 out.push(format!("visible {ns:?} {} {site}", candidate.name));
                 names.insert(candidate.name);
             }
             for name in names {
-                let targets = vlie_resolve::resolve_name_in_body(
+                let targets = vlie_name_resolution::resolve_name_in_body(
                     db,
                     &map,
                     func,
@@ -199,9 +200,9 @@ fn observe_names<'db>(
                     scope,
                     &name,
                     ns,
-                    &vlie_infer::InferredFacts,
+                    &vlie_inference_bodies::InferredFacts,
                 );
-                let any = vlie_resolve::resolve_name_in_body_any(
+                let any = vlie_name_resolution::resolve_name_in_body_any(
                     db,
                     &map,
                     func,
@@ -209,7 +210,7 @@ fn observe_names<'db>(
                     scope,
                     &name,
                     ns,
-                    &vlie_infer::InferredFacts,
+                    &vlie_inference_bodies::InferredFacts,
                 );
                 out.push(format!(
                     "lookup {ns:?} {name} {} / {}",
@@ -232,11 +233,11 @@ fn observe_names<'db>(
 pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
     let diagnostics = all_diagnostics(db.db(), sf);
     let mut out = Vec::new();
-    let tree = vlie_def::queries::item_tree(db.db(), sf);
-    let mut owners = vlie_hir::file_functions(db.db(), sf);
+    let tree = vlie_item_tree::queries::item_tree(db.db(), sf);
+    let mut owners = vlie_hir_queries::file_functions(db.db(), sf);
     if sf.language(db.db()) != Language::Java {
         for (i, item) in tree.items.iter().enumerate() {
-            if let vlie_def::Item::Class(class) = item {
+            if let vlie_item_tree::Item::Class(class) = item {
                 add_initializers(
                     db.db(),
                     sf.file_id(db.db()),
@@ -255,11 +256,11 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
         let segments: Vec<&str> = p.segments().iter().map(|s| s.as_str()).collect();
         segments.join(".")
     });
-    let types = vlie_def::workspace_type_index(db.db());
+    let types = vlie_declaration_index::workspace_type_index(db.db());
     let file_id = sf.file_id(db.db());
-    let view = vlie_def::ClassViewKey::of_file(db.db(), file_id);
+    let view = vlie_declaration_index::ClassViewKey::of_file(db.db(), file_id);
     for item in tree.items.iter() {
-        let vlie_def::Item::Class(class) = item else {
+        let vlie_item_tree::Item::Class(class) = item else {
             continue;
         };
         let Some(name) = class.name.as_ref() else {
@@ -286,21 +287,21 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
 /// same diagnostics.
 fn observe_supertypes<'db>(
     db: &'db TestDb,
-    view: vlie_def::ClassViewKey<'db>,
-    class: &vlie_def::ClassItem,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    class: &vlie_item_tree::ClassItem,
     tid: TypeId<'db>,
     out: &mut Vec<String>,
 ) {
-    let ty = vlie_types::Type::new(
+    let ty = vlie_type_model::Type::new(
         db.db(),
-        vlie_types::TypeKind::Applied {
+        vlie_type_model::TypeKind::Applied {
             base: tid,
             args: Box::new([]),
             outer: None,
         },
-        vlie_types::Nullability::NotNull,
+        vlie_type_model::Nullability::NotNull,
     );
-    let chain: Vec<String> = vlie_infer::parameterized_supertypes(db.db(), view, ty)
+    let chain: Vec<String> = vlie_inference_bodies::parameterized_supertypes(db.db(), view, ty)
         .iter()
         .map(|&supertype| render_type(db, supertype))
         .collect();
@@ -310,13 +311,13 @@ fn observe_supertypes<'db>(
         chain.join(",")
     ));
     for member in class.members.iter() {
-        let vlie_def::MemberItem::Nested(nested) = member else {
+        let vlie_item_tree::MemberItem::Nested(nested) = member else {
             continue;
         };
         let Some(name) = nested.name.as_ref() else {
             continue;
         };
-        if let Some(tid) = vlie_def::declared_nested_type_id_in(db.db(), view, tid, name.as_str()) {
+        if let Some(tid) = vlie_declaration_index::declared_nested_type_id_in(db.db(), view, tid, name.as_str()) {
             observe_supertypes(db, view, nested, tid, out);
         }
     }

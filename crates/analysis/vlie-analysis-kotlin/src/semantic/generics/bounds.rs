@@ -5,12 +5,12 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
+use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::super::{CyclePolicy, cyclic_nodes};
 use super::{bare_type_name, is_kotlin_bound_type_node};
@@ -49,11 +49,11 @@ fn declared_type_params_with_bounds(
             let name = name_node
                 .children_with_tokens()
                 .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))?;
+                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))?;
             let bounds = tp
                 .children()
                 .filter(|c| is_kotlin_bound_type_node(c.kind()))
-                .map(|c| vlie_def::kotlin_type_ref(&c))
+                .map(|c| vlie_item_tree::kotlin_type_ref(&c))
                 .collect();
             Some(DeclaredTypeParam {
                 name,
@@ -84,7 +84,7 @@ fn declared_type_params_with_bounds(
             let Some(name) = name_ref
                 .children_with_tokens()
                 .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
             else {
                 continue;
             };
@@ -94,7 +94,7 @@ fn declared_type_params_with_bounds(
             else {
                 continue;
             };
-            let bound = vlie_def::kotlin_type_ref(&bound_node);
+            let bound = vlie_item_tree::kotlin_type_ref(&bound_node);
             if let Some(&index) = indices.get(&name) {
                 params[index].bounds.push(bound);
             } else {

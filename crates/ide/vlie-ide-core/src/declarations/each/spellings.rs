@@ -5,8 +5,8 @@
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_def::jvm_names::{self, Container};
-use vlie_def::{ClassItem, ClassKind, MemberItem, Modifiers};
+use vlie_item_tree::jvm_names::{self, Container};
+use vlie_item_tree::{ClassItem, ClassKind, MemberItem, Modifiers};
 
 use super::{Declared, DeclaredItem};
 
@@ -80,7 +80,7 @@ impl Declared<'_> {
     /// cannot ask the current JVM projection about its overridden member.
     /// Both base and possible suffixed names are conservative probes.
     pub fn may_have_module_suffix(&self) -> bool {
-        use vlie_def::Visibility;
+        use vlie_item_tree::Visibility;
         self.container() != Container::TopLevel
             && match self.item {
                 DeclaredItem::Function(f) => {

@@ -5,12 +5,9 @@
 
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_def::{
-    CONSTRUCTOR_NAME, ClassItem, ConstructorItem, EnumConstantItem, FieldItem, FileAstId,
-    FunctionItem, Item, ItemTree, MemberItem, ParamItem, PropertyItem, TypeParam, TypeRef,
-};
-use vlie_stubs::kotlin_model::KotlinValueParameter;
-use vlie_stubs::{KotlinClassifier, KotlinMemberInfo, KotlinType, MemberKind, MemberStub};
+use vlie_item_tree::{CONSTRUCTOR_NAME, ClassItem, ConstructorItem, EnumConstantItem, FieldItem, FileAstId, FunctionItem, Item, ItemTree, MemberItem, ParamItem, PropertyItem, TypeParam, TypeRef};
+use vlie_binary_declarations::kotlin_model::KotlinValueParameter;
+use vlie_binary_declarations::{KotlinClassifier, KotlinMemberInfo, KotlinType, MemberKind, MemberStub};
 
 use super::render::matches_kotlin_type;
 
@@ -249,7 +246,7 @@ impl<'a> Declarations<'a> {
             .all(|(param, ty)| {
                 let (written, same) = if kotlin && self.from_source {
                     let mut written = jvm_source_type_name(&param.type_ref);
-                    if param.modifiers.contains(vlie_def::Modifiers::VARARG)
+                    if param.modifiers.contains(vlie_item_tree::Modifiers::VARARG)
                         && !written.ends_with("[]")
                     {
                         written.push_str("[]");
@@ -285,7 +282,7 @@ fn receiver_matches(written: Option<&TypeRef>, metadata: Option<&KotlinType>, ex
 }
 
 fn kotlin_parameters_match(
-    written: &[vlie_def::ParamItem],
+    written: &[vlie_item_tree::ParamItem],
     metadata: &[KotlinValueParameter],
     exact: bool,
 ) -> bool {
@@ -302,7 +299,7 @@ fn kotlin_parameters_match(
 
 fn declaration_type_matches(written: &TypeRef, metadata: &KotlinType, exact: bool) -> bool {
     if exact {
-        let decoded = vlie_def::kotlin_metadata_type_ref(metadata);
+        let decoded = vlie_declaration_types::kotlin_metadata_type_ref(metadata);
         crate::render::source_type_text(written, true)
             == crate::render::source_type_text(&decoded, true)
     } else {
@@ -353,7 +350,7 @@ fn suspend_function_matches(written: &str, classifier: &str, ty: &KotlinType) ->
         return false;
     };
     let continuation = ty.arguments.iter().rev().nth(1).is_some_and(|argument| {
-        matches!(argument, vlie_stubs::KotlinTypeProjection::Type { ty, .. } if ty.class_name() == Some("kotlin.coroutines.Continuation"))
+        matches!(argument, vlie_binary_declarations::KotlinTypeProjection::Type { ty, .. } if ty.class_name() == Some("kotlin.coroutines.Continuation"))
     });
     if continuation {
         arity.checked_add(1) == Some(encoded)
@@ -364,8 +361,8 @@ fn suspend_function_matches(written: &str, classifier: &str, ty: &KotlinType) ->
 
 /// The simple name of a stub type, erased, with `[]` for each array
 /// dimension: `Supplier` for `java.util.function.Supplier<T>`.
-fn stub_type_name(ty: &vlie_stubs::TypeRef) -> String {
-    use vlie_stubs::TypeRef as T;
+fn stub_type_name(ty: &vlie_binary_declarations::TypeRef) -> String {
+    use vlie_binary_declarations::TypeRef as T;
     let simple = |name: &str| name.rsplit(['.', '$']).next().unwrap_or(name).to_owned();
     match ty {
         T::Single(name) | T::TypeVariable(name) | T::Generic { base: name, .. } => simple(name),
@@ -393,8 +390,8 @@ fn source_type_name(ty: &TypeRef) -> String {
 }
 
 /// [`stub_type_name`] with the names Kotlin's own classes have in the JVM.
-fn jvm_stub_type_name(ty: &vlie_stubs::TypeRef) -> String {
-    use vlie_stubs::{TypeArg, TypeRef as T};
+fn jvm_stub_type_name(ty: &vlie_binary_declarations::TypeRef) -> String {
+    use vlie_binary_declarations::{TypeArg, TypeRef as T};
     let simple = |name: &str| {
         let simple = name.rsplit(['.', '$']).next().unwrap_or(name);
         if name.starts_with("kotlin.") {
@@ -440,7 +437,7 @@ fn jvm_source_type_name(ty: &TypeRef) -> String {
         }
         T::Named { name, nullable, .. } => kotlin_type_name(
             name.as_str(),
-            *nullable == vlie_types::Nullability::Nullable,
+            *nullable == vlie_type_model::Nullability::Nullable,
         ),
         T::TypeVariable { name, .. } => name.to_string(),
         T::Array { element, .. } => format!("{}[]", jvm_source_type_name(element)),

@@ -4,9 +4,9 @@
 //! Tests for [`nullability_flow`] and [`FlowNullability`] across Java and
 //! Kotlin bodies.
 
-use vlie_cfg::{FlowNullability, nullability_flow};
+use vlie_cfg_queries::{FlowNullability, nullability_flow};
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
-use vlie_hir::{BindingId, Body, Expr, ExprId, FunctionLoc, function_body};
+use vlie_hir_queries::{BindingId, Body, Expr, ExprId, FunctionLoc, function_body};
 use vlie_salsa::{SourceFile, TestDb};
 
 fn find_java_func<'db>(db: &'db TestDb, sf: SourceFile, suffix: &str) -> FunctionLoc<'db> {

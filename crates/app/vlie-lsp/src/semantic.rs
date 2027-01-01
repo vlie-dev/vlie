@@ -26,7 +26,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
 
-pub use vlie_lsp_proto::semantic_cache::{SemanticCache, options};
+pub use vlie_lsp_protocol::semantic_cache::{SemanticCache, options};
 
 /// The tokens of `document` in `within`, or all of them, as the protocol's
 /// relative groups. A token that crosses an edge of `within` is split into

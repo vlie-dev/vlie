@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use clap::Parser as _;
 use vlie::cli::{BenchScenario, Cli, Commands};
 use vlie::daemon::{Call, Method};
-use vlie_project::path_map::{PathMap, SESSION_PATHS_VAR, SessionPaths, require_under};
+use vlie_sync_dispatch::path_map::{PathMap, SESSION_PATHS_VAR, SessionPaths, require_under};
 
 use super::listen::{Origin, RootPolicy};
 

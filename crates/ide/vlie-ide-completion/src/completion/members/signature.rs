@@ -5,9 +5,9 @@
 //! (JLS 8.4.2): two methods of one name are one member when one redeclares
 //! the other.
 
-use vlie_def::{Name, TypeRef};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 use crate::render::type_ref_text;
 

@@ -61,7 +61,7 @@ impl Session {
         config_path: Option<&Path>,
         jobs_flag: Option<usize>,
         mut on_warning: impl FnMut(&str),
-    ) -> Result<Self, vlie_project::ConfigError> {
+    ) -> Result<Self, vlie_sync_dispatch::ConfigError> {
         let (loaded, _) = load(project_dir, config_path, jobs_flag, None, &mut on_warning)?;
         Ok(Self {
             loaded,
@@ -187,7 +187,7 @@ impl Session {
                 vfs: &loaded.vfs,
                 project_root: &loaded.project_root,
                 config: crate::installed_diagnostics_config(db),
-                formats: &vlie_project::FormatConfigs::default(),
+                formats: &vlie_sync_dispatch::FormatConfigs::default(),
             };
             let mut prepared_batch = Vec::with_capacity(reports.len());
             let mut batch_completed = vlie_analysis::CompletedClassFiles::new();

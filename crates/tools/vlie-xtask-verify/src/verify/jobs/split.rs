@@ -13,8 +13,11 @@ use super::{CrateTests, TestTool};
 
 /// The most jobs that the crates without a tool of their own share.
 const SHARED_JOBS: usize = 3;
-/// The same for the crates that read a JDK and start no tool.
-const SHARED_JDK_JOBS: usize = 4;
+/// The same for the crates that read a JDK and start no tool. In CI run
+/// 53122666182, the four JDK jobs took between 54 seconds and 3 minutes
+/// 41 seconds, whereas the plain jobs finished in under two minutes.
+/// Allow more JDK shares as the test inventory grows.
+const SHARED_JDK_JOBS: usize = 6;
 /// A job that crates share gets about this many tests before another starts, so
 /// a small change doesn't start several machines.
 const TESTS_PER_JOB: usize = 250;

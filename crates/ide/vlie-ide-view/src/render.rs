@@ -5,11 +5,13 @@
 
 use std::sync::Arc;
 
-use vlie_def::{ClassViewKey, MemberDeclKind, MemberItem, Modifiers, TypeRef};
-use vlie_hir::{DefKind, MemberId};
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, Modifiers, TypeRef};
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin};
-use vlie_stubs::kotlin_model::{KotlinMemberInfo, KotlinModifiers, KotlinValueParameter};
-use vlie_types::Nullability;
+use vlie_binary_declarations::kotlin_model::{KotlinMemberInfo, KotlinModifiers, KotlinValueParameter};
+use vlie_type_model::Nullability;
 
 use crate::navigation::type_decl;
 use crate::signature::Signature;
@@ -42,26 +44,26 @@ pub fn library_signature<'db>(
         DefKind::Type(tid) => {
             let declaration = type_decl(db, view, *tid);
             let keyword = match declaration.kind(db) {
-                vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface => "interface",
-                vlie_def::DeclKind::Enum => {
+                vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface => "interface",
+                vlie_declaration_types::DeclKind::Enum => {
                     if kotlin {
                         "enum class"
                     } else {
                         "enum"
                     }
                 }
-                vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject if kotlin => {
+                vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject if kotlin => {
                     "object"
                 }
-                vlie_def::DeclKind::AnnotationDecl => {
+                vlie_declaration_types::DeclKind::AnnotationDecl => {
                     if kotlin {
                         "annotation class"
                     } else {
                         "@interface"
                     }
                 }
-                vlie_def::DeclKind::Record => "record",
-                vlie_def::DeclKind::ValueClass
+                vlie_declaration_types::DeclKind::Record => "record",
+                vlie_declaration_types::DeclKind::ValueClass
                     if kotlin && declaration.kotlin_class_info().is_none() =>
                 {
                     "value class"
@@ -108,7 +110,7 @@ pub fn library_signature<'db>(
     // without an expression (for example completion resolve) uses the
     // first projected member carrying that declaration's identity.
     if !kotlin
-        && view.source_view() == vlie_def::SourceView::Declared
+        && view.source_view() == vlie_declaration_index::SourceView::Declared
         && let DeclOrigin::Source(file) = member.owner.origin(db)
         && db
             .lookup_file(file)
@@ -118,8 +120,8 @@ pub fn library_signature<'db>(
         let projected = type_decl(db, jvm, member.owner);
         let members = projected.members(db);
         let found = members.iter().find(|candidate| {
-            vlie_def::declared_member(db, jvm, member.owner, candidate.member_index)
-                == vlie_def::DeclaredMember::Member {
+            vlie_declaration_index::declared_member(db, jvm, member.owner, candidate.member_index)
+                == vlie_declaration_index::DeclaredMember::Member {
                     owner: member.owner,
                     index: member.index,
                 }
@@ -168,12 +170,12 @@ pub fn library_signature<'db>(
 }
 
 /// The Kotlin class-level modifier encoded in metadata.
-pub fn kotlin_class_modifier(info: &vlie_stubs::KotlinClassInfo) -> &'static str {
+pub fn kotlin_class_modifier(info: &vlie_binary_declarations::KotlinClassInfo) -> &'static str {
     if info.is_data {
         "data "
     } else if info.is_value {
         "value "
-    } else if info.modality == vlie_stubs::kotlin_model::KotlinModality::Sealed {
+    } else if info.modality == vlie_binary_declarations::kotlin_model::KotlinModality::Sealed {
         "sealed "
     } else {
         ""
@@ -215,17 +217,17 @@ pub fn kotlin_metadata_signature(
     arguments: &TypeArguments,
     document_package: Option<&str>,
 ) -> Option<Signature> {
-    let ty = |t: &vlie_stubs::kotlin_model::KotlinType| {
+    let ty = |t: &vlie_binary_declarations::kotlin_model::KotlinType| {
         formatted_type(
-            &vlie_def::kotlin_metadata_type_ref(t),
+            &vlie_declaration_types::kotlin_metadata_type_ref(t),
             true,
             arguments,
             document_package,
             true,
         )
     };
-    let receiver = |r: Option<&vlie_stubs::kotlin_model::KotlinType>| {
-        r.map(|r| receiver_text(&vlie_def::kotlin_metadata_type_ref(r), &ty(r)))
+    let receiver = |r: Option<&vlie_binary_declarations::kotlin_model::KotlinType>| {
+        r.map(|r| receiver_text(&vlie_declaration_types::kotlin_metadata_type_ref(r), &ty(r)))
             .unwrap_or_default()
     };
     let params = |p: &KotlinValueParameter| {
@@ -319,7 +321,7 @@ pub fn kotlin_metadata_signature(
 }
 
 fn metadata_type_parameters(
-    params: &[vlie_stubs::kotlin_model::KotlinTypeParameter],
+    params: &[vlie_binary_declarations::kotlin_model::KotlinTypeParameter],
     arguments: &TypeArguments,
     document_package: Option<&str>,
 ) -> String {
@@ -337,7 +339,7 @@ fn metadata_type_parameters(
                     name,
                     ": {}",
                     formatted_type(
-                        &vlie_def::kotlin_metadata_type_ref(bound),
+                        &vlie_declaration_types::kotlin_metadata_type_ref(bound),
                         true,
                         &TypeArguments::default(),
                         document_package,
@@ -455,8 +457,8 @@ pub fn member_signature<'db>(
                 let DeclOrigin::Source(file) = member.owner.origin(db) else {
                     return None;
                 };
-                let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
-                let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+                let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
+                let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
                 let MemberItem::Method(f) = class.members.get(member.index as usize)? else {
                     return None;
                 };
@@ -538,7 +540,7 @@ pub fn parameters_with_default<'db>(
     if let Some(params) = source_parameters(db, view, member) {
         return params
             .iter()
-            .map(vlie_def::ParamItem::has_default)
+            .map(vlie_item_tree::ParamItem::has_default)
             .collect();
     }
     type_decl(db, view, member.owner)
@@ -591,7 +593,7 @@ fn qualify_java_type(db: &dyn Db, member: MemberId<'_>, mut ty: TypeRef) -> Type
         && is_java_lang_type(db, file, member, name, &ty)
         && let TypeRef::Named { qualifier, .. } = &mut ty
     {
-        *qualifier = [vlie_def::Name::new("java"), vlie_def::Name::new("lang")].into();
+        *qualifier = [vlie_item_tree::Name::new("java"), vlie_item_tree::Name::new("lang")].into();
     }
     ty
 }
@@ -600,11 +602,11 @@ fn is_java_lang_type(
     db: &dyn Db,
     file: vlie_salsa::SourceFile,
     member: MemberId<'_>,
-    name: &vlie_def::Name,
+    name: &vlie_item_tree::Name,
     ty: &TypeRef,
 ) -> bool {
     let view = crate::navigation::view_of(db, file);
-    if vlie_infer::method_type_param_names(db, view, member.owner, member.index)
+    if vlie_inference_bodies::method_type_param_names(db, view, member.owner, member.index)
         .is_some_and(|names| names.iter().any(|param| param == name.as_str()))
         || type_decl(db, view, member.owner)
             .type_params(db)
@@ -613,13 +615,13 @@ fn is_java_lang_type(
     {
         return false;
     }
-    if let Some(id) = vlie_resolve::resolve_type_ref_in_class(db, member.owner, ty) {
+    if let Some(id) = vlie_name_resolution::resolve_type_ref_in_class(db, member.owner, ty) {
         return id.fqn(db).package == "java.lang";
     }
     // Without a JDK, the implicitly imported class may not resolve. An
     // explicit import of that name still shadows the implicit import.
-    let tree = vlie_def::queries::item_tree(db, file);
-    !tree.imports.iter().any(|import| matches!(import, vlie_def::ImportItem::Named { path, .. } if path.last() == Some(name) && !path.iter().map(vlie_def::Name::as_str).eq(["java", "lang", name.as_str()])))
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    !tree.imports.iter().any(|import| matches!(import, vlie_item_tree::ImportItem::Named { path, .. } if path.last() == Some(name) && !path.iter().map(vlie_item_tree::Name::as_str).eq(["java", "lang", name.as_str()])))
 }
 
 fn inferred_return_text<'db>(
@@ -635,11 +637,11 @@ fn inferred_return_text<'db>(
     if file.language(db) == vlie_core::Language::Java {
         return None;
     }
-    let tree = vlie_def::declarations_in(db, view, file);
-    let loc = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-    let ty = vlie_infer::inferred_member_return_type(db, view, file, &loc, member.index)?;
+    let tree = vlie_declaration_index::declarations_in(db, view, file);
+    let loc = vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
+    let ty = vlie_inference_bodies::inferred_member_return_type(db, view, file, &loc, member.index)?;
     Some(
-        vlie_infer::TypePrinter::new(db)
+        vlie_inference_bodies::TypePrinter::new(db)
             .with_kotlin_style(kotlin)
             .display_type(ty),
     )
@@ -654,8 +656,8 @@ pub fn source_return_type(
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
     };
-    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
-    let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+    let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
+    let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
     match class.members.get(member.index as usize)? {
         MemberItem::Method(f) => f.return_type.clone(),
         MemberItem::Field(f) => Some(f.type_ref.clone()),
@@ -713,7 +715,7 @@ fn source_parameter_names(
     view: ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> Option<Arc<[smol_str::SmolStr]>> {
-    let copy = vlie_def::class_copy_in(db, view, member.owner)?;
+    let copy = vlie_declaration_index::class_copy_in(db, view, member.owner)?;
     let names = crate::library::source_parameter_names(db, copy.jar_index, &copy.class_path)?;
     names.get(member.index as usize)?.clone()
 }
@@ -727,12 +729,12 @@ fn source_parameters(
     db: &dyn Db,
     view: ClassViewKey<'_>,
     member: MemberId<'_>,
-) -> Option<Box<[vlie_def::ParamItem]>> {
+) -> Option<Box<[vlie_item_tree::ParamItem]>> {
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return body_class_parameters(db, member);
     };
-    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
-    if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+    let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
+    if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
         return match class.members.get(member.index as usize)? {
             MemberItem::Method(f) => Some(f.params.clone()),
             MemberItem::Constructor(c) => Some(c.params.clone()),
@@ -745,15 +747,15 @@ fn source_parameters(
         return None;
     }
     match tree.items.get(member.index as usize)? {
-        vlie_def::Item::Function(f) => Some(f.params.clone()),
+        vlie_item_tree::Item::Function(f) => Some(f.params.clone()),
         _ => None,
     }
 }
 
 /// The parameters of `member`, a method or a constructor of a class that a
 /// body declares.
-fn body_class_parameters(db: &dyn Db, member: MemberId<'_>) -> Option<Box<[vlie_def::ParamItem]>> {
-    match vlie_hir::local_or_anon_members(db, member.owner)?.get(member.index as usize)? {
+fn body_class_parameters(db: &dyn Db, member: MemberId<'_>) -> Option<Box<[vlie_item_tree::ParamItem]>> {
+    match vlie_hir_queries::local_or_anon_members(db, member.owner)?.get(member.index as usize)? {
         MemberItem::Method(f) => Some(f.params.clone()),
         MemberItem::Constructor(c) => Some(c.params.clone()),
         _ => None,

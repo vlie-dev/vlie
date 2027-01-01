@@ -5,7 +5,7 @@
 
 use vlie_lsp::router::Router;
 use vlie_lsp::server::ServerState;
-use vlie_lsp_runtime::guard::tests::Wire;
+use vlie_lsp_tests::wire::Wire;
 
 mod registration_tests;
 mod window_tests;

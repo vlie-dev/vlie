@@ -2,35 +2,35 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Full-router wire harness and protocol/runtime tests exercising stateless LSP
-//! feature handlers alongside `vlie-lsp-runtime`.
+//! feature handlers alongside `vlie-lsp-session`.
 
 use std::ops::{Deref, DerefMut};
 
 use crate::bridge::Client;
-use crate::priority::PriorityLayer;
+use vlie_lsp_scheduling::priority::PriorityLayer;
 use crate::router::Router;
 use crate::server::ServerState;
 
-/// Full-router wrapper over [`vlie_lsp_runtime::guard::tests::Wire`] that
+/// Full-router wrapper over [`vlie_lsp_tests::wire::Wire`] that
 /// registers [`crate::register_handlers`] in addition to the core runtime.
-pub(crate) struct Wire(vlie_lsp_runtime::guard::tests::Wire);
+pub(crate) struct Wire(vlie_lsp_tests::wire::Wire);
 
 impl Wire {
     /// Attach to a server pipe assembled by the test.
     pub(crate) fn over(client_io: tokio::io::DuplexStream) -> Self {
-        Self(vlie_lsp_runtime::guard::tests::Wire::over(client_io))
+        Self(vlie_lsp_tests::wire::Wire::over(client_io))
     }
 
     /// Captures notifications emitted by a standalone [`ServerState`].
     pub(crate) fn capture() -> (Client, Self) {
-        let (client, inner) = vlie_lsp_runtime::guard::tests::Wire::capture();
+        let (client, inner) = vlie_lsp_tests::wire::Wire::capture();
         (client, Self(inner))
     }
 
     /// Serves the full LSP router on a dedicated thread, registering `extend`
     /// after [`crate::register_handlers`].
     pub(crate) fn serve(extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static) -> Self {
-        Self(vlie_lsp_runtime::guard::tests::Wire::serve(move |router| {
+        Self(vlie_lsp_tests::wire::Wire::serve(move |router| {
             crate::register_handlers(router);
             extend(router);
         }))
@@ -41,7 +41,7 @@ impl Wire {
         priority: &PriorityLayer,
         extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
     ) -> Self {
-        Self(vlie_lsp_runtime::guard::tests::Wire::serve_with_priority(
+        Self(vlie_lsp_tests::wire::Wire::serve_with_priority(
             priority,
             move |router| {
                 crate::register_handlers(router);
@@ -55,7 +55,7 @@ impl Wire {
         scheduler: vlie_runtime::scheduler::Scheduler,
         extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
     ) -> Self {
-        Self(vlie_lsp_runtime::guard::tests::Wire::serve_with_scheduler(
+        Self(vlie_lsp_tests::wire::Wire::serve_with_scheduler(
             scheduler,
             move |router| {
                 crate::register_handlers(router);
@@ -66,7 +66,7 @@ impl Wire {
 }
 
 impl Deref for Wire {
-    type Target = vlie_lsp_runtime::guard::tests::Wire;
+    type Target = vlie_lsp_tests::wire::Wire;
 
     fn deref(&self) -> &Self::Target {
         &self.0

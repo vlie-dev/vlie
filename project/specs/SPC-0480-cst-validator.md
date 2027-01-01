@@ -54,18 +54,18 @@ execution belongs to `SPC-0470`, version-gate thresholds belong to
 (`SPC-1000`) and Kotlin (`SPC-1500`) catalogs. The CST invariant that
 corpus verification and `vlie check --strict` check, that no node has
 the kind of a trivia token, belongs to
-`vlie_parser::structural::validate_cst` (`SPC-0800`, `SPC-0750`).
+`vlie_parse_queries::structural::validate_cst` (`SPC-0800`, `SPC-0750`).
 
 - **Stage rationale**: Keeping structural checks in a dedicated
   post-parse stage avoids leaving tree-context errors unreported and
   avoids bolting structural validation onto the parser or name resolver,
   where those rules do not belong architecturally.
-- **Layer boundary and trade-off**: `vlie-parser` depends only on
+- **Layer boundary and trade-off**: `vlie-parse-queries` depends only on
   `vlie-core` and `vlie-salsa`, with no dependency on name resolution or
   type inference. Any check or lint that requires symbol resolution,
-  name lookup, or supertype walks belongs in `vlie-cfg` or
+  name lookup, or supertype walks belongs in `vlie-cfg-queries` or
   `vlie-analysis` rather than duplicating scope or field-access
-  resolution in `vlie-parser`. This design trades one extra full-CST
+  resolution in `vlie-parse-queries`. This design trades one extra full-CST
   walk per validated file and splits semantically dependent checks
   across layers in exchange for keeping syntax analysis fast and
   dependency-free. Revisit the dedicated stage only if too few checks

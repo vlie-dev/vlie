@@ -12,7 +12,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_formatter::{FormatOptions, IndentStyle};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -45,7 +45,7 @@ pub fn indent_edit(
         return None;
     }
     let start = TextSize::try_from(line_start).ok()?;
-    if let Some(token) = vlie_parser::positioning::token_at_offset(&root, start).right_biased()
+    if let Some(token) = vlie_parse_queries::positioning::token_at_offset(&root, start).right_biased()
         && token.text_range().start() < start
         && !matches!(token.kind(), SyntaxKind::WHITESPACE | SyntaxKind::NEWLINE)
     {

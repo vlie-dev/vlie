@@ -9,9 +9,10 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 use smol_str::SmolStr;
-use vlie_def::{ClassViewKey, Visibility};
-use vlie_hir::{DefKind, FunctionLoc, MemberId};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::Visibility;
+use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -151,9 +152,9 @@ impl<'p, 'db> User<'p, 'db> {
     /// `owner`, is one that a subclass can make in another package.
     fn inherits(&self, owner: TypeId<'db>, symbol: &DefKind<'db>, range: TextRange) -> bool {
         let db = self.plan.db;
-        let root = vlie_parser::queries::full_cst(db, self.file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, self.file).cst();
         let Some(name) =
-            vlie_parser::positioning::token_at_offset(&root, range.start()).right_biased()
+            vlie_parse_queries::positioning::token_at_offset(&root, range.start()).right_biased()
         else {
             return true;
         };
@@ -164,7 +165,7 @@ impl<'p, 'db> User<'p, 'db> {
             DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
                 type_decl(db, self.view, owner)
                     .member(db, m.index)
-                    .is_some_and(|m| !m.modifiers.contains(vlie_def::Modifiers::STATIC))
+                    .is_some_and(|m| !m.modifiers.contains(vlie_item_tree::Modifiers::STATIC))
             }
             _ => false,
         };
@@ -172,7 +173,7 @@ impl<'p, 'db> User<'p, 'db> {
             .filter(|_| instance)
             .and_then(|receiver| {
                 let range =
-                    vlie_parser::positioning::significant_range(&root, receiver.text_range());
+                    vlie_parse_queries::positioning::significant_range(&root, receiver.text_range());
                 crate::expression_types::expression_type(db, self.file, range)
             })
             .and_then(|ty| class_of(db, ty));
@@ -185,7 +186,7 @@ impl<'p, 'db> User<'p, 'db> {
     fn constructors_in_reach(&self) -> bool {
         let db = self.plan.db;
         file_bodies(db, self.file).into_iter().all(|body| {
-            let inference = vlie_infer::inference(db, body);
+            let inference = vlie_inference_bodies::inference(db, body);
             let created = inference.constructor_resolutions().iter();
             let mut called = inference
                 .call_resolutions
@@ -237,14 +238,14 @@ impl<'p, 'db> User<'p, 'db> {
     /// The methods and the properties that `class` declares.
     pub(super) fn members(&self, class: TypeId<'db>) -> Vec<DefKind<'db>> {
         let db = self.plan.db;
-        if let Some(items) = vlie_hir::local_or_anon_members(db, class) {
+        if let Some(items) = vlie_hir_queries::local_or_anon_members(db, class) {
             return (0u32..)
                 .zip(items.iter())
                 .filter_map(|(index, item)| {
                     let member = MemberId::new(class, index);
                     match item {
-                        vlie_def::MemberItem::Method(_) => Some(DefKind::Function(member)),
-                        vlie_def::MemberItem::Property(_) => Some(DefKind::Property(member)),
+                        vlie_item_tree::MemberItem::Method(_) => Some(DefKind::Function(member)),
+                        vlie_item_tree::MemberItem::Property(_) => Some(DefKind::Property(member)),
                         _ => None,
                     }
                 })
@@ -275,13 +276,13 @@ impl<'p, 'db> User<'p, 'db> {
 
 /// The anonymous and local classes that `body` declares.
 fn body_classes<'db>(db: &'db dyn Db, body: FunctionLoc<'db>) -> Vec<TypeId<'db>> {
-    let lowered = vlie_hir::function_body(db, body);
+    let lowered = vlie_hir_queries::function_body(db, body);
     let anonymous = (0_u32..)
         .zip(&lowered.body.anonymous_classes)
-        .map(|(index, _)| vlie_hir::anonymous_class_type_id(db, body, index));
+        .map(|(index, _)| vlie_hir_queries::anonymous_class_type_id(db, body, index));
     let local = (0_u32..)
         .zip(&lowered.body.local_classes)
-        .filter_map(|(index, _)| vlie_hir::local_class_type_id(db, &lowered.body, body, index));
+        .filter_map(|(index, _)| vlie_hir_queries::local_class_type_id(db, &lowered.body, body, index));
     anonymous.chain(local).collect()
 }
 

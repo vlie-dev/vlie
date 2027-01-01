@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashMap;
 use vlie::cli::OutputFormat;
 use vlie_diagnostics::{DiagnosticTag, Severity};
-use vlie_parser::LineIndex;
+use vlie_parse_queries::LineIndex;
 
 use crate::FileDiagnostic;
 
@@ -352,7 +352,7 @@ pub fn render_with_skipped_extensions(
     if format == OutputFormat::Json && !skipped.is_empty() {
         let notice = serde_json::json!({
             "skipped_extensions": skipped.iter().map(|path| path_to_json_string(path)).collect::<Vec<_>>(),
-            "message": vlie_workspace_ext::skipped_extensions_notice(skipped, vlie_project::TrustPolicy::UserList),
+            "message": vlie_workspace_extensions::skipped_extensions_notice(skipped, vlie_sync_dispatch::TrustPolicy::UserList),
         });
         let _ = writeln!(rendered, "{notice}");
     }
@@ -362,20 +362,20 @@ pub fn render_with_skipped_extensions(
 /// Normalize, sort, and deduplicate text provenance records by `/`-normalized
 /// path, keeping the last entry when duplicate paths appear.
 pub fn normalize_text_sources(
-    sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
-) -> Vec<(String, vlie_lsp_proto::text_source::TextSource)> {
-    let mut by_path: FxHashMap<String, vlie_lsp_proto::text_source::TextSource> =
+    sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
+) -> Vec<(String, vlie_lsp_protocol::text_source::TextSource)> {
+    let mut by_path: FxHashMap<String, vlie_lsp_protocol::text_source::TextSource> =
         FxHashMap::default();
     for (path, source) in sources {
         by_path.insert(path_to_json_string(path), *source);
     }
-    let mut normalized: Vec<(String, vlie_lsp_proto::text_source::TextSource)> =
+    let mut normalized: Vec<(String, vlie_lsp_protocol::text_source::TextSource)> =
         by_path.into_iter().collect();
     normalized.sort_by(|a, b| a.0.cmp(&b.0));
     normalized
 }
 
-fn source_record(path: &str, source: vlie_lsp_proto::text_source::TextSource) -> serde_json::Value {
+fn source_record(path: &str, source: vlie_lsp_protocol::text_source::TextSource) -> serde_json::Value {
     serde_json::json!({
         "file": path,
         "text_source": source.name(),
@@ -396,7 +396,7 @@ fn check_document(
     format: OutputFormat,
     diagnostics: &[FileDiagnostic],
     tool_version: &str,
-    text_sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
+    text_sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
 ) -> Option<serde_json::Value> {
     match format {
         OutputFormat::Sarif => Some(sarif_document(diagnostics, tool_version, text_sources)),
@@ -412,7 +412,7 @@ pub fn render_watch_check(
     to_stdout: bool,
     diagnostics: &[FileDiagnostic],
     skipped: &[PathBuf],
-    text_sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
+    text_sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
 ) -> String {
     if to_stdout
         && let Some(document) = check_document(format, diagnostics, crate::version(), text_sources)
@@ -436,7 +436,7 @@ pub fn render_check(
     color: bool,
     tool_version: &str,
     skipped: &[PathBuf],
-    text_sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
+    text_sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
 ) -> String {
     render_check_in_project(
         format,
@@ -457,7 +457,7 @@ pub fn render_check_in_project(
     color: bool,
     tool_version: &str,
     skipped: &[PathBuf],
-    text_sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
+    text_sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
     project_dir: Option<&Path>,
 ) -> String {
     if let Some(document) = check_document(format, diagnostics, tool_version, text_sources) {
@@ -476,7 +476,7 @@ pub fn render_check_in_project(
     let mut rendered = render_base();
     let sources = normalize_text_sources(text_sources);
     if matches!(format, OutputFormat::Json | OutputFormat::Agent) {
-        let by_path: FxHashMap<&str, vlie_lsp_proto::text_source::TextSource> = sources
+        let by_path: FxHashMap<&str, vlie_lsp_protocol::text_source::TextSource> = sources
             .iter()
             .map(|(path, source)| (path.as_str(), *source))
             .collect();
@@ -520,8 +520,8 @@ pub fn quick_fixes<'a>(
     diagnostics: impl ExactSizeIterator<Item = &'a vlie_diagnostics::Diagnostic>,
     options: &vlie_formatter::FormatOptions,
 ) -> Vec<Vec<serde_json::Value>> {
-    let context = vlie_lsp_proto::edits::EditContext::default();
-    let mut converter = vlie_lsp_proto::edits::WorkspaceEditConverter::new(db, &context);
+    let context = vlie_lsp_protocol::edits::EditContext::default();
+    let mut converter = vlie_lsp_protocol::edits::WorkspaceEditConverter::new(db, &context);
     vlie_service::fixes::resolve_quick_fixes(db, file, diagnostics, options, |tx| {
         serde_json::to_value(converter.convert(tx).ok()?).ok()
     })

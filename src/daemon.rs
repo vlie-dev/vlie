@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use vlie_ipc::{DIRECTORY_VAR, TOKEN_FILE_VAR, TOKEN_VAR};
 use vlie_ipc::{Endpoint, Message, Token};
 
 /// Maximum byte length of a validated [`RequestId`].
@@ -93,25 +94,6 @@ pub const CHUNK: usize = 64 * 1024;
 /// queues that many, so input a call doesn't read never keeps it from hearing
 /// an interrupt or a lost client. More would only buffer more.
 pub const INPUT_WINDOW: usize = 8;
-
-/// Names the directory that holds the run directory, in place of the
-/// platform's. Callers that set it have a daemon of their own.
-pub const DIRECTORY_VAR: &str = "VLIE_DAEMON_DIR";
-
-/// Holds the daemon address in place of the local per-user endpoint.
-pub const ADDRESS_VAR: &str = "VLIE_DAEMON_ADDRESS";
-
-/// Alias of [`ADDRESS_VAR`], read when [`ADDRESS_VAR`] is unset.
-pub const ADDRESS_ALIAS_VAR: &str = "VLIE_DAEMON_ADDR";
-
-/// Holds the bearer token of a `tcp://` address.
-pub const TOKEN_VAR: &str = "VLIE_DAEMON_TOKEN";
-
-/// Holds the path to a file containing the bearer token of a `tcp://` address.
-pub const TOKEN_FILE_VAR: &str = "VLIE_DAEMON_TOKEN_FILE";
-
-/// Holds semicolon-separated client-to-daemon path mappings.
-pub const PATH_MAP_VAR: &str = "VLIE_PATH_MAP";
 
 /// The ID of the one request on a connection.
 pub const CALL_ID: u64 = 1;

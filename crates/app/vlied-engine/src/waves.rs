@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
-use vlie_def::persist::CheckoutStore;
+use vlie_item_tree::persist::CheckoutStore;
 use vlie_diagnostics::Severity;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
@@ -94,7 +94,7 @@ pub fn seed_rebuild_pressure(db: &VlieDatabase) {
 /// How a batch check splits its files into waves, and what it needs to give
 /// memory back between them.
 pub struct Waves<'a> {
-    pub formats: vlie_project::FormatConfigs,
+    pub formats: vlie_sync_dispatch::FormatConfigs,
     pub fixes: bool,
     /// The files of one wave, at most.
     pub size: NonZeroUsize,
@@ -194,7 +194,7 @@ pub fn collect_with_timings_sweeping(
                     );
                     if baseline.is_none() {
                         let files = sources(db, waves.files);
-                        vlie_def::persist::carry_item_trees(db, waves.store, &files);
+                        vlie_item_tree::persist::carry_item_trees(db, waves.store, &files);
                     }
                     rebuild_between_waves(db, waves);
                     baseline = Some(vlie_salsa::memo_usage(db));
@@ -289,7 +289,7 @@ pub fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
                     bodies: if report.partial || report.capped {
                         0
                     } else {
-                        vlie_hir::file_functions(db, sf).len()
+                        vlie_hir_queries::file_functions(db, sf).len()
                     },
                     wall: report.elapsed,
                 });

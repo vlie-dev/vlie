@@ -7,7 +7,7 @@
 
 use std::fs;
 
-use vlie_project::{
+use vlie_sync_dispatch::{
     ModelSyncOutcome, SyncCheckMode, SyncError, collect_build_file_hashes, ensure_model_current,
     load_project_config, sync,
 };

@@ -14,7 +14,7 @@ use super::*;
 /// caller refuses an edit that isn't known to be safe.
 pub fn collide<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     sub: MemberId<'db>,
     sup: MemberId<'db>,
 ) -> bool {
@@ -22,13 +22,13 @@ pub fn collide<'db>(
 }
 
 /// The subtypes of one class that have another supertype, each with its view.
-type Joining<'db> = FxHashMap<TypeId<'db>, Vec<(vlie_def::ClassViewKey<'db>, TypeId<'db>)>>;
+type Joining<'db> = FxHashMap<TypeId<'db>, Vec<(vlie_declaration_index::ClassViewKey<'db>, TypeId<'db>)>>;
 
 /// A method with the parameters of the signatures it would have: its own and
 /// those of the overloads that the compiler generates for it.
 pub struct ChangedMethod<'a, 'db> {
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     method: MemberId<'db>,
     signatures: &'a [Vec<TypeRef>],
     above: FxHashSet<TypeId<'db>>,
@@ -38,7 +38,7 @@ pub struct ChangedMethod<'a, 'db> {
 impl<'a, 'db> ChangedMethod<'a, 'db> {
     pub fn new(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         method: MemberId<'db>,
         signatures: &'a [Vec<TypeRef>],
     ) -> Self {
@@ -59,7 +59,7 @@ impl<'a, 'db> ChangedMethod<'a, 'db> {
     /// its own that reads `view`, by one of the signatures `theirs`.
     pub fn collides(
         &self,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         other: MemberId<'db>,
         theirs: &[Vec<TypeRef>],
     ) -> bool {
@@ -84,7 +84,7 @@ impl<'a, 'db> ChangedMethod<'a, 'db> {
 
     fn collides_in(
         &self,
-        (view, class): (vlie_def::ClassViewKey<'db>, TypeId<'db>),
+        (view, class): (vlie_declaration_index::ClassViewKey<'db>, TypeId<'db>),
         other: MemberId<'db>,
         theirs: &[Vec<TypeRef>],
         below: bool,

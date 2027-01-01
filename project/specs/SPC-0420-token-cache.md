@@ -23,7 +23,7 @@ states:
 | Aspect         | Current state                                                                                                                                              |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — wired into `edit_open_document` and the shared `lexed` Salsa query via `ReparseBase::tokens`, with unit, integration, and property tests |
-| Owning crates  | `vlie-parser` (`crates/syntax/vlie-syntax/src/token_cache/`, `src/queries.rs`), `vlie-salsa` (`inputs.rs`), `vlie-syntax-kind` (`token.rs`)                |
+| Owning crates  | `vlie-parse-queries` (`crates/syntax/vlie-syntax/src/token_cache/`, `src/queries.rs`), `vlie-salsa` (`inputs.rs`), `vlie-syntax-kind` (`token.rs`)                |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0470` (parse queries)                         |
 
 ## Scope
@@ -38,7 +38,7 @@ parse and lex queries belong to `SPC-0470`, and CST subtree reparsing
 belongs to `SPC-0170`.
 
 In the parse pipeline, single ranged open-document edits
-(`edit_open_document` in `crates/syntax/vlie-parser/src/queries.rs`)
+(`edit_open_document` in `crates/syntax/vlie-parse-queries/src/queries.rs`)
 update the previous revision's `TokenSnapshot` via `TokenCache::edit`
 and store the resulting snapshot as owned, parser-independent data
 (`vlie_salsa::TokenCacheSnapshot`) on `SourceFile::reparse_base`
@@ -66,7 +66,7 @@ avoids full-file re-lexing when edits touch a local region. Retaining
 `Edit::of(&TextEdit)` describes one text edit on its own.
 `TokenSnapshot`, `TokenCache`, `Edit`, `EditResult`,
 `CHECKPOINT_INTERVAL`, and `token_stream_in_range` are exposed from
-`vlie_parser::token_cache`.
+`vlie_parse_queries::token_cache`.
 
 ```rust
 pub const CHECKPOINT_INTERVAL: usize = 128;
@@ -128,7 +128,7 @@ Additional read accessors on both `TokenSnapshot` and `TokenCache`:
   `TokenSnapshot::checkpoint_count(&self) -> usize`
 
 `vlie_syntax_kind::Token` is shared across `vlie-syntax-kind`,
-`vlie-salsa`, and `vlie-parser`, so `TokenSnapshot` converts to and from
+`vlie-salsa`, and `vlie-parse-queries`, so `TokenSnapshot` converts to and from
 `vlie_salsa::TokenCacheSnapshot` without copying `source`, `tokens`,
 `offsets`, or `diagnostics`; stateful checkpoints are encoded as a
 versioned, bounds-checked byte slice so `vlie-salsa` stays independent

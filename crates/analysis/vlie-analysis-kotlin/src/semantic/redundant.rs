@@ -6,13 +6,14 @@
 //! setter parameter type that the property already fixes.
 
 use smol_str::SmolStr;
-use vlie_def::{ExpandedType, Name, expand_kotlin_type};
+use vlie_declarations_kotlin::{ExpandedType, expand_kotlin_type};
+use vlie_item_tree::Name;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::resolution::is_type_node;
-use vlie_analysis_jpms::semantic::{
+use vlie_analysis_semantic_context::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path, kotlin_type_parameter_at,
 };
 
@@ -91,7 +92,7 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             .iter()
             .map(|n| Name::new(n.as_str()))
             .collect();
-        let type_ref = vlie_def::kotlin_type_ref(&ret);
+        let type_ref = vlie_item_tree::kotlin_type_ref(&ret);
         // A type parameter in lexical scope shadows aliases and classifiers.
         if kotlin_type_parameter_at(&ret, &type_ref) {
             return;

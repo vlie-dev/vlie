@@ -66,7 +66,7 @@ in `SPC-1000`.
   `InterfaceMethodBodyCheck` (`modifier.rs`) emits `J02016` for bodies
   on implicitly abstract interface methods, and
   `MixedLambdaAttributionCheck`
-  (`crates/analysis/vlie-analysis-java-meta/src/lambda_params.rs`) emits
+  (`crates/analysis/vlie-analysis-types-java/src/lambda_params.rs`) emits
   `J02002` for a `var` parameter inside a mixed-style lambda parameter
   list.
 - **`var` release gate (JLS §3.9)**: `J02001`, `J02002`, and `J02003`

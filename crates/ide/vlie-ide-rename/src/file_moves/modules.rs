@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::SourceFile;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -43,7 +43,7 @@ impl Directive {
     fn of(root: &SyntaxNode, node: &SyntaxNode) -> Option<Self> {
         let (keyword, names) = crate::navigation::directive_names(node);
         let keyword = keyword.filter(|word| matches!(word.as_str(), "exports" | "opens"))?;
-        let dotted = |name: &[vlie_parser::SyntaxToken]| -> SmolStr {
+        let dotted = |name: &[vlie_parse_queries::SyntaxToken]| -> SmolStr {
             let segments: Vec<&str> = name.iter().map(|segment| segment.text()).collect();
             segments.join(".").into()
         };
@@ -51,7 +51,7 @@ impl Directive {
         let mut targets: Vec<SmolStr> = targets.iter().map(|name| dotted(name)).collect();
         targets.sort_unstable();
         Some(Self {
-            range: vlie_parser::positioning::significant_range(root, node.text_range()),
+            range: vlie_parse_queries::positioning::significant_range(root, node.text_range()),
             keyword,
             package: dotted(package),
             package_range: package
@@ -86,10 +86,10 @@ impl Plan<'_, '_> {
             let Some(source) = db.lookup_file(id).filter(|_| physical_file(db, id) == id) else {
                 continue;
             };
-            let declares_module = vlie_def::queries::item_tree(db, source)
+            let declares_module = vlie_item_tree::queries::item_tree(db, source)
                 .items
                 .iter()
-                .any(|item| matches!(item, vlie_def::Item::Module(_)));
+                .any(|item| matches!(item, vlie_item_tree::Item::Module(_)));
             if declares_module {
                 db.unwind_if_revision_cancelled();
                 let changed = self.moved_directives(id, source)?;
@@ -112,7 +112,7 @@ impl Plan<'_, '_> {
         let compiled: Vec<(FileId, SourceFile)> = self
             .files
             .iter()
-            .filter(|&&file| file != module && vlie_def::compilation_sees(db, module, file))
+            .filter(|&&file| file != module && vlie_declaration_index::compilation_sees(db, module, file))
             .filter_map(|&file| Some((file, db.lookup_file(file)?)))
             .collect();
         let mut seen = FxHashSet::default();
@@ -147,7 +147,7 @@ impl Plan<'_, '_> {
             return Ok(Vec::new());
         }
         let content = source.content(db);
-        let root = vlie_parser::queries::full_cst(db, source).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, source).cst();
         let (moved, mut kept): (Vec<Directive>, Vec<Directive>) = root
             .descendants()
             .filter(|node| node.kind() == SyntaxKind::MODULE_DIRECTIVE)

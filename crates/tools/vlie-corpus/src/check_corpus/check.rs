@@ -67,7 +67,7 @@ impl ProjectModel {
     fn load(dir: &Path, sync_error: Option<&str>) -> Self {
         // A model that doesn't load gives `vlie check` no classpath, so the
         // project counts as unsynced.
-        let (model, load_error) = match vlie_project::load_project_config(dir) {
+        let (model, load_error) = match vlie_sync_dispatch::load_project_config(dir) {
             Ok(model) => (model, None),
             Err(error) => (None, Some(error.to_string())),
         };
@@ -476,7 +476,7 @@ struct IncompleteBuilds {
 }
 
 impl IncompleteBuilds {
-    fn of(model: Option<&vlie_project::ProjectConfig>) -> Self {
+    fn of(model: Option<&vlie_sync_dispatch::ProjectConfig>) -> Self {
         let mut builds = Self {
             model_incomplete: model.is_some_and(|config| !config.is_complete()),
             ..Self::default()

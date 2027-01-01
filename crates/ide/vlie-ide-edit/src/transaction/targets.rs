@@ -8,7 +8,7 @@ use std::path::{Component, Path};
 
 use rustc_hash::FxHashSet;
 use vlie_core::{FileId, Language};
-use vlie_parser::queries::text_error_count;
+use vlie_parse_queries::queries::text_error_count;
 use vlie_salsa::Db;
 
 use super::{RefactoringTransaction, TransactionError};

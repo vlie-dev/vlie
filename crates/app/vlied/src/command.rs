@@ -21,16 +21,16 @@ use crate::{
     timings,
 };
 
-fn build_system(arg: BuildSystem) -> vlie_project::BuildSystemOverride {
+fn build_system(arg: BuildSystem) -> vlie_sync_dispatch::BuildSystemOverride {
     match arg {
-        BuildSystem::Gradle => vlie_project::BuildSystemOverride::Gradle,
-        BuildSystem::Maven => vlie_project::BuildSystemOverride::Maven,
-        BuildSystem::Bazel => vlie_project::BuildSystemOverride::Bazel,
+        BuildSystem::Gradle => vlie_sync_dispatch::BuildSystemOverride::Gradle,
+        BuildSystem::Maven => vlie_sync_dispatch::BuildSystemOverride::Maven,
+        BuildSystem::Bazel => vlie_sync_dispatch::BuildSystemOverride::Bazel,
     }
 }
 
-fn capture_mode(arg: CaptureArg) -> vlie_project::CaptureMode {
-    vlie_project::CaptureMode::from_enabled(arg == CaptureArg::On)
+fn capture_mode(arg: CaptureArg) -> vlie_sync_dispatch::CaptureMode {
+    vlie_sync_dispatch::CaptureMode::from_enabled(arg == CaptureArg::On)
 }
 
 fn severity(floor: SeverityFloor) -> vlie_diagnostics::Severity {
@@ -57,7 +57,7 @@ fn run_init(options: vlied::init::InitOptions, quiet: bool) -> i32 {
             if !quiet {
                 let created = emit(format_args!(
                     "Created {}\n",
-                    vlie_project::config::CONFIG_FILE_NAME
+                    vlie_sync_dispatch::config::CONFIG_FILE_NAME
                 ));
                 if let Err(code) = created {
                     return code;
@@ -68,14 +68,14 @@ fn run_init(options: vlied::init::InitOptions, quiet: bool) -> i32 {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             report(format_args!(
                 "vlie: {} already exists; remove it to write a new one",
-                vlie_project::config::CONFIG_FILE_NAME
+                vlie_sync_dispatch::config::CONFIG_FILE_NAME
             ));
             2
         }
         Err(e) => {
             report(format_args!(
                 "vlie: cannot write {}: {e}",
-                vlie_project::config::CONFIG_FILE_NAME
+                vlie_sync_dispatch::config::CONFIG_FILE_NAME
             ));
             2
         }
@@ -99,7 +99,7 @@ fn read_stdin_input(
     // A named project directory is the workspace. The default is the one the
     // current directory lies in, if any.
     let found = if project_dir.as_os_str() == "." {
-        vlie_project::enclosing_workspace(directory)
+        vlie_sync_dispatch::enclosing_workspace(directory)
     } else {
         Some(directory.join(project_dir))
     };
@@ -209,11 +209,11 @@ pub(crate) fn run_command(
                 };
             }
 
-            if trust && let Err(e) = vlie_project::trust_workspace(&project_dir) {
+            if trust && let Err(e) = vlie_sync_dispatch::trust_workspace(&project_dir) {
                 return project_cli::report_failure(project_cli::format_error_chain(&e));
             }
 
-            let mut options = vlie_project::SyncOptions::new(project_dir.clone())
+            let mut options = vlie_sync_dispatch::SyncOptions::new(project_dir.clone())
                 .verbose_if(verbose)
                 .resync_if(resync)
                 .capture_mode(capture_mode(capture))
@@ -234,14 +234,14 @@ pub(crate) fn run_command(
             options.settings.gradle.init_scripts = gradle_init_script;
             options.settings.bazel.targets = bazel_target;
 
-            if !quiet && vlie_project::is_workspace_trusted(&project_dir) {
+            if !quiet && vlie_sync_dispatch::is_workspace_trusted(&project_dir) {
                 report(format_args!(
                     "Syncing project at {}...",
                     project_dir.display()
                 ));
             }
 
-            match vlie_project::sync(&project_dir, &options) {
+            match vlie_sync_dispatch::sync(&project_dir, &options) {
                 Ok(config) => {
                     // A model some build of which failed is written but not
                     // complete, so it isn't reported as synced (REQ-8698);
@@ -266,7 +266,7 @@ pub(crate) fn run_command(
                              `vlie sync --resync`."
                         ));
                     }
-                    if let Some(captured) = vlie_project::sync::capture::load_captured(&project_dir)
+                    if let Some(captured) = vlie_sync_dispatch::sync::capture::load_captured(&project_dir)
                         .and_then(|captured| captured.report())
                     {
                         report(format_args!("Warning: {}", project_cli::plain(&captured)));
@@ -435,8 +435,8 @@ pub(crate) fn run_command(
             }
             if agent_hook
                 && ((!daemon_call && handoff.daemon_process.is_none())
-                    || !vlie_project::is_workspace_trusted(&project_dir)
-                    || !matches!(vlie_project::load_project_config(&project_dir), Ok(Some(_))))
+                    || !vlie_sync_dispatch::is_workspace_trusted(&project_dir)
+                    || !matches!(vlie_sync_dispatch::load_project_config(&project_dir), Ok(Some(_))))
             {
                 return 0;
             }
@@ -458,8 +458,8 @@ pub(crate) fn run_command(
             };
             let synced = matches!(
                 sync_outcome,
-                vlie_project::ModelSyncOutcome::Synced { .. }
-                    | vlie_project::ModelSyncOutcome::FirstSynced { .. }
+                vlie_sync_dispatch::ModelSyncOutcome::Synced { .. }
+                    | vlie_sync_dispatch::ModelSyncOutcome::FirstSynced { .. }
             );
 
             let limit = vlied::output::limit::result_limit(limit, format);

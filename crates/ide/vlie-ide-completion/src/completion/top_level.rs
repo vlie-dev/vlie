@@ -10,9 +10,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_hir::MemberId;
-use vlie_infer::ExtensionKind;
-use vlie_types::Type;
+use vlie_hir_queries::MemberId;
+use vlie_inference_bodies::ExtensionKind;
+use vlie_type_model::Type;
 
 use crate::callables::{
     CallableLookup, CallableTarget, KotlinCallable, kotlin_callables, kotlin_top_levels,
@@ -339,7 +339,7 @@ fn takes<'db>(
     extension: (MemberId<'db>, ExtensionKind),
 ) -> bool {
     cursor.is_none_or(|cursor| {
-        vlie_infer::extensions_accepting(site.access.db, cursor.func, receiver, &[extension])
+        vlie_inference_bodies::extensions_accepting(site.access.db, cursor.func, receiver, &[extension])
             .contains(&true)
     })
 }

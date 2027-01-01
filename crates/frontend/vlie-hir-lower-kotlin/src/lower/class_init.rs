@@ -4,7 +4,7 @@
 //! What creating an instance of a Kotlin class or object runs of the class's
 //! own, as the syntax it comes from.
 
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::lower_kotlin::members::initialized_by_class;
@@ -72,7 +72,7 @@ pub fn class_init_parts(class_node: &SyntaxNode) -> Vec<SyntaxNode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_parser::{AstNode, ParseMode, parse_kotlin};
+    use vlie_parse_queries::{AstNode, ParseMode, parse_kotlin};
 
     /// The trimmed text of each part of the first class or object literal in
     /// `src`.

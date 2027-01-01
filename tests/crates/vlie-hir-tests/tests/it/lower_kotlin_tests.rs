@@ -6,7 +6,7 @@ use crate::common::LoweringTestCase;
 #[test]
 fn source_map_round_trip_kotlin() {
     let tc = LoweringTestCase::kotlin("fun bar(): Int = 42", "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
 
     for (id, ptr) in result.source_map.expr_source_entries() {
         if let Some(p) = ptr {
@@ -24,9 +24,9 @@ fn source_map_round_trip_kotlin() {
 /// Lower `fun t(...) { <stmt> }` and describe each `Call` and `SafeCall` of its body.
 fn kotlin_body_exprs(src: &str) -> Vec<String> {
     let tc = LoweringTestCase::kotlin(src, "t");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     assert!(
-        vlie_hir::validate_body(&result.body).is_empty(),
+        vlie_hir_queries::validate_body(&result.body).is_empty(),
         "body must validate"
     );
     result
@@ -34,7 +34,7 @@ fn kotlin_body_exprs(src: &str) -> Vec<String> {
         .exprs
         .iter()
         .filter_map(|(_, e)| match e {
-            vlie_hir::Expr::Call {
+            vlie_hir_queries::Expr::Call {
                 receiver,
                 method_name,
                 ..
@@ -43,10 +43,10 @@ fn kotlin_body_exprs(src: &str) -> Vec<String> {
                 if receiver.is_some() { "recv" } else { "none" },
                 method_name
             )),
-            vlie_hir::Expr::SafeCall { call, .. } => {
+            vlie_hir_queries::Expr::SafeCall { call, .. } => {
                 let kind = match &result.body.exprs[*call] {
-                    vlie_hir::Expr::Call { method_name, .. } => format!("Call {method_name}"),
-                    vlie_hir::Expr::FieldAccess { name, .. } => format!("Field {name}"),
+                    vlie_hir_queries::Expr::Call { method_name, .. } => format!("Call {method_name}"),
+                    vlie_hir_queries::Expr::FieldAccess { name, .. } => format!("Field {name}"),
                     _ => "INVALID".to_string(),
                 };
                 Some(format!("SafeCall {kind}"))
@@ -87,18 +87,18 @@ fn kotlin_safe_value_invocation_is_valid_and_walked_once() {
 fn assert_walked_once(links: &str) {
     let src = format!("fun t(a: A?, f: A.(Int) -> A?) {{ a{} }}", links.repeat(6));
     let tc = LoweringTestCase::kotlin(&src, "t");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     let safe_calls = result
         .body
         .exprs
         .iter()
-        .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::SafeCall { .. }));
+        .filter(|(_, expr)| matches!(expr, vlie_hir_queries::Expr::SafeCall { .. }));
     assert_eq!(safe_calls.count(), 12);
-    let violations = vlie_hir::validate_body(&result.body);
+    let violations = vlie_hir_queries::validate_body(&result.body);
     assert!(violations.is_empty(), "{violations:?}");
     let mut visits = vec![0; result.body.exprs.len()];
-    vlie_hir::walk_body(&result.body, |step| {
-        if let vlie_hir::WalkStep::Enter(vlie_hir::HirNode::Expr(expr)) = step {
+    vlie_hir_queries::walk_body(&result.body, |step| {
+        if let vlie_hir_queries::WalkStep::Enter(vlie_hir_queries::HirNode::Expr(expr)) = step {
             visits[expr.into_raw().into_u32() as usize] += 1;
         }
     });

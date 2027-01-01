@@ -1,0 +1,23 @@
+[package]
+name = "vlie-config-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public configuration loading and validation tests"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+toml = "1"
+vlie-config = { path = "../../../crates/base/vlie-config" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

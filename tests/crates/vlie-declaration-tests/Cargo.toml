@@ -1,0 +1,41 @@
+[package]
+name = "vlie-declaration-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-def"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-metadata-kotlin = { path = "../../../crates/frontend/vlie-metadata-kotlin" }
+parking_lot = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core", features = ["serde"] }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

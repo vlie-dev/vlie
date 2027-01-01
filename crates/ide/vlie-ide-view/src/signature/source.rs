@@ -15,11 +15,9 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{
-    ClassItem, ClassKind, ImportItem, Item, ItemTree, KotlinValueParam, MemberItem, Modifiers,
-    ParamItem, TypeRef,
-};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::{ClassItem, ClassKind, ImportItem, Item, ItemTree, MemberItem, Modifiers, ParamItem, TypeRef};
+use vlie_binary_declarations::KotlinValueParam;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -54,7 +52,7 @@ pub(super) fn source_help(
 ) -> Option<SignatureHelp> {
     let (name, callee) = callee(&arguments.node)?;
     let kotlin = file.language(db) != Language::Java;
-    let own = vlie_def::queries::item_tree(db, file);
+    let own = vlie_item_tree::queries::item_tree(db, file);
     let mut overloads = Vec::new();
     let mut add = |tree, callee: &Callee, java: bool| {
         let mut found = Vec::new();
@@ -85,7 +83,7 @@ pub(super) fn source_help(
             let Some(source) = db.lookup_file(id) else {
                 continue;
             };
-            let tree = vlie_def::queries::item_tree(db, source);
+            let tree = vlie_item_tree::queries::item_tree(db, source);
             if sees(own, tree, &declared) {
                 add(tree, &callee, source.language(db) == Language::Java);
             }
@@ -157,7 +155,7 @@ fn callee(arguments: &SyntaxNode) -> Option<(SmolStr, Callee)> {
     if name.kind() != SyntaxKind::IDENT {
         return None;
     }
-    let text = SmolStr::new(vlie_parser::identifier_name(name.text()));
+    let text = SmolStr::new(vlie_parse_queries::identifier_name(name.text()));
     if arguments.parent()?.kind() == SyntaxKind::NEW_EXPR {
         return Some((text.clone(), Callee::Constructor(text)));
     }
@@ -283,7 +281,7 @@ fn sees(caller: &ItemTree, other: &ItemTree, name: &str) -> bool {
     if package(caller) == declared_in {
         return true;
     }
-    let names = |path: &[vlie_def::Name]| -> Vec<SmolStr> {
+    let names = |path: &[vlie_item_tree::Name]| -> Vec<SmolStr> {
         path.iter().map(|s| s.as_str().into()).collect()
     };
     caller.imports.iter().any(|import| match import {

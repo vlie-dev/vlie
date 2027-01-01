@@ -99,8 +99,8 @@ fn a_literal_holds_the_cursor_until_it_is_closed() {
         let mut db = TestDb::new();
         let file = db.add_file_lang(&text, language).0;
         db.seal_workspace();
-        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
-        let lexed = vlie_parser::queries::lexed(db.db(), file);
+        let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
+        let lexed = vlie_parse_queries::queries::lexed(db.db(), file);
         let found = cursor_token(&root, rowan::TextSize::of(text.as_str()), &lexed);
         assert_eq!(matches!(found, CursorToken::Text), open, "{text}");
     }

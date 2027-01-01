@@ -553,10 +553,10 @@ fn a_java_annotation_shows_its_elements() {
 /// they implement, and its annotations their elements.
 #[test]
 fn a_jdk_class_has_the_names_of_the_kotlin_type() {
-    let image = vlie_stubs::detect_jdk()
+    let image = vlie_binary_archives::detect_jdk()
         .path()
         .map(std::path::Path::to_path_buf);
-    let library = vlie_stubs::detect_kotlin_stdlib();
+    let library = vlie_binary_archives::detect_kotlin_stdlib();
     if vlie_fixtures::testing::lacks("a JDK", image.is_some())
         || vlie_fixtures::testing::lacks("the Kotlin standard library", library.is_some())
     {

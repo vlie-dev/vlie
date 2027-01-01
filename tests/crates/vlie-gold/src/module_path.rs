@@ -246,7 +246,7 @@ impl Role {
 
 /// The detected JDK's home, the directory above its `lib/modules` image.
 pub(super) fn jdk_home() -> Option<PathBuf> {
-    let jdk = vlie_stubs::detect_jdk();
+    let jdk = vlie_binary_archives::detect_jdk();
     let image = jdk.path()?;
     Some(image.parent()?.parent()?.to_path_buf())
 }

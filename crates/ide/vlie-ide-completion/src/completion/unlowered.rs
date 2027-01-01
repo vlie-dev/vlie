@@ -22,8 +22,8 @@ mod test_support;
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_hir::FunctionLoc;
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::FunctionLoc;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -87,18 +87,18 @@ pub(super) fn declared_inner_class<'db>(
     node: &SyntaxNode,
 ) -> Option<TypeId<'db>> {
     for &func in bodies {
-        let body_base = vlie_hir::body_base_offset(db, func);
-        let declares = |site: &vlie_hir::CstPtr| {
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
+        let declares = |site: &vlie_hir_queries::CstPtr| {
             site.file_range(body_base) == node.text_range() && site.kind() == node.kind()
         };
-        let body = vlie_hir::function_body(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
         if let Some(index) = body
             .body
             .anonymous_classes
             .iter()
             .position(|class| class.declaration_site.as_ref().is_some_and(declares))
         {
-            return Some(vlie_hir::anonymous_class_type_id(db, func, index as u32));
+            return Some(vlie_hir_queries::anonymous_class_type_id(db, func, index as u32));
         }
         if let Some(index) = body
             .body
@@ -106,7 +106,7 @@ pub(super) fn declared_inner_class<'db>(
             .iter()
             .position(|class| declares(&class.declaration_site))
         {
-            return vlie_hir::local_class_type_id(db, &body.body, func, index as u32);
+            return vlie_hir_queries::local_class_type_id(db, &body.body, func, index as u32);
         }
     }
     None
@@ -172,7 +172,7 @@ fn kotlin_label(node: &SyntaxNode) -> Option<Option<SmolStr>> {
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT && t.text_range().start() >= at_pos)
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())));
+        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())));
     Some(ident)
 }
 
@@ -199,7 +199,7 @@ fn unlowered_this_type<'db>(
     file: SourceFile,
     receiver: &SyntaxNode,
     core: TextRange,
-    bodies: &[vlie_hir::FunctionLoc<'db>],
+    bodies: &[vlie_hir_queries::FunctionLoc<'db>],
 ) -> Option<TypeId<'db>> {
     match receiver.kind() {
         SyntaxKind::THIS_EXPR => match receiver.first_child() {
@@ -230,7 +230,7 @@ fn unlowered_super_type<'db>(
     file: SourceFile,
     receiver: &SyntaxNode,
     core: TextRange,
-    bodies: &[vlie_hir::FunctionLoc<'db>],
+    bodies: &[vlie_hir_queries::FunctionLoc<'db>],
 ) -> Option<TypeId<'db>> {
     let view = crate::navigation::view_of(db, file);
     match receiver.kind() {
@@ -244,7 +244,7 @@ fn unlowered_super_type<'db>(
                 let tid = named_type(db, file, &crate::navigation::name_segments(&qualifier))?;
                 if matches!(
                     type_decl(db, view, tid).kind(db),
-                    vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+                    vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface
                 ) {
                     Some(tid)
                 } else {
@@ -543,8 +543,8 @@ class KtTracker(timer: Timer, gauge: Gauge) : BaseTracker(), IMetricsTracker {
             let (file, _) = db.add_file_at("src/p/KtTracker.kt", tracker, Language::Kotlin);
             set_jdk(&mut db, jdk);
             db.seal_workspace();
-            let _ = vlie_parser::queries::full_cst(db.db(), file);
-            let _ = vlie_parser::queries::diet_cst(db.db(), file);
+            let _ = vlie_parse_queries::queries::full_cst(db.db(), file);
+            let _ = vlie_parse_queries::queries::diet_cst(db.db(), file);
             (db, file)
         };
         let instance_members: &[&str] = &["obtainTimer", "totalGauge", "trackBase"];

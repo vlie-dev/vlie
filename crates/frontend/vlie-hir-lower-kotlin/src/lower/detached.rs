@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{DetachedBody, LoweringCtx, lower_kotlin};
@@ -20,7 +20,7 @@ pub fn lower_kotlin_member<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
     has_expression_body: bool,
-    class: Option<&vlie_def::ClassItem>,
+    class: Option<&vlie_item_tree::ClassItem>,
     class_node: impl FnOnce() -> Option<SyntaxNode>,
 ) -> (Box<[PatId<'db>]>, Option<ExprId<'db>>) {
     use lower_kotlin::members;

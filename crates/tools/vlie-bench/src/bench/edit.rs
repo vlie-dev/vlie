@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use vlie_parser::AstNode as _;
+use vlie_parse_queries::AstNode as _;
 use vlie_runtime::counters::WorkCount;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -295,7 +295,7 @@ fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<Optio
 fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
     let kotlin = path.extension().is_some_and(|extension| extension == "kt");
     let (root, declaration, block, name) = if kotlin {
-        let parse = vlie_parser::parse_kotlin(text, vlie_parser::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_kotlin(text, vlie_parse_queries::ParseMode::Full);
         (
             parse.tree().syntax().clone(),
             SyntaxKind::KT_FUN_DECL,
@@ -303,7 +303,7 @@ fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
             SyntaxKind::KT_NAME,
         )
     } else {
-        let parse = vlie_parser::parse_java(text, vlie_parser::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_java(text, vlie_parse_queries::ParseMode::Full);
         (
             parse.tree().syntax().clone(),
             SyntaxKind::METHOD_DECL,
@@ -316,7 +316,7 @@ fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
         .find(|node| node.kind() == declaration && node.children().any(|c| c.kind() == block))?;
     // Offsets come from tokens, not nodes: a node's range starts at the trivia
     // the tree attaches in front of it.
-    let token_end = |node: &vlie_parser::SyntaxNode, kind: SyntaxKind| {
+    let token_end = |node: &vlie_parse_queries::SyntaxNode, kind: SyntaxKind| {
         node.children_with_tokens()
             .filter_map(|element| element.into_token())
             .find(|token| token.kind() == kind)

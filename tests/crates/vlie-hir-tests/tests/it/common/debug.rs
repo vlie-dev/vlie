@@ -5,7 +5,7 @@
 
 use std::fmt::{Debug, Write};
 
-use vlie_hir::{Body, BodySourceMap, Expr, Pat, Stmt};
+use vlie_hir_queries::{Body, BodySourceMap, Expr, Pat, Stmt};
 
 pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> String {
     let mut s = String::new();

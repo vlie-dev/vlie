@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use vlie_analysis_jpms::semantic::SemanticCheck;
+use vlie_analysis_semantic_context::semantic::SemanticCheck;
 
 mod construction;
 mod delegation;

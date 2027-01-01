@@ -12,7 +12,7 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs]
+- tests: [crates/frontend/vlie-item-tree/src/queries.rs]
 
 The `ItemTree` MUST NOT store function bodies, expression bodies, or
 statement-level details, because it is the per-file declaration summary
@@ -24,8 +24,8 @@ that cross-file queries depend on.
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs,
-  crates/frontend/vlie-def-item-tree/src/decl_syntax.rs]
+- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
+  crates/frontend/vlie-item-tree/src/decl_syntax.rs]
 
 `ItemTree` extraction MUST record declaration locations as file-local
 `FileAstId` indices, never as `SyntaxNode` handles or source offsets. A
@@ -39,8 +39,8 @@ its `FileAstId`, because an offset moves with every edit above it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs,
-  crates/frontend/vlie-def-item-tree/src/queries.rs]
+- tests: [crates/frontend/vlie-item-tree/src/collector/mod.rs,
+  crates/frontend/vlie-item-tree/src/queries.rs]
 
 For every source file, including a file with parse errors,
 `extract_item_tree` over the diet CST MUST equal `extract_item_tree`
@@ -52,7 +52,7 @@ over the full CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs,
+- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 When an edit changes only a function body, the file's `ItemTree` MUST
@@ -65,7 +65,7 @@ cross-file queries stay memoized.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/ast_ids.rs,
+- tests: [crates/frontend/vlie-item-tree/src/ast_ids.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 The `FileAstId` allocation order of `ItemTreeCollector` over the diet
@@ -154,7 +154,7 @@ JVM nested class `Outer$Companion` it compiles to.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_provider/kotlin_types.rs,
+  [crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_types.rs,
   tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt,
   tests/diagnostics/java/08-type-compatibility/JupyterErasedSupertype_JavaUse.java,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -273,10 +273,10 @@ MUST change and the queries downstream of it re-run.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
-  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/frontend/vlie-stubs/src/kotlin_builtins.rs,
-  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 A Kotlin property read from a library class file MUST reach the
 declaration model as a property, related to its getter, its setter and

@@ -6,9 +6,9 @@
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::TargetPlatform;
-use vlie_def::{Name, TypeRef, Variance, WildcardBound};
+use vlie_item_tree::{Name, TypeRef, Variance, WildcardBound};
 use vlie_salsa::{TypeId, WellKnownAnnotation};
-use vlie_types::{Nullability, PrimitiveType};
+use vlie_type_model::{Nullability, PrimitiveType};
 
 use super::{Types, Written};
 use crate::render::instantiated_text;
@@ -36,7 +36,7 @@ impl<'db> Types<'_, 'db> {
 
     /// The class the overriding class reads the simple name `name` as.
     fn seen(&self, name: &str) -> Option<TypeId<'db>> {
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
             self.access.db,
             &self.here,
             &TypeRef::named([], Name::new(name)),
@@ -55,7 +55,7 @@ impl<'db> Types<'_, 'db> {
             nullable,
             ..
         } = written;
-        let resolved = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+        let resolved = vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
             db,
             &self.there,
             &TypeRef::named(qualifier.to_vec(), name.clone()),
@@ -124,7 +124,7 @@ impl<'db> Types<'_, 'db> {
     /// classes Kotlin replaces with its own, as an argument list `args`
     /// needs it.
     fn mapped(&self, java: &str, args: &[TypeRef]) -> Option<Mapped<'db>> {
-        let read_only = vlie_stubs::receiver_key(java);
+        let read_only = vlie_metadata_kotlin::receiver_key(java);
         if read_only == java {
             return None;
         }
@@ -136,12 +136,12 @@ impl<'db> Types<'_, 'db> {
                 bound: Some((WildcardBound::Super, _))
             })
         );
-        let mutable = vlie_stubs::kotlin_inherited_name(java)
+        let mutable = vlie_metadata_kotlin::kotlin_inherited_name(java)
             .filter(|mutable| consumed && *mutable != read_only)
             .map(|mutable| (mutable, self.kotlin_class(mutable)))
             .filter(|(_, class)| {
                 class.is_none_or(|class| {
-                    vlie_hir::class_type_params(self.access.db, self.access.view, class)
+                    vlie_hir_queries::class_type_params(self.access.db, self.access.view, class)
                         .last()
                         .is_none_or(|p| p.variance != Variance::Covariant)
                 })
@@ -166,7 +166,7 @@ impl<'db> Types<'_, 'db> {
     /// The Kotlin class of the qualified name `name`.
     fn kotlin_class(&self, name: &str) -> Option<TypeId<'db>> {
         let (qualifier, name) = name.rsplit_once('.')?;
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
             self.access.db,
             &self.here,
             &TypeRef::named(
@@ -184,8 +184,8 @@ impl<'db> Types<'_, 'db> {
         let head = simple.split('.').next().unwrap_or(simple);
         // A Kotlin class and the Java one it stands for are one here.
         let one = |dotted: &str| {
-            SmolStr::new(vlie_def::jvm_mapped_name(
-                &vlie_stubs::receiver_key(dotted),
+            SmolStr::new(vlie_declaration_types::jvm_mapped_name(
+                &vlie_metadata_kotlin::receiver_key(dotted),
                 TargetPlatform::Jvm,
             ))
         };

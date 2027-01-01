@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use vlie_analysis_nav::trim_ranges;
+use vlie_analysis_symbols::trim_ranges;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, DiagnosticReport, Severity};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
@@ -39,8 +39,8 @@ pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// unresolved name, such as one deleting imports, asks here instead.
 pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     let stages = [
-        vlie_resolve::resolution_diagnostics(db, file),
-        vlie_infer::type_diagnostics(db, file),
+        vlie_name_resolution::resolution_diagnostics(db, file),
+        vlie_inference_bodies::type_diagnostics(db, file),
         semantic_diagnostics(db, file),
         hir_diagnostics(db, file),
     ];
@@ -89,10 +89,10 @@ pub(crate) fn file_availability(
     {
         return level;
     }
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     // The parser reports no error past its cap (REQ-1745). A saturated error
     // list may represent any number of additional faults.
-    if parse.errors.len() >= vlie_parser::MAX_ERRORS_PER_FILE
+    if parse.errors.len() >= vlie_parse_queries::MAX_ERRORS_PER_FILE
         || db
             .full_parse_observations()
             .is_slow(file.file_id(db), file.content_hash(db))
@@ -118,22 +118,22 @@ pub(crate) const DIAGNOSTIC_STAGES: [DiagnosticStage; 8] = {
         DiagnosticStage {
             name: "syntax",
             available_at: OpenFilesParsed,
-            query: vlie_parser::queries::syntax_diagnostics,
+            query: vlie_parse_queries::queries::syntax_diagnostics,
         },
         DiagnosticStage {
             name: "resolution",
             available_at: FullyParsed,
-            query: vlie_resolve::resolution_diagnostics,
+            query: vlie_name_resolution::resolution_diagnostics,
         },
         DiagnosticStage {
             name: "type",
             available_at: FullSemantic,
-            query: vlie_infer::type_diagnostics,
+            query: vlie_inference_bodies::type_diagnostics,
         },
         DiagnosticStage {
             name: "flow",
             available_at: FullSemantic,
-            query: vlie_cfg::file_flow_diagnostics,
+            query: vlie_cfg_queries::file_flow_diagnostics,
         },
         DiagnosticStage {
             name: "semantic",
@@ -394,7 +394,7 @@ mod tests {
         db.seal_workspace();
         let semantic = compute_file_diagnostics(db.db(), file, FullSemantic);
         assert!(!semantic.diagnostics.is_empty());
-        let parse = vlie_parser::queries::full_cst(db.db(), file);
+        let parse = vlie_parse_queries::queries::full_cst(db.db(), file);
         let hash = file.content_hash(db.db());
         let id = file.file_id(db.db());
         let observations = db.db().full_parse_observations();
@@ -409,13 +409,13 @@ mod tests {
         }
         observations.record(id, hash, Duration::ZERO);
         assert!(compute_file_diagnostics(db.db(), file, FullSemantic).capped);
-        assert_eq!(vlie_parser::queries::full_cst(db.db(), file), parse);
-        assert!(!vlie_infer::type_diagnostics(db.db(), file).is_empty());
+        assert_eq!(vlie_parse_queries::queries::full_cst(db.db(), file), parse);
+        assert!(!vlie_inference_bodies::type_diagnostics(db.db(), file).is_empty());
         let rebuilt = db.db().rebuild_into(vlie_salsa::VlieDatabase::new());
         let rebuilt_file = rebuilt.lookup_file(id).unwrap();
         assert!(compute_file_diagnostics(&rebuilt, rebuilt_file, FullSemantic).capped);
         assert_eq!(
-            vlie_parser::queries::full_cst(&rebuilt, rebuilt_file),
+            vlie_parse_queries::queries::full_cst(&rebuilt, rebuilt_file),
             parse
         );
         drop(rebuilt);
@@ -623,7 +623,7 @@ mod tests {
         assert!(!queries.contains("inference("), "{queries}");
         for (file, report) in files.into_iter().zip(reports) {
             assert_eq!(
-                vlie_parser::queries::full_cst(db.db(), file).errors.len(),
+                vlie_parse_queries::queries::full_cst(db.db(), file).errors.len(),
                 100
             );
             let syntax = compute_file_diagnostics(db.db(), file, OpenFilesParsed);

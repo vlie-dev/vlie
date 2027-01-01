@@ -30,7 +30,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                                |
-| Owning modules | `crates/app/vlie-lsp-runtime/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied/src/logging.rs` (`init`) |
+| Owning modules | `crates/app/vlie-lsp-session/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -218,7 +218,7 @@ progress from a lost daemon connection before replaying the editor state
   worker resolves physical paths, verifies admission through build
   discovery and its directory rules, probes folder trust and streams
   raw-byte hashes of the reported regular files using
-  `vlie_project::hash_build_input` (SPC-0160). An untrusted folder
+  `vlie_sync_dispatch::hash_build_input` (SPC-0160). An untrusted folder
   (either `initializationOptions.trusted: false` or omitted and absent
   from `trust.toml`) logs the refusal via `window/logMessage` (`Error`),
   with its remedy, and neither prompts nor spawns a build process.
@@ -257,7 +257,7 @@ progress from a lost daemon connection before replaying the editor state
   without running its build. Whatever the user answers, and in an
   untrusted folder, the model's stale diagnostic remains until a sync
   (SPC-0262, REQ-1132). `sync.rs` forwards `ServerState::client_trust`
-  into `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces
+  into `SyncOptions::with_trust_policy` so `vlie_sync_dispatch::sync` enforces
   the same trust gate before running Gradle, Maven, or Bazel. All sync
   requests read the workspace `[sync]` settings (SPC-0770), including
   offline mode and the build timeout. Bazel re-sync uses the shared
@@ -272,7 +272,7 @@ progress from a lost daemon connection before replaying the editor state
   an answer to an earlier request is ignored whenever it arrives, with
   its settings. If the latest request fails, or the client has no
   `workspace/configuration`, the settings in force decide. A folder is a
-  candidate when `vlie_project::needs_first_sync` holds (a `pom.xml`,
+  candidate when `vlie_sync_dispatch::needs_first_sync` holds (a `pom.xml`,
   `build.gradle(.kts)`, `settings.gradle(.kts)`, `MODULE.bazel`,
   `WORKSPACE.bazel`, or `WORKSPACE` file at its root and no
   `.vlie/project.json`), and it is offered unless a sync of it already

@@ -11,11 +11,11 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_def::{Name, TypeRef, Variance, WildcardBound};
-use vlie_hir::MemberId;
-use vlie_resolve::FileImportMap;
+use vlie_item_tree::{Name, TypeRef, Variance, WildcardBound};
+use vlie_hir_queries::MemberId;
+use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use self::names::Named;
 use super::Declared;
@@ -35,7 +35,7 @@ pub fn inherited_type<'db>(
 ) -> Option<Type<'db>> {
     let (db, view) = (access.db, access.view);
     let own = crate::signature::declared_type(db, view, class);
-    let supertypes = vlie_infer::parameterized_supertypes(db, view, own);
+    let supertypes = vlie_inference_bodies::parameterized_supertypes(db, view, own);
     let platform = view.target_platform(db);
     let find = |is_owner: &dyn Fn(TypeId<'db>) -> bool| {
         supertypes
@@ -44,7 +44,7 @@ pub fn inherited_type<'db>(
             .find(|ty| matches!(ty.kind(db), TypeKind::Applied { base, .. } if is_owner(*base)))
     };
     find(&|base| base == owner)
-        .or_else(|| find(&|base| vlie_def::same_mapped_type(db, platform, base, owner)))
+        .or_else(|| find(&|base| vlie_declaration_types::same_mapped_type(db, platform, base, owner)))
 }
 
 /// The scopes and type arguments that decide how a type is written.
@@ -79,7 +79,7 @@ impl<'a, 'db> Types<'a, 'db> {
     ) -> Self {
         let db = access.db;
         let kotlin = access.file.language(db) != Language::Java;
-        let here = vlie_resolve::file_import_map(db, access.file);
+        let here = vlie_name_resolution::file_import_map(db, access.file);
         let there = match member.owner.origin(db) {
             DeclOrigin::Source(file)
             | DeclOrigin::Local { file, .. }
@@ -88,10 +88,10 @@ impl<'a, 'db> Types<'a, 'db> {
         }
         .map_or_else(
             || here.clone(),
-            |file| vlie_resolve::file_import_map(db, file),
+            |file| vlie_name_resolution::file_import_map(db, file),
         );
         let mut variables: FxHashMap<SmolStr, Option<TypeRef>> =
-            vlie_hir::class_type_params(db, access.view, member.owner)
+            vlie_hir_queries::class_type_params(db, access.view, member.owner)
                 .iter()
                 .map(|p| (p.name.as_str().into(), p.bounds.first().cloned()))
                 .collect();
@@ -110,7 +110,7 @@ impl<'a, 'db> Types<'a, 'db> {
             variables,
             erased: false,
             from_java,
-            null_marked: from_java && vlie_infer::java_null_marked(db, access.view, member.owner),
+            null_marked: from_java && vlie_inference_bodies::java_null_marked(db, access.view, member.owner),
             kotlin,
         };
         types.instantiate(class, member.owner, declared);
@@ -129,7 +129,7 @@ impl<'a, 'db> Types<'a, 'db> {
         while let Some(TypeKind::Applied { base, args, outer }) = level.map(|ty| ty.kind(db)) {
             // A mapped Kotlin type names the parameters of its Java class.
             let declares = if level_is_owner { owner } else { *base };
-            let params = vlie_hir::class_type_params(db, view, declares);
+            let params = vlie_hir_queries::class_type_params(db, view, declares);
             self.erased |= args.is_empty() && !params.is_empty();
             for (param, arg) in params.iter().zip(args) {
                 // A wildcard or projection names no type to write.
@@ -188,7 +188,7 @@ impl<'a, 'db> Types<'a, 'db> {
 
     /// The class that `ty`, of the declaring type, names.
     pub(super) fn class_of(&self, ty: &TypeRef) -> Option<TypeId<'db>> {
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
             self.access.db,
             &self.there,
             ty.unannotated(),
@@ -382,7 +382,7 @@ impl<'a, 'db> Types<'a, 'db> {
         let star = TypeRef::Wildcard { bound: None };
         let params = named
             .class
-            .map(|class| vlie_hir::class_type_params(self.access.db, self.access.view, class))
+            .map(|class| vlie_hir_queries::class_type_params(self.access.db, self.access.view, class))
             .unwrap_or_default();
         // Kotlin has no raw types.
         if args.is_empty() {

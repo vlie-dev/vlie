@@ -1,0 +1,19 @@
+[package]
+name = "vlie-binary-declarations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Owned binary declaration model for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+rkyv.workspace = true
+smol_str = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+

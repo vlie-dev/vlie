@@ -278,8 +278,8 @@ fn kotlin_overrides_a_java_method() {
 /// `|`, with a JDK and the Kotlin standard library on the classpath; `None`
 /// where the machine lacks one.
 fn kotlin_library_signatures(text: &str) -> Option<Vec<String>> {
-    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
-    let stdlib = vlie_stubs::detect_kotlin_stdlib()?;
+    let image = vlie_binary_archives::detect_jdk().path()?.to_path_buf();
+    let stdlib = vlie_binary_archives::detect_kotlin_stdlib()?;
     let mut db = TestDb::new();
     let jars = vec![
         vlie_salsa::JarEntry::new(image, [0x71; 16]),

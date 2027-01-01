@@ -9,7 +9,7 @@ use vlie_test_support as _;
 #[test]
 fn discovery_ignores_outside_descriptors_modules_and_source_roots() {
     use std::{fs, os::unix::fs::symlink};
-    use vlie_project::{ConventionModule, ProjectConfig, detect_project};
+    use vlie_sync_dispatch::{ConventionModule, ProjectConfig, detect_project};
 
     let workspace = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();

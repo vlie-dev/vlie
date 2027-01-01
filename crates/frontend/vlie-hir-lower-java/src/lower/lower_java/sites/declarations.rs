@@ -5,8 +5,8 @@
 
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
-use vlie_parser::SyntaxNode;
-use vlie_parser::positioning::significant_range;
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::positioning::significant_range;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::lower::ancestors_in_body;
@@ -273,7 +273,7 @@ pub(super) fn safe_varargs<'db>(
     root: &SyntaxNode,
     body_base: TextSize,
 ) -> Option<SafeVarargsParameter<'db>> {
-    use vlie_parser::AstNode;
+    use vlie_parse_queries::AstNode;
     let &last = body.params.last()?;
     let Pat::Bind { binding, .. } = body.pats[last] else {
         return None;
@@ -298,7 +298,7 @@ pub(super) fn safe_varargs<'db>(
         SyntaxKind::METHOD_DECL => false,
         _ => return None,
     };
-    let annotated = vlie_parser::ast::java::modifier_annotations(&decl).any(|a| {
+    let annotated = vlie_parse_queries::ast::java::modifier_annotations(&decl).any(|a| {
         let segments: Vec<SmolStr> = a
             .syntax()
             .children()

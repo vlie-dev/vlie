@@ -4,7 +4,7 @@
 //! The `[sync]` settings of a workspace in the freshness check: they reach
 //! every sync, and a change to one makes the model stale (REQ-0678).
 
-use vlie_project::{
+use vlie_sync_dispatch::{
     Freshness, ModelSyncOutcome, SyncCheckMode, SyncError, ensure_model_current,
     load_project_config, model_freshness, sync,
 };
@@ -125,7 +125,7 @@ fn sync_settings_timeout_kills_a_slow_build_tool() {
     write_script(&root.join("gradlew"), "exec sleep 60");
     let options = workspace
         .options()
-        .capture_mode(vlie_project::CaptureMode::Disabled);
+        .capture_mode(vlie_sync_dispatch::CaptureMode::Disabled);
     assert!(matches!(
         sync(root, &options),
         Err(SyncError::Timeout { after, .. }) if after == std::time::Duration::from_secs(1)

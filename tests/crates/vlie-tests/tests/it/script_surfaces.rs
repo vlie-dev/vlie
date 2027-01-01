@@ -711,7 +711,7 @@ fn mcp_transaction_applies_a_fix_to_a_shared_source() {
     );
     let model = json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "module_edges_complete": true,
         "modules": [{

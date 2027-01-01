@@ -10,8 +10,8 @@ fn translates_structured_paths_without_editing_source_content() {
     let daemon = directory.path().canonicalize().unwrap();
     let map = PathMap::new(&[format!("/workspace:{}", daemon.display())]).unwrap();
     let daemon_path = daemon.join("A.java").to_string_lossy().replace('\\', "/");
-    let daemon_uri = vlie_lsp_proto::uri::from_path(&daemon.join("A.java")).0;
-    let client_uri = vlie_lsp_proto::uri::from_path(Path::new("/workspace/A.java")).0;
+    let daemon_uri = vlie_lsp_protocol::uri::from_path(&daemon.join("A.java")).0;
+    let client_uri = vlie_lsp_protocol::uri::from_path(Path::new("/workspace/A.java")).0;
     let input = serde_json::json!({
         "file": daemon_path,
         "edit": {"changes": {(daemon_uri.clone()): [{"newText": daemon_path}]}},

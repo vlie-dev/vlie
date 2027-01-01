@@ -7,11 +7,11 @@
 //! fallback.
 
 use rowan::TextRange;
-use vlie_hir::FunctionLoc;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_hir_queries::FunctionLoc;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use super::context::dotted_name;
 use super::unlowered;
@@ -184,7 +184,7 @@ pub(super) struct Value<'db> {
     /// The body the receiver is in, which extensions are checked from.
     pub(super) func: Option<FunctionLoc<'db>>,
     /// The expression of that body it is, where inference gave it `ty`.
-    pub(super) expr: Option<vlie_hir::ExprId<'db>>,
+    pub(super) expr: Option<vlie_hir_queries::ExprId<'db>>,
     /// The type at the cursor, a smart cast's where one is in force.
     pub(super) ty: Type<'db>,
     /// Whether it is `super`, which no extension is called on.
@@ -195,11 +195,11 @@ impl<'db> Value<'db> {
     /// A value of `class` whose type arguments nothing tells.
     pub(super) fn of_class(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         func: Option<FunctionLoc<'db>>,
         class: TypeId<'db>,
     ) -> Self {
-        let args = vlie_hir::class_type_params(db, view, class)
+        let args = vlie_hir_queries::class_type_params(db, view, class)
             .iter()
             .map(|_| TypeArg::Star)
             .collect();
@@ -235,7 +235,7 @@ pub(super) fn receiver_value<'db>(
     );
     let inferred = bodies.iter().find_map(|&func| {
         let expr = lowered_expr(db, func, core)?;
-        let inference = vlie_infer::inference(db, func);
+        let inference = vlie_inference_bodies::inference(db, func);
         if inference.named_type(expr).is_some() {
             return None;
         }
@@ -303,7 +303,7 @@ const MAX_TYPE_DEPTH: usize = 8;
 /// none.
 pub(crate) fn member_classes<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Vec<TypeId<'db>> {
     let mut classes = Vec::new();
@@ -312,7 +312,7 @@ pub(crate) fn member_classes<'db>(
         if depth > MAX_TYPE_DEPTH {
             continue;
         }
-        let builtin = |name: &str| vlie_def::kotlin_builtin_type_id_in_view(db, view, name);
+        let builtin = |name: &str| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name);
         let found = match ty.capture_upper_bound(db).kind(db) {
             TypeKind::Applied { base, .. } => Some(*base),
             TypeKind::Primitive(primitive) => builtin(primitive.kotlin_name()),
@@ -323,7 +323,7 @@ pub(crate) fn member_classes<'db>(
             TypeKind::Function { .. } => builtin("Any"),
             TypeKind::TypeParam { owner, index } => {
                 let bounds: Vec<_> =
-                    vlie_infer::declared_bounds_as_written(db, view, *owner, *index)
+                    vlie_inference_bodies::declared_bounds_as_written(db, view, *owner, *index)
                         .into_iter()
                         .flatten()
                         .collect();
@@ -377,7 +377,7 @@ pub(super) fn receiver_class<'db>(
             continue;
         };
 
-        let inference = vlie_infer::inference(db, func);
+        let inference = vlie_inference_bodies::inference(db, func);
         if let Some(tid) = inference.named_type(expr) {
             return Some(Receiver::Type(tid));
         }
@@ -435,11 +435,11 @@ fn core_range(receiver: &SyntaxNode) -> TextRange {
 /// The lowered expression of `func` the receiver at `core` is.
 fn lowered_expr<'db>(
     db: &'db dyn Db,
-    func: vlie_hir::FunctionLoc<'db>,
+    func: vlie_hir_queries::FunctionLoc<'db>,
     core: TextRange,
-) -> Option<vlie_hir::ExprId<'db>> {
-    let body = vlie_hir::function_body(db, func);
-    let body_base = vlie_hir::body_base_offset(db, func);
+) -> Option<vlie_hir_queries::ExprId<'db>> {
+    let body = vlie_hir_queries::function_body(db, func);
+    let body_base = vlie_hir_queries::body_base_offset(db, func);
     body.source_map
         .expr_sources()
         .filter(|(ptr, _)| {
@@ -458,7 +458,7 @@ pub(super) fn package<'db>(
     receiver: &SyntaxNode,
 ) -> Option<Receiver<'db>> {
     let segments = crate::navigation::name_segments(receiver);
-    (!segments.is_empty() && vlie_def::package_exists(db, language, &dotted_name(&segments)))
+    (!segments.is_empty() && vlie_declaration_index::package_exists(db, language, &dotted_name(&segments)))
         .then_some(Receiver::Package)
 }
 

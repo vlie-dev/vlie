@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use salsa::Database as _;
-use vlie_parser::ast::java::make::NameContext;
+use vlie_parse_queries::ast::java::make::NameContext;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::*;
@@ -81,7 +81,7 @@ pub(super) fn rename_uses<'db>(
                 positions.push((file, range));
                 continue;
             }
-            let root = root.get_or_insert_with(|| vlie_parser::queries::full_cst(db, source).cst());
+            let root = root.get_or_insert_with(|| vlie_parse_queries::queries::full_cst(db, source).cst());
             if crate::navigation::identifier_at(root, range.start())
                 .is_some_and(|token| use_site(db, source, &token) == UseSite::KotlinProperty)
             {
@@ -124,8 +124,8 @@ pub(super) fn rename_uses<'db>(
         let source = db
             .lookup_file(file)
             .ok_or(RenameError::Edit(TransactionError::MissingFile(file)))?;
-        let root = vlie_parser::SyntaxNode::new_root(
-            vlie_parser::queries::full_cst(db, source).green().clone(),
+        let root = vlie_parse_queries::SyntaxNode::new_root(
+            vlie_parse_queries::queries::full_cst(db, source).green().clone(),
         );
         for (i, &(_, range, resolved)) in group.iter().enumerate() {
             if i.is_multiple_of(1024) {
@@ -201,7 +201,7 @@ pub(super) fn rename_uses<'db>(
 /// What the grammar of a Java file takes at the name at `range`, a use of
 /// `symbol`.
 pub fn name_slot(
-    root: &vlie_parser::SyntaxNode,
+    root: &vlie_parse_queries::SyntaxNode,
     range: TextRange,
     symbol: &DefKind<'_>,
 ) -> NameContext {
@@ -279,9 +279,9 @@ fn alias_uses<'db>(
         if !source.language(db).is_kotlin() {
             continue;
         }
-        let root = vlie_parser::queries::full_cst(db, source).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, source).cst();
         let token_at = |range: TextRange| crate::navigation::identifier_at(&root, range.start());
-        let import_of = |token: &vlie_parser::SyntaxToken| {
+        let import_of = |token: &vlie_parse_queries::SyntaxToken| {
             token
                 .parent_ancestors()
                 .find(|n| n.kind() == SyntaxKind::KT_IMPORT_DIRECTIVE)
@@ -309,7 +309,7 @@ fn alias_uses<'db>(
             let spelled = source
                 .content(db)
                 .get(std::ops::Range::<usize>::from(range))
-                .map(vlie_parser::identifier_name);
+                .map(vlie_parse_queries::identifier_name);
             if !spelled.is_some_and(|text| aliases.contains(text)) {
                 continue;
             }
@@ -325,14 +325,14 @@ fn alias_uses<'db>(
 }
 
 /// The name after the `as` of the Kotlin import directive `import`.
-fn import_alias(import: &vlie_parser::SyntaxNode) -> Option<SmolStr> {
+fn import_alias(import: &vlie_parse_queries::SyntaxNode) -> Option<SmolStr> {
     let mut tokens = import
         .descendants_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
         .filter(|t| !t.kind().is_trivia());
     tokens.find(|t| t.kind() == SyntaxKind::KT_AS_KW)?;
     let name = tokens.next()?;
-    Some(vlie_parser::identifier_name(name.text()).into())
+    Some(vlie_parse_queries::identifier_name(name.text()).into())
 }
 
 /// An import directive that stays as it is, because it also names a
@@ -364,7 +364,7 @@ impl KeptImport {
 fn kept_import(
     db: &dyn Db,
     source: SourceFile,
-    root: &vlie_parser::SyntaxNode,
+    root: &vlie_parse_queries::SyntaxNode,
     range: TextRange,
     targets: &[Renamed<'_>],
 ) -> Option<KeptImport> {

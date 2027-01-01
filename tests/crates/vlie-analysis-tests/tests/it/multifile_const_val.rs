@@ -13,15 +13,15 @@ use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 #[test]
 fn java_uses_kotlin_consts_folded_from_two_part_multifile_jar() {
     let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-stubs-tests/tests/fixtures/kotlin-multifile-overloads.jar");
+        .join("../vlie-binary-library-tests/tests/fixtures/kotlin-multifile-overloads.jar");
     let hash = vlie_runtime::hash_classpath_entry_cached(&jar_path)
         .expect("kotlin-multifile-overloads.jar fixture");
     let mut jars = vec![JarEntry::new(jar_path, *hash.as_bytes())];
-    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
-        let fp = vlie_stubs::archive_version_fingerprint(&stdlib);
+    if let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() {
+        let fp = vlie_binary_archives::archive_version_fingerprint(&stdlib);
         jars.push(JarEntry::new(stdlib, fp));
     }
-    if let Some(jdk) = vlie_stubs::jdk_jar_entry() {
+    if let Some(jdk) = vlie_binary_archives::jdk_jar_entry() {
         jars.push(jdk.clone());
     }
 

@@ -24,7 +24,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{Language, TargetPlatform};
 use vlie_fixtures::{KotlinTestBundle, parse_kotlin_testdata};
-use vlie_project::sync::{
+use vlie_sync_dispatch::sync::{
     CompilationConfig, CompilerConfig, DependencyConfig, ModuleConfig, ModuleDepConfig,
     PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig, write_project_config,
 };
@@ -226,7 +226,7 @@ fn run_with(
         compiler: compiler_diagnostics,
         vlie: vlie_diagnostics,
         compiler_types,
-        vlie_types,
+        vlie_type_model,
         failed,
         unplaced,
     } = collect_runs(&tests, compiler_runs, vlie_runs);
@@ -247,7 +247,7 @@ fn run_with(
         versions,
     );
     report.inferred_types =
-        report::compare_file_types(&type_file_names, compiler_types, vlie_types);
+        report::compare_file_types(&type_file_names, compiler_types, vlie_type_model);
     report.failed_runs = failed;
     report.unplaced = unplaced;
     report.invalid_comparisons = invalid;
@@ -504,7 +504,7 @@ fn build_compilation_module(
     let known_names: FxHashSet<&str> = unique_modules.iter().map(|m| m.name.as_str()).collect();
     // Keep only acyclic refinement edges in declaration order (earlier modules
     // are refined by later modules) so the generated model satisfies
-    // `vlie_project`'s refinement graph validation.
+    // `vlie_sync_dispatch`'s refinement graph validation.
     let mut earlier = FxHashSet::default();
     let mut valid_refines: FxHashMap<&str, Vec<String>> = FxHashMap::default();
     let mut refined_names = FxHashSet::default();

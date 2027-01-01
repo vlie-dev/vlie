@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{Name, PrimitiveType, TypeRef};
-use vlie_parser::ParseMode;
+use vlie_item_tree::{Name, PrimitiveType, TypeRef};
+use vlie_parse_queries::ParseMode;
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -122,7 +122,7 @@ pub fn checked(
                 let language = file.language(db);
                 let named =
                     value.is_empty() || value.split('.').all(|part| is_identifier(part, language));
-                if !named || !vlie_def::package_exists(db, language, value) {
+                if !named || !vlie_declaration_index::package_exists(db, language, value) {
                     return Err(invalid(key, format!("there is no package '{value}'")));
                 }
             }
@@ -151,9 +151,9 @@ fn is_class(db: &dyn Db, file: SourceFile, name: &str) -> bool {
 
 /// Whether the class `qualifier.name` resolves from the top level of `file`.
 fn resolves_name(db: &dyn Db, file: SourceFile, qualifier: &[Name], name: &Name) -> bool {
-    let imports = vlie_resolve::file_import_map(db, file);
+    let imports = vlie_name_resolution::file_import_map(db, file);
     let type_ref = TypeRef::named(qualifier, name.clone());
-    vlie_resolve::resolve_type_ref_to_id(db, &imports, &type_ref).is_some()
+    vlie_name_resolution::resolve_type_ref_to_id(db, &imports, &type_ref).is_some()
 }
 
 /// Whether `value` is exactly one type of `file`'s language and every
@@ -174,7 +174,7 @@ fn parsed_type(value: &str, language: Language) -> Option<TypeRef> {
         let text = format!("val probe: {value} = TODO()\n");
         (text, "Probe.kt", Language::Kotlin)
     };
-    let parse = vlie_parser::parse_text(path, &text, language, ParseMode::Full);
+    let parse = vlie_parse_queries::parse_text(path, &text, language, ParseMode::Full);
     if !parse.errors.is_empty() {
         return None;
     }
@@ -201,9 +201,9 @@ fn parsed_type(value: &str, language: Language) -> Option<TypeRef> {
         return None;
     }
     Some(if java {
-        vlie_def::java_type_ref(&node)
+        vlie_item_tree::java_type_ref(&node)
     } else {
-        vlie_def::kotlin_type_ref(&node)
+        vlie_item_tree::kotlin_type_ref(&node)
     })
 }
 

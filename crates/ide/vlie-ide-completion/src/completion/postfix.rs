@@ -6,9 +6,9 @@
 //! `if (expr) { }` and `val name = expr`.
 
 use rowan::{TextRange, TextSize};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{TypeId, WellKnownType};
-use vlie_types::Nullability;
+use vlie_type_model::Nullability;
 
 use super::receiver::Value;
 use super::{CompletionItem, CompletionKind, Site, simple_item};
@@ -115,8 +115,8 @@ impl<'db> Subject<'_, 'db> {
                 Needs::Any => true,
                 Needs::Boolean => self.owner.is(db, WellKnownType::KotlinBoolean),
                 Needs::Iterable => {
-                    let inference = vlie_infer::inference(db, *func);
-                    vlie_infer::for_loop_takes(db, *func, &inference, *expr, *ty)
+                    let inference = vlie_inference_bodies::inference(db, *func);
+                    vlie_inference_bodies::for_loop_takes(db, *func, &inference, *expr, *ty)
                 }
             }
     }

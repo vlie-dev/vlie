@@ -115,18 +115,18 @@ pub(super) fn release_ct_sym(release: u16, java_home: Option<&str>) -> Option<Pa
         return Some(view);
     }
     let home = Path::new(java_home?);
-    let image = vlie_stubs::jdk_at(home).path()?.to_path_buf();
-    vlie_stubs::jdk_release_view(&image, release)
+    let image = vlie_binary_archives::jdk_at(home).path()?.to_path_buf();
+    vlie_library_index::jdk_release_view(&image, release)
 }
 
 /// The workspace's JDK view: the detected JDK's `ct.sym` at `release`, as
 /// `javac --release` reads it, with that release, or else its runtime image
 /// (jimage or rt.jar).
 pub(super) fn platform_view(release: Option<u16>) -> Option<(PathBuf, Option<u16>)> {
-    let jdk = vlie_stubs::detect_jdk();
+    let jdk = vlie_binary_archives::detect_jdk();
     let image = jdk.path()?;
     let view = release
-        .and_then(|release| Some((vlie_stubs::jdk_release_view(image, release)?, Some(release))));
+        .and_then(|release| Some((vlie_library_index::jdk_release_view(image, release)?, Some(release))));
     Some(view.unwrap_or_else(|| (image.to_path_buf(), None)))
 }
 
@@ -233,7 +233,7 @@ pub(super) fn push_platform_archive(
     jars: &mut Vec<JarEntry>,
     platform: vlie_salsa::PlatformArchive,
 ) {
-    let companions = vlie_stubs::jdk_boot_companion_jars(&platform.path);
+    let companions = vlie_binary_archives::jdk_boot_companion_jars(&platform.path);
     if !jars
         .iter()
         .any(|jar| jar.path == platform.path && jar.release == platform.release)
@@ -307,8 +307,8 @@ fn toolchain_platform_with_host(
     if feature.is_some() && feature == host_feature {
         return (None, None);
     }
-    let source = vlie_stubs::jdk_at(home);
-    match vlie_stubs::check_jdk_readable(&source) {
+    let source = vlie_binary_archives::jdk_at(home);
+    match vlie_binary_archives::check_jdk_readable(&source) {
         Ok(()) => (
             source.path().map(|path| vlie_salsa::PlatformArchive {
                 path: path.to_path_buf(),
@@ -317,7 +317,7 @@ fn toolchain_platform_with_host(
             None,
         ),
         Err(error) => {
-            let reason = if matches!(&error, vlie_stubs::JdkError::NoJdk) {
+            let reason = if matches!(&error, vlie_binary_archives::JdkError::NoJdk) {
                 "no runtime image found under the toolchain home (expected lib/modules, \
                  jre/lib/rt.jar or lib/rt.jar)"
                     .to_owned()
@@ -345,7 +345,7 @@ fn toolchain_platform_with_host(
 /// The feature version of the JDK Vlie detects, read from its home's
 /// `release` file.
 fn detected_feature() -> Option<u32> {
-    let detected = vlie_stubs::detect_jdk();
+    let detected = vlie_binary_archives::detect_jdk();
     let home = detected
         .path()?
         .ancestors()

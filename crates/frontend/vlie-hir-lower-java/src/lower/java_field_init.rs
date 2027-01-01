@@ -6,10 +6,10 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::queries::item_tree;
-use vlie_def::{DeclarationNodeTable, Item, MemberItem};
-use vlie_parser::SyntaxNode;
-use vlie_parser::queries::full_cst;
+use vlie_item_tree::queries::item_tree;
+use vlie_item_tree::{DeclarationNodeTable, Item, MemberItem};
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::queries::full_cst;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::{BodyWithSourceMap, FunctionLoc};
@@ -44,7 +44,7 @@ pub struct FieldInitBody<'db> {
 pub struct JavaFieldInitLowering<'db> {
     db: &'db dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
-    tree: &'db vlie_def::ItemTree,
+    tree: &'db vlie_item_tree::ItemTree,
     declarations: DeclarationNodeTable,
 }
 
@@ -77,7 +77,7 @@ impl<'db> JavaFieldInitLowering<'db> {
             return None;
         }
         let item_loc = class.item_loc(db)?;
-        let class_item = vlie_def::navigate_class_item(self.tree, item_loc)?;
+        let class_item = vlie_declaration_index::navigate_class_item(self.tree, item_loc)?;
         let declarations = &self.declarations;
         let class_node = declarations.get(class_item.ast_id)?;
         let class_body = class_node
@@ -94,7 +94,7 @@ impl<'db> JavaFieldInitLowering<'db> {
         };
         let plugin = match kind {
             lower_java::FieldInit::PluginConstructor(index) => {
-                let added = vlie_def::extensions::java_declarations(db, source_file)
+                let added = vlie_extension_declarations::extensions::java_declarations(db, source_file)
                     .synthetic(item_loc, index)?;
                 let init = added.constructor_init.as_ref()?;
                 let cause = declarations.get(added.cause)?;
@@ -113,25 +113,25 @@ impl<'db> JavaFieldInitLowering<'db> {
         // fields whose type a plugin rewrote (`@Getter(lazy = true)`, which moves
         // the field's written initializer out of the constructor into the lazy
         // getter method).
-        let extended_class = vlie_def::navigate_class_item(
-            vlie_def::extensions::source_declarations(db, source_file),
+        let extended_class = vlie_declaration_index::navigate_class_item(
+            vlie_extension_declarations::extensions::source_declarations(db, source_file),
             item_loc,
         );
         let made_final: FxHashSet<SmolStr> = extended_class
             .into_iter()
             .flat_map(|declared| declared.members.iter())
             .filter_map(|m| match m {
-                MemberItem::Field(f) if f.modifiers.contains(vlie_def::Modifiers::FINAL) => {
+                MemberItem::Field(f) if f.modifiers.contains(vlie_item_tree::Modifiers::FINAL) => {
                     Some(SmolStr::new(f.name.as_str()))
                 }
                 _ => None,
             })
             .collect();
         let skipped_initializers: FxHashSet<SmolStr> =
-            vlie_def::extensions::java_declarations(db, source_file)
+            vlie_extension_declarations::extensions::java_declarations(db, source_file)
                 .facts_of(item_loc)
                 .filter_map(|fact| match fact {
-                    vlie_def::extensions::ClassFact::RetypedField { field_slot } => {
+                    vlie_extension_declarations::extensions::ClassFact::RetypedField { field_slot } => {
                         match class_item.members.get(*field_slot as usize) {
                             Some(MemberItem::Field(field)) => {
                                 Some(SmolStr::new(field.name.as_str()))
@@ -181,7 +181,7 @@ impl<'db> JavaFieldInitLowering<'db> {
             let scope = FunctionLoc::of_member(
                 db,
                 file.file_id(db),
-                vlie_def::ItemLoc::top_level(index as u32),
+                vlie_declaration_types::ItemLoc::top_level(index as u32),
                 0,
             );
             for body in class_node.descendants().filter(|n| {
@@ -300,7 +300,7 @@ mod tests {
         let db = db.db();
         let lowering = JavaFieldInitLowering::new(db, file).expect("Java file");
         let loc = |file_id, index| {
-            FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(index), 0)
+            FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(index), 0)
         };
         let first = loc(id, 0);
         let assert_field = |init: FieldInitBody<'_>, name: &str| {
@@ -313,7 +313,7 @@ mod tests {
             );
         };
         assert_field(lowering.lower(first, FieldInit::Static).unwrap(), "s");
-        let first_class = vlie_def::navigate_class_item(lowering.tree, first.item_loc(db).unwrap())
+        let first_class = vlie_declaration_index::navigate_class_item(lowering.tree, first.item_loc(db).unwrap())
             .expect("first class");
         let constructors: Vec<_> = first_class
             .members

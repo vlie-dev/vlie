@@ -15,16 +15,17 @@ use std::sync::Arc;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_item_tree::Modifiers;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
-use vlie_resolve::{Namespace, ResolvedName};
+use vlie_hir_queries::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
+use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::TypeKind;
+use vlie_type_model::TypeKind;
 
-use vlie_analysis_java_hir::HirFileCheck;
-use vlie_analysis_jpms::semantic::SemanticContext;
+use vlie_analysis_hir_java::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// The check that reports K07004 on each bare name that needs an instance of
 /// an outer class.
@@ -58,7 +59,7 @@ fn check_outer_names<'db>(
     out: &mut Vec<Diagnostic>,
 ) {
     let db = cx.db();
-    let enclosing = vlie_resolve::enclosing_type_ids(db, func);
+    let enclosing = vlie_name_resolution::enclosing_type_ids(db, func);
     // The innermost class that holds no instance of the class around it.
     let Some(boundary) = enclosing
         .iter()
@@ -70,8 +71,8 @@ fn check_outer_names<'db>(
     if outer.is_empty() {
         return;
     }
-    let body = vlie_hir::function_body(db, func);
-    let sites = vlie_hir::body_sites(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
+    let sites = vlie_hir_queries::body_sites(db, func);
     let mut receivers = BodyReceivers {
         func,
         body: &body,
@@ -79,7 +80,7 @@ fn check_outer_names<'db>(
         enclosing: OnceCell::new(),
         unknown_call_lambdas: None,
     };
-    let base = vlie_hir::body_base_offset(db, func);
+    let base = vlie_hir_queries::body_base_offset(db, func);
     for (expr, node) in body.body.exprs.iter() {
         let name = match node {
             Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
@@ -129,8 +130,8 @@ fn check_outer_names<'db>(
 struct BodyReceivers<'a, 'db> {
     func: FunctionLoc<'db>,
     body: &'a BodyWithSourceMap<'db>,
-    inferred: OnceCell<Arc<vlie_hir::InferenceResult<'db>>>,
-    enclosing: OnceCell<vlie_infer::ImplicitReceivers<'db>>,
+    inferred: OnceCell<Arc<vlie_hir_queries::InferenceResult<'db>>>,
+    enclosing: OnceCell<vlie_inference_bodies::ImplicitReceivers<'db>>,
     unknown_call_lambdas: Option<FxHashSet<ScopeIdx<'db>>>,
 }
 
@@ -153,7 +154,7 @@ fn inaccessible_owner<'db>(
     let (name, resolved) = match node {
         Expr::Call { method_name, .. } => (
             method_name,
-            vlie_resolve::resolve_name_in_body(
+            vlie_name_resolution::resolve_name_in_body(
                 db,
                 &imports,
                 func,
@@ -161,20 +162,20 @@ fn inaccessible_owner<'db>(
                 scope,
                 method_name,
                 Namespace::Value,
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             ),
         ),
         // A name read with no call takes no function.
         Expr::Path(path) => {
             let name = path.segments.first()?;
-            let found = vlie_resolve::resolve_kotlin_variable_in_body(
+            let found = vlie_name_resolution::resolve_kotlin_variable_in_body(
                 db,
                 &imports,
                 func,
                 body,
                 scope,
                 name,
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             );
             (name, found)
         }
@@ -194,13 +195,13 @@ fn inaccessible_owner<'db>(
     let read = matches!(node, Expr::Path(_));
     let answering = |found| {
         if read {
-            vlie_resolve::without_functions(db, file, found)
+            vlie_name_resolution::without_functions(db, file, found)
         } else {
             found
         }
     };
     let has_member = |class: TypeId<'db>| {
-        !answering(vlie_resolve::members_over_type_closure(
+        !answering(vlie_name_resolution::members_over_type_closure(
             db, class, name, file,
         ))
         .is_empty()
@@ -227,12 +228,12 @@ fn inaccessible_owner<'db>(
         .classpath_completeness()
         .is_some_and(|cc| cc.is_incomplete(db, file));
     let reachable = nested.iter().any(|&class| {
-        has_member(class) || (incomplete && !vlie_infer::supertypes_resolved(db, cx.view(), class))
+        has_member(class) || (incomplete && !vlie_inference_bodies::supertypes_resolved(db, cx.view(), class))
     }) || outer
         .iter()
-        .filter_map(|&class| vlie_def::companion_type_id(db, class))
+        .filter_map(|&class| vlie_declaration_index::companion_type_id(db, class))
         .any(has_member)
-        || !answering(vlie_resolve::resolve_name_in_class(
+        || !answering(vlie_name_resolution::resolve_name_in_class(
             db,
             &imports,
             file,
@@ -246,7 +247,7 @@ fn inaccessible_owner<'db>(
     }
     let inferred = receivers
         .inferred
-        .get_or_init(|| vlie_infer::inference(db, func));
+        .get_or_init(|| vlie_inference_bodies::inference(db, func));
     if in_lambda_of_unknown_call(inferred, body, scope, &mut receivers.unknown_call_lambdas) {
         return None;
     }
@@ -255,7 +256,7 @@ fn inaccessible_owner<'db>(
     let enclosing = receivers.enclosing.get_or_init(|| {
         #[cfg(test)]
         RECEIVER_BUILDS.set(RECEIVER_BUILDS.get() + 1);
-        vlie_infer::ImplicitReceivers::of_body(db, func)
+        vlie_inference_bodies::ImplicitReceivers::of_body(db, func)
     });
     let received = enclosing
         .at(db, &body.scopes, scope, inferred)
@@ -287,7 +288,7 @@ fn is_instance_member<'db>(
 /// Whether `scope` is in a function literal passed to a call that resolves to
 /// nothing, which could give the literal any receiver.
 fn in_lambda_of_unknown_call<'db>(
-    inferred: &vlie_hir::InferenceResult<'db>,
+    inferred: &vlie_hir_queries::InferenceResult<'db>,
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     cache: &mut Option<FxHashSet<ScopeIdx<'db>>>,
@@ -343,7 +344,7 @@ fn name_range<'db>(
         .descendants_with_tokens()
         .filter_map(|child| child.into_token())
         .find(|token| !token.kind().is_trivia())?;
-    (written.kind() == SyntaxKind::IDENT && vlie_parser::identifier_name(written.text()) == name)
+    (written.kind() == SyntaxKind::IDENT && vlie_parse_queries::identifier_name(written.text()) == name)
         .then(|| written.text_range())
 }
 

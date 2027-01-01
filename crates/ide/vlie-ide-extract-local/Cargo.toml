@@ -1,0 +1,45 @@
+[package]
+name = "vlie-ide-extract-local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Extract-local refactoring and expression-selection analysis"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-ide-core = { path = "../vlie-ide-core" }
+vlie-ide-edit = { path = "../vlie-ide-edit" }
+vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-completion = { path = "../../frontend/vlie-name-completion" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+
+[dev-dependencies]
+zip = { workspace = true }
+vlie-ide-edit = { path = "../vlie-ide-edit", features = ["test-utils"] }
+vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-gold = { path = "../../../tests/crates/vlie-gold" }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-fixtures = { path = "../../tools/vlie-fixtures" }

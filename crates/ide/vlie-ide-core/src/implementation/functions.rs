@@ -3,8 +3,8 @@
 
 //! The parameters that a method has in its own language and on the JVM.
 
-use vlie_def::TypeRef;
-use vlie_stubs::kotlin_model::KotlinMemberInfo;
+use vlie_item_tree::TypeRef;
+use vlie_binary_declarations::kotlin_model::KotlinMemberInfo;
 
 use super::*;
 use crate::moniker::{compiler_types, declared_function, written_types};
@@ -35,7 +35,7 @@ pub(super) struct Function {
 impl Function {
     pub(super) fn of<'db>(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         id: MemberId<'db>,
     ) -> Self {
         let kotlin = crate::spelling::declared_in_kotlin(db, id.owner);
@@ -72,9 +72,9 @@ impl Function {
     /// The Kotlin function that the source declares as `item`.
     fn declared<'db>(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         id: MemberId<'db>,
-        item: &vlie_def::FunctionItem,
+        item: &vlie_item_tree::FunctionItem,
     ) -> Self {
         Self {
             declared: written_types(item),
@@ -98,7 +98,7 @@ impl Function {
     }
 }
 
-fn is_suspend<'db>(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, id: MemberId<'db>) -> bool {
+fn is_suspend<'db>(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>, id: MemberId<'db>) -> bool {
     type_decl(db, view, id.owner)
         .member(db, id.index)
         .is_some_and(|member| member.modifiers.contains(Modifiers::SUSPEND))
@@ -109,8 +109,8 @@ pub(super) fn declared_item(db: &dyn Db, member: MemberId<'_>) -> Option<MemberI
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return crate::navigation::body_member_item(db, member);
     };
-    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-    vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?
+    let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
+    vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?
         .members
         .get(member.index as usize)
         .cloned()

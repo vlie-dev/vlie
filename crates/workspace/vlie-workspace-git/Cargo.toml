@@ -28,10 +28,10 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-sync-core = { path = "../vlie-sync-core" }
 vlie-vfs = { path = "../vlie-vfs" }
 vlie-workspace = { path = "../vlie-workspace" }
-vlie-workspace-ext = { path = "../vlie-workspace-ext" }
+vlie-workspace-extensions = { path = "../vlie-workspace-extensions" }
 
 [dev-dependencies]
-vlie-def = { path = "../../frontend/vlie-def" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 serde_json = { workspace = true }
 tempfile = "3"
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

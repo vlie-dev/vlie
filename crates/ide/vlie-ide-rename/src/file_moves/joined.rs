@@ -12,9 +12,11 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use smol_str::SmolStr;
-use vlie_def::{ClassViewKey, MemberDecl, MemberDeclKind, Modifiers, TypeRef, Visibility};
-use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
-use vlie_parser::SyntaxNode;
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::{MemberDecl, MemberDeclKind};
+use vlie_item_tree::{Modifiers, TypeRef, Visibility};
+use vlie_hir_queries::{DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use super::packages::Plan;
@@ -99,7 +101,7 @@ impl<'db> Plan<'_, 'db> {
         {
             db.unwind_if_revision_cancelled();
             let view = symbol_view(db, file);
-            for class in vlie_infer::file_named_types(db, file) {
+            for class in vlie_inference_bodies::file_named_types(db, file) {
                 let decl = type_decl(db, view, class);
                 words.extend(
                     decl.members(db)
@@ -145,7 +147,7 @@ impl<'db> Plan<'_, 'db> {
         {
             return Ok(());
         }
-        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
         let index = crate::references::file_references(db, file);
         for (symbol, uses) in index.iter() {
             let Some((package, name, declared_in)) = self.top_level_name(file, symbol) else {
@@ -235,7 +237,7 @@ impl<'db> Plan<'_, 'db> {
                 same_kind(db, symbol_view(db, user), symbol, Some(&other))
             });
         }
-        vlie_def::ScopedTypeIndex::new(db, user.file_id(db))
+        vlie_declaration_index::ScopedTypeIndex::new(db, user.file_id(db))
             .lookup(package, name)
             .iter()
             .any(|&class| !self.leaves(class))
@@ -265,7 +267,7 @@ fn same_kind<'db>(
 /// Whether the use at `range` writes the name alone.
 fn is_simple(root: &SyntaxNode, range: TextRange, kind: ReferenceKind) -> bool {
     kind != ReferenceKind::Import
-        && vlie_parser::positioning::token_at_offset(root, range.start())
+        && vlie_parse_queries::positioning::token_at_offset(root, range.start())
             .right_biased()
             .is_some_and(|name| !is_selected(&name))
 }
@@ -351,7 +353,7 @@ impl<'db> User<'_, 'db> {
     /// around the class that a member it comes to inherit has the name of.
     fn names_stay_outside(&self, inherited: &Inherited<'db>) -> bool {
         let db = self.plan.db;
-        let root = vlie_parser::queries::full_cst(db, self.file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, self.file).cst();
         let index = crate::references::file_references(db, self.file);
         index.iter().all(|(symbol, uses)| {
             let (Some(space), Some(name)) = (
@@ -369,7 +371,7 @@ impl<'db> User<'_, 'db> {
                 return true;
             }
             let owner = match *symbol {
-                DefKind::Type(class) => vlie_def::enclosing_class_type_id_in(db, self.view, class),
+                DefKind::Type(class) => vlie_declaration_index::enclosing_class_type_id_in(db, self.view, class),
                 _ => crate::symbol::owner_of(symbol),
             };
             uses.iter()
@@ -397,7 +399,7 @@ impl<'db> User<'_, 'db> {
                 .into_iter()
                 .filter_map(|(around, body)| Some((around, body?)))
                 .all(|(around, body)| {
-                    let lowered = vlie_hir::function_body(db, body);
+                    let lowered = vlie_hir_queries::function_body(db, body);
                     let names: FxHashSet<&str> = lowered
                         .body
                         .bindings
@@ -420,11 +422,11 @@ impl<'db> User<'_, 'db> {
     fn hides(&self, base: TypeId<'db>, space: Space, name: &str) -> bool {
         let db = self.plan.db;
         if matches!(space, Space::Type) {
-            return vlie_def::declared_nested_type_id_in(db, self.view, base, name)
+            return vlie_declaration_index::declared_nested_type_id_in(db, self.view, base, name)
                 .is_some_and(|ty| self.declared(ty, None) == Some(Visibility::PackagePrivate));
         }
         type_decl(db, self.view, base)
-            .members_by_name(db, &vlie_def::Name::new(name))
+            .members_by_name(db, &vlie_item_tree::Name::new(name))
             .iter()
             .filter(|member| {
                 matches!(
@@ -462,7 +464,7 @@ impl<'db> User<'_, 'db> {
         };
         bases.iter().any(|&base| {
             type_decl(db, self.view, base)
-                .members_by_name(db, &vlie_def::Name::new(name.clone()))
+                .members_by_name(db, &vlie_item_tree::Name::new(name.clone()))
                 .iter()
                 .filter(|above| matches!(above.kind, MemberDeclKind::Method { .. }))
                 .map(|above| MemberId::new(base, above.member_index))
@@ -478,7 +480,7 @@ impl<'db> User<'_, 'db> {
     /// which is static and has the same parameters.
     fn hides_or_ignores(&self, method: MemberId<'db>, above: MemberId<'db>) -> bool {
         let db = self.plan.db;
-        let root = vlie_parser::queries::full_cst(db, self.file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, self.file).cst();
         let access = Access::at(db, self.file, &root, rowan::TextSize::default());
         let Some(hidden) = Declared::read(&access, above) else {
             return false;
@@ -512,8 +514,8 @@ impl<'db> User<'_, 'db> {
             .collect();
         for body in file_bodies(db, self.file) {
             db.unwind_if_revision_cancelled();
-            let inference = vlie_infer::inference(db, body);
-            let lowered = vlie_hir::function_body(db, body);
+            let inference = vlie_inference_bodies::inference(db, body);
+            let lowered = vlie_hir_queries::function_body(db, body);
             let created = inference.constructor_resolutions().iter();
             let calls = inference
                 .call_resolutions
@@ -615,9 +617,9 @@ impl<'db> User<'_, 'db> {
             DeclOrigin::Source(file) => db.lookup_file(file),
             _ => None,
         };
-        let imports = vlie_resolve::file_import_map(db, declaring.unwrap_or(self.file));
-        let lowered = vlie_hir::function_body(db, body);
-        let mut checker = vlie_infer::SubtypeChecker::new(db, self.view);
+        let imports = vlie_name_resolution::file_import_map(db, declaring.unwrap_or(self.file));
+        let lowered = vlie_hir_queries::function_body(db, body);
+        let mut checker = vlie_inference_bodies::SubtypeChecker::new(db, self.view);
         arguments
             .iter()
             .zip(&parameters)
@@ -629,7 +631,7 @@ impl<'db> User<'_, 'db> {
                 ) {
                     return true;
                 }
-                let expected = vlie_infer::resolve_member_type_ref(
+                let expected = vlie_inference_bodies::resolve_member_type_ref(
                     db,
                     &imports,
                     other.owner,

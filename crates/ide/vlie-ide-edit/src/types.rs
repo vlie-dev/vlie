@@ -17,11 +17,11 @@ mod tests;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_parser::ast::java::Type as JavaTypeNode;
-use vlie_parser::ast::kotlin::KtType;
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_parse_queries::ast::java::Type as JavaTypeNode;
+use vlie_parse_queries::ast::kotlin::KtType;
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile};
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use self::scope::NameScope;
 use crate::formatting::FormatOptions;

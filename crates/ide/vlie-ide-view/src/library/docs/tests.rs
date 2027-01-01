@@ -161,7 +161,7 @@ fn a_jdk_8_src_zip_documents_a_platform_method() {
 fn kotlin_facade_reads_source_file_and_attachment_changes() {
     let dir = tempfile::tempdir().unwrap();
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     let text = "fun f() = emptyList<String>()";
     let mut db = TestDb::new();
     let file = db.add_file_lang(text, Language::Kotlin).0;
@@ -218,7 +218,7 @@ fn kotlin_db(
     let file = db.add_file_lang(text, language).0;
     db.seal_workspace();
     let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
     let cp = ClasspathInput::new(
         db.db(),
@@ -403,7 +403,7 @@ fn kotlin_source_metadata_matches_overloads_constructors_and_properties() {
             .enumerate()
             .find(|(_, member)| member.name == name && member.jvm_descriptor == descriptor)
             .unwrap();
-        let id = vlie_hir::MemberId {
+        let id = vlie_hir_queries::MemberId {
             owner,
             index: index as u32,
         };

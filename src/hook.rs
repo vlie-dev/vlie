@@ -216,7 +216,7 @@ fn prepare(event: Value) -> Option<Prepared> {
 }
 
 fn response(agent: Option<&str>, event: &Value, message: &str) -> String {
-    use vlie::agent_setup::agents::{HookShape, find};
+    use vlie_agent_setup::agents::{HookShape, find};
     let shape = agent
         .and_then(find)
         .and_then(|adapter| adapter.hook)

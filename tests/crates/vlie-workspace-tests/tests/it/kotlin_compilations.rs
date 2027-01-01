@@ -129,7 +129,7 @@ fn common_test_reads_annotation_and_assertion_components() {
     let stdlib = root.join("common.klib");
     std::fs::write(
         &stdlib,
-        include_bytes!("../../../vlie-stubs-tests/tests/fixtures/common.klib"),
+        include_bytes!("../../../vlie-binary-library-tests/tests/fixtures/common.klib"),
     )
     .unwrap();
     std::fs::create_dir_all(root.join("src/commonTest/kotlin")).unwrap();
@@ -253,11 +253,11 @@ fn kotlin_jvm_target_8_reads_toolchain_jdk_not_java_release() {
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    if vlie_stubs::jdk_release_view(&image, 8).is_none() {
+    if vlie_library_index::jdk_release_view(&image, 8).is_none() {
         vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
         return;
     }
@@ -390,12 +390,12 @@ fn kotlin_jdk_release_restricts_kotlin_without_affecting_java() {
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    if vlie_stubs::jdk_release_view(&image, 8).is_none()
-        || vlie_stubs::jdk_release_view(&image, 17).is_none()
+    if vlie_library_index::jdk_release_view(&image, 8).is_none()
+        || vlie_library_index::jdk_release_view(&image, 17).is_none()
     {
         vlie_fixtures::testing::lacks("JDK ct.sym for releases 8 and 17", false);
         return;
@@ -506,11 +506,11 @@ fn kotlin_nested_supertype_absent_at_java_release_resolves_through_kotlin_platfo
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    if vlie_stubs::jdk_release_view(&image, 8).is_none() {
+    if vlie_library_index::jdk_release_view(&image, 8).is_none() {
         vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
         return;
     }
@@ -599,11 +599,11 @@ fn kotlin_missing_java_home_release_falls_back_to_host_platform_in_pool() {
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    if vlie_stubs::jdk_release_view(&image, 8).is_none() {
+    if vlie_library_index::jdk_release_view(&image, 8).is_none() {
         vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
         return;
     }
@@ -712,11 +712,11 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
     use std::path::{Path, PathBuf};
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(host_image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(host_image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    if vlie_stubs::jdk_release_view(&host_image, 8).is_none() {
+    if vlie_library_index::jdk_release_view(&host_image, 8).is_none() {
         vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
         return;
     }
@@ -753,12 +753,12 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
     let Some(toolchain_home) = candidates.into_iter().find(|path| {
         vlie_runtime::jdk_feature_version(path)
             .is_some_and(|feature| feature >= 11 && feature != host_feature)
-            && vlie_stubs::jdk_at(path).path().is_some()
+            && vlie_binary_archives::jdk_at(path).path().is_some()
     }) else {
         vlie_fixtures::testing::lacks("an alternate JDK 11+ toolchain beside JAVA_HOME", false);
         return;
     };
-    let expected_image = vlie_stubs::jdk_at(&toolchain_home)
+    let expected_image = vlie_binary_archives::jdk_at(&toolchain_home)
         .path()
         .unwrap()
         .to_path_buf();

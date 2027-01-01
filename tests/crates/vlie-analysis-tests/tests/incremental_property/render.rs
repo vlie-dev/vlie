@@ -25,7 +25,7 @@ fn render_nominal<'db>(db: &'db dyn Db, id: TypeId<'db>) -> String {
 }
 
 /// A source location independent of its database's file IDs.
-pub(super) fn function_address<'db>(db: &'db dyn Db, func: vlie_hir::FunctionLoc<'db>) -> String {
+pub(super) fn function_address<'db>(db: &'db dyn Db, func: vlie_hir_queries::FunctionLoc<'db>) -> String {
     format!(
         "{} {:?} {:?} {:?}",
         file_path(db, func.file(db)),
@@ -110,8 +110,8 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
 fn declared_type_params<'db>(
     db: &'db dyn vlie_salsa::Db,
     owner: vlie_salsa::TypeId<'db>,
-) -> std::sync::Arc<[vlie_def::TypeParamDecl]> {
-    vlie_def::type_decl(db, owner).type_params(db)
+) -> std::sync::Arc<[vlie_declaration_types::TypeParamDecl]> {
+    vlie_declaration_index::type_decl(db, owner).type_params(db)
 }
 
 /// The declared bounds of type parameter `index` of `owner`, as the
@@ -122,7 +122,7 @@ fn declared_bounds<'db>(
     owner: vlie_salsa::TypeId<'db>,
     index: u16,
 ) -> (Vec<(vlie_salsa::FqName, vlie_salsa::DeclOrigin)>, Vec<u16>) {
-    let decl = vlie_def::type_decl(db, owner);
+    let decl = vlie_declaration_index::type_decl(db, owner);
     let bounds = decl
         .type_param_bounds(db, index as usize)
         .iter()
@@ -135,15 +135,15 @@ fn declared_bounds<'db>(
 }
 
 /// The declared bounds of type parameter `index` of an inner-class method
-/// (`DeclOrigin::InnerMethodTypeParams`), read through `vlie_hir` because
-/// `vlie_def::type_decl` cannot reach body-local declarations.
+/// (`DeclOrigin::InnerMethodTypeParams`), read through `vlie_hir_queries` because
+/// `vlie_declaration_index::type_decl` cannot reach body-local declarations.
 #[salsa::tracked(returns(clone))]
 fn inner_method_bounds<'db>(
     db: &'db dyn vlie_salsa::Db,
     owner: vlie_salsa::TypeId<'db>,
     index: u16,
-) -> Option<Vec<vlie_def::TypeRef>> {
-    let params = vlie_hir::inner_method_type_params(db, owner)?;
+) -> Option<Vec<vlie_item_tree::TypeRef>> {
+    let params = vlie_hir_queries::inner_method_type_params(db, owner)?;
     params.get(index as usize).map(|tp| tp.bounds.to_vec())
 }
 
@@ -151,16 +151,16 @@ fn inner_method_bounds<'db>(
 /// identity, so it compares across databases. A type parameter prints its
 /// owner's origin and index, which is the identity a stale memo gets
 /// wrong, and also prints the bounds a tracked probe reads for that owner.
-pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> String {
+pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_type_model::Type<'db>) -> String {
     use std::fmt::Write as _;
-    use vlie_types::{TypeArg, TypeKind};
+    use vlie_type_model::{TypeArg, TypeKind};
     let render_arg = |arg: &TypeArg<'db>| match arg {
         TypeArg::Invariant(t) => render_type(db, *t),
         TypeArg::Covariant(t) => format!("out {}", render_type(db, *t)),
         TypeArg::Contravariant(t) => format!("in {}", render_type(db, *t)),
         TypeArg::Star => "*".to_string(),
     };
-    let list = |tys: &[vlie_types::Type<'db>]| {
+    let list = |tys: &[vlie_type_model::Type<'db>]| {
         tys.iter()
             .map(|t| render_type(db, *t))
             .collect::<Vec<_>>()
@@ -263,15 +263,15 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
 
 /// A resolved definition as text, by the owner's structure and the member
 /// index, since the interned ids differ between databases.
-fn render_def<'db>(db: &'db TestDb, def: &vlie_hir::DefId<'db>) -> String {
-    use vlie_hir::DefKind;
-    let member = |tag: &str, m: &vlie_hir::MemberId<'db>| {
+fn render_def<'db>(db: &'db TestDb, def: &vlie_hir_queries::DefId<'db>) -> String {
+    use vlie_hir_queries::DefKind;
+    let member = |tag: &str, m: &vlie_hir_queries::MemberId<'db>| {
         format!("{tag} {}#{}", render_nominal(db.db(), m.owner), m.index)
     };
     match def.kind {
         DefKind::Type(t) => format!("type {}", render_nominal(db.db(), t)),
         DefKind::TypeAlias(loc) => {
-            use vlie_def::TypeAliasLoc;
+            use vlie_declaration_index::TypeAliasLoc;
             match loc {
                 TypeAliasLoc::Source { file, item_index } => {
                     format!("alias {}#{item_index}", file_path(db.db(), file))
@@ -308,8 +308,8 @@ fn render_def<'db>(db: &'db TestDb, def: &vlie_hir::DefId<'db>) -> String {
 /// method type parameter's identity reaches a Salsa-stored result, and
 /// the return type a Kotlin expression body infers for itself.
 pub(super) fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &mut Vec<String>) {
-    for func in vlie_hir::file_functions(db.db(), sf).iter() {
-        let inference = vlie_infer::inference(db.db(), *func);
+    for func in vlie_hir_queries::file_functions(db.db(), sf).iter() {
+        let inference = vlie_inference_bodies::inference(db.db(), *func);
         let slot = out.len();
         for (binding, ty) in inference.binding_types.iter() {
             out.push(format!(
@@ -340,7 +340,7 @@ pub(super) fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &m
             ));
         }
         if sf.language(db.db()) == vlie_salsa::Language::Kotlin {
-            let ret = vlie_infer::fn_inferred_return_type(db.db(), *func);
+            let ret = vlie_inference_bodies::fn_inferred_return_type(db.db(), *func);
             out.push(format!(
                 "inferred return {slot}: {}",
                 ret.map_or_else(|| "none".to_string(), |t| render_type(db, t))
@@ -351,9 +351,9 @@ pub(super) fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &m
 
 #[test]
 fn rendered_declarations_preserve_identity_across_databases() {
-    use vlie_hir::{DefId, DefKind, MemberId};
+    use vlie_hir_queries::{DefId, DefKind, MemberId};
     use vlie_salsa::{DeclOrigin, FqName, TypeId};
-    use vlie_types::{Nullability, Type, TypeKind};
+    use vlie_type_model::{Nullability, Type, TypeKind};
 
     let db = TestDb::new();
     let bytecode = |package: &str| {
@@ -420,7 +420,7 @@ fn rendered_declarations_preserve_identity_across_databases() {
         FqName::from_segments("first", &["Shared"]),
     );
     let alias = |facade| {
-        DefId::new(DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library {
+        DefId::new(DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library {
             facade,
             index: 0,
         }))
@@ -436,13 +436,13 @@ fn rendered_declarations_preserve_identity_across_databases() {
     );
     locals.seal_workspace();
     let local = |index| {
-        let body_owner = vlie_hir::FunctionLoc::of_member(
+        let body_owner = vlie_hir_queries::FunctionLoc::of_member(
             locals.db(),
             file.file_id(locals.db()),
-            vlie_def::ItemLoc::top_level(0),
+            vlie_declaration_types::ItemLoc::top_level(0),
             index,
         );
-        let body = vlie_hir::function_body(locals.db(), body_owner);
+        let body = vlie_hir_queries::function_body(locals.db(), body_owner);
         let binding = body
             .body
             .bindings

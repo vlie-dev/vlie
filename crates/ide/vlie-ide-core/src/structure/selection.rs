@@ -5,7 +5,7 @@
 //! (REQ-9846).
 
 use rowan::{NodeOrToken, TextRange, TextSize};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -77,7 +77,7 @@ pub fn selection_ranges(
                 }
             };
             let offset = offset.min(root.text_range().end());
-            let token = vlie_parser::positioning::token_at_offset(&root, offset).right_biased();
+            let token = vlie_parse_queries::positioning::token_at_offset(&root, offset).right_biased();
             let mut node = match &token {
                 Some(token) => {
                     if !token.kind().is_trivia() || is_comment(token.kind()) {

@@ -5,7 +5,7 @@
 
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_hir::{WalkStep, file_functions, function_body, walk_body};
+use vlie_hir_queries::{WalkStep, file_functions, function_body, walk_body};
 use vlie_runtime::depth;
 use vlie_salsa::{Db, SourceFile, TestDb};
 use vlie_test_support as _;
@@ -96,10 +96,10 @@ fn check_deep_analysis(
                 assert_lowered_past_the_depth_limit(db.db(), file, innermost);
                 let db = db.db();
                 let passes = [
-                    vlie_parser::queries::syntax_diagnostics(db, file),
+                    vlie_parse_queries::queries::syntax_diagnostics(db, file),
                     vlie_analysis::semantic_diagnostics(db, file),
                     vlie_analysis::hir_diagnostics(db, file),
-                    vlie_cfg::file_flow_diagnostics(db, file),
+                    vlie_cfg_queries::file_flow_diagnostics(db, file),
                 ];
                 for (reported, (kind, text)) in passes.iter().zip(expected) {
                     let found: Vec<_> = reported
@@ -145,7 +145,7 @@ fn assert_lowered_past_the_depth_limit(db: &dyn Db, file: SourceFile, innermost:
                 if let Some(expr) = node.as_expr()
                     && usize::from(
                         body.source_map
-                            .expr_range_at(expr, vlie_hir::body_base_offset(db, func))
+                            .expr_range_at(expr, vlie_hir_queries::body_base_offset(db, func))
                             .start(),
                     ) >= innermost
                 {

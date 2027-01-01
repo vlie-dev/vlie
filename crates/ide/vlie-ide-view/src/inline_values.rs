@@ -18,8 +18,8 @@ pub use bodies::executable_bodies;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_hir::{BindingId, BodyWithSourceMap, DefKind, Expr, FunctionLoc, ScopeIdx};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{BindingId, BodyWithSourceMap, DefKind, Expr, FunctionLoc, ScopeIdx};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 /// One variable for the debugger to look up.
@@ -42,24 +42,24 @@ pub fn inline_values(
     if !crate::semantic(db) {
         return Vec::new();
     }
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let line = stop_line(file.content(db), stopped);
     let Some((func, scope, at_start)) = stopped_in(db, file, &root, line) else {
         return Vec::new();
     };
-    let body = vlie_hir::function_body(db, func);
-    let body_base = vlie_hir::body_base_offset(db, func);
-    let fim = vlie_resolve::file_import_map(db, file);
+    let body = vlie_hir_queries::function_body(db, func);
+    let body_base = vlie_hir_queries::body_base_offset(db, func);
+    let fim = vlie_name_resolution::file_import_map(db, file);
     let is_enhanced = |switch| {
-        vlie_resolve::ResolutionFacts::switch_is_enhanced(
-            &vlie_infer::InferredFacts,
+        vlie_name_resolution::ResolutionFacts::switch_is_enhanced(
+            &vlie_inference_bodies::InferredFacts,
             db,
             func,
             switch,
         )
     };
-    let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, &body, &is_enhanced);
+    let scopes = vlie_name_resolution::completion::scopes_in_force(db, &fim, func, &body, &is_enhanced);
     let mut visible = FxHashMap::default();
     for (_, data) in scopes.enclosing(scope) {
         for &binding in &data.bindings {
@@ -72,7 +72,7 @@ pub fn inline_values(
             }
         }
     }
-    let inference = vlie_infer::inference(db, func);
+    let inference = vlie_inference_bodies::inference(db, func);
     // A captured local belongs to its enclosing function's binding arena.
     // Only offer names the inner body actually captures.
     for &expr in body.source_map.expr_sources().map(|(_, id)| id) {
@@ -84,10 +84,10 @@ pub fn inline_values(
             continue;
         };
         if body_owner != func {
-            let outer = vlie_hir::function_body(db, body_owner);
+            let outer = vlie_hir_queries::function_body(db, body_owner);
             if let Some(declared) = outer
                 .source_map
-                .binding_name_range_at(binding, vlie_hir::body_base_offset(db, body_owner))
+                .binding_name_range_at(binding, vlie_hir_queries::body_base_offset(db, body_owner))
                 && declared.start() < at_start
             {
                 visible
@@ -165,8 +165,8 @@ fn stopped_in<'db>(
 ) -> Option<(FunctionLoc<'db>, ScopeIdx<'db>, TextSize)> {
     let mut best = None;
     for func in executable_bodies(db, file, root, Some(line)) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         let Some(main) = body.body.body_expr else {
             continue;
         };
@@ -251,7 +251,7 @@ fn stop_scope<'db>(
 /// one: a node's range starts at the trivia before it.
 fn identifier(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
     let start = identifier_start(root, range)?;
-    let token = vlie_parser::positioning::token_at_offset(root, start).right_biased()?;
+    let token = vlie_parse_queries::positioning::token_at_offset(root, start).right_biased()?;
     (token.text_range().end() == range.end()).then(|| token.text_range())
 }
 
@@ -259,7 +259,7 @@ fn identifier(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
 /// node's range starts with.
 pub fn identifier_start(root: &SyntaxNode, range: TextRange) -> Option<TextSize> {
     let mut token =
-        vlie_parser::positioning::token_at_offset(root, range.start()).right_biased()?;
+        vlie_parse_queries::positioning::token_at_offset(root, range.start()).right_biased()?;
     while token.kind().is_trivia() {
         token = token.next_token()?;
     }

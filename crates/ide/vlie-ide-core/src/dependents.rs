@@ -16,7 +16,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
-use vlie_def::{ItemTree, Name};
+use vlie_item_tree::{ItemTree, Name};
 use vlie_salsa::{Db, SourceFile};
 
 pub use crate::declarations::each::ImplicitUse;
@@ -157,9 +157,9 @@ struct Version {
 impl Version {
     /// The declarations of `text`, parsed outside the database.
     fn detached(path: &str, text: &str, language: Language) -> Self {
-        let mode = vlie_parser::ParseMode::Diet;
-        let root = vlie_parser::parse_text(path, text, language, mode).cst();
-        let tree = vlie_def::item_tree_of_text(path, &root, language);
+        let mode = vlie_parse_queries::ParseMode::Diet;
+        let root = vlie_parse_queries::parse_text(path, text, language, mode).cst();
+        let tree = vlie_item_tree::item_tree_of_text(path, &root, language);
         let hashed = hash_each_with_headers(&root, &tree, language);
         Version {
             hashes: hashed.hashes,
@@ -180,7 +180,7 @@ impl Version {
             Some(file) if file.language(db) == language && **file.content(db) == *text => {
                 let hashed = declaration_hashes(db, file);
                 Version {
-                    tree: Arc::clone(vlie_def::queries::item_tree(db, file)),
+                    tree: Arc::clone(vlie_item_tree::queries::item_tree(db, file)),
                     hashes: hashed.hashes,
                     headers: hashed.headers,
                 }
@@ -196,7 +196,7 @@ fn facade_name(tree: &ItemTree, language: Language, path: &str) -> Option<SmolSt
         return None;
     }
     let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    vlie_def::jvm_names::facade_class(tree, file_name).map(|facade| facade.name)
+    vlie_item_tree::jvm_names::facade_class(tree, file_name).map(|facade| facade.name)
 }
 
 /// The normalized module name of a held Kotlin file's compilation.
@@ -204,7 +204,7 @@ fn module_name(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
     if !file.language(db).is_kotlin() {
         return None;
     }
-    vlie_def::jvm_projection::jvm_projection(db, file)
+    vlie_declarations_kotlin::jvm_projection::jvm_projection(db, file)
         .module_name
         .clone()
 }
@@ -266,7 +266,7 @@ impl Seeds {
         }
         let module = held.and_then(|file| module_name(db, file));
         for version in [&before, &after].into_iter().flatten() {
-            if vlie_resolve::subtype_edges::is_implicit(&version.tree, path) {
+            if vlie_source_index::subtype_edges::is_implicit(&version.tree, path) {
                 self.reason
                     .get_or_insert_with(|| WholeWorkspaceReason::ImplicitFile {
                         path: change.path.clone(),

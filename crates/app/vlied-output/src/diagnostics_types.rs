@@ -80,7 +80,7 @@ pub fn relativize(path: &Path, project_root: &Path) -> PathBuf {
 #[must_use]
 pub fn stale_model_diagnostic(
     project_root: &Path,
-    changed: &[vlie_project::StaleInput],
+    changed: &[vlie_sync_dispatch::StaleInput],
     min_severity: Option<Severity>,
 ) -> Option<FileDiagnostic> {
     let kind = DiagnosticKind::ProjectModelStale;
@@ -88,7 +88,7 @@ pub fn stale_model_diagnostic(
     if min_severity.is_some_and(|least| severity > least) {
         return None;
     }
-    let anchor = vlie_project::stale_anchors(project_root, changed)
+    let anchor = vlie_sync_dispatch::stale_anchors(project_root, changed)
         .into_iter()
         .next()?;
     Some(FileDiagnostic {

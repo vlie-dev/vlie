@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-project"
+description = "Integration tests for vlie-sync-dispatch"
 
 [package.metadata.vlie]
 # The real Gradle and Maven builds take most of the time, so several jobs share
@@ -28,7 +28,7 @@ serde_json = { workspace = true }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
-vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-sync-bazel = { path = "../../../crates/workspace/vlie-sync-bazel" }

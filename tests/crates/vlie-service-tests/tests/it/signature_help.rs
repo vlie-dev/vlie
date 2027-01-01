@@ -150,7 +150,7 @@ fn java_recovery_keeps_the_receiver_kind_and_the_static_context() {
 
 #[test]
 fn java_library_receiver_takes_its_type_argument() {
-    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };
@@ -278,7 +278,7 @@ fn a_java_call_lists_the_methods_of_a_kotlin_facade() {
 /// before and after its arguments are written.
 #[test]
 fn kotlin_library_extensions_take_the_receiver_element_type() {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };

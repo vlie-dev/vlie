@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_parser::ast::kotlin::make::*;
-use vlie_parser::ast::kotlin::*;
-use vlie_parser::{AstNode, ParseMode, parse_kotlin, parse_kotlin_script};
+use vlie_parse_queries::ast::kotlin::make::*;
+use vlie_parse_queries::ast::kotlin::*;
+use vlie_parse_queries::{AstNode, ParseMode, parse_kotlin, parse_kotlin_script};
 use vlie_syntax_kind::SyntaxKind;
 
 fn round_trip(node: &impl AstNode, before: &str, after: &str, expected: &str) {
@@ -738,13 +738,13 @@ fn round_trip_operand(node: &KtExpr, before: &str, after: &str, expected: &str) 
         for event in operand.syntax().preorder_with_tokens() {
             match event {
                 WalkEvent::Enter(NodeOrToken::Node(node)) => {
-                    builder.start_node(vlie_parser::VlieLang::kind_to_raw(node.kind()));
+                    builder.start_node(vlie_parse_queries::VlieLang::kind_to_raw(node.kind()));
                 }
                 WalkEvent::Enter(NodeOrToken::Token(token)) => {
                     if !leading || !token.kind().is_trivia() {
                         leading = false;
                         builder.token(
-                            vlie_parser::VlieLang::kind_to_raw(token.kind()),
+                            vlie_parse_queries::VlieLang::kind_to_raw(token.kind()),
                             token.text(),
                         );
                     }
@@ -754,7 +754,7 @@ fn round_trip_operand(node: &KtExpr, before: &str, after: &str, expected: &str) 
             }
         }
         assert_eq!(
-            vlie_parser::SyntaxNode::new_root(builder.finish()).green(),
+            vlie_parse_queries::SyntaxNode::new_root(builder.finish()).green(),
             node.syntax().green(),
             "{source}"
         );

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 pub use options::{options_for, options_or_default};
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_project::{ConfigError, FormatConfigs};
+use vlie_sync_dispatch::{ConfigError, FormatConfigs};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -147,7 +147,7 @@ fn run_fmt_with<R: std::io::Read>(
 
     if let Some(git_ref) = &options.changed_since {
         let base_dir = first_directory(&raw_paths);
-        let repo = vlie_project::discover_git_dirs(&base_dir).ok_or_else(|| {
+        let repo = vlie_sync_dispatch::discover_git_dirs(&base_dir).ok_or_else(|| {
             FmtError::Git(vlie_workspace_git::GitFallback::NotWorkTree.to_string())
         })?;
         let reader = vlie_workspace_git::GitScope::new(&repo.top)
@@ -400,7 +400,7 @@ fn owning_project(dir: &Path) -> Option<&Path> {
     };
     ancestors()
         .find(|p| vlie_runtime::filesystem::workspace_file_exists(&p.join(".vlie/project.json")))
-        .or_else(|| ancestors().find(|p| vlie_project::detect_project(p).is_some()))
+        .or_else(|| ancestors().find(|p| vlie_sync_dispatch::detect_project(p).is_some()))
 }
 
 struct ExpandedOperand {

@@ -1,0 +1,23 @@
+[package]
+name = "vlie-type-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-type-model"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+expect-test = "1"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }
+vlie-type-views = { path = "../../../crates/infer/vlie-type-views", features = ["test-utils"] }

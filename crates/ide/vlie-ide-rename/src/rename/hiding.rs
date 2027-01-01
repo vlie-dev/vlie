@@ -6,9 +6,10 @@
 
 use rustc_hash::FxHashMap;
 use salsa::Database as _;
-use vlie_def::{ClassViewKey, MemberItem};
-use vlie_hir::{Expr, ExprId, FunctionLoc};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::MemberItem;
+use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -119,16 +120,16 @@ pub fn surroundings<'db>(
     let mut found = Vec::new();
     let mut inner = class;
     loop {
-        let (around, body) = match vlie_hir::declaring_body(db, inner) {
+        let (around, body) = match vlie_hir_queries::declaring_body(db, inner) {
             Some((func, index)) => match class_with_member(db, inner, func, index) {
                 Some(class) => (Some(class), None),
                 None => {
-                    let class = vlie_hir::inner_class_type_id(db, func)
-                        .or_else(|| vlie_resolve::enclosing_type_ids(db, func).first().copied());
+                    let class = vlie_hir_queries::inner_class_type_id(db, func)
+                        .or_else(|| vlie_name_resolution::enclosing_type_ids(db, func).first().copied());
                     (class, Some(func))
                 }
             },
-            None => (vlie_def::enclosing_class_type_id(db, inner), None),
+            None => (vlie_declaration_index::enclosing_class_type_id(db, inner), None),
         };
         let Some(around) = around else {
             return found;
@@ -149,11 +150,11 @@ fn class_with_member<'db>(
     if !matches!(class.origin(db), DeclOrigin::Local { .. }) {
         return None;
     }
-    let lowered = vlie_hir::function_body(db, func);
+    let lowered = vlie_hir_queries::function_body(db, func);
     let local = lowered.body.local_classes.get(index as usize)?;
     match (local.parent_local_index, local.parent_anonymous_index) {
-        (Some(parent), _) => vlie_hir::local_class_type_id(db, &lowered.body, func, parent),
-        (None, Some(parent)) => Some(vlie_hir::anonymous_class_type_id(db, func, parent)),
+        (Some(parent), _) => vlie_hir_queries::local_class_type_id(db, &lowered.body, func, parent),
+        (None, Some(parent)) => Some(vlie_hir_queries::anonymous_class_type_id(db, func, parent)),
         (None, None) => None,
     }
 }
@@ -174,7 +175,7 @@ pub fn local_changes<'db>(
     if !java {
         return false;
     }
-    let lowered = vlie_hir::function_body(db, body);
+    let lowered = vlie_hir_queries::function_body(db, body);
     lowered
         .body
         .bindings
@@ -210,7 +211,7 @@ fn value<'db>(
     class: TypeId<'db>,
     name: &str,
 ) -> Option<DefKind<'db>> {
-    if let Some(items) = vlie_hir::local_or_anon_members(db, class) {
+    if let Some(items) = vlie_hir_queries::local_or_anon_members(db, class) {
         (0..).zip(items.iter()).find_map(|(index, item)| {
             let member = MemberId::new(class, index);
             match item {
@@ -223,7 +224,7 @@ fn value<'db>(
         })
     } else {
         type_decl(db, view, class)
-            .members_by_name(db, &vlie_def::Name::new(name))
+            .members_by_name(db, &vlie_item_tree::Name::new(name))
             .iter()
             .map(|member| crate::symbol::member_symbol(class, member))
             .find(|symbol| matches!(symbol, DefKind::Field(_) | DefKind::Property(_)))
@@ -277,7 +278,7 @@ struct UseClasses<'db> {
 
 impl<'db> UseClasses<'db> {
     fn new(db: &'db VlieDatabase, file: SourceFile) -> Self {
-        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
         let imported = root
             .descendants()
             .filter(|import| {
@@ -315,9 +316,9 @@ impl<'db> UseClasses<'db> {
             && let Some(cursor) =
                 cursor_scope(db, file, &self.root, TextRange::empty(range.start()))
         {
-            let inferred = vlie_infer::inference(db, cursor.func);
+            let inferred = vlie_inference_bodies::inference(db, cursor.func);
             classes.extend(
-                vlie_infer::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred)
+                vlie_inference_bodies::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred)
                     .into_iter()
                     .filter_map(|ty| class_of(db, ty)),
             );
@@ -328,7 +329,7 @@ impl<'db> UseClasses<'db> {
             // its own between them.
             for class in bodies_around(db, file, &node)
                 .into_iter()
-                .filter_map(|func| vlie_hir::inner_class_type_id(db, func))
+                .filter_map(|func| vlie_hir_queries::inner_class_type_id(db, func))
             {
                 classes.push(class);
                 classes.extend(
@@ -357,7 +358,7 @@ impl<'db> UseClasses<'db> {
                 .entry(func)
                 .or_insert_with(|| receivers(db, func));
             if let Some(&receiver) = receivers.get(&end) {
-                let inferred = vlie_infer::inference(db, func);
+                let inferred = vlie_inference_bodies::inference(db, func);
                 if let Some(class) = inferred.named_type(receiver) {
                     return vec![class];
                 }
@@ -383,8 +384,8 @@ impl<'db> UseClasses<'db> {
 /// What the body of `func` selects each name from, by the end of the
 /// selection, which is that of the name.
 fn receivers<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> FxHashMap<TextSize, ExprId<'db>> {
-    let body = vlie_hir::function_body(db, func);
-    let base = vlie_hir::body_base_offset(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
+    let base = vlie_hir_queries::body_base_offset(db, func);
     body.source_map
         .expr_sources()
         .filter_map(|(ptr, &expr)| match body.body.exprs[expr] {

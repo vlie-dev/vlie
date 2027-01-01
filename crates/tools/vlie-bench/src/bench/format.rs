@@ -21,7 +21,7 @@ use clap::Args;
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_formatter::{FormatOptions, format_range, format_source};
-use vlie_parser::{ParseMode, SyntaxNode};
+use vlie_parse_queries::{ParseMode, SyntaxNode};
 
 use super::keystroke::{language_for_path, name_of};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
@@ -170,7 +170,7 @@ fn generated(language: Language) -> (String, String) {
 /// The tree of `text` in `language`, as a range request parses it: a script's
 /// is a script's, not a source file's with errors.
 fn tree(text: &str, language: Language) -> SyntaxNode {
-    let parsed = vlie_parser::parse_text("", text, language, ParseMode::Full);
+    let parsed = vlie_parse_queries::parse_text("", text, language, ParseMode::Full);
     SyntaxNode::new_root(parsed.green().clone())
 }
 

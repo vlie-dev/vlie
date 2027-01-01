@@ -67,7 +67,7 @@ fn references(writer: &GoldWriter, index: usize) -> String {
         ));
     };
     for symbol in index.symbols() {
-        let name = def_name(db, vlie_def::ClassViewKey::POOL, symbol)
+        let name = def_name(db, vlie_declaration_index::ClassViewKey::POOL, symbol)
             .unwrap_or_else(|| "<unnamed>".into());
         let declared = def_location(db, symbol)
             .and_then(|location| db.lookup_file(location.file))

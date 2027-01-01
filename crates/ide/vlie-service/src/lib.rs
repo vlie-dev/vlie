@@ -37,16 +37,16 @@
 //! | Ordering an import block never drops code or a comment, nor hands a comment to another import. | a pure data structure or algorithm | REQ-9931 | `crates/ide/vlie-ide-edit/src/imports/tests.rs::a_comment_after_the_last_import_stops_organize` |
 //! | An import that moves takes the comment on its line along. | a pure data structure or algorithm | REQ-1442 | `crates/ide/vlie-ide-edit/src/imports/tests.rs::a_repathed_import_takes_its_comment_along` |
 //! | An added import leaves each comment of the block with its import. | a pure data structure or algorithm | REQ-9934 | `crates/ide/vlie-ide-edit/src/imports/comment_tests.rs::an_added_import_leaves_each_comment_with_its_import` |
-//! | A batch keeps or adds the import that each of its edits needs. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-refactor/src/fixes/batch_import_tests.rs::a_batch_keeps_the_import_that_one_of_its_edits_needs` |
+//! | A batch keeps or adds the import that each of its edits needs. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs::a_batch_keeps_the_import_that_one_of_its_edits_needs` |
 //! | A partial report is never retained, so the next request computes it again. | an error path that no source file can reach | REQ-1228 | `diagnostics::cache::tests::partial_report_is_not_cached_and_evicts_prior_entry` |
-//! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-refactor/src/fixes/harness.rs::every_registered_provider_has_its_fixtures` |
-//! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs::a_range_moves_with_the_edits_around_and_inside_it` |
-//! | A diagnostic that only touches an edit does not stand at it. | a pure data structure or algorithm | REQ-9410 | `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs::a_neighbor_does_not_stand_at_the_edited_position` |
-//! | A finding an edit moves to another site is new, though their count stays. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs::exchanged_sites_are_new_across_edits_and_within_one` |
-//! | Matching the findings of an edited file reads each edit a bounded number of times. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs::matching_findings_reads_each_edit_a_bounded_number_of_times` |
-//! | A fix that repairs one parse error and makes another fails the harness. | an error path that no source file can reach | REQ-9802 | `crates/ide/vlie-ide-refactor/src/fixes/harness.rs::a_fix_that_exchanges_parse_errors_fails` |
-//! | A fix that introduces a feature-gated error fails the harness. | an error path that no source file can reach | REQ-9802 | `crates/ide/vlie-ide-refactor/src/fixes/harness.rs::a_fix_that_introduces_a_feature_gated_error_fails` |
-//! | A fix that leaves its diagnostic fails the harness. | an error path that no source file can reach | REQ-9806 | `crates/ide/vlie-ide-refactor/src/fixes/harness.rs::a_fix_that_leaves_its_diagnostic_fails` |
+//! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs::every_registered_provider_has_its_fixtures` |
+//! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs::a_range_moves_with_the_edits_around_and_inside_it` |
+//! | A diagnostic that only touches an edit does not stand at it. | a pure data structure or algorithm | REQ-9410 | `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs::a_neighbor_does_not_stand_at_the_edited_position` |
+//! | A finding an edit moves to another site is new, though their count stays. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs::exchanged_sites_are_new_across_edits_and_within_one` |
+//! | Matching the findings of an edited file reads each edit a bounded number of times. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs::matching_findings_reads_each_edit_a_bounded_number_of_times` |
+//! | A fix that repairs one parse error and makes another fails the harness. | an error path that no source file can reach | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs::a_fix_that_exchanges_parse_errors_fails` |
+//! | A fix that introduces a feature-gated error fails the harness. | an error path that no source file can reach | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs::a_fix_that_introduces_a_feature_gated_error_fails` |
+//! | A fix that leaves its diagnostic fails the harness. | an error path that no source file can reach | REQ-9806 | `crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs::a_fix_that_leaves_its_diagnostic_fails` |
 //! | A component's fingerprint changes with exactly the nodes it reaches, in one pass with no sort. | a pure data structure or algorithm | REQ-8305 | `crates/ide/vlie-ide-core/src/dependencies/graph.rs::a_fingerprint_follows_exactly_what_a_node_reaches` |
 //! | Extension content and activation changes invalidate usage fingerprints. | incremental recomputation | REQ-8305 | `crates/ide/vlie-ide-core/src/declarations.rs::an_extension_changes_the_fingerprint` |
 //! | Types named by extensions or their configuration invalidate all dependent usage fingerprints. | incremental recomputation | REQ-8305 | `crates/ide/vlie-ide-core/src/declarations.rs::extension_named_declarations_are_implicit_dependencies` |
@@ -88,7 +88,7 @@
 //! | An alias use retains the expanded class for hierarchy, implementation and monikers. | a pure data structure or algorithm | REQ-8608, REQ-9852 | `tests/crates/vlie-service-tests/tests/core/navigation_tests.rs::alias_uses_keep_the_expanded_class_editor_requests` |
 //! | A shared source alias has one declaration in refining views. | a pure data structure or algorithm | REQ-9920 | `multiplatform_tests::a_type_alias_has_one_identity_in_refining_views` |
 //! | A nested metadata alias has a location, target and deprecation annotation. | bytecode decoding | REQ-9920 | `crates/ide/vlie-ide-view/src/library/tests.rs::a_nested_library_type_alias_has_a_location_and_target` |
-//! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `crates/ide/vlie-ide-refactor-sig/src/signature/list_text.rs::items_keep_their_comments_and_the_list_its_lines` |
+//! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `crates/ide/vlie-ide-change-signature/src/signature/list_text.rs::items_keep_their_comments_and_the_list_its_lines` |
 //! | Transaction target reservation unifies Windows verbatim, ordinary, and drive-case spellings while keeping relative paths distinct. | a pure data structure or algorithm | REQ-9919 | `crates/ide/vlie-ide-edit/src/transaction/targets.rs::validate_targets_handles_windows_verbatim_moves_and_cross_spelling_collisions` |
 //! | A transaction with two entries for one file is refused. | a pure data structure or algorithm | REQ-9919 | `crates/ide/vlie-ide-edit/src/transaction.rs::two_entries_of_one_file_are_refused` |
 //! | An override stub writes the inherited signature as the overriding class and its language read it. | a pure data structure or algorithm | REQ-8774 | `tests/crates/vlie-service-tests/tests/core/member_stub_tests.rs::a_method_type_parameter_does_not_capture_a_type_argument` |
@@ -135,7 +135,22 @@ pub use vlie_ide_core::{
 pub use vlie_ide_edit::{
     add_override, formatting, importable, imports, member_stub, on_type, replace_text, transaction,
 };
-pub use vlie_ide_refactor::{fixes, refactor};
+pub use vlie_ide_quick_fixes::fixes;
+
+/// Refactoring entry points across the separately owned transformations.
+pub mod refactor {
+    pub use vlie_ide_extract_local::refactor::{ExtractLocal, extract, selection};
+    pub use vlie_ide_parameter_edits::change_signature;
+    pub use vlie_ide_edit::types;
+    pub use vlie_ide_change_signature::refactor_signature as signature;
+
+    pub use change_signature::{
+        MoveDirection, MoveParameter, Refusal, RemoveParameter, add_default_parameter,
+    };
+    pub use signature::{
+        ChangeSignature, ChangeSignatureOptions, change_signature as change_method_signature,
+    };
+}
 pub use vlie_ide_rename::{file_moves, rename};
 pub use vlie_ide_view::{
     colors, hover, inlay_hints, inline_values, lenses, library, render, signature, target,
@@ -181,7 +196,7 @@ pub mod moniker {
 /// Every per-file index the workspace store holds (ADR-0452), which `vlie
 /// check` and the language server both load on start and write back, so a
 /// warm start of either reads what the other wrote.
-pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 8] {
+pub fn workspace_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 8] {
     let [a, b, c, d, e, f, g] = content_indexes();
     [
         a,
@@ -191,7 +206,7 @@ pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 8] {
         e,
         f,
         g,
-        vlie_def::persist::erased::<usages::UsageIndex>(),
+        vlie_item_tree::persist::erased::<usages::UsageIndex>(),
     ]
 }
 
@@ -205,15 +220,15 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_core::MemoBud
 /// The per-file indexes that depend on no other file, which any
 /// front end that has parsed the workspace writes cheaply. The language
 /// server collects semantic usage lists for open files separately.
-pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
+pub fn content_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 7] {
     [
-        vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
-        vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
-        vlie_def::persist::erased::<vlie_resolve::word_filter::WordFilterIndex>(),
-        vlie_def::persist::erased::<text_search::TrigramIndex>(),
-        vlie_def::persist::erased::<workspace_symbols::OutlineIndex>(),
-        vlie_def::persist::erased::<declarations::DeclarationHashIndex>(),
-        vlie_def::persist::erased::<vlie_resolve::subtype_edges::SubtypeEdgesIndex>(),
+        vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>(),
+        vlie_item_tree::persist::erased::<vlie_item_tree::persist::TypeIndexPersist>(),
+        vlie_item_tree::persist::erased::<vlie_source_index::word_filter::WordFilterIndex>(),
+        vlie_item_tree::persist::erased::<text_search::TrigramIndex>(),
+        vlie_item_tree::persist::erased::<workspace_symbols::OutlineIndex>(),
+        vlie_item_tree::persist::erased::<declarations::DeclarationHashIndex>(),
+        vlie_item_tree::persist::erased::<vlie_source_index::subtype_edges::SubtypeEdgesIndex>(),
     ]
 }
 
@@ -255,8 +270,8 @@ pub use structure::{
 pub use text_search::{TextMatch, TextSearch, TextSearchError};
 /// The symbol a name declares or names, which the request families start
 /// from.
-pub use vlie_hir::DefKind;
-pub use vlie_resolve::word_filter::{WordFilter, file_word_filter, may_spell};
+pub use vlie_hir_queries::DefKind;
+pub use vlie_source_index::word_filter::{WordFilter, file_word_filter, may_spell};
 pub use workspace_symbols::{
     FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, all_symbol_matches,
     file_symbols, symbol_matches,

@@ -6,8 +6,8 @@
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_parser::positioning::token_at_offset;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::positioning::token_at_offset;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 

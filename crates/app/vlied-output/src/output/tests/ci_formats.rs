@@ -250,7 +250,7 @@ fn gitlab_fingerprints_are_unique_and_order_independent_on_same_range_same_code(
 /// escapes paths so they cannot inject workflow commands.
 #[test]
 fn github_and_gitlab_provenance_preserve_format_invariants() {
-    use vlie_lsp_proto::text_source::TextSource;
+    use vlie_lsp_protocol::text_source::TextSource;
 
     let diagnostic = diag(
         "src/A.java",

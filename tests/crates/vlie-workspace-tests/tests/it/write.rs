@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Integration tests for `vlie_workspace::write` (`REQ-0648`, `REQ-0649`,
+//! Integration tests for `vlie_workspace_writes::write` (`REQ-0648`, `REQ-0649`,
 //! `REQ-0656`, `REQ-0677`).
 
 use std::fs;
@@ -11,19 +11,19 @@ use std::process::Command;
 use vlie_core::ContentHash;
 use vlie_project_model::trust_workspace_in;
 use vlie_vfs::{ExclusionSet, SourceEncoding};
-use vlie_workspace::write::{
+use vlie_workspace_writes::write::{
     FileCreate, FileDelete, FileMove, FileReplacement, GitDirtyStatus, TRANSACTIONS_DIR,
     UnsavedBuffer, WriteBatch, WriteError, WriteOptions, WriteOutcome, discard,
     git_dirty_files_with_trust_dir, list_unfinished_runs, restore,
 };
 
-/// [`vlie_workspace::write::write_batch`] with no editor holding any file.
+/// [`vlie_workspace_writes::write::write_batch`] with no editor holding any file.
 fn write_batch(
     root: &Path,
     batch: &WriteBatch,
     options: &WriteOptions,
 ) -> Result<WriteOutcome, WriteError> {
-    vlie_workspace::write::write_batch(root, batch, options, |_| Ok(Vec::new()))
+    vlie_workspace_writes::write::write_batch(root, batch, options, |_| Ok(Vec::new()))
 }
 
 fn write_file(path: &Path, text: &str) {
@@ -602,7 +602,7 @@ fn refuses_a_batch_that_touches_a_file_an_editor_has_unsaved() {
     };
 
     let mut asked = Vec::new();
-    let refused = vlie_workspace::write::write_batch(root, &batch, &options, |paths| {
+    let refused = vlie_workspace_writes::write::write_batch(root, &batch, &options, |paths| {
         asked = paths.to_vec();
         Ok(vec![UnsavedBuffer {
             path: destination.clone(),
@@ -639,7 +639,7 @@ fn refuses_a_batch_when_unsaved_buffers_cannot_be_queried() {
         ..WriteOptions::default()
     };
 
-    let refused = vlie_workspace::write::write_batch(dir.path(), &batch, &options, |_| {
+    let refused = vlie_workspace_writes::write::write_batch(dir.path(), &batch, &options, |_| {
         Err(std::io::Error::other("no answer"))
     })
     .expect_err("an unanswered query refuses the batch");

@@ -3,8 +3,8 @@
 
 //! Why a script gave no result.
 
-use vlie_ext_starlark::LoadError;
-use vlie_ext_starlark::args::{ArgDeclError, ArgError};
+use vlie_extension_starlark::LoadError;
+use vlie_extension_starlark::args::{ArgDeclError, ArgError};
 
 /// Why a run ended without a result.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

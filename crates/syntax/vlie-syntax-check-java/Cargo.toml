@@ -18,7 +18,7 @@ smol_str = { workspace = true }
 vlie-ast-java = { path = "../vlie-ast-java" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-doc-comment = { path = "../vlie-doc-comment" }
+vlie-documentation-comment = { path = "../vlie-documentation-comment" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax = { path = "../vlie-syntax" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }

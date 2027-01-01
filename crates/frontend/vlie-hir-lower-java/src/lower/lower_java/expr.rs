@@ -7,10 +7,10 @@
 //! `super::driver`.
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
-use vlie_parser::lexer::float_literal::{double_literal_value, float_literal_value};
-use vlie_parser::lexer::java_literal::{java_char_value, java_string_value};
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::lexer::float_literal::{double_literal_value, float_literal_value};
+use vlie_parse_queries::lexer::java_literal::{java_char_value, java_string_value};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;
@@ -179,7 +179,7 @@ pub(super) fn call_type_args(node: &SyntaxNode) -> Box<[TypeRef]> {
 fn named_type_ref(node: &SyntaxNode) -> TypeRef {
     TypeRef::named(
         [],
-        vlie_def::Name::new(node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"))),
+        vlie_item_tree::Name::new(node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"))),
     )
 }
 
@@ -259,10 +259,10 @@ pub fn lower_enum_constant<'db>(
 ) -> ExprId<'db> {
     let type_ref = TypeRef::Named {
         qualifier: Box::new([]),
-        name: vlie_def::Name::new(enum_name),
+        name: vlie_item_tree::Name::new(enum_name),
         type_args: Box::new([]),
         qualifier_args: Box::new([]),
-        nullable: vlie_types::Nullability::NotNull,
+        nullable: vlie_type_model::Nullability::NotNull,
     };
     let arg_list = node.children().find(|c| c.kind() == SyntaxKind::ARG_LIST);
     let args: Box<[ExprId<'db>]> = arg_list
@@ -381,7 +381,7 @@ pub(super) fn is_pure_name_chain(node: &SyntaxNode) -> bool {
 }
 
 pub(super) fn primitive_name_expr_type_ref(node: &SyntaxNode) -> Option<TypeRef> {
-    use vlie_def::PrimitiveType;
+    use vlie_item_tree::PrimitiveType;
     if node.kind() != SyntaxKind::NAME_EXPR {
         return None;
     }
@@ -406,7 +406,7 @@ pub(super) fn primitive_name_expr_type_ref(node: &SyntaxNode) -> Option<TypeRef>
         .count();
     Some(
         (0..dims).fold(TypeRef::Primitive(prim), |element, _| TypeRef::Array {
-            nullable: vlie_types::Nullability::Unknown,
+            nullable: vlie_type_model::Nullability::Unknown,
             element: Box::new(element),
         }),
     )

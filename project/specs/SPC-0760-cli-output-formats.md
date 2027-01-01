@@ -175,7 +175,7 @@ optionally written to a file via `vlie check --output <FILE>` (`-o`).
 - **Determinism and ordering (`REQ-3216`)**: No timestamps are emitted.
   Both `locate_all` (`crates/app/vlied-output/src/output.rs`) and
   `format_agent` (`crates/app/vlied-output/src/agent.rs`) resolve byte
-  offsets through `vlie_parser::LineIndex` (`line_col` + `to_utf16_col`)
+  offsets through `vlie_parse_queries::LineIndex` (`line_col` + `to_utf16_col`)
   and sort diagnostics by `(path, start_line, start_col, code)` with
   ties broken by `(end_line, end_col, message, module)`. Global
   deterministic sorting buffers all diagnostics before printing so no

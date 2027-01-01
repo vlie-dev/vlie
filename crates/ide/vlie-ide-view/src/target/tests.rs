@@ -182,7 +182,7 @@ fn assert_source_declarations_round_trip(db: &VlieDatabase) {
             let target = canonical_target(db, decl).unwrap();
             assert!(resolve_target(db, &target).unwrap() == decl, "{target}");
             if let DefKind::Type(owner) = decl {
-                for member in vlie_def::type_decl_in(db, ClassViewKey::POOL, owner)
+                for member in vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner)
                     .members(db)
                     .iter()
                 {
@@ -280,7 +280,7 @@ fn library_field_and_record_accessor_targets_round_trip() {
 
 #[test]
 fn kotlin_library_package_and_multifile_facade_targets_agree() {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };

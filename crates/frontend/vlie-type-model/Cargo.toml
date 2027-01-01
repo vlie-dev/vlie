@@ -1,0 +1,23 @@
+[package]
+name = "vlie-type-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Unified type representation for Java and Kotlin — Type, TypeKind, Nullability, TypeArg, InferTy"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+expect-test = "1"

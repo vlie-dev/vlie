@@ -42,28 +42,28 @@ fn reads_inference(line: &str) -> bool {
 #[test]
 fn the_matcher_reads_every_call_path_and_import() {
     for line in [
-        "let r = vlie_infer::inference(db, func);",
-        "let r = vlie_infer::inference (db, func);",
+        "let r = vlie_inference_bodies::inference(db, func);",
+        "let r = vlie_inference_bodies::inference (db, func);",
         "let r = inference(db, func);",
-        "let r = vlie_infer::infer_body(db, func);",
-        "use vlie_infer::inference;",
-        "use vlie_infer::{inference, member_parameters};",
-        "pub use vlie_infer::infer_body;",
-        "let r = vlie_infer::expr_type(db, func, expr);",
-        "let r = vlie_infer::implicit_receivers_at(db, func, scope);",
-        "let f = vlie_infer::inference;",
+        "let r = vlie_inference_bodies::infer_body(db, func);",
+        "use vlie_inference_bodies::inference;",
+        "use vlie_inference_bodies::{inference, member_parameters};",
+        "pub use vlie_inference_bodies::infer_body;",
+        "let r = vlie_inference_bodies::expr_type(db, func, expr);",
+        "let r = vlie_inference_bodies::implicit_receivers_at(db, func, scope);",
+        "let f = vlie_inference_bodies::inference;",
         "    inference as inferred,",
         "    infer_body,",
     ] {
         assert!(reads_inference(line), "line: {line:?}");
     }
     for line in [
-        "let r = vlie_infer::inference_cyclic(db, func);",
+        "let r = vlie_inference_bodies::inference_cyclic(db, func);",
         "let r = result.inference(db);",
-        "// calls vlie_infer::inference(db, func) elsewhere",
+        "// calls vlie_inference_bodies::inference(db, func) elsewhere",
         "/// the body under inference (JLS 6.6.1)",
         "let r = type_inference(db);",
-        "let r = vlie_infer::member_parameters(db);",
+        "let r = vlie_inference_bodies::member_parameters(db);",
     ] {
         assert!(!reads_inference(line), "line: {line:?}");
     }
@@ -74,9 +74,9 @@ fn no_semantic_check_reads_an_inference_result() {
     let analysis_root = workspace_root().join("crates/analysis");
     let mut files = Vec::new();
     files.push(analysis_root.join("vlie-analysis/src/semantic.rs"));
-    files.push(analysis_root.join("vlie-analysis-jpms/src/semantic.rs"));
+    files.push(analysis_root.join("vlie-analysis-semantic-context/src/semantic.rs"));
     files.extend(sources::rust_files(
-        &analysis_root.join("vlie-analysis-jpms/src/semantic"),
+        &analysis_root.join("vlie-analysis-semantic-context/src/semantic"),
         |_| false,
     ));
     files.extend(sources::rust_files(

@@ -6,8 +6,8 @@
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_hir::{BindingId, FunctionLoc};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{BindingId, FunctionLoc};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -23,10 +23,10 @@ pub(super) fn declarations(
     tokens: &mut FxHashMap<TextRange, SemanticToken>,
 ) {
     for body_owner in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, body_owner);
+        let body = vlie_hir_queries::function_body(db, body_owner);
         let named_here = body
             .source_map
-            .binding_name_ranges_at(vlie_hir::body_base_offset(db, body_owner))
+            .binding_name_ranges_at(vlie_hir_queries::body_base_offset(db, body_owner))
             // A record's component is its class's property, and the compact
             // constructor that takes it as a parameter declares nothing.
             .filter(|(binding, range)| {
@@ -62,7 +62,7 @@ pub(super) fn class<'db>(
     binding: BindingId<'db>,
     root: &SyntaxNode,
 ) -> Option<(TokenType, u32)> {
-    let body = vlie_hir::function_body(db, body_owner);
+    let body = vlie_hir_queries::function_body(db, body_owner);
     let java = db
         .lookup_file(body_owner.file(db))
         .is_some_and(|file| file.language(db) == Language::Java);
@@ -73,7 +73,7 @@ pub(super) fn class<'db>(
         .source_map
         .binding_source(binding)
         .and_then(|ptr| ptr.as_ref())
-        .and_then(|ptr| ptr.node_in_file(root, vlie_hir::body_base_offset(db, body_owner)));
+        .and_then(|ptr| ptr.node_in_file(root, vlie_hir_queries::body_base_offset(db, body_owner)));
     if node.is_none() && !java {
         return None;
     }
@@ -100,7 +100,7 @@ pub(super) fn class<'db>(
     // A Java local nothing reassigns is as read-only as a `final` one
     // (JLS 4.12.4). In Kotlin only the declaration says.
     let readonly = !body.body.bindings[binding].is_mutable
-        || java && !vlie_cfg::not_effectively_final_locals(db, body_owner).contains(&binding);
+        || java && !vlie_cfg_queries::not_effectively_final_locals(db, body_owner).contains(&binding);
     let bits = if readonly {
         modifier::READONLY
     } else {

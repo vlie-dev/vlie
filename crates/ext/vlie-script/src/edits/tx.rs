@@ -17,7 +17,7 @@ use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::{NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
-use vlie_ext_starlark::Stability;
+use vlie_extension_starlark::Stability;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_service::Destination;
 use vlie_service::file_moves::{FileMove, moved_files};

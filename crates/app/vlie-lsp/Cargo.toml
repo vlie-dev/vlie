@@ -35,27 +35,31 @@ tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
-vlie-def = { path = "../../frontend/vlie-def" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-ipc = { path = "../../base/vlie-ipc" }
-vlie-lsp-proto = { path = "../vlie-lsp-proto" }
-vlie-lsp-runtime = { path = "../vlie-lsp-runtime" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-project = { path = "../../workspace/vlie-project" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-session = { path = "../vlie-lsp-session" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../base/vlie-release-check" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-service = { path = "../../ide/vlie-service" }
 vlie-store = { path = "../../base/vlie-store" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 xxhash-rust = { workspace = true }
 
 [dev-dependencies]
+vlie-lsp-tests = { path = "../../../tests/crates/vlie-lsp-tests" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling", features = ["test-utils"] }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-lsp-runtime = { path = "../vlie-lsp-runtime", features = ["test-utils"] }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-lsp-session = { path = "../vlie-lsp-session", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 zip = { workspace = true }

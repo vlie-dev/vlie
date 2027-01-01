@@ -73,7 +73,7 @@ jobs:
       - *checkout
       - *toolchain
       - run: |
-          cargo test --locked -p vlie-core --lib path::
+          cargo test --locked -p vlie-core-tests --test paths
       - run: |
           cargo test --locked -p vlie-runtime --lib filesystem::
       - run: cargo test --locked -p vlie-vfs-tests --test confined_reader
@@ -81,18 +81,18 @@ jobs:
       - run: |
           cargo test --locked -p vlie-project-tests --test it path_map::
       - run: |
-          cargo test --locked -p vlie-analysis-jpms --lib configuration::
+          cargo test --locked -p vlie-analysis-compilation --lib configuration::
       - run: cargo test --locked -p vlied-output --lib path_translation
       - run: |
           cargo test --locked -p vlie-ide-edit --lib transaction::
       - run: cargo test --locked -p vlie-script-tests --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin
-      - run: cargo test --locked -p vlie-lsp-runtime --lib uri_mapper
+      - run: cargo test --locked -p vlie-lsp-session --lib uri_mapper
       - run: |
           cargo test --locked -p vlie-lsp --lib file_ops::
       - run: |
-          cargo test --locked -p vlie-lsp-proto --lib file_ops_guard::
+          cargo test --locked -p vlie-lsp-protocol --lib file_ops_guard::
       - run: |
-          cargo test --locked -p vlie-lsp-runtime --lib diagnostics_tests::related_information_maps_locations_through_uri_mapper
+          cargo test --locked -p vlie-lsp-session --lib diagnostics_tests::related_information_maps_locations_through_uri_mapper
       - run: |
           cargo test --locked -p vlie-lsp-tests --test it -- session::file_ops::
 

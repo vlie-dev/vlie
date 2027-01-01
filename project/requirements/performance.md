@@ -163,7 +163,7 @@ difference.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-jpms/src/module_graph/diagnostics.rs,
+  [crates/analysis/vlie-analysis-modules/src/module_graph/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
   crates/base/vlie-runtime/src/counters.rs]
@@ -182,10 +182,10 @@ left analysis at 4.99 to 5.05 s, the same as with every warning shown.
 - revised: 2026-12-31
 - verification: evaluation
 - tests:
-  [crates/analysis/vlie-analysis-jpms/src/module_graph/diagnostics.rs,
+  [crates/analysis/vlie-analysis-modules/src/module_graph/diagnostics.rs,
   crates/base/vlie-runtime/src/counters.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
-  crates/infer/vlie-infer/src/lib.rs]
+  crates/infer/vlie-inference-bodies/src/lib.rs]
 
 On every probe project, the executions of each diagnostic check, as the
 counters of the crate that runs it count them, MUST NOT exceed the
@@ -1213,8 +1213,8 @@ the cache during what the record calls a cold run.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs,
-  crates/app/vlie-lsp-runtime/src/usages/tests.rs,
+  crates/app/vlie-lsp-session/src/delivery.rs,
+  crates/app/vlie-lsp-session/src/usages/tests.rs,
   crates/app/vlie-lsp/src/wire_tests/usages_contention.rs]
 
 When an edit cancels background collection of the workspace's symbol
@@ -1603,7 +1603,7 @@ be answered with an operation counter rather than a wall-clock timer.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/stress/soak.rs,
-  crates/app/vlie-lsp-runtime/src/idle/tests.rs,
+  crates/app/vlie-lsp-session/src/idle/tests.rs,
   crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
@@ -1618,7 +1618,7 @@ server's resident memory in the last 500-edit window MUST stay within
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/app/vlie-lsp-runtime/src/server/membership.rs,
+  crates/app/vlie-lsp-session/src/server/membership.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/stress/soak.rs]
 
 When every document is closed and the language server has received no

@@ -3,7 +3,7 @@
 
 //! What a script reads of a declaration, one type per form of the data model.
 
-use vlie_ext_starlark::Stability;
+use vlie_extension_starlark::Stability;
 
 use crate::api::{LIMIT, Method, PAGED, PLAIN, Type, field, record, sometimes};
 

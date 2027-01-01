@@ -6,10 +6,10 @@
 //! expression body does.
 
 use rowan::TextRange;
-use vlie_def::MemberItem;
-use vlie_hir::{ExprId, FunctionLoc, MemberId};
+use vlie_item_tree::MemberItem;
+use vlie_hir_queries::{ExprId, FunctionLoc, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 /// The type inference gave the smallest expression around `range`.
 pub fn expression_type<'db>(
@@ -18,7 +18,7 @@ pub fn expression_type<'db>(
     range: TextRange,
 ) -> Option<Type<'db>> {
     smallest_expression(db, file, range, |func, expr| {
-        vlie_infer::inference(db, func).expr_types.get(expr)
+        vlie_inference_bodies::inference(db, func).expr_types.get(expr)
     })
 }
 
@@ -32,8 +32,8 @@ pub fn smallest_expression<'db>(
 ) -> Option<Type<'db>> {
     let mut best: Option<(TextRange, Type<'db>)> = None;
     for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         for (ptr, &expr) in body.source_map.expr_sources() {
             let found = ptr.file_range(body_base);
             if found.contains_range(range)
@@ -52,35 +52,35 @@ pub fn smallest_expression<'db>(
 /// with an expression body.
 pub fn inferred_member_type<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Option<Type<'db>> {
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return match vlie_hir::inner_member_function(db, member.owner, member.index) {
-            Some(function) => vlie_infer::fn_inferred_return_type(db, function),
+        return match vlie_hir_queries::inner_member_function(db, member.owner, member.index) {
+            Some(function) => vlie_inference_bodies::fn_inferred_return_type(db, function),
             None => inferred_property_type(db, member),
         };
     };
     let file = db
         .lookup_file(file)
         .filter(|file| file.language(db).is_kotlin())?;
-    let tree = vlie_def::declarations_in(db, view, file);
+    let tree = vlie_declaration_index::declarations_in(db, view, file);
     // A top-level declaration is an item of its own.
-    let (loc, index) = match vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path) {
+    let (loc, index) = match vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path) {
         Some(loc) => (loc, member.index),
-        None => (vlie_def::ItemLoc::top_level(member.index), 0),
+        None => (vlie_declaration_types::ItemLoc::top_level(member.index), 0),
     };
-    vlie_infer::inferred_member_return_type(db, view, file, &loc, index)
+    vlie_inference_bodies::inferred_member_return_type(db, view, file, &loc, index)
 }
 
 /// The value or getter body that supplies an omitted property type.
 pub fn inferred_property_type<'db>(db: &'db dyn Db, member: MemberId<'db>) -> Option<Type<'db>> {
-    use vlie_hir::{InnerClass, InnerMember, InnerStep};
+    use vlie_hir_queries::{InnerClass, InnerMember, InnerStep};
     let body = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {
-            let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-            if let Some(loc) = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path) {
-                let class = vlie_def::navigate_class_item(tree, &loc)?;
+            let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
+            if let Some(loc) = vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path) {
+                let class = vlie_declaration_index::navigate_class_item(tree, &loc)?;
                 let MemberItem::Property(p) = class.members.get(member.index as usize)? else {
                     return None;
                 };
@@ -90,10 +90,10 @@ pub fn inferred_property_type<'db>(db: &'db dyn Db, member: MemberId<'db>) -> Op
                     FunctionLoc::accessor(db, file, loc, member.index, false)
                 }
             } else {
-                let vlie_def::Item::Property(p) = tree.items.get(member.index as usize)? else {
+                let vlie_item_tree::Item::Property(p) = tree.items.get(member.index as usize)? else {
                     return None;
                 };
-                let loc = vlie_def::ItemLoc::top_level(member.index);
+                let loc = vlie_declaration_types::ItemLoc::top_level(member.index);
                 if p.has_value() {
                     FunctionLoc::of_member(db, file, loc, 0)
                 } else {
@@ -102,8 +102,8 @@ pub fn inferred_property_type<'db>(db: &'db dyn Db, member: MemberId<'db>) -> Op
             }
         }
         DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. } => {
-            let (declaring, index) = vlie_hir::declaring_body(db, member.owner)?;
-            let items = vlie_hir::local_or_anon_members(db, member.owner)?;
+            let (declaring, index) = vlie_hir_queries::declaring_body(db, member.owner)?;
+            let items = vlie_hir_queries::local_or_anon_members(db, member.owner)?;
             let MemberItem::Property(p) = items.get(member.index as usize)? else {
                 return None;
             };
@@ -127,5 +127,5 @@ pub fn inferred_property_type<'db>(db: &'db dyn Db, member: MemberId<'db>) -> Op
         }
         _ => return None,
     };
-    vlie_infer::property_type_from_body(db, body)
+    vlie_inference_bodies::property_type_from_body(db, body)
 }

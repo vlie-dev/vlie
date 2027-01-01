@@ -13,7 +13,7 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 /// Unrestricted when no project model is present, the model fails to load
 /// (workspace load already warned), or `working_set` is empty.
 pub fn working_set_of(project_dir: &Path) -> vlie_workspace::WorkingSet {
-    match vlie_project::load_project_config(project_dir) {
+    match vlie_sync_dispatch::load_project_config(project_dir) {
         Ok(Some(model)) => vlie_workspace::WorkingSet::from_config(&model),
         Ok(None) => vlie_workspace::WorkingSet::unrestricted(),
         Err(error) => {

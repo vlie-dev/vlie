@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::ContentHash;
 use vlie_lsp::session::{ApplyFailure, OpenBuffer};
-use vlie_workspace::write::{UnsavedBuffer, WriteError, WriteOptions};
+use vlie_workspace_writes::write::{UnsavedBuffer, WriteError, WriteOptions};
 
 use super::{EditorSnapshot, Prepared};
 
@@ -77,7 +77,7 @@ impl Prepared {
         };
         if !options.allow_dirty
             && !groups.is_empty()
-            && let Err(error) = vlie_workspace::write::check_dirty_paths(
+            && let Err(error) = vlie_workspace_writes::write::check_dirty_paths(
                 root,
                 groups
                     .iter()
@@ -89,7 +89,7 @@ impl Prepared {
             self.record_write(Err(error));
             return;
         }
-        if let Err(error) = vlie_workspace::write::preflight_batch(root, &self.batch, options) {
+        if let Err(error) = vlie_workspace_writes::write::preflight_batch(root, &self.batch, options) {
             self.record_write(Err(error));
             return;
         }
@@ -125,7 +125,7 @@ impl Prepared {
             applied.push(edits.as_slice());
         }
         let pinned = BufferIndex::new(snapshot.buffers.iter());
-        let result = vlie_workspace::write::write_batch(root, &self.batch, options, |paths| {
+        let result = vlie_workspace_writes::write::write_batch(root, &self.batch, options, |paths| {
             let mut held =
                 crate::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)?;
             let paths: FxHashSet<_> = paths.iter().map(PathBuf::as_path).collect();

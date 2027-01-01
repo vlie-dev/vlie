@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use vlie_cfg::FlowBody;
+use vlie_cfg_queries::FlowBody;
 
 use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
@@ -148,8 +148,8 @@ fn measure(project: &Selected, args: &FlowArgs) -> Result<Vec<Figure>> {
         let Some(source) = vlie_salsa::Db::lookup_file(db, file) else {
             continue;
         };
-        functions.extend(vlie_hir::file_functions(db, source));
-        functions.extend(vlie_hir::file_field_initializers(db, source));
+        functions.extend(vlie_hir_queries::file_functions(db, source));
+        functions.extend(vlie_hir_queries::file_field_initializers(db, source));
     }
     let bodies: Vec<FlowBody<'_>> = functions
         .into_iter()

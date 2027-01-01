@@ -8,11 +8,9 @@
 
 use rowan::{NodeOrToken, TextSize};
 use smol_str::SmolStr;
-use vlie_def::{
-    ArgumentMappingError, KotlinValueParam, LastArgument, MappedParam, map_each_kotlin_argument,
-    unfilled_parameter,
-};
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::{ArgumentMappingError, LastArgument, MappedParam, map_each_kotlin_argument, unfilled_parameter};
+use vlie_binary_declarations::KotlinValueParam;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 /// A call's argument list, with where the cursor is in it.
@@ -45,7 +43,7 @@ impl Arguments {
     /// isn't an argument's.
     pub(super) fn around(root: &SyntaxNode, offset: TextSize) -> Option<Arguments> {
         // The blanks after an unclosed list aren't part of it.
-        let before = vlie_parser::positioning::significant_token_before(root, offset)?;
+        let before = vlie_parse_queries::positioning::significant_token_before(root, offset)?;
         before
             .parent_ancestors()
             .filter(|n| {
@@ -157,7 +155,7 @@ fn argument_name(argument: &SyntaxNode) -> Option<SmolStr> {
         .filter(|t| !t.kind().is_trivia());
     let name = tokens.next().filter(|t| t.kind() == SyntaxKind::IDENT)?;
     (tokens.next()?.kind() == SyntaxKind::EQ)
-        .then(|| SmolStr::new(vlie_parser::identifier_name(name.text())))
+        .then(|| SmolStr::new(vlie_parse_queries::identifier_name(name.text())))
 }
 
 /// The node of the call `arguments` belongs to, the one its lowered

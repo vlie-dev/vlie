@@ -70,13 +70,13 @@ fn production_slice(path: &Path, text: &str) -> Option<String> {
 /// Core crates never link outside-system adapters directly in `[dependencies]`:
 /// - Core engine layers (`syntax`, `frontend`, `infer`, `analysis`, `ide`)
 ///   never depend on HTTP (`ureq`), user settings (`vlie-config`), or concrete
-///   extension runtimes (`vlie-ext-wasm`, `vlie-ext-starlark`).
+///   extension runtimes (`vlie-extension-wasm`, `vlie-extension-starlark`).
 /// - `vlie-analysis*` never links `vlie-store` directly (cost accounting
-///   crosses `vlie_analysis_nav::CostLedger`).
-/// - `vlie-workspace` never links `gix-index`, `vlie-ext-wasm`, or
-///   `vlie-ext-starlark` (git index and extension runtimes live in their own
+///   crosses `vlie_analysis_symbols::CostLedger`).
+/// - `vlie-workspace` never links `gix-index`, `vlie-extension-wasm`, or
+///   `vlie-extension-starlark` (git index and extension runtimes live in their own
 ///   adapter crates).
-/// - `vlie-mcp` never links `vlie-script` or `vlie-ext-starlark` (script
+/// - `vlie-mcp` never links `vlie-script` or `vlie-extension-starlark` (script
 ///   evaluation crosses `vlie_mcp::EvalHost`).
 /// - `vlie-release-check` never links `ureq` directly (HTTP crosses
 ///   `vlie_release_check::ReleaseTransport`).
@@ -86,19 +86,19 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
     let rules: &[(&str, &[&str])] = &[
         (
             "crates/syntax",
-            &["ureq", "vlie-config", "vlie-ext-wasm", "vlie-ext-starlark"],
+            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
         ),
         (
             "crates/frontend",
-            &["ureq", "vlie-config", "vlie-ext-wasm", "vlie-ext-starlark"],
+            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
         ),
         (
             "crates/infer",
             &[
                 "ureq",
                 "vlie-config",
-                "vlie-ext-wasm",
-                "vlie-ext-starlark",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
                 "vlie-store",
             ],
         ),
@@ -107,22 +107,22 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
             &[
                 "ureq",
                 "vlie-config",
-                "vlie-ext-wasm",
-                "vlie-ext-starlark",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
                 "vlie-store",
             ],
         ),
         (
             "crates/ide",
-            &["ureq", "vlie-config", "vlie-ext-wasm", "vlie-ext-starlark"],
+            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
         ),
         (
             "crates/workspace/vlie-workspace",
-            &["gix-index", "vlie-ext-wasm", "vlie-ext-starlark", "ureq"],
+            &["gix-index", "vlie-extension-wasm", "vlie-extension-starlark", "ureq"],
         ),
         (
             "crates/app/vlie-mcp",
-            &["vlie-script", "vlie-ext-starlark", "ureq"],
+            &["vlie-script", "vlie-extension-starlark", "ureq"],
         ),
         ("crates/base/vlie-config", &["ureq"]),
         ("crates/base/vlie-core", &["ureq", "vlie-config"]),
@@ -133,7 +133,7 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
         ),
         (
             "crates/base/vlie-salsa",
-            &["ureq", "vlie-config", "vlie-ext-wasm", "vlie-ext-starlark"],
+            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
         ),
     ];
 

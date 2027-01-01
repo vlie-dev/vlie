@@ -8,7 +8,7 @@ use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::values::Value;
 use starlark::values::structs::AllocStruct;
-use vlie_def::ClassViewKey;
+use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::VlieDatabase;
 use vlie_service::{DefKind, Destination, ReferenceKind};
 

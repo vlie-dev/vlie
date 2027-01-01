@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! `vlie-project`'s integration tests, built as one test binary so a change
+//! `vlie-sync-dispatch`'s integration tests, built as one test binary so a change
 //! relinks one executable instead of one per file. `confined_discovery` stays
 //! its own binary, because it confines its whole process to one directory.
 //!
@@ -37,7 +37,7 @@ mod trust_gate;
 
 use vlie_test_support as _;
 
-use vlie_project::{SyncError, SyncOptions, sync};
+use vlie_sync_dispatch::{SyncError, SyncOptions, sync};
 
 /// REQ-8704: an Ant build is no build `vlie sync` reads, so a directory
 /// with only a `build.xml` gets no model.

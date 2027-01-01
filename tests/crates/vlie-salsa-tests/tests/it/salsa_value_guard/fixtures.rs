@@ -106,7 +106,7 @@ fn a_phrase_before_a_type_name_is_no_cross_reference() {
 
 #[test]
 fn a_phrase_before_a_qualified_item_name_is_a_cross_reference() {
-    for name in ["vlie_hir::function_body", "FileImportMap::explicit"] {
+    for name in ["vlie_hir_queries::function_body", "FileImportMap::explicit"] {
         let src = format!(
             "// SAFETY: `SmolStr` is foreign, as on `{name}`.\n\
              #[salsa::tracked(unsafe(non_salsa_values))]\nfn names() {{}}\n"

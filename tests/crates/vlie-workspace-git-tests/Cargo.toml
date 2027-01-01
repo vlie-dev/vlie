@@ -24,7 +24,6 @@ tempfile = "3"
 thiserror = "2"
 tracing = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-def = { path = "../../../crates/frontend/vlie-def" }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
@@ -32,7 +31,7 @@ vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
-vlie-workspace-ext = { path = "../../../crates/workspace/vlie-workspace-ext" }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
 vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
 zip = { workspace = true }
 

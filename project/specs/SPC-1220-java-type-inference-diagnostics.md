@@ -47,17 +47,17 @@ matching `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                                   | Level | Emitting crates               |
 | -------- | ----------------------------------------- | ----- | ----------------------------- |
-| `J10001` | `DiamondInferenceFailure`                 | Error | `vlie-infer`, `vlie-analysis` |
-| `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-infer`                  |
-| `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-infer`                  |
-| `J10004` | `CannotInferLocalVariableType`            | Error | `vlie-infer`                  |
-| `J10005` | `UnexpectedLambda`                        | Error | `vlie-parser`                 |
-| `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parser`                 |
-| `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-infer`                  |
-| `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-infer`                  |
+| `J10001` | `DiamondInferenceFailure`                 | Error | `vlie-inference-bodies`, `vlie-analysis` |
+| `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-inference-bodies`                  |
+| `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-inference-bodies`                  |
+| `J10004` | `CannotInferLocalVariableType`            | Error | `vlie-inference-bodies`                  |
+| `J10005` | `UnexpectedLambda`                        | Error | `vlie-parse-queries`                 |
+| `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parse-queries`                 |
+| `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-inference-bodies`                  |
+| `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-inference-bodies`                  |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`poly_context.rs`),
-  `vlie-analysis-java-decl` (`generics.rs`), and `vlie-infer`
+  `vlie-analysis-declarations-java` (`generics.rs`), and `vlie-inference-bodies`
   (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/func.rs`,
   `walk/overload.rs`, and the constraint inference engine).
 
@@ -86,7 +86,7 @@ or `Object`, while inference bound conflicts are covered by
 - `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`)
   emits `J10001` for diamond creations that also write explicit
   constructor type arguments (`new <A> Box<>`).
-- `vlie-infer` emits `J10001` (`walk/call.rs`, `walk/expr.rs`), `J10002`
+- `vlie-inference-bodies` emits `J10001` (`walk/call.rs`, `walk/expr.rs`), `J10002`
   and `J10003` (constraint solving and bound checking), `J10004`
   (`walk/flow.rs`), `J10007` (`walk/func.rs`, `walk/overload.rs`), and
   `J10008` (`walk/flow.rs`).
@@ -105,8 +105,8 @@ or `Object`, while inference bound conflicts are covered by
 - **Message**:
   `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
 
-Emitted by `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`)
-and `vlie-analysis-java-decl` (`generics.rs`):
+Emitted by `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-bodies` (`expr.rs`)
+and `vlie-analysis-declarations-java` (`generics.rs`):
 
 - **Non-generic class**: fires on `new Foo<>` when the resolved class
   declares no type parameters (REQ-6019, REQ-6020).
@@ -155,7 +155,7 @@ and `vlie-analysis-java-decl` (`generics.rs`):
 - **Message**:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 
-Emitted by `vlie-infer`. The constraint solver collects per-variable
+Emitted by `vlie-inference-bodies`. The constraint solver collects per-variable
 equality, upper, and lower bounds from argument-to-parameter and
 return-to-target constraints, incorporates them (crossing bounds and
 occurs checks), and reports inconsistent bound sets (REQ-4601):
@@ -193,7 +193,7 @@ inapplicable collector without an additional inference error.
 - **Message**:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 
-Emitted by `vlie-infer`. Each inferred type argument of a solved generic
+Emitted by `vlie-inference-bodies`. Each inferred type argument of a solved generic
 invocation is checked against its type parameter's declared upper
 bounds; a solution that is not a subtype of a concrete resolved bound
 fires at most once per type parameter (REQ-4602). Unresolved bounds,
@@ -217,7 +217,7 @@ pertinent to applicability—javac reports `prob.found.req` with
 - **Message**:
   `"Cannot infer the type of this local variable from its initializer. Give it an explicit type."`
 
-Emitted by `vlie-infer-flow` (`flow.rs`). Fires on a Java `var`
+Emitted by `vlie-inference-expressions` (`flow.rs`). Fires on a Java `var`
 declaration whose initializer has no denotable standalone type — `null`,
 a lambda, a method reference, a bare array initializer `{}`, or a `void`
 invocation — or whose initializer references the declared variable
@@ -236,7 +236,7 @@ make it an array. The range covers the declaration's header, and
   `"A lambda can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
 
 Emitted by syntax analysis (`UnexpectedFunctionalExpression` in
-`vlie-parser/src/analysis/java/poly_context.rs`). Fires when a lambda
+`vlie-parse-queries/src/analysis/java/poly_context.rs`). Fires when a lambda
 expression (through any surrounding parentheses) stands as an operand of
 a unary, postfix, binary, or `instanceof` operator, or as the qualifier
 of a field access, method call, or array access, where no assignment,
@@ -251,7 +251,7 @@ JLS 15.27).
   `"A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
 
 Emitted by syntax analysis (`UnexpectedFunctionalExpression` in
-`vlie-parser/src/analysis/java/poly_context.rs`). Fires when a method
+`vlie-parse-queries/src/analysis/java/poly_context.rs`). Fires when a method
 reference (through any surrounding parentheses) stands as an operator
 operand or member/array-access qualifier where no target functional
 interface reaches it (REQ-5413, JLS 15.13).
@@ -264,7 +264,7 @@ interface reaches it (REQ-5413, JLS 15.13).
 - **Message**:
   `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
-Emitted by `vlie-infer-java-func` (`func.rs`), `vlie-infer-java-call`
+Emitted by `vlie-inference-functional` (`func.rs`), `vlie-inference-invocation-java`
 (`overload.rs`). Fires on the block body of an implicitly typed lambda
 argument (parameters omitted or declared `var`) that directly contains
 both a bare `return;` and a value `return expr;` (excluding returns
@@ -277,7 +277,7 @@ invocations are checked by the lambda-return codes `J08009` and
 with multiple candidates of the argument count, `J10007` fires once when
 at least one expects a value return, alongside `J11002` when no
 candidate remains applicable (REQ-5520). `J10007` lives exclusively in
-`vlie-infer` (never in syntax analysis) because javac logs
+`vlie-inference-bodies` (never in syntax analysis) because javac logs
 `lambda.body.neither.value.nor.void.compatible` only inside
 `DeferredAttr`'s structural check against a non-`void` descriptor;
 consequently, a lambda argument whose enclosing call cannot be typed
@@ -291,7 +291,7 @@ emits no `J10007`.
   `"The type arguments of record pattern '{0}' can't be inferred from the type it matches. Write them out, or match a type they fit."`,
   where `{0}` is the record pattern's type name.
 
-Emitted by `vlie-infer-flow` (`flow.rs`). When a raw generic record
+Emitted by `vlie-inference-expressions` (`flow.rs`). When a raw generic record
 pattern matches a parameterized supertype, JLS 18.5.5 equates each bare
 type parameter in the record's supertype clause with the matched type's
 corresponding argument (REQ-5482). Fires at the pattern when a type

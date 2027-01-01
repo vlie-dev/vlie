@@ -101,16 +101,16 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
   `uses`/`provides` type references, `SPC-1140`).
 - `import module` diagnostics (`J25011`, `J25012`, `J25045`) run in
   `vlie-analysis::module_diagnostics` rather than as
-  `vlie-resolve::file_import_map` by-products (unlike theme `03` import
+  `vlie-name-resolution::file_import_map` by-products (unlike theme `03` import
   diagnostics) because `module_graph` sits one crate layer above
-  `vlie-resolve`, and moving them into `file_import_map` would invert
-  the `vlie-analysis -> vlie-resolve` crate dependency. Meanwhile,
+  `vlie-name-resolution`, and moving them into `file_import_map` would invert
+  the `vlie-analysis -> vlie-name-resolution` crate dependency. Meanwhile,
   `file_import_map` resolves `import module M;` package closures across
   workspace `module-info.java` descriptors, compilation-visible
-  classpath archives, and JDK modules through `vlie-def::module_imports`
+  classpath archives, and JDK modules through `vlie-declaration-index::module_imports`
   (`SPC-0600`), which reads `item_tree` without symbol resolution
   (`REQ-2800`). Revisit the diagnostic split only if `module_graph`
-  moves below `vlie-resolve`.
+  moves below `vlie-name-resolution`.
 - **Severities and lint categories**:
 - `Error`: 35 codes (`J25001`–`J25016`, `J25024`–`J25033`,
   `J25035`–`J25039`, `J25044`–`J25047`).

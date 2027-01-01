@@ -15,7 +15,7 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 | Implementation state | **Implemented**                                                                                                                                                                                                                                          |
 | Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                                                                                             |
 | Reserved codes       | **0**                                                                                                                                                                                                                                                    |
-| Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-plugins` (`callable_ref_mod.rs`), `vlie-infer-kt-dispatch` (`setter_access.rs`), `vlie-resolve` (`import_map.rs`) |
+| Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`), `vlie-inference-refinement-kotlin` (`setter_access.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 4 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -34,7 +34,7 @@ in `SPC-1500`.
 
 ## Boundary
 
-- Every Kotlin visibility stage (`vlie-infer` for `K04002`, `K04003` and
+- Every Kotlin visibility stage (`vlie-inference-bodies` for `K04002`, `K04003` and
   `K04004`, and `vlie-analysis` for `K04004`) follows a
   resolve-then-flag policy matching Java's `REQ-4306`: invisible members
   and types remain bound and unpoisoned rather than falling through to
@@ -51,7 +51,7 @@ in `SPC-1500`.
   as `K04004` does for the types a declaration writes. `K04002` and
   `K04003` need the receiver's type, so inference reports them.
 - `K04002` emits from two stages:
-- `vlie-infer` (`crates/infer/vlie-infer-resolve/src/lib.rs`, `lib.rs`):
+- `vlie-inference-bodies` (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`, `lib.rs`):
   `check_member_visible` (shared with Java `J04001`) reports
   inaccessible members of source top-level owners at resolved field
   accesses and calls (skipping `protected`), and the bare-name fallback
@@ -61,8 +61,8 @@ in `SPC-1500`.
   top-level declarations (`private`, non-friend `internal`, and
   cross-package Java `package-private`), and Java static members the
   file can't import.
-- `K04004` runs in the `vlie-infer` walk
-  (`crates/infer/vlie-infer-resolve/src/lib.rs`, `lib.rs`) for bare and
+- `K04004` runs in the `vlie-inference-bodies` walk
+  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`, `lib.rs`) for bare and
   qualified type references; it is the Kotlin counterpart of Java
   `J04006`.
 
@@ -126,7 +126,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 - **Trigger**: A resolved member or top-level declaration is
   inaccessible from the use site (`REQ-5752`):
-- **Type inference (`vlie-infer`)**: a member of any receiver, inferred,
+- **Type inference (`vlie-inference-bodies`)**: a member of any receiver, inferred,
   safe-called or implicit, is checked where its name is typed. `private`
   allows the declaring class and the classes inside it, `protected`
   those of its subclasses too, and `internal` the module and those that
@@ -142,7 +142,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   answers. This applies to unqualified references, nested constructors
   and bound inner constructors. A protected Kotlin constructor can be
   referenced from its declaring class or a subclass.
-- **Import map (`vlie-resolve`)**: `resolve_kotlin_named_import` rejects
+- **Import map (`vlie-name-resolution`)**: `resolve_kotlin_named_import` rejects
   a named import when every matched source or compiled (class-file)
   top-level declaration is `private` outside its declaring file,
   `internal` to a non-friend module or archive, or a cross-package Java
@@ -186,14 +186,14 @@ Every code in this theme has `Error` severity and is non-configurable.
   receivers. A Java `protected` member is accessible in its package too.
 - **Message**:
   `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
-- **Emission**: Type inference (`vlie-infer`) and import map
-  (`vlie-resolve`).
+- **Emission**: Type inference (`vlie-inference-bodies`) and import map
+  (`vlie-name-resolution`).
 - **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE`.
 
 ### K04003 InvisibleSetter
 
 - **Trigger**: `setter_access::check`
-  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`) runs on
+  (`crates/infer/vlie-inference-refinement-kotlin/src/setter_access.rs`) runs on
   the target of every write that calls a setter: `=`, a compound
   assignment that writes back, `++` and `--`, through any receiver, a
   safe call's included, and of a top-level property named directly or
@@ -212,7 +212,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (SPC-0180).
 - **Message**:
   `"Cannot assign to '{0}': its setter is {1} in '{2}'. Widen the setter visibility, or assign where the setter is visible."`
-- **Emission**: Type inference (`vlie-infer`).
+- **Emission**: Type inference (`vlie-inference-bodies`).
 - **Compiler ref**: `kotlinc` `INVISIBLE_SETTER`.
 
 ### K04004 InaccessibleType
@@ -224,7 +224,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   member types, package-private types outside their package, and
   internal types outside friend archives. Two sites call
   `report_inaccessible_type`
-  (`crates/infer/vlie-infer-resolve/src/lib.rs`):
+  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`):
   `resolve_name_as_type_id` for a bare single-segment name, and
   `kotlin_classify_qualifier` for each non-leading segment of a dotted
   qualifier, reporting at most once per reference. Semantic analysis
@@ -238,7 +238,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   `AnnotatedTypeVisibilityInLocalClass.kt` exercises these cases.
 - **Message**:
   `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring file."`
-- **Emission**: Type inference (`vlie-infer`, surfaced via
+- **Emission**: Type inference (`vlie-inference-bodies`, surfaced via
   `type_diagnostics`) and semantic analysis (`vlie-analysis`) for
   declaration type positions.
 - **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE` (type position).

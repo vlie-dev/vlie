@@ -8,7 +8,7 @@ use std::path::Path;
 use vlie_core::Language;
 use vlie_formatter::FormatOptions;
 use vlie_formatter::imports::ImportLayout;
-use vlie_project::{FormatConfigs, FormatOverrides, FormatSection, FormatSettings};
+use vlie_sync_dispatch::{FormatConfigs, FormatOverrides, FormatSection, FormatSettings};
 
 use super::FmtError;
 

@@ -48,7 +48,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                   |
-| Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-proto/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-engine/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-engine/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-engine/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-engine/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-runtime/src/session/commit.rs` (versioned editor requests) |
+| Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-protocol/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace-writes/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-engine/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-engine/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-engine/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-engine/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-session/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
 
@@ -369,7 +369,7 @@ pub enum Layout { Formatted, Unformatted }
 `splice(db, file, splices, options) -> Result<Layout, TransactionError>`
 takes old nodes and anchors from the file's `full_cst` tree, and new
 nodes from the construction modules
-(`vlie_parser::ast::{java, kotlin}::make`) or reused from a file. It
+(`vlie_parse_queries::ast::{java, kotlin}::make`) or reused from a file. It
 applies the changes to the green tree, prints the new tree once with the
 file's `FormatOptions` (`vlie_formatter::splice::format_splices`,
 `SPC-0340`) and records one text edit per spliced region against the
@@ -430,7 +430,7 @@ validation and performs these checks in order:
 3. Each range starts and ends on UTF-8 character boundaries in the
    input, including empty insertions. Out-of-bounds or split-character
    ranges produce `StaleContent`.
-4. `vlie_parser::queries::file_error_count(db, source)`, the errors of
+4. `vlie_parse_queries::queries::file_error_count(db, source)`, the errors of
    the lexer and of the full parse, is the baseline. The service lexes
    and parses the patched text (`text_error_count`) and returns
    `BreaksSyntax` if the count increases (`REQ-1438`). It takes both,
@@ -493,7 +493,7 @@ only is admitted. The check costs one origin query per touched file.
 An LSP code action returns its edit to the client for the client to
 apply, so it doesn't call `admit`.
 
-### LSP `WorkspaceEdit` conversion (`crates/app/vlie-lsp-proto/src/edits.rs`)
+### LSP `WorkspaceEdit` conversion (`crates/app/vlie-lsp-protocol/src/edits.rs`)
 
 LSP-triggered refactorings return a `WorkspaceEdit` and never mutate the
 server's VFS directly (`REQ-1439`). Because the LSP client applies every
@@ -545,7 +545,7 @@ A placeholder of an option the server answered with its default becomes
 a `SnippetTextEdit` for a client that takes one (`SPC-0370`); every
 other edit is a plain `TextEdit`.
 
-### Atomic disk writer (`crates/workspace/vlie-workspace/src/write.rs`)
+### Atomic disk writer (`crates/workspace/vlie-workspace-writes/src/write.rs`)
 
 `vlie_workspace::write` provides the shared atomic disk writer API.
 Because `vlie-workspace` does not depend on `vlie-service`, the writer
@@ -671,8 +671,8 @@ after successful writes retains `committed`.
 
 Dirty status is queried through
 `vlie_workspace::write::git_dirty_files_with_trust_dir`, which checks
-`vlie_project::discover_git_dirs` and
-`vlie_project::is_workspace_trusted`:
+`vlie_sync_dispatch::discover_git_dirs` and
+`vlie_sync_dispatch::is_workspace_trusted`:
 
 - outside a Git repository, returns
   `GitDirtyStatus::NotVersionControlled` and every file counts as

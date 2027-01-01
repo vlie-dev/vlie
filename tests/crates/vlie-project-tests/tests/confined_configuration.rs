@@ -13,10 +13,10 @@ mod unix {
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
 
-    use vlie_project::config::{ConfigError, find_config_file, load};
-    use vlie_project::format::{FormatConfigs, editorconfig_properties};
-    use vlie_project::sync::capture::load_captured;
-    use vlie_project::{
+    use vlie_sync_dispatch::config::{ConfigError, find_config_file, load};
+    use vlie_sync_dispatch::format::{FormatConfigs, editorconfig_properties};
+    use vlie_sync_dispatch::sync::capture::load_captured;
+    use vlie_sync_dispatch::{
         BuildInput, ConventionModule, SyncOptions, TrustPolicy, discover_git_dirs,
         enclosing_workspace, hash_build_input, is_workspace_trusted_in, jdk_identity,
         list_trusted_workspaces_in, load_project_config, revoke_workspace_in, sync_gradle,

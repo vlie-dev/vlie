@@ -44,7 +44,7 @@ impl Relation {
     fn admits<'db>(
         self,
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         class: TypeId<'db>,
         sub: MemberId<'db>,
         sup: MemberId<'db>,
@@ -82,7 +82,7 @@ impl<'db> Compared<'db> {
     /// override it.
     pub(super) fn declared(
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         symbol: DefKind<'db>,
     ) -> Option<Self> {
         Some(Self {
@@ -96,7 +96,7 @@ impl<'db> Compared<'db> {
     pub(super) fn may_relate_to(
         &self,
         db: &'db dyn Db,
-        view: vlie_def::ClassViewKey<'db>,
+        view: vlie_declaration_index::ClassViewKey<'db>,
         class: TypeId<'db>,
     ) -> bool {
         // An accessor and its property have different names.
@@ -109,7 +109,7 @@ impl<'db> Compared<'db> {
 /// Members of a related class connected to `compared` by its relation.
 pub(super) fn related_members<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     compared: &Compared<'db>,
     direction: Direction<'db>,
@@ -161,7 +161,7 @@ pub(super) fn related_members<'db>(
             return found;
         }
     }
-    let candidates: Vec<_> = if let Some(items) = vlie_hir::local_or_anon_members(db, owner) {
+    let candidates: Vec<_> = if let Some(items) = vlie_hir_queries::local_or_anon_members(db, owner) {
         items
             .iter()
             .enumerate()
@@ -203,7 +203,7 @@ pub(super) fn related_members<'db>(
 /// another package.
 fn inherited_by<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
     class: TypeId<'db>,
 ) -> bool {
@@ -220,7 +220,7 @@ fn inherited_by<'db>(
         None => type_decl(db, view, owner)
             .member(db, member.index)
             .is_some_and(|m| {
-                reaches(m.visibility) && vlie_resolve::is_inherited_by(db, class, owner, &m)
+                reaches(m.visibility) && vlie_name_resolution::is_inherited_by(db, class, owner, &m)
             }),
     }
 }
@@ -229,7 +229,7 @@ fn inherited_by<'db>(
 /// be overridden (JLS 8.4.8.1).
 pub(super) fn instance_member(
     db: &dyn Db,
-    view: vlie_def::ClassViewKey<'_>,
+    view: vlie_declaration_index::ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> bool {
     let (visibility, modifiers) =
@@ -251,11 +251,11 @@ pub(super) fn instance_member(
 /// The methods `owner` declares with the name `name`.
 pub(super) fn matching_methods<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: TypeId<'db>,
     name: &str,
 ) -> Vec<MemberId<'db>> {
-    if let Some(items) = vlie_hir::local_or_anon_members(db, owner) {
+    if let Some(items) = vlie_hir_queries::local_or_anon_members(db, owner) {
         return items
             .iter()
             .enumerate()
@@ -268,7 +268,7 @@ pub(super) fn matching_methods<'db>(
             .collect();
     }
     type_decl(db, view, owner)
-        .members_by_name(db, &vlie_def::Name::new(name))
+        .members_by_name(db, &vlie_item_tree::Name::new(name))
         .iter()
         .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
         .map(|m| MemberId::new(owner, m.member_index))
@@ -277,7 +277,7 @@ pub(super) fn matching_methods<'db>(
 
 pub(super) fn member_name<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Option<smol_str::SmolStr> {
     crate::navigation::def_name(db, view, &DefKind::Function(member))

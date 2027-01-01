@@ -20,13 +20,14 @@ use vlie_analysis::DriverEvent;
 use vlie_service::diagnostics::Demand;
 
 use crate::delivery::{Batch, Target, delivered_views};
-use crate::executor::{Reruns, on_job, spawn_resuming_job};
+use vlie_lsp_scheduling::revisions::Reruns;
+use crate::executor::{on_job, spawn_resuming_job};
 use crate::idle::test_utils::{Logs, log_queries};
-use crate::priority::Budget;
+use vlie_lsp_scheduling::priority::Budget;
 use crate::router::Router;
 use crate::uri;
 use crate::wire_tests::Wire;
-use vlie_lsp_runtime::guard::tests::hold_until_cancelled;
+use vlie_lsp_tests::wire::hold_until_cancelled;
 
 const PUBLISH: &str = "textDocument/publishDiagnostics";
 

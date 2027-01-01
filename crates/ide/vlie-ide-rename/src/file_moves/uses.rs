@@ -6,8 +6,8 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -59,7 +59,7 @@ pub(super) fn package_qualifier(
     if package.is_empty() {
         return None;
     }
-    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
+    let root = SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, source).green().clone());
     let member = crate::navigation::identifier_at(&root, reference.range.start())?;
     if member.text_range() != reference.range {
         return None;
@@ -114,7 +114,7 @@ pub(super) fn top_level(
                 (s.name.clone(), symbol)
             })
             .collect();
-    if let Some(facade) = vlie_def::source_facade(db, file)
+    if let Some(facade) = vlie_declaration_index::source_facade(db, file)
         && let Some(name) = facade.fqn(db).class_path.last().cloned()
         && !names
             .iter()

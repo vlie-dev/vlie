@@ -15,13 +15,13 @@ use std::process::Output;
 use std::process::Stdio;
 
 use clap::Parser as _;
-use vlie::agent_setup::agents::HostEnv;
-use vlie::agent_setup::agents::TargetOs;
-use vlie::agent_setup::command;
-use vlie::agent_setup::command::Console;
-use vlie::agent_setup::command::DaemonEnv;
-use vlie::agent_setup::command::Host;
-use vlie::agent_setup::skills::LOCK_FILE_NAME;
+use vlie_agent_setup::agents::HostEnv;
+use vlie_agent_setup::agents::TargetOs;
+use vlie_agent_setup::command;
+use vlie_agent_setup::command::Console;
+use vlie_agent_setup::command::DaemonEnv;
+use vlie_agent_setup::command::Host;
+use vlie_agent_setup::skills::LOCK_FILE_NAME;
 use vlie::cli::Cli;
 use vlie::cli::Commands;
 
@@ -228,6 +228,7 @@ impl Fixture {
             ),
             project_root: self.project(),
             daemon: DaemonEnv::default(),
+            build_id: vlie::BUILD_ID,
         };
         let mut errors = Vec::new();
         let code = command::run(

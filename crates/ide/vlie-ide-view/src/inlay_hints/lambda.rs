@@ -7,10 +7,10 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_hir::{Expr, ExprId, InferenceResult};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{Expr, ExprId, InferenceResult};
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 use super::{HintKind, HintPart, Hinter, InlayHint, lambda_brace_end};
 
@@ -18,7 +18,7 @@ impl<'db> Hinter<'_, 'db> {
     /// `this: T` after the `{` of each lambda with a receiver, and `^label`
     /// before the value of each lambda written over several lines.
     pub(super) fn lambda_hints(&self, out: &mut Vec<InlayHint>) {
-        let inference = vlie_infer::inference(self.db, self.func);
+        let inference = vlie_inference_bodies::inference(self.db, self.func);
         let call_labels: FxHashMap<ExprId<'db>, &SmolStr> =
             self.body.body.call_argument_labels().collect();
         for (lambda, data) in self.body.body.exprs.iter() {

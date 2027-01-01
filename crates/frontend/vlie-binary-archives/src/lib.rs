@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Binary archive reading, JDK detection, and module descriptors.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | A stale session reuses the observed image. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/jimage_public.rs::stale_image_request_reuses_the_observed_image` |
+//! | A restored ZIP64 rewrite cannot change the directory being parsed. | bytecode decoding | REQ-3108 | `jar::tests::zip64_identity_survives_a_restored_rewrite_during_parsing` |
+//! | A restored ZIP rewrite cannot change the directory being parsed. | bytecode decoding | REQ-3108 | `jar::tests::zip_identity_survives_a_restored_rewrite_during_parsing` |
+//! | Filename versions follow javac boundaries. | bytecode decoding | REQ-3110 | `tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs::module_identity_uses_javac_filename_version_boundaries` |
+//! | A module requires a readable archive and descriptor. | bytecode decoding | REQ-3110 | `tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs::module_identity_requires_a_readable_archive_and_descriptor` |
+//! | An invalid manifest name precludes filename fallback. | bytecode decoding | REQ-3110 | `tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs::module_identity_rejects_invalid_manifest_names_without_filename_fallback` |
+//! | Component lookup ignores unrelated local headers. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/klib_archive.rs::metadata_components_ignore_unrelated_local_headers` |
+//! | Only direct fragment entries count. | bytecode decoding | REQ-3103 | `klib::tests::metadata_fragments_require_direct_children` |
+//! | Variant selection respects target boundaries. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_project_structure.rs::metadata_feature_selection_compares_only_proper_target_prefixes` |
+//! | An unreadable project structure differs from an absent one. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_project_structure.rs::metadata_read_distinguishes_an_unreadable_structure_from_absence` |
+//! | Class directories require a readable module descriptor within the entry size limit. | bytecode decoding | REQ-6928 | `tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs::a_class_directory_is_a_module_only_with_a_descriptor` |
+//! | An opened archive's module name comes from its own manifest. | bytecode decoding | REQ-3108 | `automatic_module::tests::opened_archive_uses_its_own_manifest_after_path_replacement` |
+//! | A manifest recognizes main-section attributes regardless of ASCII case. | bytecode decoding | — | `tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs::manifest_attributes_use_the_main_section_and_ignore_ascii_case` |
+//! | A versioned module descriptor is eligible only in the archive's multi-release view. | bytecode decoding | — | `tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs::versioned_module_descriptors_require_manifest_opt_in_and_release` |
+//! | Indexing class names does not open unrelated ZIP local headers. | bytecode decoding | — | `tests/crates/vlie-binary-library-tests/tests/it/jar_archive_reads.rs::class_index_does_not_open_unrelated_zip_entries` |
+//! | Release views of one open signature archive keep their own class sets. | bytecode decoding | REQ-7931 | `tests/crates/vlie-binary-library-tests/tests/it/jar_archive_reads.rs::ct_sym_release_views_share_one_open_archive` |
+//! | One malformed Kotlin module file leaves the archive's class scanning open. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/jar_archive_reads.rs::a_malformed_module_mapping_requires_class_scanning` |
+//! | Image reads reject changes even without a reliable stamp. | bytecode decoding | REQ-3108 | `jimage::tests::untrusted_stamp_cannot_admit_changed_resource_bytes` |
+//! | Unhashed opens require current content. | bytecode decoding | REQ-3108 | `jimage::tests::untrusted_stamp_with_no_expected_hash_observes_current_image` |
+//! | Verified image reads can cross block boundaries. | bytecode decoding | REQ-3108 | `jimage::tests::verified_image_ranges_cross_block_boundaries` |
+//! | JImage rejects count mismatches and duplicate resource names. | bytecode decoding | REQ-6036 | `tests/crates/vlie-binary-library-tests/tests/it/jimage_public.rs::image_rejects_resource_count_disagreement_and_duplicate_names` |
+//! | Repair finds the directory despite prefixes and misleading comments. | bytecode decoding | REQ-3108 | `jar::tests::unicode_path_repair_handles_prefixes_and_zip_like_comment_bytes` |
+//! | Duplicate ZIP names select the last entry. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/jar_archive_reads.rs::duplicate_zip_entries_serve_the_last_class_once` |
+//! | Manifest class-path references name decoded local paths. | configuration, project-model or command-line parsing | REQ-6966 | `tests/crates/vlie-binary-library-tests/tests/it/jar_archive_reads.rs::manifest_class_path_decodes_local_uri_references` |
+//! | Only a valid module class header can declare a module. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/binary_module_descriptor.rs::only_a_single_module_attribute_of_module_info_defines_a_descriptor` |
+//! | Expanded descriptor names share a limit. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/binary_module_descriptor.rs::repeated_pool_names_cannot_expand_a_module_descriptor_without_bound` |
+//! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
+//! | A mutated klib fragment is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs::a_mutated_klib_fragment_never_panics` |
+//! | A mutated Kotlin source structure document is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs::a_mutated_structure_document_never_panics` |
+//! | A mutated archive is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs::a_mutated_archive_never_panics` |
+//! | A damaged runtime image reads or fails without a panic. | error path that no source file can reach | REQ-9470 | `tests/crates/vlie-binary-library-tests/tests/it/jimage.rs::a_damaged_image_reads_or_fails` |
+
+#[cfg(test)]
+use vlie_test_support as _;
+
+pub mod jar;
+mod klib;
+mod kotlin_project_structure;
+pub mod jimage;
+pub mod jdk;
+mod kotlin_stdlib;
+mod verified;
+pub mod automatic_module;
+pub mod module_descriptor;
+
+pub use klib::{CompositeArchive, KlibContents, is_klib_path, read_klib};
+pub use kotlin_project_structure::{PROJECT_STRUCTURE_ENTRY, PlatformResolution, ProjectStructure, ProjectStructureError};
+pub use jar::{JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive, open_archive_file};
+pub use automatic_module::{JarModule, automatic_module_name, declared_module as declared_archive_module, jar_module as archive_module};
+pub use jdk::{JdkError, JdkSearch, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk, detect_jdk_with_runner, inspect_jdk, java_home_macos, jdk_at, jdk_boot_companion_jars, jdk_jar_entry, list_jdk_classes, list_jdk_entries, read_jdk_class};
+pub use module_descriptor::{ModuleDescriptor, ModuleExports, ModuleOpens, ModuleProvides, ModuleRequires, module_descriptor_from_class_bytes};
+pub use kotlin_stdlib::{StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib, open_kotlin_stdlib};
+pub use jimage::{JImageError};

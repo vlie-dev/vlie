@@ -88,10 +88,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinRawStarAndFunctionSamNearMissFires.kt,
-  crates/frontend/vlie-def-model/src/decl_provider.rs,
-  crates/frontend/vlie-def-model/src/decl_provider/kotlin_api.rs,
-  crates/frontend/vlie-def-kotlin/src/type_aliases/tests.rs,
-  crates/frontend/vlie-resolve/src/resolve/tests.rs,
+  crates/frontend/vlie-declaration-index/src/decl_provider.rs,
+  crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs,
+  crates/frontend/vlie-declarations-kotlin/src/type_aliases/tests.rs,
+  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverLegacyDefaultForwarders.kt,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverMiscControls.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionBinaryCallablesUnavailable.kt,
@@ -207,8 +207,8 @@ tower, the type inference MUST report K06004 UnresolvedReference.
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_builtin_companion_value.kt,
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_bare_companion_value.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
-  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/frontend/vlie-def-model/src/decl_provider.rs]
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-declaration-index/src/decl_provider.rs]
 
 When a Kotlin name in bare value position resolves only to a classifier
 that is not an object, type inference MUST treat the classifier as a
@@ -261,7 +261,7 @@ type inference MUST report K06007 FunctionExpected.
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
   tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs,
-  crates/infer/vlie-infer/src/lib.rs,
+  crates/infer/vlie-inference-bodies/src/lib.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
@@ -500,8 +500,8 @@ type inference MUST report K06017 AmbiguousContextArgument.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_provider.rs,
-  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_static_chain.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_via_type_name.kt,

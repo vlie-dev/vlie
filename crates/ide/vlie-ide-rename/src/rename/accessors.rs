@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_def::{PrimitiveType, TypeRef};
-use vlie_hir::{Expr, Pat, Stmt};
+use vlie_item_tree::{PrimitiveType, TypeRef};
+use vlie_hir_queries::{Expr, Pat, Stmt};
 
 use super::*;
 
@@ -20,21 +20,21 @@ pub(super) fn field_accessors<'db>(
     else {
         return Vec::new();
     };
-    if let Some(members) = vlie_hir::local_or_anon_members(db, field.owner) {
+    if let Some(members) = vlie_hir_queries::local_or_anon_members(db, field.owner) {
         return accessors_in_members(db, field, &members, new_name, |index| {
-            vlie_hir::inner_member_function(db, field.owner, index)
+            vlie_hir_queries::inner_member_function(db, field.owner, index)
         });
     }
-    let tree = vlie_def::queries::item_tree(db, source);
+    let tree = vlie_item_tree::queries::item_tree(db, source);
     let fqn = field.owner.fqn(db);
-    let Some(loc) = vlie_def::locate_class_path(tree, &fqn.class_path) else {
+    let Some(loc) = vlie_declaration_index::locate_class_path(tree, &fqn.class_path) else {
         return Vec::new();
     };
-    let Some(class) = vlie_def::navigate_class_item(tree, &loc) else {
+    let Some(class) = vlie_declaration_index::navigate_class_item(tree, &loc) else {
         return Vec::new();
     };
     accessors_in_members(db, field, &class.members, new_name, |index| {
-        Some(vlie_hir::FunctionLoc::of_member(
+        Some(vlie_hir_queries::FunctionLoc::of_member(
             db,
             source.file_id(db),
             loc.clone(),
@@ -46,11 +46,11 @@ pub(super) fn field_accessors<'db>(
 fn accessors_in_members<'db>(
     db: &'db dyn Db,
     field: MemberId<'db>,
-    members: &[vlie_def::MemberItem],
+    members: &[vlie_item_tree::MemberItem],
     new_name: &str,
-    body_for: impl Fn(u32) -> Option<vlie_hir::FunctionLoc<'db>>,
+    body_for: impl Fn(u32) -> Option<vlie_hir_queries::FunctionLoc<'db>>,
 ) -> Vec<(DefKind<'db>, SmolStr)> {
-    let Some(vlie_def::MemberItem::Field(item)) = members.get(field.index as usize) else {
+    let Some(vlie_item_tree::MemberItem::Field(item)) = members.get(field.index as usize) else {
         return Vec::new();
     };
     let mut accessors = Vec::new();
@@ -61,7 +61,7 @@ fn accessors_in_members<'db>(
             continue;
         }
         for (index, member) in members.iter().enumerate() {
-            let vlie_def::MemberItem::Method(method) = member else {
+            let vlie_item_tree::MemberItem::Method(method) = member else {
                 continue;
             };
             let setter = prefix == "set";
@@ -104,11 +104,11 @@ fn accessor_name(prefix: &str, name: &str) -> String {
 
 fn trivial_body<'db>(
     db: &'db dyn Db,
-    func: vlie_hir::FunctionLoc<'db>,
+    func: vlie_hir_queries::FunctionLoc<'db>,
     field: MemberId<'db>,
     setter: bool,
 ) -> bool {
-    let body = vlie_hir::function_body(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
     let Some(root) = body.body.body_expr else {
         return false;
     };
@@ -124,7 +124,7 @@ fn trivial_body<'db>(
     let Stmt::Expr(expr) = body.body.stmts[*stmt] else {
         return false;
     };
-    let inference = vlie_infer::inference(db, func);
+    let inference = vlie_inference_bodies::inference(db, func);
     let path_kind = |expr| inference.path_resolutions.get(expr).map(|def| def.kind);
     let names_field = |expr| match &body.body.exprs[expr] {
         Expr::Path(path) if path.segments.len() == 1 => {

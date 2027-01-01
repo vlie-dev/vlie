@@ -7,9 +7,11 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind, Visibility};
-use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::{ClassKind, Visibility};
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, VlieDatabase};
 
 use vlie_ide_core::archive::LibraryDocument;
@@ -116,7 +118,7 @@ pub fn destination_in<'db>(
 
 /// Every declaration the import whose last name is at `offset` imports.
 fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let Some(token) = identifier_at(&root, offset) else {
         return Vec::new();
@@ -127,7 +129,7 @@ fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec
     let [qualifier @ .., _] = &segments[..] else {
         return Vec::new();
     };
-    let name = vlie_parser::identifier_name(token.text());
+    let name = vlie_parse_queries::identifier_name(token.text());
     let top_level = imported_top_level(db, file, qualifier, name);
     let alias = imported_nested_alias(db, file, qualifier, name);
     let aliased = alias.is_some()
@@ -178,7 +180,7 @@ pub fn declaration(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec
                 .is_some_and(|declaring| declaring.language(db).is_kotlin())
         });
     if let Some(location) = location {
-        let index = vlie_def::expect_actual::workspace_expect_actual_index(db);
+        let index = vlie_item_tree::expect_actual::workspace_expect_actual_index(db);
         let actual = index.iter().find(|d| {
             !d.is_expect
                 && vlie_salsa::same_declaring_file(db, d.file, location.file)
@@ -208,7 +210,7 @@ pub fn declaration(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec
 pub fn type_item(db: &dyn Db, tid: TypeId<'_>) -> Option<HierarchyItem> {
     let fqn = tid.fqn(db);
     if let DeclOrigin::Local { .. } = tid.origin(db) {
-        let kind = match vlie_hir::local_class_item(db, tid)?.kind {
+        let kind = match vlie_hir_queries::local_class_item(db, tid)?.kind {
             ClassKind::Interface => SymbolKind::Interface,
             ClassKind::Enum => SymbolKind::Enum,
             ClassKind::Record => SymbolKind::Record,

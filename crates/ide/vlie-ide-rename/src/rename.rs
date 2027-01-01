@@ -14,8 +14,9 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
-use vlie_def::{MemberDeclKind, Modifiers};
-use vlie_hir::{DefKind, MemberId};
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::Modifiers;
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, VlieDatabase};
 
 use crate::navigation::{
@@ -85,8 +86,8 @@ pub fn prepare_rename(
 ) -> Result<(TextRange, SmolStr), RenameError> {
     let symbols = renamable(db, file, offset)?;
     let (symbol, _) = symbols.first().ok_or(RenameError::NoSymbol)?;
-    let parse = vlie_parser::queries::full_cst(db, file);
-    let root = vlie_parser::SyntaxNode::new_root(parse.green().clone());
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
+    let root = vlie_parse_queries::SyntaxNode::new_root(parse.green().clone());
     let token = crate::navigation::identifier_at(&root, offset)
         .filter(|token| !crate::navigation::constructor_keyword(token))
         .ok_or(RenameError::NoSymbol)?;
@@ -160,7 +161,7 @@ pub fn rename(
         Some((symbol, _))
             if declaring_language(db, symbol).is_some_and(|l| l != Language::Java) =>
         {
-            vlie_parser::identifier_name(new_name)
+            vlie_parse_queries::identifier_name(new_name)
         }
         _ => new_name,
     };
@@ -173,7 +174,7 @@ pub fn rename(
         let new_name = if targets.is_empty() {
             new_name.into()
         } else {
-            vlie_def::jvm_names::setter_of_java_getter(new_name)
+            vlie_item_tree::jvm_names::setter_of_java_getter(new_name)
                 .ok_or(RenameError::NotRenamable {
                     reason: crate::spelling::NOT_THE_SAME_ACCESSOR,
                 })?
@@ -317,7 +318,7 @@ fn renamable<'db>(
 /// `symbol` with its family, when rename accepts it.
 fn accepted<'db>(
     db: &'db VlieDatabase,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Result<WithFamily<'db>, RenameError> {
     match &symbol {
@@ -360,8 +361,8 @@ fn accepted<'db>(
     // `a + b` calls a function of the name `plus` and no other. Only a
     // function of such a name is searched for the operators that call it.
     let is_convention = def_name(db, view, &symbol).is_some_and(|name| {
-        vlie_resolve::ConventionName::from_name(&name).is_some()
-            || vlie_resolve::is_component_name(&name)
+        vlie_name_resolution::ConventionName::from_name(&name).is_some()
+            || vlie_name_resolution::is_component_name(&name)
     });
     if is_convention
         && renamed_references(db, view, &family).any(|(r, _)| r.kind == ReferenceKind::Operator)
@@ -376,7 +377,7 @@ fn accepted<'db>(
 /// with them, as it inherits both.
 fn named_together<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Result<Vec<DefKind<'db>>, RenameError> {
     let family = crate::implementation::connected_family(db, view, symbol);
@@ -395,7 +396,7 @@ fn named_together<'db>(
 /// first member stands for, each with the member it names.
 fn renamed_references<'db>(
     db: &'db VlieDatabase,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     family: &[DefKind<'db>],
 ) -> impl Iterator<Item = ResolvedReference<'db>> {
     // A search finds the uses of an override family, of which `family` can
@@ -439,27 +440,27 @@ pub fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>)
         return true;
     }
     if source.language(db) != Language::Java {
-        let tree = vlie_def::extensions::source_declarations(db, source);
-        let Some(class) = vlie_def::class_item_for_fqn(tree, &owner.fqn(db)) else {
+        let tree = vlie_extension_declarations::extensions::source_declarations(db, source);
+        let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(db)) else {
             return false;
         };
-        return class.modifiers.contains(vlie_def::Modifiers::SYNTHETIC)
+        return class.modifiers.contains(vlie_item_tree::Modifiers::SYNTHETIC)
             || member.is_some_and(|index| {
                 class
                     .members
                     .get(index as usize)
-                    .is_some_and(vlie_def::MemberItem::is_generated)
+                    .is_some_and(vlie_item_tree::MemberItem::is_generated)
             });
     }
-    let declarations = vlie_def::extensions::java_declarations(db, source);
+    let declarations = vlie_extension_declarations::extensions::java_declarations(db, source);
     if declarations.synthetic_members().is_empty() {
         return false;
     }
-    let Some(loc) = vlie_def::locate_class_path(&declarations.tree, &owner.fqn(db).class_path)
+    let Some(loc) = vlie_declaration_index::locate_class_path(&declarations.tree, &owner.fqn(db).class_path)
     else {
         return false;
     };
-    let mut parent = vlie_def::ItemLoc::top_level(loc.top_level);
+    let mut parent = vlie_declaration_types::ItemLoc::top_level(loc.top_level);
     for &index in &loc.nesting {
         if declarations.synthetic(&parent, index).is_some() {
             return true;
@@ -475,7 +476,7 @@ pub fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>)
 /// the component's name (JLS 8.10.3, 8.10.4).
 fn record_component_family<'db>(
     db: &'db VlieDatabase,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Vec<DefKind<'db>> {
     let (DefKind::Field(member) | DefKind::Function(member)) = symbol else {
@@ -541,14 +542,14 @@ fn record_component_family<'db>(
 fn canonical_parameter<'db>(
     db: &'db VlieDatabase,
     constructor: MemberId<'db>,
-    name: &vlie_def::Name,
+    name: &vlie_item_tree::Name,
 ) -> Option<DefKind<'db>> {
     let target = def_target(db, &DefKind::Constructor(constructor))?;
     let source = db.lookup_file(target.file)?;
-    let root = vlie_parser::SyntaxNode::new_root(
-        vlie_parser::queries::full_cst(db, source).green().clone(),
+    let root = vlie_parse_queries::SyntaxNode::new_root(
+        vlie_parse_queries::queries::full_cst(db, source).green().clone(),
     );
-    let node = vlie_parser::positioning::token_at_offset(&root, target.focus_range.start())
+    let node = vlie_parse_queries::positioning::token_at_offset(&root, target.focus_range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|n| n.kind() == vlie_syntax_kind::SyntaxKind::CONSTRUCTOR_DECL)
@@ -568,7 +569,7 @@ fn canonical_parameter<'db>(
 /// name (REQ-1454).
 fn reserved_method<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     method: MemberId<'db>,
 ) -> Option<&'static str> {
     let found = type_decl(db, view, method.owner).member(db, method.index)?;
@@ -592,7 +593,7 @@ fn declaring_language(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Language> {
 
 fn constructors<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     owner: vlie_salsa::TypeId<'db>,
 ) -> Vec<MemberId<'db>> {
     type_decl(db, view, owner)
@@ -633,9 +634,9 @@ pub fn renamed_facade<'db>(
     file: SourceFile,
     file_name: &str,
 ) -> Option<(vlie_salsa::TypeId<'db>, SmolStr)> {
-    let facade = vlie_def::source_facade(db, file)?;
+    let facade = vlie_declaration_index::source_facade(db, file)?;
     let renamed =
-        vlie_def::jvm_names::facade_class(vlie_def::queries::item_tree(db, file), file_name)?;
+        vlie_item_tree::jvm_names::facade_class(vlie_item_tree::queries::item_tree(db, file), file_name)?;
     let old = fqn_name(db, facade)?;
     (!renamed.pinned && renamed.name != old).then_some((facade, renamed.name))
 }

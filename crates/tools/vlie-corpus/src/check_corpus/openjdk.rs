@@ -54,7 +54,7 @@ pub(crate) fn ensure_model(tree: &Path, feature: u8) -> Result<()> {
     }
     read_build_settings(&mut units, &tree, feature, Os::host())?;
     let config = model(&units, &tree, feature, &jdk.home)?;
-    vlie_project::write_project_config(&tree, &config)?;
+    vlie_sync_dispatch::write_project_config(&tree, &config)?;
     println!(
         "Modeled {}: {} unit(s) on {}",
         tree.display(),
@@ -223,7 +223,7 @@ fn model(
     tree: &Path,
     feature: u8,
     jdk: &Path,
-) -> Result<vlie_project::ProjectConfig> {
+) -> Result<vlie_sync_dispatch::ProjectConfig> {
     // JDK 8 ships tool, generated, and extension classes outside `rt.jar`.
     let jdk8_jars: Vec<serde_json::Value> = if feature < 9 {
         [
@@ -293,7 +293,7 @@ fn model(
                     // A file the build leaves out hides no later one.
                     let files: Vec<String> = files
                         .into_iter()
-                        .filter(|f| !vlie_project::sync::excluded_by(&excludes, Path::new(f)))
+                        .filter(|f| !vlie_sync_dispatch::sync::excluded_by(&excludes, Path::new(f)))
                         .collect();
                     excludes.extend(
                         files
@@ -347,7 +347,7 @@ fn model(
         })
         .collect::<Result<_>>()?;
     let config = serde_json::json!({
-        "version": vlie_project::sync::PROJECT_CONFIG_VERSION,
+        "version": vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION,
         "build_system": "openjdk",
         "jar_pool": jdk8_jars,
         "modules": modules,
@@ -569,7 +569,7 @@ mod tests {
                 assert!(
                     module.compilations[0]
                         .classpath
-                        .contains(&vlie_project::ClasspathItem::Archive { index }),
+                        .contains(&vlie_sync_dispatch::ClasspathItem::Archive { index }),
                     "{jar} is missing from the {} classpath",
                     module.id
                 );

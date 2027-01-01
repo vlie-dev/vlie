@@ -17,7 +17,7 @@ pub(super) fn write_java_kotlin_model(root: &Path) -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(&java_dir).unwrap();
     std::fs::create_dir_all(&kt_dir).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",

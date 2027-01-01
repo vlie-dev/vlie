@@ -17,9 +17,10 @@ mod hook;
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 
-use vlie::agent_setup::agents::HostEnv;
-use vlie::agent_setup::command::{self, Console, DaemonEnv, Host};
-use vlie::cli::{AgentCommand, Commands, LogFormat, OutputFormat};
+use vlie_agent_setup::agents::HostEnv;
+use vlie_agent_setup::cli::AgentCommand;
+use vlie_agent_setup::command::{self, Console, DaemonEnv, Host};
+use vlie::cli::{Commands, LogFormat, OutputFormat};
 use vlie::terminal::TerminalState;
 
 use crate::client::Forwarding;
@@ -84,7 +85,7 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
     if let Some(forwarding) = forwarding {
         let env_path_map;
         let path_map: &[String] = if cli.path_map.is_empty() {
-            let raw = std::env::var_os(vlie::daemon::PATH_MAP_VAR);
+            let raw = std::env::var_os(vlie_ipc::PATH_MAP_VAR);
             env_path_map = match parse_env_path_map(raw.as_deref()) {
                 Ok(entries) => entries,
                 Err(message) => return vlie::cli::report_usage_error(args, message),
@@ -216,6 +217,7 @@ fn run_agent(
         env: HostEnv::from_process(),
         project_root,
         daemon,
+        build_id: vlie::BUILD_ID,
     };
     let stdin = std::io::stdin();
     let interactive = stdin.is_terminal();

@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use vlie_fixtures::testing::lacks;
-use vlie_project::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
-use vlie_project::{
+use vlie_sync_dispatch::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
+use vlie_sync_dispatch::{
     ClasspathItem, Freshness, ProjectConfig, SyncError, SyncOptions, TrustPolicy,
     collect_build_file_hashes, load_project_config, model_freshness, needs_first_sync,
     stale_anchors, sync, sync_bazel, write_project_config,
@@ -101,7 +101,7 @@ fn tracks_bazel_build_files_under_src_build_out_target_and_anchors_removals() {
 
         let mut model: ProjectConfig =
             serde_json::from_str(r#"{"version":4,"build_system":"bazel","modules":[]}"#).unwrap();
-        model.model_features = vlie_project::MODEL_FEATURES;
+        model.model_features = vlie_sync_dispatch::MODEL_FEATURES;
         model.build_files = Some(hashes);
         write_project_config(root, &model).unwrap();
         assert_eq!(model_freshness(root, &model), Freshness::Current);
@@ -290,7 +290,7 @@ fn parse_aquery_javac(text: &str) -> BTreeMap<String, AqueryJavacAction> {
     actions
 }
 
-/// REQ-9519, REQ-9520: runs real `vlie_project::sync_bazel` over a multi-target
+/// REQ-9519, REQ-9520: runs real `vlie_sync_dispatch::sync_bazel` over a multi-target
 /// Bazel fixture workspace (hand-written `java_library`, macro/`genrule`,
 /// `java_common.merge` generating rule without `compilation_info`,
 /// `java_plugin` annotation processor, and consumer with `javacopts`),

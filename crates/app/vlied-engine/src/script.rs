@@ -18,7 +18,7 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
 use vlie_core::{ContentHash, FileId};
-use vlie_project::config::MAX_SCRIPT_TICKS;
+use vlie_sync_dispatch::config::MAX_SCRIPT_TICKS;
 use vlie_runtime::evaluation::EvalMode;
 use vlie_salsa::Db;
 use vlie_script::{
@@ -27,7 +27,7 @@ use vlie_script::{
 };
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
-use vlie_workspace_ext::PackagedScript;
+use vlie_workspace_extensions::PackagedScript;
 
 use self::analysis::CheckAnalysis;
 use self::gate::{Gated, conclude, staging_mode, transaction_of};
@@ -57,14 +57,14 @@ pub fn read_script_file(root: &Path, path: &Path, directory: &Path) -> Result<Sc
     let workspace = root
         .canonicalize()
         .map_err(|e| format!("cannot resolve workspace directory {}: {e}", root.display()))?;
-    if (confined || file.starts_with(&workspace)) && !vlie_project::is_workspace_trusted(root) {
+    if (confined || file.starts_with(&workspace)) && !vlie_sync_dispatch::is_workspace_trusted(root) {
         return Err(format!(
             "{} is in this workspace, which isn't trusted, so it doesn't run; run 'vlie sync \
              --trust' to trust it",
             path.display()
         ));
     }
-    let text = vlie_workspace_ext::read_source_file(&file)?;
+    let text = vlie_workspace_extensions::read_source_file(&file)?;
     Ok(Script::text(path.display().to_string(), text))
 }
 
@@ -93,7 +93,7 @@ pub enum ScriptLookupError {
 /// Each extension left out for another reason than trust is delivered to
 /// `on_warning`.
 pub fn scripts(root: &Path, mut on_warning: impl FnMut(&str)) -> Vec<PackagedScript> {
-    let found = vlie_workspace_ext::collect_scripts(root, trust(root));
+    let found = vlie_workspace_extensions::collect_scripts(root, trust(root));
     for refused in &found.refused {
         on_warning(&refused.to_string());
     }
@@ -112,7 +112,7 @@ pub fn packaged(
     name: &str,
     mut on_warning: impl FnMut(&str),
 ) -> Result<Script, ScriptLookupError> {
-    let mut found = vlie_workspace_ext::collect_scripts(root, trust(root));
+    let mut found = vlie_workspace_extensions::collect_scripts(root, trust(root));
     if let Some(script) = found.scripts.remove(name) {
         let runnable = Script::packaged(name, script.entry, script.manifest.args, script.stability);
         return Ok(match script.manifest.applies_to {
@@ -138,7 +138,7 @@ pub fn packaged(
 fn listed(root: &Path) -> PackagedScripts {
     let root = root.to_path_buf();
     vlie_script::packaged_scripts(move || {
-        vlie_workspace_ext::list_scripts(&root, trust(&root))
+        vlie_workspace_extensions::list_scripts(&root, trust(&root))
             .scripts
             .into_values()
             .map(|script| PackagedScriptInfo {
@@ -181,7 +181,7 @@ fn with_ticks(limits: Limits, ticks: Option<u64>) -> Limits {
 }
 
 /// The limits the `[starlark]` table of a workspace sets.
-pub fn limits_of(starlark: &vlie_project::StarlarkSection) -> Limits {
+pub fn limits_of(starlark: &vlie_sync_dispatch::StarlarkSection) -> Limits {
     Limits::configured(
         starlark.script_ticks,
         starlark.script_heap_mb,
@@ -189,8 +189,8 @@ pub fn limits_of(starlark: &vlie_project::StarlarkSection) -> Limits {
     )
 }
 
-fn trust(root: &Path) -> vlie_workspace_ext::ExtensionTrust {
-    vlie_project::is_workspace_trusted(root).into()
+fn trust(root: &Path) -> vlie_workspace_extensions::ExtensionTrust {
+    vlie_sync_dispatch::is_workspace_trusted(root).into()
 }
 
 /// A workspace loaded for scripts, whose source files are followed while
@@ -201,7 +201,7 @@ pub struct ScriptWorkspace {
     check: CheckSettings,
     layout: vlie_workspace::SourceLayout,
     /// Fills the classpath's cache while a script runs. Dropping it stops.
-    _prefetch: Option<vlie_stubs::Prefetch>,
+    _prefetch: Option<vlie_library_index::Prefetch>,
 }
 
 /// What a check of the workspace runs with, whatever its state.
@@ -211,7 +211,7 @@ pub struct CheckSettings {
     pub config_path: Option<PathBuf>,
     /// Formatted edits and fixes use the same explicit or discovered settings
     /// in base and staged analyses. Clones share parsed format tables.
-    pub formats: vlie_project::FormatConfigs,
+    pub formats: vlie_sync_dispatch::FormatConfigs,
     pub jobs: vlie_analysis::Jobs,
     pub is_base: bool,
     pub editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
@@ -356,7 +356,7 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
-                formats: vlie_project::FormatConfigs::new(config_path).map_err(CheckError::from)?,
+                formats: vlie_sync_dispatch::FormatConfigs::new(config_path).map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: false,
                 editor: None,
@@ -399,7 +399,7 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
-                formats: vlie_project::FormatConfigs::new(config_path).map_err(CheckError::from)?,
+                formats: vlie_sync_dispatch::FormatConfigs::new(config_path).map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: true,
                 editor: None,

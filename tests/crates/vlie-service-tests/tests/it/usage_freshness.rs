@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use salsa::Setter;
 use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId};
-use vlie_def::persist::PerFileIndex;
+use vlie_item_tree::persist::PerFileIndex;
 use vlie_salsa::{
     AvailabilityLevel, Db, JarEntry, Language, ModuleAssignments, SourceFile, VlieDatabase,
     Workspace,
@@ -112,16 +112,16 @@ fn resolved_again_in(
     after: (Texts<'_>, &Project<'_>),
 ) -> Vec<String> {
     let dir = tempfile::tempdir().expect("a directory");
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).expect("a store"),
         dir.path(),
     );
     let indexes = vlie_service::workspace_indexes();
     let (db, files) = open(before.0, before.1);
-    vlie_def::persist::persist(&db, &store, &files, &indexes).expect("store the indexes");
+    vlie_item_tree::persist::persist(&db, &store, &files, &indexes).expect("store the indexes");
 
     let (mut warm, files) = open(after.0, after.1);
-    vlie_def::persist::load(&mut warm, &store, &files, &indexes);
+    vlie_item_tree::persist::load(&mut warm, &store, &files, &indexes);
     let own = store.checkout().id();
     let stale = files
         .iter()

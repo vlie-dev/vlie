@@ -7,17 +7,17 @@
 //! modifiers of member, top-level and local properties. The annotation facets
 //! (`K16004`, `K16012`) also resolve the annotation written. The
 //! `getValue`/`setValue`/`provideDelegate` operator contract (`K16006`,
-//! `K16007`, `K16014`–`K16017`) is a by-product of inference in `vlie-infer`.
+//! `K16007`, `K16014`–`K16017`) is a by-product of inference in `vlie-inference-bodies`.
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::TypeRef;
+use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::{has_modifier, is_expect};
 use super::redeclaration::is_unnamed_property;
@@ -30,7 +30,7 @@ fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
             n.children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
         })
 }
 
@@ -55,7 +55,7 @@ fn annotation_use_site_target(annotation: &SyntaxNode) -> Option<SmolStr> {
     }
     let second = tokens.next()?;
     (second.kind() == SyntaxKind::COLON)
-        .then(|| SmolStr::new(vlie_parser::identifier_name(first.text())))
+        .then(|| SmolStr::new(vlie_parse_queries::identifier_name(first.text())))
 }
 
 /// Every `KT_ANNOTATION` attached to `node`, including bare type-position
@@ -114,13 +114,13 @@ fn enclosing_class_is_interface(node: &SyntaxNode) -> bool {
 
 /// The type an annotation entry resolves to in its own lexical scope.
 fn annotation_type<'db>(cx: &SemanticContext<'db>, entry: &SyntaxNode) -> Option<TypeId<'db>> {
-    let annotation = vlie_def::kotlin_annotation_entry(entry)?;
+    let annotation = vlie_item_tree::kotlin_annotation_entry(entry)?;
     let type_ref = TypeRef::Named {
         qualifier: annotation.qualifier.unwrap_or_default(),
         name: annotation.name,
         type_args: Box::new([]),
         qualifier_args: Box::default(),
-        nullable: vlie_types::Nullability::NotNull,
+        nullable: vlie_type_model::Nullability::NotNull,
     };
     cx.resolve_type_ref_at(entry, &type_ref)
 }

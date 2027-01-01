@@ -18,7 +18,7 @@ enum-variant-size-threshold = 128
 # `Type::new` computes a type's flags from its kind, so a type interned
 # through the raw constructor would carry flags that lie (ADR-0872).
 disallowed-methods = [
-  { path = "vlie_types::kind::Type::new_raw", reason = "intern a type with `Type::new`, which computes its flags (ADR-0872)" },
+  { path = "vlie_type_model::kind::Type::new_raw", reason = "intern a type with `Type::new`, which computes its flags (ADR-0872)" },
   # A view of a shared Kotlin multiplatform file interned through the raw
   # constructor would mint a second identity for a declaration of its file.
   { path = "vlie_salsa::interned::TypeId::new_raw", reason = "intern a type id with `TypeId::new`, which names the declaring file" },
@@ -35,7 +35,7 @@ disallowed-methods = [
   { path = "alloc::string::String::from_utf8_unchecked", reason = "decode with `String::from_utf8`, which checks the bytes" },
   # rowan's lookup tests every child of every node on the way down, so a pass
   # that positions each statement of a long body from the root is quadratic.
-  { path = "rowan::api::SyntaxNode::token_at_offset", reason = "use `vlie_parser::positioning::token_at_offset`, which searches each level by binary search" },
+  { path = "rowan::api::SyntaxNode::token_at_offset", reason = "use `vlie_parse_queries::positioning::token_at_offset`, which searches each level by binary search" },
 ]
 
 # The std maps hash with SipHash, which costs several times FxHash on the

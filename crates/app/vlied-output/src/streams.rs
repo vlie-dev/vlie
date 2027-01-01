@@ -13,7 +13,7 @@ use std::rc::Rc;
 /// stderr leaves nothing to report that to, and must not turn the run's exit
 /// code into a panic's (`REQ-3227`).
 pub fn report(line: fmt::Arguments<'_>) {
-    let _ = writeln!(vlie_lsp_proto::logging::Stderr, "{line}");
+    let _ = writeln!(vlie_lsp_protocol::logging::Stderr, "{line}");
 }
 
 /// Writes `output`, the command's result, to stdout and flushes it.

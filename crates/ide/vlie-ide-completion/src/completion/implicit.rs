@@ -5,7 +5,7 @@
 //! as inference typed them.
 
 use vlie_salsa::{Db, SourceFile, TypeId};
-use vlie_types::{Nullability, Type};
+use vlie_type_model::{Nullability, Type};
 
 use super::receiver::member_classes;
 use crate::cursor_scope::CursorScope;
@@ -36,7 +36,7 @@ impl<'db> LambdaReceivers<'db> {
     /// is a member of included.
     pub(super) fn at(db: &'db dyn Db, file: SourceFile, cursor: &CursorScope<'db>) -> Self {
         let mut types = Vec::new();
-        let inference = vlie_infer::inference(db, cursor.func);
+        let inference = vlie_inference_bodies::inference(db, cursor.func);
         types.extend(
             cursor
                 .body
@@ -45,8 +45,8 @@ impl<'db> LambdaReceivers<'db> {
                 .filter_map(|scope| inference.lambda_receiver(scope)),
         );
         let mut inner = cursor.func;
-        while let Some(site) = vlie_resolve::capture_site(db, inner) {
-            let inference = vlie_infer::inference(db, site.owner);
+        while let Some(site) = vlie_name_resolution::capture_site(db, inner) {
+            let inference = vlie_inference_bodies::inference(db, site.owner);
             types.extend(
                 site.body
                     .scopes
@@ -62,7 +62,7 @@ impl<'db> LambdaReceivers<'db> {
             let mut classes = member_classes(db, view, ty);
             let markers: Vec<TypeId<'db>> = classes
                 .iter()
-                .flat_map(|&class| vlie_resolve::dsl_markers_of(db, file, class).to_vec())
+                .flat_map(|&class| vlie_name_resolution::dsl_markers_of(db, file, class).to_vec())
                 .collect();
             if found.hides(&markers) {
                 continue;

@@ -29,16 +29,16 @@ states:
   `dangling-doc-comments`, off by default).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parser` (`DanglingDocComment` in
+- `vlie-parse-queries` (`DanglingDocComment` in
   `crates/syntax/vlie-syntax-check-java/src/dangling.rs` for `J32005`).
-- `vlie-infer` (`crates/infer/vlie-infer/src/lib.rs` for `J32001`;
-  `crates/infer/vlie-infer-checks/src/identity.rs` for `J32006`).
-- `vlie-cfg` (`crates/analysis/vlie-cfg/src/try_resources.rs` for
+- `vlie-inference-bodies` (`crates/infer/vlie-inference-bodies/src/lib.rs` for `J32001`;
+  `crates/infer/vlie-inference-diagnostics/src/identity.rs` for `J32006`).
+- `vlie-cfg-queries` (`crates/analysis/vlie-cfg-queries/src/try_resources.rs` for
   `J32003` and `J32004`).
 - `vlie-analysis`
-  (`crates/analysis/vlie-analysis-java-hir/src/divzero.rs` for `J32002`;
+  (`crates/analysis/vlie-analysis-hir-java/src/divzero.rs` for `J32002`;
   `RequiresIdentityTypeCheck` in
-  `crates/analysis/vlie-analysis-java-meta/src/identity.rs` for
+  `crates/analysis/vlie-analysis-types-java/src/identity.rs` for
   `J32006`).
 
 ## Scope
@@ -69,7 +69,7 @@ bug-pattern checks that javac does not report belong to themes
   declarations express both through the same annotations once
   `jdk.internal` is exported; because `ct.sym` omits both annotation
   types, an unresolved annotation name written `jdk.internal.X` or
-  imported from `jdk.internal` counts. `vlie_infer::identity` answers
+  imported from `jdk.internal` counts. `vlie_inference_bodies::identity` answers
   both queries across source and bytecode declarations.
 
 ## Behaviour
@@ -98,7 +98,7 @@ source class annotated `@jdk.internal.ValueBased`) fires at the
 `synchronized` keyword recorded by lowering in the body source map
 (REQ-5300, REQ-5300, JLS 14.19). Type variables and supertypes such as
 `Number` are not reported. Level: Warning. Stage: type inference
-(`vlie-infer`). Lint: `identity` (on by default). javac ref:
+(`vlie-inference-bodies`). Lint: `identity` (on by default). javac ref:
 `compiler.warn.attempt.to.synchronize.on.instance.of.value.based.class`.
 Message:
 `"This synchronizes on an instance of value-based class '{0}', which has no identity to lock. Synchronize on a dedicated lock object."`
@@ -111,7 +111,7 @@ integral), with a divisor that the constant evaluator evaluates to zero
 fires at the divisor (REQ-5301, JLS 15.17.2, 15.17.3). Floating-point
 divisions and non-constant divisors are not reported. The post-pass
 records a check only when the code is enabled. Level: Warning. Stage:
-type inference post-pass (`vlie-infer`). Lint: `divzero` (off by
+type inference post-pass (`vlie-inference-bodies`). Lint: `divzero` (off by
 default). javac ref: `compiler.warn.div.zero`. Message:
 `"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
 
@@ -131,7 +131,7 @@ skipping synthetic closes recorded in `resource_closes`, shadowed locals
 or fields, aliases, expression resources (`try (outer)`), overloaded
 `close(...)` calls, method references, and calls whose target method or
 `AutoCloseable` subtype relationship cannot be established. Level:
-Warning. Stage: flow analysis (`vlie-cfg`). Lint: `try` (off by
+Warning. Stage: flow analysis (`vlie-cfg-queries`). Lint: `try` (off by
 default). javac ref: `compiler.warn.try.explicit.close.call`. Message:
 `"This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call."`
 
@@ -147,7 +147,7 @@ qualified field selections such as `System.in`, methods, labels, and
 plain assignment targets do not count as references. Existing-variable
 resources (`try (outer)`) are not checked. Flow analysis evaluates this
 over resolved body names; synthetic closes added by lowering carry no
-source reference. Level: Warning. Stage: flow analysis (`vlie-cfg`).
+source reference. Level: Warning. Stage: flow analysis (`vlie-cfg-queries`).
 Lint: `try` (off by default). javac ref:
 `compiler.warn.try.resource.not.referenced`. Message:
 `"Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'."`
@@ -192,7 +192,7 @@ feeds is one Markdown documentation comment reported at its first line
 ending on the first line of the file, which javac skips like a shebang
 (REQ-5625). `DanglingDocComment` walks the CST once to list the parser's
 actions and replays them over the comments. Level: Warning. Stage: CST
-validator (`vlie-parser`). Lint: `dangling-doc-comments` (off by
+validator (`vlie-parse-queries`). Lint: `dangling-doc-comments` (off by
 default). javac ref: `compiler.warn.dangling.doc.comment`. Message:
 `"This documentation comment documents no declaration. Move it before one, or make it a plain comment."`
 
@@ -209,7 +209,7 @@ argument that is itself a value-based class triggers the warning
 `T extends Integer`, and intersection types are skipped). Written types
 (`RequiresIdentityTypeCheck`) and inferred types and arguments
 (`check_requires_identity`) are split across two stages sharing
-`vlie_infer::identity` predicates because no query resolves a
+`vlie_inference_bodies::identity` predicates because no query resolves a
 declaration's written types to `Type` with method type variables under
 their owners; a query that resolves declaration types with their owning
 type variables would allow unifying both checks into one visitor:
@@ -225,12 +225,12 @@ type variables would allow unifying both checks into one visitor:
   position (last `<` or `.` of a class type, first `[` of an array
   type). A record component fires once, and again when the record
   declares a compact constructor.
-- **Type inference post-pass (`vlie-infer`, REQ-5307, REQ-5308):**
+- **Type inference post-pass (`vlie-inference-bodies`, REQ-5307, REQ-5308):**
   Inspects inferred types and call arguments — `var` locals, `var` `for`
   variables, and untyped lambda parameters (at the declaration's first
   token); diamond creations (at the class type), including diamond
   anonymous classes (`is_diamond_anonymous` in
-  `crates/infer/vlie-infer-checks/src/identity.rs`), which check their
+  `crates/infer/vlie-inference-diagnostics/src/identity.rs`), which check their
   inferred superclass type twice at the class type (`visitNewClass` and
   `attribClass`) and check their implicit `super(...)` constructor call
   at the class body (`anonymous_super_call`); method reference target
@@ -245,7 +245,7 @@ type parameters under the enclosing environment's lint state, so
 `@SuppressWarnings` on the declaration itself does not suppress `J32006`
 there while `@SuppressWarnings` on an enclosing method or class does.
 Level: Warning. Stage: semantic validator (`vlie-analysis`) and type
-inference post-pass (`vlie-infer`). Lint: `identity` (on by default).
+inference post-pass (`vlie-inference-bodies`). Lint: `identity` (on by default).
 javac ref:
 `compiler.warn.attempt.to.use.value.based.where.identity.expected`.
 Message:

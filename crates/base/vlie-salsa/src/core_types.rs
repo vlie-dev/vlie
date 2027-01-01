@@ -108,7 +108,7 @@ pub enum InnerMember {
 }
 
 /// What a body the item tree addresses belongs to, within the class or
-/// top-level function its location names. `vlie-hir`'s `FunctionLoc` and
+/// top-level function its location names. `vlie-hir-queries`'s `FunctionLoc` and
 /// the [`DeclOrigin`] of a class declared inside a body both carry it, so it
 /// lives here, below both.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -201,8 +201,8 @@ pub enum DeclOrigin {
     Bytecode,
     /// An anonymous class or Kotlin object-literal expression.
     ///
-    /// Stored as flattened primitives rather than a `vlie-hir` `FunctionLoc`/
-    /// `ItemLoc` — `vlie-salsa` sits below `vlie-hir`/`vlie-def` in the
+    /// Stored as flattened primitives rather than a `vlie-hir-queries` `FunctionLoc`/
+    /// `ItemLoc` — `vlie-salsa` sits below `vlie-hir-queries`/`vlie-def` in the
     /// architecture and must not depend on either. The owning crate
     /// reconstructs its own location type from these fields.
     ///

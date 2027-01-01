@@ -1,0 +1,68 @@
+[package]
+name = "vlie-lsp-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP server runtime state, session actor, executor, watch, and delivery engine for Vlie"
+
+[lints]
+workspace = true
+
+[features]
+## Export the in-memory wire harness and probes for downstream LSP tests.
+test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils"]
+
+[dependencies]
+vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
+futures = "0.3"
+gen-lsp-types = "0.11.0"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+smol_str = { workspace = true }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+tower = "0.5"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-config = { path = "../../base/vlie-config" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-ipc = { path = "../../base/vlie-ipc" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
+vlie-lsp-watch = { path = "../vlie-lsp-watch" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-release-check = { path = "../../base/vlie-release-check" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-service = { path = "../../ide/vlie-service" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+vlie-lsp-tests = { path = "../../../tests/crates/vlie-lsp-tests" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling", features = ["test-utils"] }
+vlie-fixtures = { path = "../../tools/vlie-fixtures" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+zip = { workspace = true }

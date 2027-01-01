@@ -26,7 +26,7 @@ use vlie_vfs::{ChangeKind, FileLanguage, Vfs};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
-pub use vlie_lsp_proto::file_ops_guard::SeedFinished;
+pub use vlie_lsp_protocol::file_ops_guard::SeedFinished;
 
 /// Registers `willCreateFiles`, `didCreateFiles`, `willRenameFiles`,
 /// `didRenameFiles`, `willDeleteFiles`, and `didDeleteFiles`.

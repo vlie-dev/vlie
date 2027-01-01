@@ -51,7 +51,7 @@ fn seed_workspace(root: &Path, absolute_source_roots: bool) {
         root.join(".vlie").join("project.json"),
         json!({
             "version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
                 "id": "app",

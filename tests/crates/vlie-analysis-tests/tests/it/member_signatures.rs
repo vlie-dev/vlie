@@ -12,7 +12,7 @@ use vlie_core::Language;
 use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
 const LIBRARY: &str =
-    include_str!("../../../vlie-stubs-tests/tests/fixtures/kotlin-member-signatures/Signatures.kt");
+    include_str!("../../../vlie-binary-library-tests/tests/fixtures/kotlin-member-signatures/Signatures.kt");
 
 const USE: &str = r#"
 import lib.Base
@@ -88,11 +88,11 @@ enum Library {
 }
 
 fn reported(library: Library) -> Option<Vec<(String, String)>> {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
         return None;
     };
-    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
         vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
         return None;
     };
@@ -101,7 +101,7 @@ fn reported(library: Library) -> Option<Vec<(String, String)>> {
     match library {
         Library::Compiled => paths.push(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../vlie-stubs-tests/tests/fixtures/kotlin-member-signatures.jar"),
+                .join("../vlie-binary-library-tests/tests/fixtures/kotlin-member-signatures.jar"),
         ),
         Library::Source => {
             db.add_file_at("Signatures.kt", LIBRARY, Language::Kotlin);

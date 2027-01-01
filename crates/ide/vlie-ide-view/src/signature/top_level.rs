@@ -5,9 +5,9 @@
 //! name it writes, and for a call on a value the extensions that take it.
 
 use smol_str::SmolStr;
-use vlie_hir::MemberId;
+use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db, SourceFile};
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use crate::access::Access;
 use crate::callables::{CallableLookup, CallableTarget, kotlin_callables};
@@ -16,21 +16,21 @@ use crate::callables::{CallableLookup, CallableTarget, kotlin_callables};
 /// simple name `name`, each with the name it declares there: the file's own
 /// package, its imports and the packages Kotlin imports into every file.
 fn packages_in_scope(db: &dyn Db, file: SourceFile, name: &str) -> Vec<(SmolStr, SmolStr)> {
-    let dotted = |path: &[vlie_def::Name]| {
+    let dotted = |path: &[vlie_item_tree::Name]| {
         let segments: Vec<&str> = path.iter().map(|n| n.as_str()).collect();
         SmolStr::from(segments.join("."))
     };
     let mut scope = vec![(crate::navigation::file_package(db, file), name.into())];
-    for import in &vlie_def::queries::item_tree(db, file).imports {
+    for import in &vlie_item_tree::queries::item_tree(db, file).imports {
         match import {
-            vlie_def::ImportItem::Named { path, alias, .. } => {
+            vlie_item_tree::ImportItem::Named { path, alias, .. } => {
                 if let Some((declared, package)) = path.split_last()
                     && alias.as_ref().unwrap_or(declared).as_str() == name
                 {
                     scope.push((dotted(package), declared.as_str().into()));
                 }
             }
-            vlie_def::ImportItem::Star { path, .. } => scope.push((dotted(path), name.into())),
+            vlie_item_tree::ImportItem::Star { path, .. } => scope.push((dotted(path), name.into())),
             _ => {}
         }
     }
@@ -48,7 +48,7 @@ pub(super) fn functions_in_scope<'db>(access: &Access<'db>, name: &str) -> Vec<M
 
 /// The extension functions in scope as `name` that a class of a value of type
 /// `receiver` has. Whether they take the value is for
-/// [`vlie_infer::extension_overloads`] to tell.
+/// [`vlie_inference_bodies::extension_overloads`] to tell.
 pub(super) fn extensions_in_scope<'db>(
     access: &Access<'db>,
     receiver: Type<'db>,

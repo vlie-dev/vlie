@@ -17,7 +17,7 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 - **Emitting crates:**
 - `vlie-analysis-kotlin` (`semantic/receivers.rs`): `K07001`–`K07003`.
 - `vlie-analysis-kotlin` (`hir/outer_receivers.rs`): `K07004`.
-- `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`):
+- `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-bodies` (`expr.rs`):
   `K07005`. (`vlie-analysis/src/semantic/kotlin/inheritance.rs`
   references `K07005` only in comments to document that `K13012` defers
   abstract `super` calls to it.)
@@ -37,14 +37,14 @@ reserved cards.
   `vlie-analysis-kotlin` (`semantic/receivers.rs`). `K07001` and
   `K07002` inspect receiver-scope ancestry over the CST; `K07003`
   resolves types via `SemanticContext::resolve_type_ref_at` and inspects
-  `vlie_infer::kotlin_super_candidates`, the rule inference also types
+  `vlie_inference_bodies::kotlin_super_candidates`, the rule inference also types
   an unqualified `super` by.
 - `K07004` runs as a file-level HIR check (`HirFileCheck`) in
   `vlie-analysis-kotlin` (`hir/outer_receivers.rs`). It resolves the
   names of each lowered body and reads inference results for the
   receivers of the lambdas around them, which a semantic-analysis check
   doesn't read (`SPC-0640`).
-- `K07005` is a model by-product of `vlie-infer`'s selected member
+- `K07005` is a model by-product of `vlie-inference-bodies`'s selected member
   access walk (`walk/call.rs`, `walk/expr.rs`), which selects `K07005`
   for Kotlin or `J07005` for Java based on the source file's language.
   `K13012` defers abstract `super` calls entirely to `K07005`.
@@ -110,7 +110,7 @@ Every descriptor in this theme has severity `Error` and carries
   Type annotations on direct supertypes preserve their candidacy.
   Qualified `super<Type>.m` and unresolved supertypes are skipped.
   (REQ-5903)
-- Candidates: `vlie_infer::kotlin_super_candidates`, which follows FIR's
+- Candidates: `vlie_inference_bodies::kotlin_super_candidates`, which follows FIR's
   `findTypesForSuperCandidates` and selects by name, not by argument
   types:
   - A lone supertype is the candidate, except for a call of `equals`,
@@ -185,7 +185,7 @@ Every descriptor in this theme has severity `Error` and carries
   (REQ-5905)
 - Message:
   `"Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead."`
-- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`
   and `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
 
 ### Conditions

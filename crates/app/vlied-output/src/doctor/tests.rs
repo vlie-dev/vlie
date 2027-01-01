@@ -36,7 +36,7 @@ fn cli_report_finds_no_jdk_in_an_empty_search_environment() {
     };
     let discovery = JdkDiscovery {
         analysis: |root| {
-            vlie_stubs::JdkSearch {
+            vlie_binary_archives::JdkSearch {
                 java_home: Some(root.join("missing-home")),
                 unix_roots: &[root.join("empty-installations")],
                 path: Some(root.as_os_str().to_os_string()),
@@ -45,7 +45,7 @@ fn cli_report_finds_no_jdk_in_an_empty_search_environment() {
             .inspect()
         },
         launcher: |root, _| {
-            vlie_project::sync::inspect_launcher_jvm_in(root, None, Some(root.as_os_str()))
+            vlie_sync_dispatch::sync::inspect_launcher_jvm_in(root, None, Some(root.as_os_str()))
         },
     };
     let mut bytes = Vec::new();
@@ -89,7 +89,7 @@ fn model_section_reports_newer_schema_failed_builds_and_corrupt_json() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
     std::fs::write(dir.path().join(".vlie/project.json"), "{not valid json").unwrap();
-    let corrupt = model_section(&vlie_project::sync::inspect_model(dir.path()));
+    let corrupt = model_section(&vlie_sync_dispatch::sync::inspect_model(dir.path()));
     assert_eq!(corrupt.status.label(), "error");
     assert_eq!(corrupt.details["freshness"], "invalid");
     assert!(corrupt.details["error"].is_string());
@@ -107,7 +107,7 @@ fn model_section_reports_newer_schema_failed_builds_and_corrupt_json() {
     assert_eq!(newer_section.summary, "Model uses a newer schema.");
 
     let failed: ProjectConfig = serde_json::from_value(json!({
-        "version": vlie_project::sync::PROJECT_CONFIG_VERSION,
+        "version": vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION,
         "failed_builds": [{ "path": "sub", "error": "build failed" }],
         "modules": [],
     }))

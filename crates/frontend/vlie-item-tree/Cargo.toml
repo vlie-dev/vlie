@@ -1,0 +1,44 @@
+[package]
+name = "vlie-item-tree"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Per-file ItemTree data model, CST collector, queries, and persistent index for the Vlie platform"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+rkyv.workspace = true
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-project-model = { path = "../../workspace/vlie-project-model" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
+vlie-binary-archives = { path = "../vlie-binary-archives" }
+vlie-type-model = { path = "../vlie-type-model" }
+serde = { version = "1", features = ["derive", "rc"] }
+text-size = { workspace = true }
+smol_str = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+parking_lot = { workspace = true }
+unicode-general-category = "1"
+salsa = "0.28"
+tracing = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+serde_json.workspace = true
+tempfile = "3"

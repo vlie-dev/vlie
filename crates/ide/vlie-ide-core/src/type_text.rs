@@ -5,9 +5,10 @@
 
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_def::{ClassViewKey, PrimitiveType, TypeRef, WildcardBound};
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::{PrimitiveType, TypeRef, WildcardBound};
 use vlie_salsa::{Db, TypeId};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 /// The receiver prefix of a Kotlin function type or ordinary type.
 pub fn receiver_text(ty: &TypeRef, text: &str) -> String {
@@ -46,7 +47,7 @@ pub fn declared_type<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Type<'db> {
-    let own = (0..vlie_hir::class_type_params(db, view, class).len())
+    let own = (0..vlie_hir_queries::class_type_params(db, view, class).len())
         .filter_map(|index| u16::try_from(index).ok())
         .map(|index| {
             let kind = TypeKind::TypeParam {
@@ -83,7 +84,7 @@ pub fn member_classes<'db>(
         if depth > MAX_TYPE_DEPTH {
             continue;
         }
-        let builtin = |name: &str| vlie_def::kotlin_builtin_type_id_in_view(db, view, name);
+        let builtin = |name: &str| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name);
         let found = match ty.capture_upper_bound(db).kind(db) {
             TypeKind::Applied { base, .. } => Some(*base),
             TypeKind::Primitive(primitive) => builtin(primitive.kotlin_name()),
@@ -94,7 +95,7 @@ pub fn member_classes<'db>(
             TypeKind::Function { .. } => builtin("Any"),
             TypeKind::TypeParam { owner, index } => {
                 let bounds: Vec<_> =
-                    vlie_infer::declared_bounds_as_written(db, view, *owner, *index)
+                    vlie_inference_bodies::declared_bounds_as_written(db, view, *owner, *index)
                         .into_iter()
                         .flatten()
                         .collect();
@@ -137,7 +138,7 @@ impl TypeArgument {
             compound: matches!(
                 ty.unannotated(),
                 TypeRef::Function {
-                    nullable: vlie_types::Nullability::NotNull,
+                    nullable: vlie_type_model::Nullability::NotNull,
                     ..
                 }
             ),
@@ -167,9 +168,9 @@ pub fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArguments) 
 
 /// The type of a JVM signature in a generated library document, with enough
 /// qualification to resolve names without source imports.
-pub fn document_type(ty: &vlie_stubs::TypeRef, kotlin: bool) -> String {
+pub fn document_type(ty: &vlie_binary_declarations::TypeRef, kotlin: bool) -> String {
     formatted_type(
-        &vlie_def::stub_type_ref_to_def_type_ref(ty),
+        &vlie_declaration_types::stub_type_ref_to_def_type_ref(ty),
         kotlin,
         &TypeArguments::default(),
         Some(""),
@@ -193,7 +194,7 @@ pub fn formatted_type(
             nullability_suffix(nullable)
         }
     };
-    let argument = |name: &str, nullable: vlie_types::Nullability| {
+    let argument = |name: &str, nullable: vlie_type_model::Nullability| {
         arguments.get(name).map(|argument| {
             let out = &argument.text;
             if !kotlin || nullable == Nullability::NotNull || out.ends_with('?') {

@@ -962,7 +962,7 @@ fn changed_classpath_content_invalidates_the_daemon_session() {
         .unwrap();
         std::fs::create_dir(root.path().join(".vlie")).unwrap();
         let model = serde_json::json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": "java", "generated": false}],
@@ -1106,7 +1106,7 @@ fn hook_checks_source(
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(dir.join(".vlie")).unwrap();
     let model = serde_json::json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": language, "generated": false}], "dependencies": []
@@ -1234,7 +1234,7 @@ fn agent_hook_git_baseline_keeps_other_working_tree_edits() {
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(dir.join(".vlie")).unwrap();
     let model = serde_json::json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": "java", "generated": false}], "dependencies": []

@@ -5,7 +5,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
-use vlie_types::{IntegerConstant, Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{IntegerConstant, Nullability, Type, TypeArg, TypeKind};
 
 use super::{Case, java_case, kotlin_case, source, written};
 use crate::formatting::FormatOptions;
@@ -147,9 +147,9 @@ fn java_protected_and_private_members_are_checked_from_the_place() {
 }
 
 /// `List<List<...String>>`, deeper than any walk by recursion survives.
-fn deep_type<'db>(case: &'db Case) -> vlie_types::Type<'db> {
+fn deep_type<'db>(case: &'db Case) -> vlie_type_model::Type<'db> {
     let db = case.db.db();
-    let list = vlie_def::resolve_type_id(db, "java.util", "List").expect("List");
+    let list = vlie_declaration_index::resolve_type_id(db, "java.util", "List").expect("List");
     let mut ty = case.ty();
     for _ in 0..20_000 {
         ty = applied(db, list, vec![TypeArg::Invariant(ty)]);
@@ -196,7 +196,7 @@ fn java_var_checks_the_whole_type() {
         FqName::from_segments("lib", &["Missing"]),
     );
     let unresolved = applied(db, missing, Vec::new());
-    let list = vlie_def::resolve_type_id(db, "java.util", "List").expect("List");
+    let list = vlie_declaration_index::resolve_type_id(db, "java.util", "List").expect("List");
     let intersection = Type::new(
         db,
         TypeKind::Intersection(Box::new([string, applied(db, list, Vec::new())])),

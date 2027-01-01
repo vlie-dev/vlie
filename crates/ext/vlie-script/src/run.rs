@@ -23,8 +23,8 @@ use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
 use vlie_core::{ContentHash, FileId};
-use vlie_ext_starlark::Stability;
-use vlie_parser::LineIndex;
+use vlie_extension_starlark::Stability;
+use vlie_parse_queries::LineIndex;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 
@@ -266,7 +266,7 @@ impl Run {
             return Err(refuse(format!(
                 "`{name}` is experimental in script API {}, so the manifest's `script_api` must be \
                  a range that holds that version",
-                vlie_ext_abi::SCRIPT_API_VERSION
+                vlie_extension_abi::SCRIPT_API_VERSION
             )));
         }
         self.charge(name)
@@ -884,7 +884,7 @@ mod tests {
                 analysis: Arc::new(TurnCancelledAnalysis),
                 scripts: crate::packaged_scripts(Vec::new),
             },
-            vlie_ext_starlark::Stability::Experimental,
+            vlie_extension_starlark::Stability::Experimental,
             Limits::default(),
             false,
             None,

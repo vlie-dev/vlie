@@ -54,7 +54,7 @@ states:
 | Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates and modules | `crates/frontend/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-def-model/src/decl_queries.rs`, `crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`, `crates/frontend/vlie-def-model/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
+| Owning crates and modules | `crates/frontend/vlie-library-index/src/{queries.rs, disk_cache.rs, jdk_modules.rs, prefetch.rs, symbol_cache.rs}`, `crates/frontend/vlie-binary-archives/src/{jar.rs, jdk.rs, jimage.rs, automatic_module.rs}`, `crates/frontend/vlie-class-file/src/{class_parser.rs,class_references.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-declaration-index/src/decl_queries.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
 
 ## Scope
 
@@ -89,7 +89,7 @@ flowchart LR
  PRE["prefetch_archives (min(4, jobs) threads)"] --> MEMO
  CCI --> MMEMO["Merged index LRU memo (cap 32)"]
  MMEMO --> MCI["MergedClassIndex (first copy + later_copies + packages)"]
- MCI --> VIEW["vlie-def ClassView / ClassViewKey"]
+ MCI --> VIEW["vlie-declaration-index ClassView / ClassViewKey"]
  VIEW --> STUB["lookup_class_stub(jar, class_path)"]
  STUB --> LMDB_STUB["vlie-store Table::Stubs (rkyv, v90)"]
  STUB --> PARSE["parse_class_from_bytes"]
@@ -114,7 +114,7 @@ trades predictable startup cost for mid-analysis latency and potential
 pool thundering herd, which `prefetch_archives` and the per-archive
 single-flight `OnceLock` memo mitigate.
 
-`crates/frontend/vlie-stubs/src/{queries.rs, jdk_modules.rs}` exposes
+`crates/frontend/vlie-library-index/src/{queries.rs, jdk_modules.rs}` exposes
 seven `#[salsa::tracked(returns(clone))]` queries (plus the readers
 `jdk_module_descriptors_for_file` and
 `jdk_module_descriptors_for_release`, and the per-compilation JDK
@@ -254,7 +254,7 @@ scan and open-file identities up to 1,024, JDK module descriptor lists
 up to 64, and proprietary package tables up to 16. In-flight values
 retain their slots until callers release them.
 
-`MergedClassIndex` (`crates/frontend/vlie-stubs/src/queries.rs`)
+`MergedClassIndex` (`crates/frontend/vlie-library-index/src/queries.rs`)
 provides:
 
 - `location(fqn) -> Option<&ClassLocation>`: the pool's first copy in
@@ -303,7 +303,7 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 - **Multi-copy listing:** `vlie_def::class_copies(db, tid)` lists every
   `ClassLocation` for `tid` in pool order.
 - **Archive ranking order
-  (`crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`):**
+  (`crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs`):**
   The internal `class_views(db, compilations, classpath)` query maps
   each compilation to an `Arc<ClassView>`. Equal views share one
   allocation. Readers use `class_view`, `archives_in`, and
@@ -486,7 +486,7 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   retains healthy siblings and stays transient.
   `jdk_module_descriptors_for_release` shares the archive query with the
   file reader and uses the workspace platform for callers without a
-  file. The selection feeds `vlie-def`'s `jdk_module_import_packages`
+  file. The selection feeds `vlie-declaration-index`'s `jdk_module_import_packages`
   and `is_internal_proprietary` queries as well as `vlie-analysis`'s
   per-compilation module graph (`SPC-0630`).
 - **Classpath-first supertype resolution.** Bytecode supertypes resolve
@@ -553,7 +553,7 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
   JAR entry. A class directory without a root `module-info.class` is no
   module.
 - **Class directory JPMS rule
-  (`crates/frontend/vlie-stubs/src/automatic_module.rs`):** A class
+  (`crates/frontend/vlie-binary-archives/src/automatic_module.rs`):** A class
   directory is a JPMS module only when it contains a root
   `module-info.class` (exploded module, with no automatic module name).
   The descriptor is read through an authorized handle with the same
@@ -621,7 +621,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   transaction, serializing concurrent threads and `vlie` processes
   without corrupt partial entries and satisfying temp-file uniqueness
   (`REQ-3516`) structurally through LMDB transactions.
-- **Current cache key implementation.** `vlie_project::compute_jar_hash`
+- **Current cache key implementation.** `vlie_sync_dispatch::compute_jar_hash`
   (`vlie_core::ContentHash::of_classpath_entry_cached`) hashes a ZIP
   archive's central directory, which holds each entry's name, size, and
   CRC-32, with `xxh3_128` into `[u8; 16]`. A file with no
@@ -671,7 +671,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 ### Class-file facts and corruption checks
 
 `parse_class_from_bytes`
-(`crates/frontend/vlie-stubs/src/class_parser.rs`) decodes the bytecode
+(`crates/frontend/vlie-class-file/src/class_parser.rs`) decodes the bytecode
 facts required for Java and Kotlin semantic checking (detailed in
 `SPC-0730`):
 
@@ -719,7 +719,7 @@ facts required for Java and Kotlin semantic checking (detailed in
 ### Prefetching
 
 `vlie_stubs::Prefetch` and `prefetch_archives`
-(`crates/frontend/vlie-stubs/src/prefetch.rs`) warm per-archive indexes
+(`crates/frontend/vlie-library-index/src/prefetch.rs`) warm per-archive indexes
 in classpath order without holding a Salsa database handle, a snapshot,
 or any syntax node; workers receive owned `JarEntry` values:
 
@@ -791,7 +791,7 @@ or any syntax node; workers receive owned `JarEntry` values:
   still building. `vlie check --watch`
   (`crates/app/vlied-engine/src/watch/session.rs`) and `Session::open`
   join nothing and hold the running prefetch for the session. The
-  language server (`crates/app/vlie-lsp-runtime/src/server/indexing.rs`)
+  language server (`crates/app/vlie-lsp-session/src/server/indexing.rs`)
   starts it after `apply_classpath` installs a classpath, sized by the
   analysis job count, and holds the pool in `ServerState`. The next
   installed classpath replaces its queue, a reload
@@ -809,7 +809,7 @@ or any syntax node; workers receive owned `JarEntry` values:
 (`SPC-0120`); evicted stubs reload from the persistent LMDB cache. Stub
 and JDK module descriptor disk writes are queued to the background
 `vlie-stub-cache` writer thread
-(`crates/frontend/vlie-stubs/src/cache_writer.rs`, `SPC-0170`) rather
+(`crates/frontend/vlie-library-index/src/cache_writer.rs`, `SPC-0170`) rather
 than executing synchronously inside the tracked query (`REQ-3114`). Only
 `lookup_class_stub` attempts to queue stubs. A full queue refuses the
 write and leaves the memo's stub eligible for a later enqueue.
@@ -834,12 +834,12 @@ it requests.
   replacement.
 - **Tests.** Hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
   tests run unconditionally in
-  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` and unit
-  tests in `crates/frontend/vlie-stubs/src/queries.rs` and
-  `crates/frontend/vlie-def-model/src/decl_queries/tests.rs`,
-  `crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs`,
+  `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs` and unit
+  tests in `crates/frontend/vlie-library-index/src/queries.rs` and
+  `crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs`,
+  `crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs`,
   and
-  `crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`.
+  `crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs`.
   Tests of `kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
   `kotlinx-serialization-core-jvm`, and the JDK jimage skip locally when
   their external artifacts are absent and fail under `CI`, which

@@ -9,8 +9,8 @@
 use rowan::{TextRange, TextSize};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::{FileId, Language};
-use vlie_def::ClassViewKey;
-use vlie_hir::MemberId;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db as _, DeclOrigin, FqName, TypeId, VlieDatabase};
 use vlie_service::symbol::SymbolId;
 use vlie_service::target::{TargetError, canonical_target};
@@ -95,14 +95,14 @@ impl Key {
         match symbol {
             DefKind::Type(tid) => Some(named(*tid, None)),
             DefKind::TypeAlias(loc) => match loc {
-                vlie_def::TypeAliasLoc::Source { file, item_index } => Some(Key::Alias {
+                vlie_declaration_index::TypeAliasLoc::Source { file, item_index } => Some(Key::Alias {
                     file: *file,
                     index: *item_index,
                 }),
-                vlie_def::TypeAliasLoc::Member { owner, index } => {
+                vlie_declaration_index::TypeAliasLoc::Member { owner, index } => {
                     Some(named(*owner, Some((Member::TypeAlias, *index))))
                 }
-                vlie_def::TypeAliasLoc::Library { facade, index } => {
+                vlie_declaration_index::TypeAliasLoc::Library { facade, index } => {
                     Some(named(*facade, Some((Member::TypeAlias, *index))))
                 }
             },
@@ -207,7 +207,7 @@ impl Key {
     pub(crate) fn symbol<'db>(&self, db: &'db VlieDatabase) -> Option<DefKind<'db>> {
         match self {
             Key::Alias { file, index } => {
-                Some(DefKind::TypeAlias(vlie_def::TypeAliasLoc::Source {
+                Some(DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Source {
                     file: *file,
                     item_index: *index,
                 }))
@@ -229,12 +229,12 @@ impl Key {
                             Member::Constructor => DefKind::Constructor(id),
                             Member::TypeAlias => {
                                 DefKind::TypeAlias(if *origin == DeclOrigin::Bytecode {
-                                    vlie_def::TypeAliasLoc::Library {
+                                    vlie_declaration_index::TypeAliasLoc::Library {
                                         facade: owner,
                                         index: *index,
                                     }
                                 } else {
-                                    vlie_def::TypeAliasLoc::Member {
+                                    vlie_declaration_index::TypeAliasLoc::Member {
                                         owner,
                                         index: *index,
                                     }
@@ -284,7 +284,7 @@ impl Key {
             return None;
         };
         let owner = TypeId::new(db, origin.clone(), fqn.clone());
-        vlie_def::class_declaration(db, ClassViewKey::POOL, owner)?;
+        vlie_extension_declarations::class_declaration(db, ClassViewKey::POOL, owner)?;
         Some(Key::Named {
             origin: origin.clone(),
             fqn: fqn.clone(),
@@ -305,7 +305,7 @@ impl Key {
             Key::Part { .. } => return Language::Unknown,
             Key::Named { origin, fqn, .. } => {
                 let owner = TypeId::new(db, origin.clone(), fqn.clone());
-                let decl = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
+                let decl = vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner);
                 return if decl.is_kotlin_class(db) {
                     Language::Kotlin
                 } else {

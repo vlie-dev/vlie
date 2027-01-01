@@ -15,7 +15,7 @@ mod receiver;
 mod reference;
 mod value;
 
-use vlie_ext_starlark::Stability;
+use vlie_extension_starlark::Stability;
 
 pub(crate) use hint::hint;
 pub(crate) use receiver::Me;

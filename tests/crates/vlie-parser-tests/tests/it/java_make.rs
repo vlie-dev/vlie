@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::JavaVersion;
-use vlie_parser::ast::java::make::*;
-use vlie_parser::ast::java::*;
-use vlie_parser::{AstNode, ParseMode, parse_java};
+use vlie_parse_queries::ast::java::make::*;
+use vlie_parse_queries::ast::java::*;
+use vlie_parse_queries::{AstNode, ParseMode, parse_java};
 use vlie_syntax_kind::SyntaxKind;
 
 fn id(text: &str) -> Identifier {

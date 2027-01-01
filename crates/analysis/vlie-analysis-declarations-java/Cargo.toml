@@ -1,0 +1,40 @@
+[package]
+name = "vlie-analysis-declarations-java"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Java declaration, inheritance, generics, class-kind, construction, and serial semantic checks for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
+vlie-analysis-modules = { path = "../vlie-analysis-modules" }
+vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+rustc-hash = { workspace = true }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+rowan = "0.17"
+salsa = "0.28"
+smol_str = { workspace = true }
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

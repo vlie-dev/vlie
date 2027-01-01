@@ -131,7 +131,7 @@ impl Project {
 #[derive(Debug)]
 pub struct BuildProperty {
     /// The build tool whose user or project property receives the value.
-    pub tool: vlie_project::BuildPropertyTool,
+    pub tool: vlie_sync_dispatch::BuildPropertyTool,
     /// The property name, without a command-line prefix.
     pub name: &'static str,
     /// The property value as accepted by the upstream build.

@@ -1,0 +1,26 @@
+[package]
+name = "vlie-lsp-watch-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "LSP file-watch coverage planning contracts"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-lsp-watch = { path = "../../../crates/app/vlie-lsp-watch" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

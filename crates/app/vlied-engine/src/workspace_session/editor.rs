@@ -8,7 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vlie_lsp::session::{CommandSnapshot, GateMark, Isolation, SessionEndpoint, SessionError};
+use vlie_lsp_scheduling::gates::GateMark;
+use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError};
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -27,12 +28,12 @@ pub(super) fn take_command_config_reads() -> usize {
 fn read_command_config(
     root: &Path,
     path: Option<&Path>,
-) -> Result<vlie_project::Config, vlie_project::ConfigError> {
+) -> Result<vlie_sync_dispatch::Config, vlie_sync_dispatch::ConfigError> {
     #[cfg(test)]
     COMMAND_CONFIG_READS.with(|count| count.set(count.get() + 1));
     match path {
-        Some(path) => vlie_project::load(path),
-        None => vlie_project::load_from(root),
+        Some(path) => vlie_sync_dispatch::load(path),
+        None => vlie_sync_dispatch::load_from(root),
     }
 }
 
@@ -121,9 +122,9 @@ impl WorkspaceSession {
         let work_before = vlie_analysis::counters::work_counts();
         let checks_before = crate::check_snapshot();
         let mut stats = crate::load::source_stats_with(&db, &analyzed, None, false);
-        let decode_before = vlie_stubs::stub_decode_elapsed();
+        let decode_before = vlie_library_index::stub_decode_elapsed();
         let waves = crate::Waves {
-            formats: vlie_project::FormatConfigs::new(request.config_path)?,
+            formats: vlie_sync_dispatch::FormatConfigs::new(request.config_path)?,
             fixes: crate::check::computes_fixes(format),
             size: crate::Waves::CHECK_SIZE,
             store: None,
@@ -198,7 +199,7 @@ impl WorkspaceSession {
         let resolved_config_path = request
             .config_path
             .map(Path::to_path_buf)
-            .or_else(|| vlie_project::find_config_file(request.project_dir));
+            .or_else(|| vlie_sync_dispatch::find_config_file(request.project_dir));
         let baseline = crate::load_effective_baseline(
             request.project_dir,
             resolved_config_path.as_deref(),
@@ -219,7 +220,7 @@ impl WorkspaceSession {
                 classpath_prefetch: Default::default(),
                 classpath_prefetch_joined: false,
                 analysis: started.elapsed(),
-                stub_decode: vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before),
+                stub_decode: vlie_library_index::stub_decode_elapsed().saturating_sub(decode_before),
                 jobs: jobs.threads(),
             },
             stats,
@@ -323,7 +324,7 @@ impl Reads {
         self.0
             .borrow()
             .as_ref()
-            .map_or(SessionError::RevisionChanged, GateMark::cancellation)
+            .map_or(SessionError::RevisionChanged, SessionError::revision_cancellation)
     }
 }
 

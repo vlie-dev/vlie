@@ -97,7 +97,7 @@ impl Listen {
         if matches!(address, Some(Address::Tcp { .. })) && token.is_none() {
             return Err(format!(
                 "listening at a TCP address needs a token in {} or --token-file",
-                vlie::daemon::TOKEN_VAR
+                vlie_ipc::TOKEN_VAR
             ));
         }
         Ok(Self {

@@ -11,7 +11,7 @@ use vlie_core::{FileId, Language};
 use vlie_formatter::FormatOptions;
 use vlie_formatter::range::is_statement_or_decl;
 use vlie_formatter::splice::{SplicedRegion, format_splices, glues};
-use vlie_parser::{SyntaxElement, SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxElement, SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -84,7 +84,7 @@ impl RefactoringTransaction {
         let source = db
             .lookup_file(file)
             .ok_or(TransactionError::MissingFile(file))?;
-        let parse = vlie_parser::queries::full_cst(db, source);
+        let parse = vlie_parse_queries::queries::full_cst(db, source);
         let root = SyntaxNode::new_root(parse.green().clone());
         let original = source.content(db);
 
@@ -543,7 +543,7 @@ fn attached_start(root: &SyntaxNode, start: TextSize) -> TextSize {
     let mut at = start;
     let mut newlines = 0;
     let mut comment = None;
-    let mut token = vlie_parser::positioning::token_at_offset(root, start)
+    let mut token = vlie_parse_queries::positioning::token_at_offset(root, start)
         .right_biased()
         .and_then(|token| token.prev_token());
     while let Some(current) = token {
@@ -571,7 +571,7 @@ fn attached_start(root: &SyntaxNode, start: TextSize) -> TextSize {
 /// Where the comments after the token ending at `end`, on its line, end.
 fn attached_end(root: &SyntaxNode, end: TextSize) -> TextSize {
     let mut at = end;
-    let mut token = vlie_parser::positioning::token_at_offset(root, end)
+    let mut token = vlie_parse_queries::positioning::token_at_offset(root, end)
         .left_biased()
         .and_then(|token| token.next_token());
     while let Some(current) = token {

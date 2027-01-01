@@ -88,7 +88,7 @@ fn same_spelling(mine: &TypeRef, theirs: &TypeRef) -> bool {
 }
 
 /// Whether a type argument is a wildcard, and of which kind.
-pub(super) fn variance(argument: &TypeRef) -> Option<Option<&vlie_def::WildcardBound>> {
+pub(super) fn variance(argument: &TypeRef) -> Option<Option<&vlie_item_tree::WildcardBound>> {
     match argument.unannotated() {
         TypeRef::Wildcard { bound } => Some(bound.as_ref().map(|(kind, _)| kind)),
         _ => None,

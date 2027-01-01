@@ -9,7 +9,7 @@ use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, TextReplacement, TypeName};
-use vlie_parser::positioning::token_at_offset;
+use vlie_parse_queries::positioning::token_at_offset;
 
 use crate::cursor_scope::NamePlace;
 use crate::fixes::{FixData, FixProvider, QuickFixContext};
@@ -83,7 +83,7 @@ fn spell(
     let place = NamePlace {
         db,
         file,
-        map: &vlie_resolve::file_import_map(db, file),
+        map: &vlie_name_resolution::file_import_map(db, file),
         root: &root,
         token: &token,
     };

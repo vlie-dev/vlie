@@ -24,15 +24,15 @@ const LIBRARIES: [(&str, &str, bool); 4] = [
 
 fn diagnostics(release: &str, language: KotlinVersion, source: &str) -> Vec<DiagnosticKind> {
     let jar = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-stubs-tests/tests/fixtures")
+        .join("../vlie-binary-library-tests/tests/fixtures")
         .join(format!("kotlin-legacy-{release}.jar"));
     let hash = vlie_runtime::hash_classpath_entry_cached(&jar).expect("the fixture jar");
     let mut jars = vec![JarEntry::new(jar, *hash.as_bytes())];
-    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
-        let fingerprint = vlie_stubs::archive_version_fingerprint(&stdlib);
+    if let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() {
+        let fingerprint = vlie_binary_archives::archive_version_fingerprint(&stdlib);
         jars.push(JarEntry::new(stdlib, fingerprint));
     }
-    if let Some(jdk) = vlie_stubs::jdk_jar_entry() {
+    if let Some(jdk) = vlie_binary_archives::jdk_jar_entry() {
         jars.push(jdk.clone());
     }
 

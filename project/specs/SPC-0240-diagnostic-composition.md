@@ -35,7 +35,7 @@ states:
 | Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates / modules | `crates/analysis/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/analysis/vlie-analysis-nav/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/analysis/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/base/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/base/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`), `crates/app/vlie-lsp-proto/src/diagnostics.rs`, `crates/app/vlie-lsp-runtime/src/delivery.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/ide/vlie-service/src/diagnostics.rs` (reporting) |
+| Owning crates / modules | `crates/analysis/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/analysis/vlie-analysis-suppression/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/analysis/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/base/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/base/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`), `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/ide/vlie-service/src/diagnostics.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
@@ -67,7 +67,7 @@ pub fn compute_file_diagnostics(db: &dyn Db, file: SourceFile, level: Availabili
 
 pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
 
-// crates/analysis/vlie-analysis-nav/src/suppression.rs
+// crates/analysis/vlie-analysis-suppression/src/suppression.rs
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]>;
 ```
@@ -166,9 +166,9 @@ and source-path-only requests before measuring a full parse.
    `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`,
    `module_diagnostics`, and `external::file_diagnostics` in fixed
    order. No stage reads another stage's diagnostics.
-3. **Range trimming (`vlie_analysis_nav::trim_ranges`)**: Trims every
+3. **Range trimming (`vlie_analysis_symbols::trim_ranges`)**: Trims every
    diagnostic range and same-file related range to significant tokens
-   (`vlie_parser::positioning::significant_range`), debug-asserts
+   (`vlie_parse_queries::positioning::significant_range`), debug-asserts
    `is_significant`, and sorts the syntax prefix by
    `(range.start, code)` so lexer errors precede parser errors at the
    same offset.
@@ -305,7 +305,7 @@ and source-path-only requests before measuring a full parse.
 ### Suppression
 
 `suppressions(db, file)` is a memoized per-file query in
-`crates/analysis/vlie-analysis-nav/src/suppression.rs` with an LRU
+`crates/analysis/vlie-analysis-suppression/src/suppression.rs` with an LRU
 capacity of 128. It walks the file's full syntax tree once and returns
 an `Arc<[Suppression]>`. Each record holds a `TextRange` scope, a
 `Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the

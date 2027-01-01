@@ -182,7 +182,7 @@ omit capped files.
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
 | `Schedule::Given`         | Caller order (`0..units.len`)                                                                                                                                                                                | Caller order |
 | `Schedule::PriorityFirst` | Listed units first (deduplicated, unknown units ignored), remaining units in caller order                                                                                                                    | Caller order |
-| `Schedule::LongestFirst`  | Forces `vlie_infer::inference` for every body in descending cost (a recalled measured time when a ledger knows the body, else HIR expression count), collecting each file as soon as its last body is forced | Caller order |
+| `Schedule::LongestFirst`  | Forces `vlie_inference_bodies::inference` for every body in descending cost (a recalled measured time when a ledger knows the body, else HIR expression count), collecting each file as soon as its last body is forced | Caller order |
 
 The returned vector always follows caller order. `diagnostics_for` calls
 `diagnostics_for_streaming` with an empty callback. Streaming delivers
@@ -208,7 +208,7 @@ no barrier between forcing and collection:
   the top 10% of files hold 54–72% of analysis cost) make naive chunking
   poor for makespan, and a single pathological file (such as `pmd`'s
   78,148-line generated parser) serializes the whole run under
-  file-granular scheduling. Because `vlie_infer::inference` is keyed on
+  file-granular scheduling. Because `vlie_inference_bodies::inference` is keyed on
   `FunctionLoc`, per-body longest-processing-time (LPT) forcing is the
   granularity that parallelizes a single dominant file.
 - **Cost-estimate plan and determinism**: A serial estimate pass builds
@@ -216,7 +216,7 @@ no barrier between forcing and collection:
   the batch to one slot holding every caller index that names it, so a
   file named twice is costed and collected once and its report is
   returned at each of its indices. For each slot it enumerates
-  `vlie_hir::file_functions` and sizes each body by its lowered
+  `vlie_hir_queries::file_functions` and sizes each body by its lowered
   expression count (`function_body(...).body.exprs.len`). It prices
   every body (see _Measured cost_ below) and stably sorts all bodies in
   descending price, keeping enumeration order on ties. The work list is
@@ -275,7 +275,7 @@ no barrier between forcing and collection:
   recalled nanoseconds over recalled expressions, at least one) the
   recalled bodies imply, so measured and unmeasured bodies sort on one
   scale; with nothing recalled the price is the expression count itself.
-  Each body's `vlie_infer::inference` wall time is measured around its
+  Each body's `vlie_inference_bodies::inference` wall time is measured around its
   forcing on the worker that ran it, and each file's cost is its bodies'
   forcing time plus its collection (`UnitReport::elapsed`). Costs are
   recorded after the batch ends without cancellation. A file whose
@@ -400,7 +400,7 @@ no barrier between forcing and collection:
   Classpath archive prefetch (`vlie_stubs::prefetch_archives` in
   `crates/app/vlied-engine/src/load.rs` for `vlie check`, and
   `Prefetch::replace` in
-  `crates/app/vlie-lsp-runtime/src/server/indexing.rs` for the language
+  `crates/app/vlie-lsp-session/src/server/indexing.rs` for the language
   server) runs on the shared scheduler's background lane when one is
   active. Each worker requires a background permit, up to
   `min(4, jobs)`. A standalone CLI check uses a private bounded I/O pool
@@ -485,7 +485,7 @@ The driver supports cancellation of in-flight batches in two modes
 1. `Workspace.files` preserves discovery order
    (`crates/workspace/vlie-workspace/src/bootstrap/apply.rs`) and
    `workspace_type_index` resolves FQN collisions deterministically
-   (`crates/frontend/vlie-def-model/src/decl_queries/source_index.rs`).
+   (`crates/frontend/vlie-declaration-index/src/decl_queries/source_index.rs`).
 2. `all_diagnostics` stably sorts per-file diagnostics by
    `(range.start, range.end)` after fixed-order stage concatenation
    (`crates/analysis/vlie-analysis/src/composition.rs`).
@@ -583,7 +583,7 @@ The driver supports cancellation of in-flight batches in two modes
   `Err(DriverError::Cancelled)`: the worker raises a shared stop flag so
   no worker claims further work, and the coordinator also raises it when
   it leaves for any reason.
-- **Flow isolation by construction**: Within `vlie-cfg`, failures in one
+- **Flow isolation by construction**: Within `vlie-cfg-queries`, failures in one
   function's, variable's, or pass's flow analysis return
   partial/poisoned results without stopping flow diagnostics for other
   functions or variables (`REQ-8591`, `SPC-0620`).

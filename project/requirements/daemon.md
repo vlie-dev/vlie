@@ -54,7 +54,7 @@ down the daemon cleanly without manually locating and killing processes.
   crates/app/vlied/src/daemon/host.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
-  crates/frontend/vlie-stubs/src/queries.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   crates/app/vlied/src/daemon/mcp/stream.rs]
 
@@ -190,7 +190,7 @@ requests.
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
-  crates/app/vlie-lsp-runtime/src/session/tests/refresh.rs]
+  crates/app/vlie-lsp-session/src/session/tests/refresh.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including
@@ -213,7 +213,7 @@ unsaved overlay is open.
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
   src/client/relay/lsp/tests.rs, src/client/relay/mirror.rs,
-  crates/app/vlie-lsp-runtime/src/session.rs,
+  crates/app/vlie-lsp-session/src/session.rs,
   crates/app/vlied/src/daemon/editors.rs,
   crates/app/vlied-output/src/output/tests.rs,
   crates/app/vlied-engine/src/worker_client.rs,
@@ -361,7 +361,7 @@ binary's cache and corrupt concurrent writes from a running process.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-runtime/src/usages/tests.rs,
+- tests: [crates/app/vlie-lsp-session/src/usages/tests.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]

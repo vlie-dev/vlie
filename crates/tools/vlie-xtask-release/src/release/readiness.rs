@@ -283,7 +283,7 @@ mod tests {
         let job = |name: &str, conclusion: &str| json!({"name": name, "conclusion": conclusion});
         let full = [
             job("Code checks / Clippy", "success"),
-            job("Tests / vlie-hir", "success"),
+            job("Tests / vlie-hir-queries", "success"),
             job("Grammars", "skipped"),
         ];
         assert!(ran_full_gate(&full));
@@ -297,7 +297,7 @@ mod tests {
         assert!(!ran_full_gate(&full[..1]));
         assert!(!ran_full_gate(&[
             job("Code checks and more", "success"),
-            job("Tests / vlie-hir", "success"),
+            job("Tests / vlie-hir-queries", "success"),
         ]));
     }
 

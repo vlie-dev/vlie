@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
-use vlie_hir::{BodyWithSourceMap, Expr, FunctionLoc, ScopeIdx, ScopeKind};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_hir_queries::{BodyWithSourceMap, Expr, FunctionLoc, ScopeIdx, ScopeKind};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -26,7 +26,7 @@ use vlie_syntax_kind::SyntaxKind;
 pub struct CursorScope<'db> {
     /// The body's address.
     pub func: FunctionLoc<'db>,
-    /// The body [`vlie_hir::function_body`]`(func)` lowered.
+    /// The body [`vlie_hir_queries::function_body`]`(func)` lowered.
     pub body: Arc<BodyWithSourceMap<'db>>,
     /// The scope of `body` in force at the cursor.
     pub scope: ScopeIdx<'db>,
@@ -51,7 +51,7 @@ pub fn cursor_scope<'db>(
 ) -> Option<CursorScope<'db>> {
     let at = gap.end();
     let mut best: Option<(TextRange, CursorScope<'db>)> = None;
-    let token = vlie_parser::positioning::token_at_offset(root, gap.start()).left_biased()?;
+    let token = vlie_parse_queries::positioning::token_at_offset(root, gap.start()).left_biased()?;
     let site = token.parent()?;
     let unclosed: Vec<TextRange> = unclosed_around(&token)
         .map(|node| node.text_range())
@@ -60,7 +60,7 @@ pub fn cursor_scope<'db>(
         holds(range, at) || unclosed.iter().any(|open| range.contains_range(*open))
     };
     for func in bodies_at(db, file, &site) {
-        if func.owner(db) == vlie_hir::BodyOwner::ClassInit
+        if func.owner(db) == vlie_hir_queries::BodyOwner::ClassInit
             && token.kind() != SyntaxKind::EQ
             && !site.ancestors().any(|node| {
                 matches!(
@@ -74,8 +74,8 @@ pub fn cursor_scope<'db>(
         {
             continue;
         }
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         let root_range = body
             .body
             .body_expr
@@ -168,7 +168,7 @@ fn scope_order<'db>(body: &BodyWithSourceMap<'db>, a: ScopeIdx<'db>, b: ScopeIdx
 /// Arms have no expression pointer of their own. Trivia before the next
 /// label can already belong to it, so follow the token *before* the gap.
 fn enclosing_arm(root: &SyntaxNode, outer: TextRange, before: TextSize) -> Option<SyntaxNode> {
-    vlie_parser::positioning::token_at_offset(root, before)
+    vlie_parse_queries::positioning::token_at_offset(root, before)
         .left_biased()?
         .parent_ancestors()
         .take_while(|node| outer.contains_range(node.text_range()))
@@ -387,7 +387,7 @@ fn scope_after<'db>(
 /// The scope that declares each binding of `body`.
 fn declaring_scopes<'db>(
     body: &BodyWithSourceMap<'db>,
-) -> FxHashMap<vlie_hir::BindingId<'db>, ScopeIdx<'db>> {
+) -> FxHashMap<vlie_hir_queries::BindingId<'db>, ScopeIdx<'db>> {
     let mut declared = FxHashMap::default();
     for (scope, data) in body.scopes.iter() {
         for &binding in &data.bindings {

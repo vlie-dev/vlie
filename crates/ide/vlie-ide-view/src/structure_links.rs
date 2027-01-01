@@ -5,7 +5,7 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_parser::SyntaxToken;
+use vlie_parse_queries::SyntaxToken;
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -110,7 +110,7 @@ pub fn document_link_destination(
         .content(db)
         .get(usize::from(range.start())..usize::from(range.end()))?;
     let root = SyntaxDocument::File(file).root(db);
-    let token = vlie_parser::positioning::token_at_offset(&root, range.start()).right_biased()?;
+    let token = vlie_parse_queries::positioning::token_at_offset(&root, range.start()).right_biased()?;
     if token.kind() != SyntaxKind::DOC_COMMENT
         || !references(&token, file.language(db)).contains(&range)
     {
@@ -142,13 +142,13 @@ fn destination_of(db: &dyn Db, file: SourceFile, target: DocTarget<'_>) -> Optio
 /// none are written.
 fn accepts(
     db: &dyn Db,
-    decl: &vlie_def::TypeDecl,
-    m: &vlie_def::MemberDecl,
+    decl: &vlie_declaration_index::TypeDecl,
+    m: &vlie_declaration_types::MemberDecl,
     args: Option<&str>,
 ) -> bool {
     let Some(args) = args else { return true };
-    let (vlie_def::MemberDeclKind::Method { params, .. }
-    | vlie_def::MemberDeclKind::Constructor { params, .. }) = &m.kind
+    let (vlie_declaration_types::MemberDeclKind::Method { params, .. }
+    | vlie_declaration_types::MemberDeclKind::Constructor { params, .. }) = &m.kind
     else {
         return false;
     };

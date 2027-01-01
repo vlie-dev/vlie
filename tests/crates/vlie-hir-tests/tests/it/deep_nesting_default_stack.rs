@@ -4,10 +4,10 @@
 //! Default-stack (2 MiB) deep-nesting regressions for Java and Kotlin HIR
 //! lowering (`REQ-9889`).
 
-use vlie_hir::{
+use vlie_hir_queries::{
     Body, BodyOwner, Expr, ExprId, Literal, LiteralKind, Pat, Stmt, file_functions, function_body,
 };
-use vlie_parser::{ParseMode, parse_java, parse_kotlin};
+use vlie_parse_queries::{ParseMode, parse_java, parse_kotlin};
 use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 

@@ -358,7 +358,7 @@ mod tests {
                 analysis: Arc::new(Noop),
                 scripts: crate::packaged_scripts(Vec::new),
             },
-            vlie_ext_starlark::Stability::Experimental,
+            vlie_extension_starlark::Stability::Experimental,
             Limits::default(),
             false,
             None,

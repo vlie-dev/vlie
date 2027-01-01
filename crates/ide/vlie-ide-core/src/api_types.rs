@@ -10,11 +10,11 @@ mod text;
 pub use text::type_text;
 
 use rowan::{TextRange, TextSize};
-use vlie_def::ClassViewKey;
-use vlie_ext_abi as api;
-use vlie_hir::{DefKind, MemberId};
+use vlie_declaration_index::ClassViewKey;
+use vlie_extension_abi as api;
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::navigation::{def_target, symbol_at, symbol_view, type_decl, unnamed_companion_at};
 
@@ -30,12 +30,12 @@ pub fn declaration_type(db: &VlieDatabase, symbol: &DefKind<'_>) -> Option<api::
     match symbol {
         DefKind::Type(tid) => Some(class(db, *tid)),
         DefKind::TypeAlias(loc) => {
-            Some(vlie_def::alias_declaration(db, ClassViewKey::POOL, *loc)?.aliased)
+            Some(vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, *loc)?.aliased)
         }
         DefKind::Constructor(m) => Some(class(db, m.owner)),
         DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
             let view = ClassViewKey::POOL;
-            let written = match vlie_def::declared_member_declaration(db, view, m.owner, m.index)? {
+            let written = match vlie_extension_declarations::declared_member_declaration(db, view, m.owner, m.index)? {
                 api::Declaration::Field(f) => Some(f.ty),
                 api::Declaration::Property(p) => p.ty,
                 api::Declaration::Method(f) => f.returns,
@@ -51,7 +51,7 @@ pub fn declaration_type(db: &VlieDatabase, symbol: &DefKind<'_>) -> Option<api::
             body_owner,
             binding,
         } => {
-            let inference = vlie_infer::inference(db, *body_owner);
+            let inference = vlie_inference_bodies::inference(db, *body_owner);
             let kotlin = is_kotlin(db, db.lookup_file(body_owner.file(db))?);
             Some(convert(
                 db,
@@ -110,10 +110,10 @@ fn inferred<'db>(
         return None;
     }
     let source = db.lookup_file(file)?;
-    let tree = vlie_def::queries::item_tree(db, source);
-    let ty = match vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path) {
+    let tree = vlie_item_tree::queries::item_tree(db, source);
+    let ty = match vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path) {
         Some(loc) if matches!(symbol, DefKind::Function(_)) => {
-            vlie_infer::inferred_member_return_type(
+            vlie_inference_bodies::inferred_member_return_type(
                 db,
                 symbol_view(db, source),
                 source,
@@ -125,14 +125,14 @@ fn inferred<'db>(
         None => {
             // A top-level member is its own item, whose body is its value,
             // its getter or its block.
-            let loc = vlie_def::ItemLoc::top_level(member.index);
+            let loc = vlie_declaration_types::ItemLoc::top_level(member.index);
             let body = match tree.items.get(member.index as usize)? {
-                vlie_def::Item::Property(p) if !p.has_value() => {
-                    vlie_hir::FunctionLoc::accessor(db, file, loc, 0, false)
+                vlie_item_tree::Item::Property(p) if !p.has_value() => {
+                    vlie_hir_queries::FunctionLoc::accessor(db, file, loc, 0, false)
                 }
-                _ => vlie_hir::FunctionLoc::of_member(db, file, loc, 0),
+                _ => vlie_hir_queries::FunctionLoc::of_member(db, file, loc, 0),
             };
-            vlie_infer::fn_inferred_return_type(db, body)?
+            vlie_inference_bodies::fn_inferred_return_type(db, body)?
         }
     };
     (!matches!(ty.kind(db), TypeKind::Error)).then(|| convert(db, ty, true, 0))
@@ -223,7 +223,7 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
             nullable,
         },
         TypeKind::TypeParam { owner, index } => {
-            let params = vlie_hir::class_type_params(db, ClassViewKey::POOL, *owner);
+            let params = vlie_hir_queries::class_type_params(db, ClassViewKey::POOL, *owner);
             match params.get(usize::from(*index)) {
                 Some(param) => named(param.name.as_str(), nullable),
                 None => api::Type::Other,

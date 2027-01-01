@@ -9,12 +9,13 @@ use rowan::{NodeOrToken, TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{MemberDeclKind, MemberItem, TypeRef};
-use vlie_hir::{DefKind, FunctionLoc, MemberId};
-use vlie_parser::SyntaxNode;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, TypeRef};
+use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
+use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
 use super::cursor::CursorSyntax;
 use super::items::{field_type, source_member};
@@ -34,8 +35,8 @@ fn resolve<'db>(
         Some(DeclOrigin::Source(id)) => db.lookup_file(id)?,
         _ => access.file,
     };
-    let imports = vlie_resolve::file_import_map(db, file);
-    let ty = vlie_infer::resolve_type_ref_with_owner(db, &imports, written, owner);
+    let imports = vlie_name_resolution::file_import_map(db, file);
+    let ty = vlie_inference_bodies::resolve_type_ref_with_owner(db, &imports, written, owner);
     (!ty.has_error(db)).then_some(ty)
 }
 
@@ -67,7 +68,7 @@ pub(super) fn type_match<'db>(
     {
         return 0;
     }
-    let mut checker = vlie_infer::SubtypeChecker::new(db, access.view);
+    let mut checker = vlie_inference_bodies::SubtypeChecker::new(db, access.view);
     let compatible = if access.file.language(db) == Language::Java {
         checker.is_assignable(source, target)
     } else {
@@ -214,7 +215,7 @@ pub(super) fn expected_from_cursor<'db>(
             .file
             .language(db)
             .is_kotlin()
-            .then(|| vlie_def::kotlin_builtin_type_id_in_view(db, access.view, name))
+            .then(|| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, access.view, name))
             .flatten()
             .map(|base| class_type(db, base))
     };
@@ -229,7 +230,7 @@ pub(super) fn expected_from_cursor<'db>(
             THROW_STMT | KT_JUMP_EXPR if has_token(&node, &["throw"]) => {
                 return kotlin_class("Throwable").or_else(|| {
                     let from = access.file.file_id(db);
-                    vlie_def::resolve_type_id_from(db, from, "java.lang", "Throwable")
+                    vlie_declaration_index::resolve_type_id_from(db, from, "java.lang", "Throwable")
                         .map(|base| class_type(db, base))
                 });
             }
@@ -306,9 +307,9 @@ fn in_parentheses(node: &SyntaxNode, at: TextSize) -> bool {
 fn declared_type<'db>(access: &Access<'db>, node: &SyntaxNode) -> Option<Type<'db>> {
     let ty = node.children().find_map(|child| {
         let written = if access.file.language(access.db) == Language::Java {
-            vlie_def::java_type_ref(&child)
+            vlie_item_tree::java_type_ref(&child)
         } else {
-            vlie_def::kotlin_type_ref(&child)
+            vlie_item_tree::kotlin_type_ref(&child)
         };
         (!matches!(written, TypeRef::Error)).then_some(written)
     })?;
@@ -318,8 +319,8 @@ fn declared_type<'db>(access: &Access<'db>, node: &SyntaxNode) -> Option<Type<'d
 fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'db>> {
     let db = access.db;
     for func in bodies_around(access, range) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         let Some((_, &id)) = body
             .source_map
             .expr_sources()
@@ -327,39 +328,39 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
         else {
             continue;
         };
-        let inference = vlie_infer::inference(db, func);
+        let inference = vlie_inference_bodies::inference(db, func);
         // Kotlin inference visits the value of an assignment without reading
         // its target. Resolve that path in the write's own lexical scope.
-        if let vlie_hir::Expr::Path(path) = &body.body.exprs[id] {
-            use vlie_resolve::{PathResolution, ResolvedName};
+        if let vlie_hir_queries::Expr::Path(path) = &body.body.exprs[id] {
+            use vlie_name_resolution::{PathResolution, ResolvedName};
             let scope = body
                 .scopes
                 .expr_scopes
                 .get(&id)
                 .copied()
                 .unwrap_or(body.scopes.root);
-            let imports = vlie_resolve::file_import_map(db, access.file);
+            let imports = vlie_name_resolution::file_import_map(db, access.file);
             // A bare target names a variable, never a function of its name.
             let found = match path.segments.as_ref() {
                 [name] if imports.language.is_kotlin() => {
-                    PathResolution::Resolved(vlie_resolve::resolve_kotlin_variable_in_body(
+                    PathResolution::Resolved(vlie_name_resolution::resolve_kotlin_variable_in_body(
                         db,
                         &imports,
                         func,
                         &body,
                         scope,
                         name,
-                        &vlie_infer::InferredFacts,
+                        &vlie_inference_bodies::InferredFacts,
                     ))
                 }
-                _ => vlie_resolve::resolve_path(
+                _ => vlie_name_resolution::resolve_path(
                     db,
                     &imports,
                     func,
                     &body,
                     scope,
                     path,
-                    &vlie_infer::InferredFacts,
+                    &vlie_inference_bodies::InferredFacts,
                 ),
             };
             if let PathResolution::Resolved(names) = found {
@@ -368,7 +369,7 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
                         return inference.binding_types.get(*binding).copied();
                     }
                     [ResolvedName::Captured { owner, binding }] => {
-                        return vlie_infer::inference(db, *owner)
+                        return vlie_inference_bodies::inference(db, *owner)
                             .binding_types
                             .get(*binding)
                             .copied();
@@ -393,7 +394,7 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
 
 /// The bodies the expression at `range` can be lowered in.
 fn bodies_around<'db>(access: &Access<'db>, range: TextRange) -> Vec<FunctionLoc<'db>> {
-    let root = vlie_parser::queries::full_cst(access.db, access.file).cst();
+    let root = vlie_parse_queries::queries::full_cst(access.db, access.file).cst();
     if !root.text_range().contains_range(range) {
         return Vec::new();
     }
@@ -416,8 +417,8 @@ fn argument_type<'db>(
     let call = cursor.source_range(arguments.parent()?.text_range())?;
     let db = access.db;
     for func in bodies_around(access, call) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         let Some((_, &expr)) = body
             .source_map
             .expr_sources()
@@ -425,7 +426,7 @@ fn argument_type<'db>(
         else {
             continue;
         };
-        let inference = vlie_infer::inference(db, func);
+        let inference = vlie_inference_bodies::inference(db, func);
         let member = crate::signature::call_member(&inference, expr)?;
         let called = (func, member);
         let ty = crate::signature::argument_type_ref(access, called, arguments.clone(), at)?;

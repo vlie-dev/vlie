@@ -98,7 +98,7 @@ fn the_inference_graph_never_calls_the_dispatcher() {
             files.extend(sources::rust_files(&src, |_| false));
         }
     }
-    let dispatcher_root = infer_root.join("vlie-infer/src/lib.rs");
+    let dispatcher_root = infer_root.join("vlie-inference-bodies/src/lib.rs");
     let offenders: Vec<String> = files
         .iter()
         .filter(|f| *f != &dispatcher_root && f.file_name().is_some_and(|n| n != "tests.rs"))

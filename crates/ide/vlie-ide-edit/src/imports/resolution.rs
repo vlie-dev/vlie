@@ -7,9 +7,9 @@
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_def::{ImportItem, Name};
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::{FileImportMap, Namespace, ResolvedName, java_file_scope};
+use vlie_item_tree::{ImportItem, Name};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName, java_file_scope};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -88,7 +88,7 @@ pub fn declarations(block: &ImportBlock) -> Vec<Decl> {
 /// The import map of `file` with `decls` as its imports.
 pub fn map_of<'db>(db: &'db dyn Db, file: SourceFile, decls: &[Decl]) -> FileImportMap<'db> {
     let items: Vec<ImportItem> = decls.iter().map(Decl::item).collect();
-    vlie_resolve::import_map_with(db, file, &items)
+    vlie_name_resolution::import_map_with(db, file, &items)
 }
 
 /// Whether each of `names` means the same under `a` as under `b`.
@@ -124,8 +124,8 @@ impl<'db> Supplier<'db> {
         let mut only = map_of(db, file, std::slice::from_ref(decl));
         only.on_demand.truncate(only.first_implicit);
         let exists = match only.on_demand.first().map(|star| &star.source) {
-            Some(vlie_resolve::StarImportSource::Package(_)) => {
-                vlie_def::package_exists(db, file.language(db), decl.path.strip_suffix(".*")?)
+            Some(vlie_name_resolution::StarImportSource::Package(_)) => {
+                vlie_declaration_index::package_exists(db, file.language(db), decl.path.strip_suffix(".*")?)
             }
             Some(_) => true,
             None => false,
@@ -157,7 +157,7 @@ impl<'db> Supplier<'db> {
 
 /// The syntax tree of `file`.
 pub fn root_of(db: &dyn Db, file: SourceFile) -> SyntaxNode {
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     SyntaxNode::new_root(parse.green().clone())
 }
 
@@ -231,7 +231,7 @@ fn documentation_names(root: &SyntaxNode, names: &mut FxHashSet<SmolStr>) {
 /// Every name of `file` whose meaning a rewrite of the imports must keep.
 pub fn looked_up_names(root: &SyntaxNode) -> FxHashSet<SmolStr> {
     let mut names: FxHashSet<SmolStr> = unqualified_identifiers(root)
-        .map(|token| SmolStr::new(vlie_parser::identifier_name(token.text())))
+        .map(|token| SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
         .collect();
     documentation_names(root, &mut names);
     names
@@ -247,7 +247,7 @@ pub fn used_names(db: &dyn Db, file: SourceFile, root: &SyntaxNode) -> FxHashSet
         .collect();
     let mut names: FxHashSet<SmolStr> = unqualified_identifiers(root)
         .filter(|token| referenced.contains(&token.text_range()))
-        .map(|token| SmolStr::new(vlie_parser::identifier_name(token.text())))
+        .map(|token| SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
         .collect();
     documentation_names(root, &mut names);
     names

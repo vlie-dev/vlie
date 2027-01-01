@@ -30,8 +30,8 @@ states:
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/syntax/vlie-syntax/src/analysis/`                                                                                                                                                                                                                   |
 | Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/analysis/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                                                                                                                                                                  |
-| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/analysis/vlie-analysis/src/hir.rs`, `crates/frontend/vlie-hir-def/src/walk.rs`                                                                                                                                                                      |
-| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/analysis/vlie-analysis/src/{composition,driver}.rs`, `crates/analysis/vlie-analysis/src/driver/schedule.rs`, `crates/analysis/vlie-analysis-nav/src/suppression.rs`, `crates/analysis/vlie-analysis-jpms/src/{compilation,class_files,external}.rs` |
+| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/analysis/vlie-analysis/src/hir.rs`, `crates/frontend/vlie-hir-model/src/walk.rs`                                                                                                                                                                      |
+| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/analysis/vlie-analysis/src/{composition,driver}.rs`, `crates/analysis/vlie-analysis/src/driver/schedule.rs`, `crates/analysis/vlie-analysis-suppression/src/suppression.rs`, `crates/analysis/vlie-analysis-compilation/src/{compilation,class_files,external}.rs` |
 
 ## Scope
 
@@ -65,9 +65,9 @@ specified in `SPC-0330`.
 The framework defines the platform vocabulary, the three analysis tiers
 (syntax, semantic, and HIR), the non-recursive HIR traversal primitive,
 diagnostic aggregation (`all_diagnostics`), and the shared
-parallel/serial batch driver (`driver.rs`). It spans `vlie-parser`
-(syntax analysis and parse queries), `vlie-def`, `vlie-hir`,
-`vlie-resolve`, `vlie-infer`, `vlie-cfg`, and `vlie-analysis` (semantic
+parallel/serial batch driver (`driver.rs`). It spans `vlie-parse-queries`
+(syntax analysis and parse queries), `vlie-declaration-index`, `vlie-hir-queries`,
+`vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`, and `vlie-analysis` (semantic
 analysis, HIR analysis, module graph, suppressions, aggregation, and
 batch execution). Flow analysis over `Cfg` is specified separately in
 `SPC-0620`; Starlark annotation-processor extensions are specified in
@@ -122,13 +122,13 @@ as qualifiers (`REQ-2901`):
 
 | Model                 | Builder                              | Crate           | Intrinsic diagnostics query                                   |
 | --------------------- | ------------------------------------ | --------------- | ------------------------------------------------------------- |
-| `TokenStream`         | `lexer::{java,kotlin}::token_stream` | `vlie-parser`   | `lexer_diagnostics`                                           |
-| `ParseResult` (`Cst`) | `diet_cst`, `full_cst`               | `vlie-parser`   | `parser_diagnostics`                                          |
-| `ItemTree`            | `item_tree`                          | `vlie-def`      | —                                                             |
-| `FileImportMap`       | `file_import_map`                    | `vlie-resolve`  | `resolution_diagnostics`                                      |
-| `BodyWithSourceMap`   | `function_body`                      | `vlie-hir`      | `BodySourceMap::diagnostics` (forwarded by `hir_diagnostics`) |
-| `InferenceResult`     | `inference`                          | `vlie-infer`    | `type_diagnostics`                                            |
-| `Cfg`                 | `cfg`                                | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
+| `TokenStream`         | `lexer::{java,kotlin}::token_stream` | `vlie-parse-queries`   | `lexer_diagnostics`                                           |
+| `ParseResult` (`Cst`) | `diet_cst`, `full_cst`               | `vlie-parse-queries`   | `parser_diagnostics`                                          |
+| `ItemTree`            | `item_tree`                          | `vlie-declaration-index`      | —                                                             |
+| `FileImportMap`       | `file_import_map`                    | `vlie-name-resolution`  | `resolution_diagnostics`                                      |
+| `BodyWithSourceMap`   | `function_body`                      | `vlie-hir-queries`      | `BodySourceMap::diagnostics` (forwarded by `hir_diagnostics`) |
+| `InferenceResult`     | `inference`                          | `vlie-inference-bodies`    | `type_diagnostics`                                            |
+| `Cfg`                 | `cfg`                                | `vlie-cfg-queries`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
 | `ModuleGraph`         | `module_graph`                       | `vlie-analysis` | `module_diagnostics`                                          |
 
 The workspace module graph reads structural descriptor and package
@@ -140,7 +140,7 @@ package-independent descriptor catalog (see `SPC-0630`).
 
 | Tier              | Walks                                                            | Check trait                | Visitor                                  | Context                                               | Crate / Query                                                                  |
 | ----------------- | ---------------------------------------------------------------- | -------------------------- | ---------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Syntax analysis   | CST (`walk_iterative` explicit `WalkEvent::{Enter, Exit}` stack) | `SyntaxCheck`              | `SyntaxCheck` (self)                     | `SyntaxContext` + `ParentMap`                         | `vlie-parser` (`syntax_check_diagnostics` / `syntax_diagnostics`, `lru = 128`) |
+| Syntax analysis   | CST (`walk_iterative` explicit `WalkEvent::{Enter, Exit}` stack) | `SyntaxCheck`              | `SyntaxCheck` (self)                     | `SyntaxContext` + `ParentMap`                         | `vlie-parse-queries` (`syntax_check_diagnostics` / `syntax_diagnostics`, `lru = 128`) |
 | Semantic analysis | CST (`descendants`)                                              | `SemanticCheck`            | `SemanticVisitor`                        | `SemanticContext`                                     | `vlie-analysis` (`semantic_diagnostics`, `lru = 128`)                          |
 | HIR analysis      | HIR (`walk_body` explicit `WalkStep::{Enter, Exit}` stack)       | `HirCheck`, `HirFileCheck` | `HirVisitor` (per body), none (per file) | `HirContext` (per body), `SemanticContext` (per file) | `vlie-analysis` (`hir_diagnostics`, `lru = 128`)                               |
 
@@ -151,7 +151,7 @@ package-independent descriptor catalog (see `SPC-0630`).
   `SPC-0480`), dispatching by `interested_kinds` to `SyntaxCheck::visit`
   / `visit_with_context` and skipping configurable checks disabled via
   their declared `codes`. `REQ-2913` is enforced at compile time:
-  `crates/syntax/vlie-parser/Cargo.toml` depends only on `crates/base/`
+  `crates/syntax/vlie-parse-queries/Cargo.toml` depends only on `crates/base/`
   and `crates/syntax/` crates (no resolution, declaration, HIR, or
   inference crates) and `SyntaxCheck::visit`/`visit_with_context`
   receive no `&dyn Db`.
@@ -190,19 +190,19 @@ package-independent descriptor catalog (see `SPC-0630`).
   `MemberParameters`, `ReturnSubstitution`, `TypePrinter`,
   `potentially_ambiguous`, `parameterized_collisions`,
   `inherited_interface_conflicts`, `erased_parameter_names`) rather than
-  body `inference`, because calling `vlie_infer::inference` inside
+  body `inference`, because calling `vlie_inference_bodies::inference` inside
   file-level `semantic_diagnostics` ties every semantic check to every
   body edit (defeating the `ItemTree` invalidation firewall in
   `SPC-0120`) and exposes declaration checks to inference error
   cascades. `SemanticContext` has no accessor for inference results, and
   no file under `crates/analysis/vlie-analysis/src/semantic.rs` or
-  `crates/analysis/vlie-analysis-java-decl/src/` calls `inference` or
+  `crates/analysis/vlie-analysis-declarations-java/src/` calls `inference` or
   `infer_body`; the static test
   `tests/crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs`
   fails when one does. A rule that needs an inferred type or a body's
   call and name resolutions is a HIR-tier check.
 - **HIR analysis (`crates/analysis/vlie-analysis/src/hir.rs`)**:
-  Enumerates `vlie_hir::file_functions(db, file)` and
+  Enumerates `vlie_hir_queries::file_functions(db, file)` and
   `file_field_initializers`, forwards `bwsm.source_map.diagnostics`, and
   runs two kinds of check, each gated by the codes it reports. A
   per-body `HirCheck` (`builtin_hir_checks(language)`: Java
@@ -211,13 +211,13 @@ package-independent descriptor catalog (see `SPC-0630`).
   `KotlinOptInUsageCheck` of `SPC-1660`) gets a `HirContext` over
   `Body`, `BodySourceMap`, `BodyScopes`, and `InferenceResult`, and
   every applicable `HirVisitor` is driven in one non-recursive walk via
-  `vlie_hir::walk_body`. `HirContext` is the built-in Layer 2 facade
+  `vlie_hir_queries::walk_body`. `HirContext` is the built-in Layer 2 facade
   over a finished body model (no separate `SemanticModel` type exists)
   and exposes `db`, `func`, `file`, `language`, `check_enabled`
   (delegating to `vlie_salsa::check_enabled`), `body`, `scopes`
   (`&BodyScopes`), `cfg` (reads its graph provider lazily once per body
-  walk; ordinary body walks select `vlie_cfg::body_flow_graph`, while
-  explicit model inputs can select `vlie_cfg::body_cfg` at construction.
+  walk; ordinary body walks select `vlie_cfg_queries::body_flow_graph`, while
+  explicit model inputs can select `vlie_cfg_queries::body_cfg` at construction.
   A check that never reads `cfg` creates no flow-query dependency),
   `expr`, `stmt`, `type_of` (applying `capture_upper_bound`),
   `call_resolution`, `path_resolution`, `field_resolution`, `inference`,
@@ -226,9 +226,9 @@ package-independent descriptor catalog (see `SPC-0630`).
   result, with enclosing receivers read once per body), and
   `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
   file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
-  `crates/analysis/vlie-analysis-java-hir/src/java/` and `hir/kotlin/`)
+  `crates/analysis/vlie-analysis-hir-java/src/java/` and `hir/kotlin/`)
   runs once per file with the `SemanticContext` for the declarations it
-  reads and calls `vlie_infer::inference` itself; it carries the rules
+  reads and calls `vlie_inference_bodies::inference` itself; it carries the rules
   that aggregate across bodies or report a file's first use of a
   feature: the type-dependent Java version gates and preview use
   (`J27006`, `J27011`, `J27013`, `J27014`, `J27022`), synthetic-name
@@ -263,13 +263,13 @@ per-rule queries) dominates the pass.
 stack), `semantic_diagnostics` (Rowan `descendants` cursor), and
 `hir_diagnostics` (`walk_body` explicit `WalkStep` stack) are
 non-recursive, as are expression typing
-(`crates/infer/vlie-infer/src/drive.rs`) and import-map construction
-(`crates/frontend/vlie-resolve/src/import_map.rs`). The Java
+(`crates/infer/vlie-inference-bodies/src/drive.rs`) and import-map construction
+(`crates/frontend/vlie-name-resolution/src/import_map.rs`). The Java
 checked-exception diagnostic walk inside inference uses a task stack for
 HIR traversal and for handler, catch, and lambda scopes, and its
 collection of each `try` body's thrown set uses another (`SPC-0650`).
-The jump-diagnostics walker inside `vlie-cfg::kotlin_jumps` uses a task
-worklist with `vlie_hir::each_child` for ordinary HIR children and
+The jump-diagnostics walker inside `vlie-cfg-queries::kotlin_jumps` uses a task
+worklist with `vlie_hir_queries::each_child` for ordinary HIR children and
 explicit frame entry, frame exit, and jump-check tasks (SPC-0620). CFG
 construction in `builder.rs` drives Java and Kotlin HIR lowering with
 one task worklist for expressions, statements, and their continuations
@@ -303,7 +303,7 @@ a check that reports any code configuration can't turn off.
 
 ### Non-recursive HIR traversal
 
-`vlie_hir::walk_body` (`crates/frontend/vlie-hir-def/src/walk.rs`)
+`vlie_hir_queries::walk_body` (`crates/frontend/vlie-hir-model/src/walk.rs`)
 drives an explicit stack of `WalkStep::Enter(HirNode)` and
 `WalkStep::Exit(HirNode)` over `HirNode::{Expr, Stmt}`:
 
@@ -320,10 +320,10 @@ drives an explicit stack of `WalkStep::Enter(HirNode)` and
 
 ```mermaid
 flowchart LR
- SYN["syntax_diagnostics (vlie-parser)"] --> ALL["all_diagnostics (vlie-analysis)"]
- RES["resolution_diagnostics (vlie-resolve)"] --> ALL
- TYP["type_diagnostics (vlie-infer)"] --> ALL
- FLW["file_flow_diagnostics (vlie-cfg)"] --> ALL
+ SYN["syntax_diagnostics (vlie-parse-queries)"] --> ALL["all_diagnostics (vlie-analysis)"]
+ RES["resolution_diagnostics (vlie-name-resolution)"] --> ALL
+ TYP["type_diagnostics (vlie-inference-bodies)"] --> ALL
+ FLW["file_flow_diagnostics (vlie-cfg-queries)"] --> ALL
  SEM["semantic_diagnostics (vlie-analysis)"] --> ALL
  HIR["hir_diagnostics (vlie-analysis)"] --> ALL
  MOD["module_diagnostics (vlie-analysis)"] --> ALL
@@ -372,14 +372,14 @@ flowchart LR
 Each diagnostic's emitting stage is independent of its `MM` theme number
 (`REQ-2911`):
 
-- **Tree structure only**: `SyntaxCheck` (`vlie-parser`).
+- **Tree structure only**: `SyntaxCheck` (`vlie-parse-queries`).
 - **Resolved declarations**: `SemanticCheck` (`vlie-analysis`).
-- **Intrinsic to building the typed model**: `vlie-infer`
-  (`type_diagnostics`), `vlie-resolve` (`resolution_diagnostics`), or
-  `vlie-parser` (`lexer_diagnostics`/`parser_diagnostics`).
+- **Intrinsic to building the typed model**: `vlie-inference-bodies`
+  (`type_diagnostics`), `vlie-name-resolution` (`resolution_diagnostics`), or
+  `vlie-parse-queries` (`lexer_diagnostics`/`parser_diagnostics`).
 - **Separable rules over the finished typed HIR**: `HirCheck` and
   `HirFileCheck` (`vlie-analysis`).
-- **Control-flow / dataflow facts**: `vlie-cfg`
+- **Control-flow / dataflow facts**: `vlie-cfg-queries`
   (`file_flow_diagnostics`).
 - **Cross-module JPMS rules**: `vlie-analysis` (`module_diagnostics`).
 

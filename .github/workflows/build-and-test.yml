@@ -189,7 +189,7 @@ jobs:
       # Saved before the tests run, and only once the fill step has proved that
       # the repository serves them. Several jobs use it, and one saves it.
       - name: Save the Maven repository of the sync tests
-        if: matrix.name == 'vlie' && github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
+        if: matrix.name == 'vlie-tests 1 of 2' && github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository

@@ -318,11 +318,11 @@ mod tests {
 
     #[test]
     fn parses_git_porcelain_including_renames() {
-        let sample = " M crates/syntax/vlie-parser/src/lib.rs\0R  crates/tools/vlie-xtask/src/new.rs\0old.rs\0?? a -> README.md\0";
+        let sample = " M crates/syntax/vlie-parse-queries/src/lib.rs\0R  crates/tools/vlie-xtask/src/new.rs\0old.rs\0?? a -> README.md\0";
         assert_eq!(
             parse_porcelain_paths(sample),
             vec![
-                "crates/syntax/vlie-parser/src/lib.rs".to_owned(),
+                "crates/syntax/vlie-parse-queries/src/lib.rs".to_owned(),
                 "crates/tools/vlie-xtask/src/new.rs".to_owned(),
                 "old.rs".to_owned(),
                 "a -> README.md".to_owned(),

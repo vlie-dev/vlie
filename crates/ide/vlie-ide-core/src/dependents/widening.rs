@@ -7,10 +7,10 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_def::{DeclarationNodeTable, ImportItem, ItemTree, TypeRef};
-use vlie_parser::ast::kotlin::{HasExpr, KtFunDecl, KtPropertyDecl};
-use vlie_parser::{AstNode, SyntaxNode};
-use vlie_resolve::word_filter::{filter_word, words};
+use vlie_item_tree::{DeclarationNodeTable, ImportItem, ItemTree, TypeRef};
+use vlie_parse_queries::ast::kotlin::{HasExpr, KtFunDecl, KtPropertyDecl};
+use vlie_parse_queries::{AstNode, SyntaxNode};
+use vlie_source_index::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use crate::declarations::each::{SpellingContext, declared};
@@ -129,9 +129,9 @@ pub(super) fn widen(
             if !crate::may_spell(db, file, &probes) {
                 continue;
             }
-            let tree = vlie_def::queries::item_tree(db, file);
+            let tree = vlie_item_tree::queries::item_tree(db, file);
             let aliases = import_aliases(tree);
-            for tid in vlie_infer::file_named_types(db, file) {
+            for tid in vlie_inference_bodies::file_named_types(db, file) {
                 let fqn = tid.fqn(db);
                 let Some(name) = fqn.class_path.last() else {
                     continue;
@@ -183,9 +183,9 @@ pub(super) fn widen(
 fn sealed_class_item<'t>(
     tree: &'t ItemTree,
     class_path: &[SmolStr],
-) -> Option<&'t vlie_def::ClassItem> {
-    let loc = vlie_def::locate_class_path(tree, class_path)?;
-    let class = vlie_def::navigate_class_item(tree, &loc)?;
+) -> Option<&'t vlie_item_tree::ClassItem> {
+    let loc = vlie_declaration_index::locate_class_path(tree, class_path)?;
+    let class = vlie_declaration_index::navigate_class_item(tree, &loc)?;
     class.modifiers.is_sealed().then_some(class)
 }
 
@@ -249,7 +249,7 @@ fn widen_file(
         let inferred =
             !names.is_empty() && language.is_kotlin() && declaration.has_inferred_value() && {
                 let nodes = nodes.get_or_insert_with(|| {
-                    let root = vlie_parser::queries::full_cst(db, file).cst();
+                    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
                     DeclarationNodeTable::new(&root, language)
                 });
                 nodes
@@ -268,7 +268,7 @@ fn widen_file(
 /// lexical scopes (`scopes`, innermost to outermost).
 fn mentions_through_bounds(
     types: &[&TypeRef],
-    scopes: &[&[vlie_def::TypeParam]],
+    scopes: &[&[vlie_item_tree::TypeParam]],
     targets: &FxHashSet<SmolStr>,
 ) -> bool {
     if types.is_empty() {
@@ -359,7 +359,7 @@ fn mentions_through_bounds(
 }
 
 fn find_type_param(
-    scopes: &[&[vlie_def::TypeParam]],
+    scopes: &[&[vlie_item_tree::TypeParam]],
     start_scope: usize,
     name: &str,
 ) -> Option<(usize, usize)> {

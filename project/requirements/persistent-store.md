@@ -13,8 +13,8 @@ revised: 2026-12-30
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/tests.rs,
-  crates/frontend/vlie-stubs/src/cache_writer.rs,
-  crates/frontend/vlie-stubs/src/disk_cache.rs,
+  crates/frontend/vlie-library-index/src/cache_writer.rs,
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
@@ -70,7 +70,7 @@ and navigation ranges MUST reflect its current position.
 - tests: [tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   crates/workspace/vlie-vfs/src/text_source.rs,
   crates/base/vlie-salsa/src/text_source.rs,
-  crates/frontend/vlie-def-item-tree/src/persist/tests.rs]
+  crates/frontend/vlie-item-tree/src/persist/tests.rs]
 
 The warm-start VFS snapshot MUST NOT store Salsa query results; it
 stores file identity and content hashes, and source text is re-read and
@@ -84,7 +84,7 @@ verified by hash.
 - verification: behavioural
 - elaborates: SPC-0175
 - tests: [crates/base/vlie-store/src/tests.rs,
-  crates/frontend/vlie-stubs/src/queries.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When two Vlie builds whose value formats differ open the same store,
@@ -99,9 +99,9 @@ declaration MUST fail integrity validation before it can erase entries.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/workspace.rs,
+- tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
   crates/base/vlie-store/src/tests.rs,
-  crates/frontend/vlie-stubs/src/disk_cache.rs]
+  crates/frontend/vlie-library-index/src/disk_cache.rs]
 
 The CLI SHOULD offer `cache status` (location, size, file count, last
 compaction, staleness), `cache clear`, `cache rebuild`, and
@@ -124,9 +124,9 @@ unless `--force` is given.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/workspace.rs,
+- tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
   crates/base/vlie-store/src/tests.rs,
-  crates/frontend/vlie-stubs/src/disk_cache.rs]
+  crates/frontend/vlie-library-index/src/disk_cache.rs]
 
 When the cache directory does not exist or is locked, a cache subcommand
 MUST print a clear message rather than fail with an internal error.
@@ -137,7 +137,7 @@ MUST print a clear message rather than fail with an internal error.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-stubs/src/jdk.rs]
+- tests: [crates/frontend/vlie-binary-archives/src/jdk.rs]
 
 The stub layer MUST find the active JDK without manual configuration,
 from `JAVA_HOME`, common install paths, or the `java` launcher on
@@ -149,9 +149,9 @@ from `JAVA_HOME`, common install paths, or the `java` launcher on
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-stubs/src/disk_cache.rs,
-  crates/frontend/vlie-stubs/src/queries.rs,
-  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+- tests: [crates/frontend/vlie-library-index/src/disk_cache.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 The parsed stub of each class that a lookup requests MUST persist in a
 disk cache keyed by content hash that survives process restarts. A stub
@@ -215,10 +215,10 @@ cache corrupt rather than crash.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-runtime/src/server/tests.rs,
+- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/app/vlie-lsp-runtime/src/watch/registration.rs,
-  crates/app/vlie-lsp-runtime/src/watch.rs]
+  crates/app/vlie-lsp-session/src/watch/registration.rs,
+  crates/app/vlie-lsp-session/src/watch.rs]
 
 Warm start MUST start the file system watcher before walking for new
 files, and process the events accumulated during the walk. When events
@@ -254,10 +254,10 @@ lock MUST be treated as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
-  crates/frontend/vlie-resolve/src/import_map.rs,
+- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  crates/frontend/vlie-name-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs]
+  crates/app/vlie-lsp-session/src/executor/reruns/tests.rs]
 
 When the server or `vlie check` starts on a workspace it has indexed
 before, it MUST NOT parse or lower again any source file whose content
@@ -273,7 +273,7 @@ a hot start has to pay it only for the files that changed.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/frontend/vlie-def-item-tree/src/persist/tests.rs]
+  crates/frontend/vlie-item-tree/src/persist/tests.rs]
 
 The item tree, the declaration index, the word index and the workspace
 type index of every workspace file MUST persist across restarts.
@@ -288,13 +288,13 @@ path identify the same files.
 - status: approved
 - revised: 2026-12-30
 - verification: evaluation
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
-  crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
-  tests/crates/vlie-infer-tests/tests/restored/supertypes.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
   crates/app/vlie-lsp/src/wire_tests/delivery_batch_tests.rs,
-  crates/app/vlie-lsp-runtime/src/executor/resuming.rs,
-  crates/app/vlie-lsp-runtime/src/idle.rs,
-  crates/app/vlie-lsp-runtime/src/usages/write_back.rs,
+  crates/app/vlie-lsp-session/src/executor/resuming.rs,
+  crates/app/vlie-lsp-session/src/idle.rs,
+  crates/app/vlie-lsp-session/src/usages/write_back.rs,
   crates/app/vlied-engine/src/check/tests.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
@@ -353,8 +353,8 @@ maintenance operations on unrelated directories MUST be independent.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp/src/wire_tests/usages_contention.rs,
-  crates/app/vlie-lsp-runtime/src/usages/write_back.rs,
-  crates/frontend/vlie-def-item-tree/src/persist/tests.rs]
+  crates/app/vlie-lsp-session/src/usages/write_back.rs,
+  crates/frontend/vlie-item-tree/src/persist/tests.rs]
 
 When a workspace file changes, the process MUST rewrite only the
 persisted entries derived from the changed file, before it exits.

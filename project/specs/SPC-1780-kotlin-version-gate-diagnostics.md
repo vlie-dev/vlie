@@ -37,7 +37,7 @@ states:
 | Reserved codes    | `0`                                                                                                          |
 | Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
 | Gold fixtures     | `52` fixtures in the theme directory                                                                         |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`kotlin_jumps.rs`, `K27013`) |
+| Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope
 

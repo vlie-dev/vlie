@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use vlie_project::ProjectConfig;
+use vlie_sync_dispatch::ProjectConfig;
 use walkdir::WalkDir;
 use xxhash_rust::xxh3::Xxh3;
 

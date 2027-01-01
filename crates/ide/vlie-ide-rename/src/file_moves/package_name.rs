@@ -6,8 +6,8 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, Language};
-use vlie_parser::SyntaxNode;
-use vlie_parser::ast::java::make::{Identifier, NameContext};
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::ast::java::make::{Identifier, NameContext};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -136,7 +136,7 @@ pub(super) fn package_edit(
     package: &PackageName,
 ) -> Option<(TextRange, String)> {
     let package = package.spelling().to_owned();
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let terminator = if file.language(db) == Language::Java {
         ";"

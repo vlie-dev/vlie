@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_def::MemberItem;
-use vlie_hir::DefKind;
+use vlie_item_tree::MemberItem;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use super::imports::{Imports, Offer};
@@ -177,8 +177,8 @@ pub(super) fn type_is_nameable(db: &dyn Db, file: SourceFile, item: &CompletionI
     else {
         return true;
     };
-    !vlie_def::visible_types(db, file.file_id(db), &[tid]).is_empty()
-        && vlie_def::is_importable_from(db, tid, &file_package(db, file))
+    !vlie_declaration_index::visible_types(db, file.file_id(db), &[tid]).is_empty()
+        && vlie_declaration_index::is_importable_from(db, tid, &file_package(db, file))
 }
 
 /// Whether an item of `kind` is a class of either language.
@@ -198,8 +198,8 @@ pub(super) fn is_library_type(item: &CompletionItem) -> bool {
 /// the class's stub, so it is asked only of the candidates a list keeps.
 pub(super) fn classpath_type_is_annotation(db: &dyn Db, fqn: &str) -> bool {
     let (package, name) = fqn.rsplit_once('.').unwrap_or(("", fqn));
-    vlie_def::classpath_type_id(db, package, name).is_some_and(|tid| {
-        vlie_def::type_decl(db, tid).kind(db) == vlie_def::DeclKind::AnnotationDecl
+    vlie_declaration_index::classpath_type_id(db, package, name).is_some_and(|tid| {
+        vlie_declaration_index::type_decl(db, tid).kind(db) == vlie_declaration_types::DeclKind::AnnotationDecl
     })
 }
 
@@ -241,7 +241,7 @@ pub(super) fn member_types<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec
             if !seen.insert(name.clone()) {
                 continue;
             }
-            let Some(nested) = vlie_def::declared_nested_type_id(db, tid, &name) else {
+            let Some(nested) = vlie_declaration_index::declared_nested_type_id(db, tid, &name) else {
                 continue;
             };
             let decl = type_decl(db, view, nested);
@@ -250,10 +250,10 @@ pub(super) fn member_types<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec
                 continue;
             }
             let kind = match decl.kind(db) {
-                vlie_def::DeclKind::Interface
-                | vlie_def::DeclKind::AnnotationDecl
-                | vlie_def::DeclKind::FunInterface => CompletionKind::Interface,
-                vlie_def::DeclKind::Enum => CompletionKind::Enum,
+                vlie_declaration_types::DeclKind::Interface
+                | vlie_declaration_types::DeclKind::AnnotationDecl
+                | vlie_declaration_types::DeclKind::FunInterface => CompletionKind::Interface,
+                vlie_declaration_types::DeclKind::Enum => CompletionKind::Enum,
                 _ => CompletionKind::Class,
             };
             let symbol = DefKind::Type(nested);
@@ -284,8 +284,8 @@ pub(super) fn declared_member_type_names(db: &dyn Db, tid: TypeId<'_>) -> Vec<Sm
             let Some(source) = db.lookup_file(file) else {
                 return Vec::new();
             };
-            let tree = vlie_def::queries::item_tree(db, source);
-            vlie_def::class_item_for_fqn(tree, &fqn)
+            let tree = vlie_item_tree::queries::item_tree(db, source);
+            vlie_declaration_index::class_item_for_fqn(tree, &fqn)
                 .into_iter()
                 .flat_map(|class| class.members.iter())
                 .filter_map(|member| match member {
@@ -344,7 +344,7 @@ pub(crate) fn classpath_member_types(db: &dyn Db) -> Arc<FxHashMap<SmolStr, Vec<
     let Some(classpath) = db.classpath() else {
         return Arc::default();
     };
-    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let index = vlie_library_index::classpath_class_index(db, classpath);
     let mut out: FxHashMap<SmolStr, Vec<SmolStr>> = FxHashMap::default();
     for fqn in cancellable(db, index.classes()) {
         let Some((outer, simple)) = fqn.rsplit_once('$') else {

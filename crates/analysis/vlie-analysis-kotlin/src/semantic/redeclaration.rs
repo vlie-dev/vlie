@@ -12,13 +12,13 @@ use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{DeclarationNodeTable, TypeRef};
+use vlie_item_tree::{DeclarationNodeTable, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::{SyntaxNode, identifier_name};
+use vlie_parse_queries::{SyntaxNode, identifier_name};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::common::ident_text;
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::common::ident_text;
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use self::package::{TopLevelCollision, package_scope_of, package_top_level_redeclarations};
 
@@ -407,7 +407,7 @@ fn is_kt_type_node(kind: SyntaxKind) -> bool {
 
 fn type_node_key(ty: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
     let scope = SignatureScope::Lexical { cx, at: ty };
-    canon_type_ref(&vlie_def::kotlin_type_ref(ty), &scope, None, 0)
+    canon_type_ref(&vlie_item_tree::kotlin_type_ref(ty), &scope, None, 0)
 }
 
 /// The scope of a signature as written, either in the CST or an item tree.
@@ -418,8 +418,8 @@ enum SignatureScope<'a, 'db> {
     },
     File {
         db: &'db dyn vlie_salsa::Db,
-        imports: &'a vlie_resolve::FileImportMap<'db>,
-        type_params: &'a [vlie_def::TypeParam],
+        imports: &'a vlie_name_resolution::FileImportMap<'db>,
+        type_params: &'a [vlie_item_tree::TypeParam],
     },
 }
 
@@ -443,13 +443,13 @@ impl<'db> SignatureScope<'_, 'db> {
             if qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name))
     }
 
-    fn alias(&self, tr: &TypeRef) -> Option<vlie_def::TypeAliasLoc<'db>> {
+    fn alias(&self, tr: &TypeRef) -> Option<vlie_declaration_index::TypeAliasLoc<'db>> {
         if self.file_parameter(tr) {
             return None;
         }
         match self {
             Self::Lexical { cx, at } => cx.type_alias_loc_at(at, tr),
-            Self::File { db, imports, .. } => vlie_def::type_alias_named(*db, imports.file, tr),
+            Self::File { db, imports, .. } => vlie_declarations_kotlin::type_alias_named(*db, imports.file, tr),
         }
     }
 
@@ -460,7 +460,7 @@ impl<'db> SignatureScope<'_, 'db> {
         match self {
             Self::Lexical { cx, at } => cx.resolve_type_ref_at(at, tr),
             Self::File { db, imports, .. } => {
-                vlie_resolve::resolve_type_ref_to_id(*db, imports, tr)
+                vlie_name_resolution::resolve_type_ref_to_id(*db, imports, tr)
             }
         }
     }
@@ -470,7 +470,7 @@ impl<'db> SignatureScope<'_, 'db> {
 /// arguments still belong to the original signature's lexical scope.
 #[derive(Clone, Copy)]
 struct AliasArguments<'a> {
-    params: &'a [vlie_def::Name],
+    params: &'a [vlie_item_tree::Name],
     args: &'a [TypeRef],
 }
 
@@ -482,7 +482,7 @@ fn canon_type_ref(
     expanded: Option<AliasArguments<'_>>,
     alias_depth: u8,
 ) -> Option<String> {
-    use vlie_types::Nullability;
+    use vlie_type_model::Nullability;
     match tr {
         TypeRef::Named {
             qualifier,
@@ -503,10 +503,10 @@ fn canon_type_ref(
                     let arg = arguments.args.get(index)?.clone().or_nullable(*nullable);
                     return canon_type_ref(&arg, scope, None, alias_depth);
                 }
-                vlie_resolve::aliased_class(db, file, tr)?
+                vlie_name_resolution::aliased_class(db, file, tr)?
             } else {
                 if let Some(loc) = scope.alias(tr) {
-                    let (params, rhs) = vlie_def::aliased_with_params(db, file, loc)?;
+                    let (params, rhs) = vlie_declarations_kotlin::aliased_with_params(db, file, loc)?;
                     let arguments = AliasArguments {
                         params: &params,
                         args: type_args,

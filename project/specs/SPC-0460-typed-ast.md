@@ -30,7 +30,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | `cargo xtask codegen` generates `ast/java/generated.rs` and `ast/kotlin/generated.rs` from `java.ungram` and `kotlin.ungram` with `rustfmt` normalization and CI drift checks (`REQ-9462`) |
-| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parser` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                                |
+| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parse-queries` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                                |
 | Related specs  | `SPC-0110` (Salsa database), `SPC-0400` (parsing pipeline), `SPC-0450` (TreeSink and lossless CST), `SPC-0470` (parse queries)                                                             |
 
 ## Scope
@@ -48,7 +48,7 @@ accessors and traits are public API for user customizations.
 - **Generated files (`REQ-1800`)**: `cargo xtask codegen` generates
   `crates/syntax/vlie-ast-java/src/generated.rs` and
   `crates/syntax/vlie-ast-kotlin/src/generated.rs` from
-  `crates/syntax/vlie-parser/src/grammar/java.ungram` and
+  `crates/syntax/vlie-parse-queries/src/grammar/java.ungram` and
   `kotlin.ungram`, and from the same grammars the accessor tables of the
   parser's tests,
   `tests/crates/vlie-parser-tests/tests/it/ast_accessors/java.rs` and
@@ -177,7 +177,7 @@ two accessors of a node return the same child.
 
 ### Java CST construction
 
-`vlie_parser::ast::java::make` constructs typed Java CST fragments for
+`vlie_parse_queries::ast::java::make` constructs typed Java CST fragments for
 structural edits (`REQ-8359`). It uses `rowan::GreenNodeBuilder`
 directly and assigns new single-space trivia to the same innermost node
 as the parser. Reused children retain internal trivia and receive new
@@ -228,7 +228,7 @@ trees and no parse errors or `ERROR` nodes.
 
 ### Kotlin CST construction
 
-`vlie_parser::ast::kotlin::make` builds typed fragments for Kotlin
+`vlie_parse_queries::ast::kotlin::make` builds typed fragments for Kotlin
 source and scripts (`REQ-8359`). Constructors use
 `rowan::GreenNodeBuilder` directly. They accept checked identifiers,
 typed syntactic fields, and existing typed children. Reused children
@@ -423,7 +423,7 @@ take are internal to the crate; the others are public.
 
 ### Consumers and `ERROR` nodes
 
-`vlie-def` collectors, `vlie-hir` lowering, `vlie-parser` syntax checks,
+`vlie-declaration-index` collectors, `vlie-hir-queries` lowering, `vlie-parse-queries` syntax checks,
 and the semantic checks of `vlie-analysis` consume the typed AST.
 Because typed enum-child accessors skip `SyntaxKind::ERROR` nodes
 (returning `None` or omitting malformed operands), HIR expression and

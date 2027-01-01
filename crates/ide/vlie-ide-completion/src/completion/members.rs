@@ -12,9 +12,10 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
-use vlie_hir::{DefKind, MemberId};
-use vlie_resolve::FileImportMap;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, Modifiers, Name, TypeRef, Visibility};
+use vlie_hir_queries::{DefKind, MemberId};
+use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, SourceFile, TypeId, WellKnownType};
 
 use crate::access::{Access, is_body_class};
@@ -45,13 +46,13 @@ impl<'db> Site<'db> {
     fn signature(&self, declarer: TypeId<'db>, index: u32) -> Signature<'db> {
         let imports = self
             .imports
-            .get_or_init(|| vlie_resolve::file_import_map(self.db, self.file));
+            .get_or_init(|| vlie_name_resolution::file_import_map(self.db, self.file));
         let resolved =
-            vlie_infer::member_parameters(self.db, imports, self.receiver, declarer, index)
+            vlie_inference_bodies::member_parameters(self.db, imports, self.receiver, declarer, index)
                 .map(|read| read.types);
         let (params, mut variables): (Vec<TypeRef>, Vec<Name>) = if is_body_class(self.db, declarer)
         {
-            match vlie_hir::local_or_anon_members(self.db, declarer)
+            match vlie_hir_queries::local_or_anon_members(self.db, declarer)
                 .as_deref()
                 .and_then(|items| items.get(index as usize))
             {
@@ -169,7 +170,7 @@ pub(super) fn members<'db>(
     let singleton = kotlin
         && matches!(
             type_decl(db, view, owner).kind(db),
-            vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
+            vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
         );
     let mut taken = Taken::default();
     for (depth, tid) in std::iter::once(owner)
@@ -181,7 +182,7 @@ pub(super) fn members<'db>(
         let private = LazyCell::new(|| access.reaches_private(tid));
         let reaches = |visibility| visibility != Visibility::Private || *private;
         if is_body_class(db, tid) {
-            let Some(items) = vlie_hir::local_or_anon_members(db, tid) else {
+            let Some(items) = vlie_hir_queries::local_or_anon_members(db, tid) else {
                 continue;
             };
             for (index, item) in (0u32..).zip(items.iter()) {
@@ -245,9 +246,9 @@ pub(super) fn members<'db>(
 }
 
 /// Completion item and declared visibility of one member of a local or
-/// anonymous class (`vlie_hir::local_or_anon_members`), which `vlie-def`'s
+/// anonymous class (`vlie_hir_queries::local_or_anon_members`), which `vlie-def`'s
 /// `type_decl` cannot index directly because `vlie-def` sits below
-/// `vlie-hir`.
+/// `vlie-hir-queries`.
 fn local_or_anon_member_item<'db>(
     access: &Access<'db>,
     owner: TypeId<'db>,

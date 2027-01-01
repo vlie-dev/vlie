@@ -9,7 +9,7 @@ use std::path::Path;
 
 use rowan::{NodeOrToken, WalkEvent};
 use vlie_core::Language;
-use vlie_parser::{ParseMode, SyntaxNode, parse_text};
+use vlie_parse_queries::{ParseMode, SyntaxNode, parse_text};
 use vlie_vfs::SourceEncoding;
 
 /// Why a file's tree could not be dumped.

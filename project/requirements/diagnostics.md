@@ -60,7 +60,7 @@ through `Diagnostic::with_args`.
 - verifier: person
 
 Each diagnostic MUST be emitted from the stage its card's **Emission**
-line names: `vlie_parser`, `vlie_resolve`, `vlie_infer`, `vlie_cfg` or
+line names: `vlie_parse_queries`, `vlie_resolve`, `vlie_inference_bodies`, `vlie_cfg_queries` or
 `vlie_analysis`.
 
 ## REQ-0518
@@ -231,7 +231,7 @@ names, `"all"`, or other foreign-tool names.
 - verification: behavioural
 - tests: [crates/workspace/vlie-project-model/src/config/lint.rs,
   crates/workspace/vlie-workspace/src/config.rs,
-  crates/app/vlie-lsp-runtime/src/server/project_config.rs,
+  crates/app/vlie-lsp-session/src/server/project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs]
 
@@ -281,8 +281,8 @@ reports `dc.invalid.uses` and `dc.service.not.found` at one position.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
-  crates/syntax/vlie-parser/src/analysis.rs,
-  crates/syntax/vlie-parser/src/queries.rs]
+  crates/syntax/vlie-parse-queries/src/analysis.rs,
+  crates/syntax/vlie-parse-queries/src/queries.rs]
 
 Vlie MUST report every diagnostic its stages find for a file, with no
 limit on their number, other than the parser's own per-file cap of 100
@@ -492,7 +492,7 @@ diagnostic it corresponds to or that it has none.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
-  crates/app/vlie-lsp-runtime/src/diagnostics_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
@@ -580,7 +580,7 @@ warning, information or hint.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
-  crates/app/vlie-lsp-runtime/src/diagnostics_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs]
 
 A user MUST be able to silence any diagnostic whose condition the
@@ -785,7 +785,7 @@ analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-resolve/src/import_map.rs]
+- tests: [crates/frontend/vlie-name-resolution/src/import_map.rs]
 
 An unresolved or invalid import MUST NOT stop resolution of the rest of
 the import list or of the file's bodies.
@@ -830,8 +830,8 @@ flicker.
 - revised: 2026-12-24
 - verification: judgement
 - verifier: person
-- tests: [crates/analysis/vlie-analysis-jpms/src/configuration.rs,
-  crates/app/vlie-lsp-runtime/src/delivery/configuration.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/configuration.rs,
+  crates/app/vlie-lsp-session/src/delivery/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
@@ -1186,7 +1186,7 @@ error.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/50-unused-code,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When a Kotlin named import resolves, and nothing in the file resolves to

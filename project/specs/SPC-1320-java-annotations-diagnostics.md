@@ -62,8 +62,8 @@ states:
   (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint
   `varargs`).
 - **Emitting crates**:
-- `vlie-analysis-java-meta` (`annotations.rs`, `annotation_values.rs`,
-  `deprecation.rs`), `vlie-analysis-java-decl` (`redeclaration.rs`):
+- `vlie-analysis-annotations-java` (`annotations.rs`, `annotation_values.rs`,
+  `deprecation.rs`), `vlie-analysis-declarations-java` (`redeclaration.rs`):
   `J15001`–`J15015`, `J15017` (on `package-info.java`),
   `J15019`–`J15035`, `J15040`, `J15041`.
 - `vlie-syntax-check-java` (`deprecation.rs`, `varargs.rs`,
@@ -89,8 +89,8 @@ missing element values in array initializers.
 ## Boundary
 
 - **Stage split**:
-- Parser error: `J15042` (`vlie-parser`).
-- CST validator checks (`vlie-parser`): `J15016` (lint `dep-ann`),
+- Parser error: `J15042` (`vlie-parse-queries`).
+- CST validator checks (`vlie-parse-queries`): `J15016` (lint `dep-ann`),
   `J15017` (lint `deprecation`, for local variables, formal parameters,
   catch parameters, and enhanced `for` variables), `J15018` (lint
   `varargs`), and `J15036`–`J15039`, `J15043`, and `J15044`. `J15038`
@@ -400,7 +400,7 @@ whitespace and ends at whitespace, `*`, or the end of the comment, so
 doc comment before the declaration is checked, not only the last.
 
 - Level: `Warning` | Lint: `dep-ann` (default on from Java 9) | Stage:
-  CST validator (`vlie-parser`)
+  CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.warn.missing.deprecated.annotation`
 - Message:
   `"This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation."`
@@ -437,7 +437,7 @@ unbounded `?` wildcards, or an array of one) fires at the method's or
 constructor's name (REQ-4868, JLS 9.6.4.7).
 
 - Level: `Warning` | Lint: `varargs` (default off) | Tag: `Unnecessary`
-  | Stage: CST validator (`vlie-parser`)
+  | Stage: CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.warn.varargs.redundant.trustme.anno`
 - Message:
   `"'@SafeVarargs' is redundant here: the varargs element type is reifiable. Remove it."`
@@ -565,7 +565,7 @@ operand of an operator, fires `J15028` when every literal and field read
 converts to the element's type and no comparison or condition changes
 its type (REQ-5368). A value that reads a local variable or parameter is
 reported by `LocalAnnotationValueCheck` (HIR analysis,
-`crates/analysis/vlie-analysis-java-hir/src/java/annotation_values.rs`),
+`crates/analysis/vlie-analysis-hir-java/src/java/annotation_values.rs`),
 which takes the local's category from the type inference gave it, so a
 `var` local, a pattern binding, a lambda parameter and a parameter of an
 inner class's method count as a declared one does; the semantic check
@@ -664,7 +664,7 @@ matches a method inherited from `Object` or `Annotation` (such as
 An annotation interface declared with an `extends` clause fires at the
 clause's first type (REQ-5376, JLS 9.6).
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- Level: `Error` | Stage: CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.err.cant.extend.intf.annotation`
 - Message:
   `"An annotation interface cannot extend another interface. Remove the 'extends' clause."`
@@ -676,7 +676,7 @@ interface written with a `default` value (as an annotation element is)
 fires at its name (REQ-5377, JLS 9.6.2). An interface method's `default`
 modifier is not a default value.
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- Level: `Error` | Stage: CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.err.default.allowed.in.intf.annotation.member`
 - Message:
   `"Only an annotation interface element can declare a default value. Remove 'default ...', or declare an '@interface'."`
@@ -687,7 +687,7 @@ An annotation ahead of a record pattern fires at the annotation and
 counts as a parser-stage error (`stage = Parser`) (REQ-5378, JLS
 14.30.1).
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`,
+- Level: `Error` | Stage: CST validator (`vlie-parse-queries`,
   `stage = Parser`)
 - javac ref: `compiler.err.record.patterns.annotations.not.allowed`
 - Message:
@@ -698,7 +698,7 @@ counts as a parser-stage error (`stage = Parser`) (REQ-5378, JLS
 `@SafeVarargs` on a method or constructor with no varargs parameter
 (`REQ-6029`, `REQ-6030`).
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- Level: `Error` | Stage: CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.err.varargs.invalid.trustme.anno`
 - Message:
   `"'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it."`
@@ -708,7 +708,7 @@ counts as a parser-stage error (`stage = Parser`) (REQ-5378, JLS
 `@SafeVarargs` on a varargs method that can be overridden (`REQ-6029`,
 `REQ-6030`).
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- Level: `Error` | Stage: CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.err.varargs.invalid.trustme.anno`
 - Message:
   `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation."`
@@ -717,7 +717,7 @@ counts as a parser-stage error (`stage = Parser`) (REQ-5378, JLS
 
 `@SafeVarargs` on a record component (`REQ-6029`, `REQ-6030`).
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- Level: `Error` | Stage: CST validator (`vlie-parse-queries`)
 - javac ref: `compiler.err.varargs.invalid.trustme.anno`
 - Message:
   `"'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it."`
@@ -764,7 +764,7 @@ followed by `}` fires as an empty range at the comma's end, where javac
 reports the missing value (REQ-5422, JLS 9.7.1); `{,}` is a valid empty
 initializer.
 
-- Level: `Error` | Stage: parser (`vlie-parser`)
+- Level: `Error` | Stage: parser (`vlie-parse-queries`)
 - javac ref: `compiler.err.annotation.missing.element.value`
 - Message:
   `"An element value is missing after the opening ','. Remove the comma, or write a value before it."`

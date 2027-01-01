@@ -1,0 +1,23 @@
+[package]
+name = "vlie-declaration-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Owned declaration records and type projections for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-class-file = { path = "../vlie-class-file" }
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-type-model = { path = "../vlie-type-model" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+smol_str = { workspace = true }
+smallvec = "1"
+

@@ -66,8 +66,8 @@ impl SyntaxCheck for DocCommentSyntax {
             vlie_runtime::counters::record_check(*code);
         }
         let mut read = FxHashSet::default();
-        for decl in vlie_doc_comment::documented_declarations(node) {
-            let Some(attached) = vlie_doc_comment::attached_comment(&decl) else {
+        for decl in vlie_documentation_comment::documented_declarations(node) {
+            let Some(attached) = vlie_documentation_comment::attached_comment(&decl) else {
                 continue;
             };
             let Some(token) = attached.first_token() else {

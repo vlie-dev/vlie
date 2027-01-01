@@ -10,10 +10,10 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_def::decl_syntax::{annotation_nodes, class_parameter_annotation_nodes, parameter_nodes};
-use vlie_def::{ClassParameterRole, ImportItem};
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::decl_syntax::{annotation_nodes, class_parameter_annotation_nodes, parameter_nodes};
+use vlie_item_tree::{ClassParameterRole, ImportItem};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -124,8 +124,8 @@ fn annotated_name(annotation: &SyntaxNode) -> Option<SyntaxToken> {
 }
 
 fn import(db: &dyn Db, source: SourceFile, index: u32) -> Option<NavTarget> {
-    let tree = vlie_def::queries::item_tree(db, source);
-    let spans = vlie_def::queries::import_spans(db, source);
+    let tree = vlie_item_tree::queries::item_tree(db, source);
+    let spans = vlie_item_tree::queries::import_spans(db, source);
     // Both lists hold one entry per import.
     let (_, written) = tree
         .imports
@@ -133,7 +133,7 @@ fn import(db: &dyn Db, source: SourceFile, index: u32) -> Option<NavTarget> {
         .zip(spans.iter())
         .filter(|(item, _)| !matches!(item, ImportItem::Module { .. }))
         .nth(index as usize)?;
-    let parse = vlie_parser::queries::diet_cst(db, source);
+    let parse = vlie_parse_queries::queries::diet_cst(db, source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let node = root
         .children()
@@ -149,7 +149,7 @@ fn import(db: &dyn Db, source: SourceFile, index: u32) -> Option<NavTarget> {
 /// declaration that lists it. A lambda's parameter, which is part of an
 /// expression, is none.
 pub fn part_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<(DefKind<'_>, Part)> {
-    let parse = vlie_parser::queries::diet_cst(db, file);
+    let parse = vlie_parse_queries::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let language = file.language(db);
     let is_here = |range: TextRange| range.contains(offset);
@@ -170,9 +170,9 @@ pub fn part_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<(DefKi
                 .iter()
                 .position(|part| header_name(&part.node).is_some_and(|n| is_here(n.text_range())));
             if let Some(at) = at {
-                let location = vlie_def::SourceLocation {
+                let location = vlie_declaration_types::SourceLocation {
                     file: vlie_salsa::declaring_file(db, file.file_id(db)),
-                    ast_id: vlie_def::FileAstId(u32::try_from(index).ok()?),
+                    ast_id: vlie_item_tree::FileAstId(u32::try_from(index).ok()?),
                 };
                 let symbol = declared_at(db, file, &location, &node)?;
                 return Some((symbol, (kind, u32::try_from(at).ok()?)));

@@ -160,7 +160,7 @@ pub(crate) fn profile_of(path: &Path) -> String {
 
 /// The shared stub cache `vlie check` reads and writes.
 pub(crate) fn stub_cache_dir() -> PathBuf {
-    vlie_stubs::default_cache_dir(None)
+    vlie_library_index::default_cache_dir(None)
 }
 
 /// Clear the stub cache, for a cold run. A cold measurement clears it before

@@ -41,7 +41,7 @@ pub(crate) fn stack_warning() {
 pub(crate) fn init_daemon(
     verbose: bool,
     format: LogFormat,
-    level: Option<vlie_project::config::LogLevel>,
+    level: Option<vlie_sync_dispatch::config::LogLevel>,
 ) -> Option<String> {
     let records = BoxMakeWriter::new(|| vlie_lsp::logging::ProcessLog);
     let notice = init(
@@ -150,7 +150,7 @@ struct LogSettings {
     mode: LogMode,
     verbose: bool,
     format: LogFormat,
-    level: Option<vlie_project::config::LogLevel>,
+    level: Option<vlie_sync_dispatch::config::LogLevel>,
 }
 
 /// Installs one subscriber before any engine work. Returns a filter notice

@@ -61,24 +61,24 @@ reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`,
 | `J09007` | `GenericThrowable`                    | Error   | —           | 3        | `vlie-analysis`                |
 | `J09008` | `ImproperlyFormedType`                | Error   | —           | 3        | `vlie-analysis`                |
 | `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 4        | `vlie-analysis`                |
-| `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 20       | `vlie-analysis`, `vlie-infer`  |
-| `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-infer`                   |
-| `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-infer`                   |
-| `J09013` | `UncheckedCallOnRawType`              | Warning | `unchecked` | 12       | `vlie-infer`                   |
-| `J09014` | `UnsafeVarargsParameterUse`           | Warning | `varargs`   | 6        | `vlie-infer`                   |
-| `J09015` | `PossibleHeapPollutionVarargs`        | Warning | `unchecked` | 10       | `vlie-parser`, `vlie-analysis` |
-| `J09016` | `UncheckedGenericArrayCreation`       | Warning | `unchecked` | 23       | `vlie-infer`                   |
-| `J09017` | `UncheckedMethodInvocation`           | Warning | `unchecked` | 20       | `vlie-infer`                   |
+| `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 20       | `vlie-analysis`, `vlie-inference-bodies`  |
+| `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-inference-bodies`                   |
+| `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-inference-bodies`                   |
+| `J09013` | `UncheckedCallOnRawType`              | Warning | `unchecked` | 12       | `vlie-inference-bodies`                   |
+| `J09014` | `UnsafeVarargsParameterUse`           | Warning | `varargs`   | 6        | `vlie-inference-bodies`                   |
+| `J09015` | `PossibleHeapPollutionVarargs`        | Warning | `unchecked` | 10       | `vlie-parse-queries`, `vlie-analysis` |
+| `J09016` | `UncheckedGenericArrayCreation`       | Warning | `unchecked` | 23       | `vlie-inference-bodies`                   |
+| `J09017` | `UncheckedMethodInvocation`           | Warning | `unchecked` | 20       | `vlie-inference-bodies`                   |
 | `J09018` | `AnonymousInterfaceWithTypeArguments` | Error   | —           | 2        | `vlie-analysis`                |
 | `J09019` | `CannotCreateArrayWithTypeArguments`  | Error   | —           | 1        | `vlie-analysis`                |
-| `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-infer`                   |
-| `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-infer`                   |
+| `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-inference-bodies`                   |
+| `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-inference-bodies`                   |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`varargs.rs`),
-  `vlie-analysis-java-decl` (`generics.rs`), `vlie-analysis-java-meta`
-  (`raw_types.rs`), `vlie-analysis-java-hir` (`java/varargs.rs`), and
-  `vlie-infer` (`expr.rs`), `vlie-infer-flow` (`flow.rs`),
-  `vlie-infer-checks` (`lint.rs`).
+  `vlie-analysis-declarations-java` (`generics.rs`), `vlie-analysis-annotations-java`
+  (`raw_types.rs`), `vlie-analysis-hir-java` (`java/varargs.rs`), and
+  `vlie-inference-bodies` (`expr.rs`), `vlie-inference-expressions` (`flow.rs`),
+  `vlie-inference-diagnostics` (`lint.rs`).
 
 ## Scope
 
@@ -97,15 +97,15 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
   methods and constructors by inspecting syntax-level reifiability.
 - `vlie-analysis` emits `J09001`–`J09009`, `J09018`, and `J09019`
   (`semantic/java/generics.rs`), `J09010` (`semantic/java/raw_types.rs`,
-  querying `vlie_infer::java_class_type_rawness` for inner-class
+  querying `vlie_inference_bodies::java_class_type_rawness` for inner-class
   enclosing rawness), and `J09015` (`hir/java/varargs.rs`,
   `AnonymousConstructorVarargsCheck`).
-- `vlie-infer` emits `J09010` (`walk/flow.rs` for uninferable record
+- `vlie-inference-bodies` emits `J09010` (`walk/flow.rs` for uninferable record
   patterns and `walk/lint.rs` for raw method-reference qualifiers and
   inferred variable types), `J09011`–`J09014`, `J09016`, `J09017`, and
   `J09021` (`walk/lint.rs` post-pass), and `J09020` (`walk/expr.rs`).
 - `J09001`–`J09009` run as `vlie-analysis` semantic visitors
-  (`crates/analysis/vlie-analysis-java-decl/src/generics.rs`) rather
+  (`crates/analysis/vlie-analysis-declarations-java/src/generics.rs`) rather
   than syntax checks (they require resolved declaration type parameters
   and bounds), type-ref lowering (lowering stays diagnostic-free), or
   the inference walk (which covers method bodies only, whereas generic
@@ -183,7 +183,7 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
   `"Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead."`,
   where `{0}` is the type variable name.
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when a class
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when a class
 literal (`T.class`), a nested type in an `extends` or `implements`
 clause (`Base<T.Member>`), or a field, method or member type `T.name` is
 selected from an in-scope type variable `T` and no bound of `T` has a
@@ -194,9 +194,9 @@ are each bound of an intersection and, for a bound that is itself a type
 variable, that variable's bounds. The static methods of an interface are
 not selected when `T` has more than one bound.
 `vlie_resolve::bound_offers_member` decides this for both
-`vlie-analysis` and `vlie-infer`.
+`vlie-analysis` and `vlie-inference-bodies`.
 
-When a bound has the member, `vlie-infer` resolves the qualifier `T` of
+When a bound has the member, `vlie-inference-bodies` resolves the qualifier `T` of
 `T.name` and `T.name(..)` to the first such bound as a type qualifier,
 so the selection is checked as `Bound.name` is: static context
 (`J07001`), arguments, types, access and exceptions, and a member type
@@ -215,7 +215,7 @@ that the class inherits. `J09006` and `J08031` read `T` the same way.
   `"Cannot select the static nested type '{0}' from a parameterized type. Drop the type arguments on the outer type and use the raw form."`,
   where `{0}` is the static nested type name.
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when a
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when a
 `static` or implicitly static member type (member interface or member
 enum) is selected through a parameterized outer type, such as
 `Outer<String>.S` (REQ-4551).
@@ -229,7 +229,7 @@ enum) is selected through a parameterized outer type, such as
   where `{0}` is the argument, `{1}` is the type variable, and `{2}` is
   the violated bound.
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when an
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when an
 explicit type argument fails to satisfy its corresponding type
 parameter's declared class or interface bound (REQ-4552).
 
@@ -242,7 +242,7 @@ parameter's declared class or interface bound (REQ-4552).
   where `{0}` is the generic type and `{1}` is its declared
   type-parameter count.
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when a
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when a
 parameterized type reference supplies a different number of type
 arguments than the generic type declares and is neither a legal raw use
 nor a diamond `<>` (REQ-4553).
@@ -255,7 +255,7 @@ nor a diamond `<>` (REQ-4553).
   `"Type '{0}' does not take type parameters. Remove the type arguments."`,
   where `{0}` is the non-generic type.
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when type
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when type
 arguments are supplied to a source or classpath type that declares zero
 type parameters (REQ-4554).
 
@@ -266,7 +266,7 @@ type parameters (REQ-4554).
 - **Message**:
   `"Generic array creation is not allowed. Use a raw array and cast, or use a collection."`
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when an
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when an
 array creation expression (`new T[n]`) has a parameterized,
 bounded-wildcard, or type-variable element type (REQ-4555), or a diamond
 (`new Box<>[n]`), because javac gives a diamond's class its own type
@@ -281,7 +281,7 @@ type alone decides, so a creation whose dimension failed to parse
 - **Message**:
   `"A generic class may not extend 'java.lang.Throwable'. Remove the type parameter."`
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when a class
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when a class
 declaring type parameters has `java.lang.Throwable` in its resolved
 supertype chain (REQ-4556).
 
@@ -293,7 +293,7 @@ supertype chain (REQ-4556).
 - **Message**:
   `"Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments."`
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when type
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when type
 arguments are written on a member of a raw outer type
 (`improperly.formed.type.inner.raw.param`) or when an inner generic
 member class omits its type arguments after a parameterized outer type
@@ -309,7 +309,7 @@ such as `Outer<?>.Inner` (`improperly.formed.type.param.missing`)
   `"Type variable '{0}' may not be followed by other bounds. Put the class or interface bound first."`,
   where `{0}` is the first-bound type variable.
 
-Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires when a
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when a
 type-parameter declaration's first bound resolves to a type variable and
 additional bounds follow it (REQ-4558).
 
@@ -321,8 +321,8 @@ additional bounds follow it (REQ-4558).
   `"Generic type '{0}' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do."`,
   where `{0}` is the raw type name.
 
-Emitted across `vlie-analysis-java-meta` (`raw_types.rs`) and
-`vlie-infer-flow` (`flow.rs`), `vlie-infer-checks` (`lint.rs`)
+Emitted across `vlie-analysis-annotations-java` (`raw_types.rs`) and
+`vlie-inference-expressions` (`flow.rs`), `vlie-inference-diagnostics` (`lint.rs`)
 (REQ-4568, REQ-5727, REQ-4568):
 
 - `RawTypeUseCheck` (`raw_types.rs`): reports a `CLASS_TYPE` with no
@@ -332,9 +332,9 @@ Emitted across `vlie-analysis-java-meta` (`raw_types.rs`) and
   outermost `Class<Raw>` arguments, qualifiers of other class types, and
   record patterns (reported at the last `.` of a qualified name or at
   the name).
-- `vlie-infer-flow` (`flow.rs`): reports a raw generic record pattern
+- `vlie-inference-expressions` (`flow.rs`): reports a raw generic record pattern
   alongside `J10008` when its type arguments fail to infer (JLS 18.5.5).
-- `vlie-infer-checks` (`lint.rs`): reports an unbound method reference
+- `vlie-inference-diagnostics` (`lint.rs`): reports an unbound method reference
   searching a raw type and any raw type nested inside the inferred type
   of a bare or `var` lambda parameter or `var` enhanced `for` variable
   (excluding outermost `Class` arguments and array element types),
@@ -348,7 +348,7 @@ Emitted across `vlie-analysis-java-meta` (`raw_types.rs`) and
 - **Message**:
   `"This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires when a value
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires when a value
 in an assignment context (local or field initializer, assignment,
 `return`, lambda result, array-initializer element, reference
 conditional operand, or switch-expression result) or an invocation
@@ -364,8 +364,8 @@ argument against its substituted formal parameter converts only via
 - **Message**:
   `"This cast to a parameterized type can't be checked at run time. Check the elements, or cast to a wildcard type."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires when
-`vlie_infer::castability` finds an allowed cast unchecked: either a cast
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires when
+`vlie_inference_bodies::castability` finds an allowed cast unchecked: either a cast
 to a parameterized type with a non-`?` argument where the operand is not
 a subtype and the implied type arguments (treating unreached parameters
 as `?`) are not contained in the target's (including raw operands and
@@ -382,7 +382,7 @@ position.
 - **Message**:
   `"This calls a generic method through a raw type, so its arguments aren't checked. Give the receiver its type arguments."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` when a
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at `(` when a
 call through a receiver whose view of the declaring generic class is raw
 (directly or via a raw supertype, `super` included) invokes a method
 whose parameters differ from their erasure — naming a class or method
@@ -403,7 +403,7 @@ extends the raw class and reports at `{`.
   `"This '@SafeVarargs' method hands on its varargs array '{0}' as another type, which can pollute the heap. Pass a copy of the elements instead."`,
   where `{0}` is the varargs parameter name.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). In a validly
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). In a validly
 `@SafeVarargs` method or constructor whose varargs element type is
 non-reifiable, fires at each simple-name use of the varargs parameter
 converted to another type — in a typed local initializer, assignment,
@@ -423,7 +423,7 @@ parameters (`Types.checkUnsafeVarargsConversion`, REQ-5790).
   reported, whereas passing it whole to a same-compilation source
   varargs parameter that does not mention the callee's own type
   parameters is kept.
-- `J09014` runs in `vlie-infer` rather than the CST validator — and
+- `J09014` runs in `vlie-inference-bodies` rather than the CST validator — and
   therefore only where inference runs — because deciding whether an
   invocation argument converts requires overload selection and
   inspection of the selected member's formal parameter type (for
@@ -460,7 +460,7 @@ Emitted by two stages (REQ-5794, REQ-5696):
   `"This varargs call creates an array of the non-reifiable type '{0}', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe."`,
   where `{0}` is the non-reifiable array type.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` or
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at `(` or
 `new` when a call, creation, or explicit constructor invocation applies
 only by variable arity to a member not validly annotated `@SafeVarargs`
 (anonymous class creations and enum constants never inherit superclass
@@ -475,7 +475,7 @@ element type is non-reifiable (REQ-4565).
   `"This call to '{0}' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments."`,
   where `{0}` is the method or constructor name.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` or
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at `(` or
 `new` when a call, creation, or explicit constructor invocation (not
 reached through a raw receiver) applies only because a raw argument — or
 one reaching the formal's class through a raw supertype — meets a
@@ -518,11 +518,11 @@ creation writes explicit type arguments after `new`, such as
   `"A '{0}' can't be safely tested against '{1}', whose type arguments aren't checked at run time. Test against '{1}' with wildcards, or narrow the operand first."`,
   where `{0}` is the operand type and `{1}` is the tested type.
 
-Emitted by `vlie-infer` (`expr.rs`). Fires when an `instanceof`
+Emitted by `vlie-inference-bodies` (`expr.rs`). Fires when an `instanceof`
 expression (with a type pattern or none, excluding record patterns)
 tests a parameterized type containing a non-wildcard argument and
 narrowing the operand type to that type is unchecked according to
-`vlie_infer::castability` (REQ-5411, REQ-5411, JLS 15.20.2).
+`vlie_inference_bodies::castability` (REQ-5411, REQ-5411, JLS 15.20.2).
 
 ### J09021 UncheckedAssignToField
 
@@ -532,7 +532,7 @@ narrowing the operand type to that type is unchecked according to
   `"This assigns field '{0}' of raw '{1}', whose type names its class's type variable, so the value isn't checked. Give the receiver its type arguments."`,
   where `{0}` is the field name and `{1}` is the raw receiver class.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `.` and the
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at `.` and the
 field name when an assignment targets an instance field accessed through
 a raw receiver whose declared field type mentions a type variable of the
 field's declaring class (REQ-5485, JLS 4.8).

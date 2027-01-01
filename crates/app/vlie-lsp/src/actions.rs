@@ -44,7 +44,7 @@ use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
 
-pub use vlie_lsp_proto::registration_features::{EXPLAIN_KIND, actions_options as options};
+pub use vlie_lsp_protocol::registration_features::{EXPLAIN_KIND, actions_options as options};
 
 /// What the actions of `kind` do, as the explanation command shows it.
 fn explanation(kind: ActionKind) -> &'static str {

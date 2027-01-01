@@ -13,20 +13,20 @@ use std::cell::OnceCell;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
+use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir::FunctionLoc;
-use vlie_infer::SubtypeChecker;
-use vlie_parser::SyntaxNode;
-use vlie_resolve::ConventionName;
+use vlie_hir_queries::FunctionLoc;
+use vlie_inference_bodies::SubtypeChecker;
+use vlie_parse_queries::SyntaxNode;
+use vlie_name_resolution::ConventionName;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
+use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::semantic::modifiers::{has_modifier, modifier_range};
 use crate::semantic::resolution::{in_scope_type_param_names, is_type_node};
-use vlie_analysis_java_hir::HirFileCheck;
-use vlie_analysis_jpms::semantic::SemanticContext;
+use vlie_analysis_hir_java::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// The check that reports K18002 on each `operator` function whose
 /// declaration isn't one its convention can call.
@@ -440,20 +440,20 @@ impl<'a, 'db> Declaration<'a, 'db> {
                 .functions()
                 .into_iter()
                 .filter_map(|func| {
-                    let node = vlie_hir::function_declaration_node(db, func)?;
+                    let node = vlie_hir_queries::function_declaration_node(db, func)?;
                     Some((node.text_range(), func))
                 })
                 .collect()
         });
-        vlie_infer::fn_inferred_return_type(db, *bodies.get(&self.node.text_range())?)
+        vlie_inference_bodies::fn_inferred_return_type(db, *bodies.get(&self.node.text_range())?)
     }
 
     /// The type written at `node`, with a typealias expanded.
     fn type_ref(&self, node: &SyntaxNode) -> TypeRef {
         let db = self.cx.db();
-        let written = vlie_def::kotlin_type_ref(node);
+        let written = vlie_item_tree::kotlin_type_ref(node);
         let written = written.unannotated();
-        vlie_def::expand_type_alias(db, self.cx.file().file_id(db), written)
+        vlie_declarations_kotlin::expand_type_alias(db, self.cx.file().file_id(db), written)
             .unwrap_or_else(|| written.clone())
     }
 
@@ -527,6 +527,6 @@ fn function_name(fun: &SyntaxNode) -> Option<SmolStr> {
             n.children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
         })
 }

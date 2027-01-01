@@ -234,10 +234,10 @@ they mutate shared Git, Maven, and Gradle caches:
 - **Build-tool sync and staleness (`sync.rs`, `build.rs`, `REQ-3750`,
   `REQ-7057`).** For `Model::Sync` and `Model::SyncExcluding`, the
   corpus binary sends sync warnings to stderr at `warn` level.
-  `ensure_synced` calls `vlie_project::sync` (Maven or Gradle only),
+  `ensure_synced` calls `vlie_sync_dispatch::sync` (Maven or Gradle only),
   writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp`
   with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time
-  over `crates/workspace/vlie-project`, the `vlie-core` modules that
+  over `crates/workspace/vlie-sync-dispatch`, the `vlie-core` modules that
   shape the model (`javac_args`, `jdk`, `kmp`, `path`, `version`, and
   `file_id`), and `tools/vlie-capture`. The model includes available
   Maven generated roots and compilation-specific flags for unavailable
@@ -266,7 +266,7 @@ they mutate shared Git, Maven, and Gradle caches:
   from Gradle properties instead of the `local.properties` file a
   checkout lacks, and configures without a Python installation. Each of
   those staleness conditions removes the stamp and runs
-  `vlie_project::sync` with `SyncOptions::resync`, as
+  `vlie_sync_dispatch::sync` with `SyncOptions::resync`, as
   `vlie sync --resync` does, which discards the stale
   `.vlie/project.json` before it runs the build, so a failed resync
   leaves neither behind and an earlier run's leftover output can't stand
@@ -598,7 +598,7 @@ results in place.
   `Environment` is a versioned pair: an opaque machine id and a
   toolchain fingerprint (OS, architecture and an XXH3 digest of the
   `release` file of the JDK a sync selects, found by
-  `vlie_project::sync::selected_jdk_in`: `JAVA_HOME` with a javac, else
+  `vlie_sync_dispatch::sync::selected_jdk_in`: `JAVA_HOME` with a javac, else
   the `java` on the path; `no-jdk` when none is found). The machine id
   is `VLIE_CORPUS_MACHINE_ID` when set and non-blank, otherwise a random
   id persisted at `$XDG_STATE_HOME/vlie/corpus-machine-id` (or
@@ -654,7 +654,7 @@ results in place.
   `unresolved_per_kloc` (theme `06` per 1,000 analyzed lines).
   `ProjectArtifact.sync` (`SyncStatus::{Synced, Unsynced}` in
   `crates/tools/vlie-corpus/src/check_corpus/artifact.rs`) is set from
-  `vlie_project::load_project_config(dir)`, a model that doesn't load
+  `vlie_sync_dispatch::load_project_config(dir)`, a model that doesn't load
   counting as unsynced, and the console reports
   `"NOT SYNCED — no classpath"` for a missing or unreadable model,
   `"partly synced"` for a model whose `is_complete()` is false, and

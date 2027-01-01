@@ -14,8 +14,8 @@ pub use vlie_analysis::navigation::declaration_range;
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_def::{Annotation, ClassItem, ClassKind, Item, MemberItem, declaration_nodes};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::{Annotation, ClassItem, ClassKind, Item, MemberItem, declaration_nodes};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -67,19 +67,19 @@ pub enum SymbolKind {
     Module,
 }
 
-impl From<vlie_stubs::LibrarySymbolKind> for SymbolKind {
-    fn from(kind: vlie_stubs::LibrarySymbolKind) -> Self {
+impl From<vlie_library_index::LibrarySymbolKind> for SymbolKind {
+    fn from(kind: vlie_library_index::LibrarySymbolKind) -> Self {
         match kind {
-            vlie_stubs::LibrarySymbolKind::Class => SymbolKind::Class,
-            vlie_stubs::LibrarySymbolKind::Interface => SymbolKind::Interface,
-            vlie_stubs::LibrarySymbolKind::Enum => SymbolKind::Enum,
-            vlie_stubs::LibrarySymbolKind::Record => SymbolKind::Record,
-            vlie_stubs::LibrarySymbolKind::Annotation => SymbolKind::Annotation,
-            vlie_stubs::LibrarySymbolKind::Object => SymbolKind::Object,
-            vlie_stubs::LibrarySymbolKind::Method => SymbolKind::Method,
-            vlie_stubs::LibrarySymbolKind::Field => SymbolKind::Field,
-            vlie_stubs::LibrarySymbolKind::Property => SymbolKind::Property,
-            vlie_stubs::LibrarySymbolKind::EnumConstant => SymbolKind::EnumConstant,
+            vlie_library_index::LibrarySymbolKind::Class => SymbolKind::Class,
+            vlie_library_index::LibrarySymbolKind::Interface => SymbolKind::Interface,
+            vlie_library_index::LibrarySymbolKind::Enum => SymbolKind::Enum,
+            vlie_library_index::LibrarySymbolKind::Record => SymbolKind::Record,
+            vlie_library_index::LibrarySymbolKind::Annotation => SymbolKind::Annotation,
+            vlie_library_index::LibrarySymbolKind::Object => SymbolKind::Object,
+            vlie_library_index::LibrarySymbolKind::Method => SymbolKind::Method,
+            vlie_library_index::LibrarySymbolKind::Field => SymbolKind::Field,
+            vlie_library_index::LibrarySymbolKind::Property => SymbolKind::Property,
+            vlie_library_index::LibrarySymbolKind::EnumConstant => SymbolKind::EnumConstant,
         }
     }
 }
@@ -123,7 +123,7 @@ struct Outline<'a> {
 impl Outline<'_> {
     fn symbol(
         &self,
-        id: vlie_def::FileAstId,
+        id: vlie_item_tree::FileAstId,
         name: &str,
         kind: SymbolKind,
         annotations: &[Annotation],
@@ -212,7 +212,7 @@ impl Outline<'_> {
     /// the rest, such as an enum's `values` and `valueOf`, a record's
     /// accessors and canonical constructor, which no source declares. Placed
     /// at the class, they took the whole class for their range and name.
-    fn implied(&self, member: &MemberItem, class: vlie_def::FileAstId) -> Option<Symbol> {
+    fn implied(&self, member: &MemberItem, class: vlie_item_tree::FileAstId) -> Option<Symbol> {
         let (name, kind, annotations) = match member {
             MemberItem::Field(field) => (&field.name, SymbolKind::Field, &field.annotations),
             MemberItem::Property(property) => {
@@ -303,7 +303,7 @@ fn deprecated(annotations: &[Annotation]) -> bool {
 }
 
 /// The location the item tree gave `member`.
-fn member_ast_id(member: &MemberItem) -> vlie_def::FileAstId {
+fn member_ast_id(member: &MemberItem) -> vlie_item_tree::FileAstId {
     match member {
         MemberItem::Method(m) => m.ast_id,
         MemberItem::Field(f) => f.ast_id,

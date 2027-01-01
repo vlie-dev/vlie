@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_parser::LineIndex;
-use vlie_project::FormatConfigs;
+use vlie_parse_queries::LineIndex;
+use vlie_sync_dispatch::FormatConfigs;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::diagnostics::reported_severity;
 use vlie_service::fixes::{ActionKind, CodeAction, code_actions, compute_fix};
 use vlie_vfs::Vfs;
-use vlie_workspace::write::{RestoreOutcome, WriteError, WriteOptions, WriteOutcome};
+use vlie_workspace_writes::write::{RestoreOutcome, WriteError, WriteOptions, WriteOutcome};
 
 use crate::output::line_col_utf16;
 use crate::transaction::{ConvertError, render_unified_diff, to_write_batch_with_reader};
@@ -182,7 +182,7 @@ pub enum FixError {
         path: PathBuf,
     },
     /// Configuration error when loading `.vlie.toml` (exit 2).
-    Config(vlie_project::ConfigError),
+    Config(vlie_sync_dispatch::ConfigError),
     /// Failed to compute the fix transaction (exit 2).
     Compute(vlie_service::transaction::TransactionError),
     /// The fix edits a generated, library or decompiled file (exit 2).
@@ -193,8 +193,8 @@ pub enum FixError {
     Write(WriteError),
 }
 
-impl From<vlie_project::ConfigError> for FixError {
-    fn from(err: vlie_project::ConfigError) -> Self {
+impl From<vlie_sync_dispatch::ConfigError> for FixError {
+    fn from(err: vlie_sync_dispatch::ConfigError) -> Self {
         Self::Config(err)
     }
 }
@@ -428,7 +428,7 @@ pub fn run_fix(
             trust_config_dir: None,
         };
         let outcome = if request.inject_stop {
-            vlie_workspace::write::write_batch_stopping_after_commit(
+            vlie_workspace_writes::write::write_batch_stopping_after_commit(
                 &loaded.project_root,
                 &batch,
                 &write_opts,
@@ -527,7 +527,7 @@ pub fn run_restore(project_dir: &Path, run_id: &str) -> Result<RestoreOutcome, W
     let root = project_dir
         .canonicalize()
         .unwrap_or_else(|_| project_dir.to_path_buf());
-    vlie_workspace::write::restore(&root, run_id)
+    vlie_workspace_writes::write::restore(&root, run_id)
 }
 
 /// Discard the backup copies for `<run_id>` under `<project_dir>/.vlie/transactions/`.
@@ -539,7 +539,7 @@ pub fn run_discard(project_dir: &Path, run_id: &str) -> Result<(), WriteError> {
     let root = project_dir
         .canonicalize()
         .unwrap_or_else(|_| project_dir.to_path_buf());
-    vlie_workspace::write::discard(&root, run_id)
+    vlie_workspace_writes::write::discard(&root, run_id)
 }
 
 fn lookup_target_file(

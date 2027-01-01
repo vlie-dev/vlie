@@ -430,7 +430,7 @@ diagnostic code space reserved for source diagnostics.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/harness.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
   crates/app/vlied-engine/src/fix/tests.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
@@ -766,7 +766,7 @@ decide whether to apply them without re-reading the target source files.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests: [crates/app/vlie-lsp-runtime/src/diagnostics_tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1155,7 +1155,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
-  crates/app/vlie-lsp-runtime/src/session/actor.rs,
+  crates/app/vlie-lsp-session/src/session/actor.rs,
   crates/app/vlie-mcp/src/result/tests.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
@@ -1166,7 +1166,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlied-tests/tests/it/script.rs,
   crates/app/vlied-engine/src/transaction.rs,
   crates/base/vlie-core/src/path.rs,
-  crates/workspace/vlie-workspace/src/write/tests.rs,
+  crates/workspace/vlie-workspace-writes/src/write/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
   crates/app/vlied-engine/src/fix/tests.rs,
   crates/app/vlied-engine/src/refactor/tests.rs,
@@ -1193,12 +1193,17 @@ changes under `--check` and `--diff`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/workspace_session/tests.rs,
-  src/agent_setup/patch.rs, src/agent_setup/record.rs,
-  src/agent_setup/agents.rs, src/agent_setup/command.rs,
-  src/agent_setup/skills.rs, src/agent_setup/skills/tests.rs,
-  tests/crates/vlie-tests/tests/it/agent_setup_patch.rs,
-  tests/crates/vlie-tests/tests/it/agent_setup_agents.rs,
-  tests/crates/vlie-tests/tests/it/agent_setup_skills.rs,
+  crates/app/vlie-agent-setup/src/patch/tests.rs,
+  crates/app/vlie-agent-setup/src/record.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/adapter_contract.rs,
+  crates/app/vlie-agent-setup/src/command.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs,
+  crates/app/vlie-agent-setup/src/skills/tests.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_patch.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_agents.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_skills.rs,
   tests/crates/vlie-tests/tests/it/agent_cli.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon_status.rs,
@@ -1226,8 +1231,8 @@ seconds, and it MUST never start a sync or build.
   crates/tools/vlie-xtask-verify/src/verify.rs,
   crates/ext/vlie-script/src/skills.rs,
   tests/crates/vlie-script-tests/tests/it/api.rs,
-  src/agent_setup/skills.rs,
-  tests/crates/vlie-tests/tests/it/agent_setup_skills.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_skills.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/agent_page.rs,
   tests/crates/vlie-xtask-tests/tests/it/release.rs]
@@ -1306,8 +1311,8 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
   crates/workspace/vlie-project-model/src/config.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
   crates/app/vlied-engine/src/overlay/staged.rs,
-  crates/app/vlie-lsp-runtime/src/watch.rs,
-  crates/app/vlie-lsp-runtime/src/workspace.rs,
+  crates/app/vlie-lsp-session/src/watch.rs,
+  crates/app/vlie-lsp-session/src/workspace.rs,
   crates/app/vlied/src/rename_cli.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs]
 
@@ -1514,7 +1519,7 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   crates/app/vlied/src/logging.rs,
-  crates/app/vlie-lsp-proto/src/logging.rs,
+  crates/app/vlie-lsp-protocol/src/logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -1543,8 +1548,8 @@ context MUST NOT change the output or performance of the other formats.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/batch_import_tests.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/batch_tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1559,8 +1564,8 @@ diagnostics whose codes have no fix.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/batch_import_tests.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/batch_tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1630,7 +1635,7 @@ terminated by a newline.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/app/vlie-lsp-runtime/src/workspace/settings.rs,
+  crates/app/vlie-lsp-session/src/workspace/settings.rs,
   crates/app/vlied/src/main.rs]
 
 `vlie lsp --settings-schema` MUST print the LSP server's editor settings

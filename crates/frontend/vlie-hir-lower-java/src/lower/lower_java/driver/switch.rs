@@ -4,7 +4,7 @@
 //! Switch statement and switch expression lowering steps for [`JavaLowerDriver`].
 
 use smallvec::SmallVec;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{

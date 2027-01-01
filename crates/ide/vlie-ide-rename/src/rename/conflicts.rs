@@ -8,7 +8,7 @@ use super::*;
 /// same package, or a local of the same body.
 pub(super) fn conflict<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
     new_name: &str,
 ) -> Option<SmolStr> {
@@ -17,7 +17,7 @@ pub(super) fn conflict<'db>(
             body_owner,
             binding,
         } => {
-            let body = vlie_hir::function_body(db, *body_owner);
+            let body = vlie_hir_queries::function_body(db, *body_owner);
             body.body
                 .bindings
                 .iter()
@@ -29,7 +29,7 @@ pub(super) fn conflict<'db>(
         DefKind::Type(tid) => {
             let fqn = tid.fqn(db);
             let taken = if fqn.class_path.len() == 1 {
-                !vlie_def::ScopedTypeIndex::new(db, def_location(db, symbol)?.file)
+                !vlie_declaration_index::ScopedTypeIndex::new(db, def_location(db, symbol)?.file)
                     .lookup(&fqn.package, new_name)
                     .is_empty()
             } else {
@@ -39,7 +39,7 @@ pub(super) fn conflict<'db>(
                     tid.origin(db),
                     vlie_salsa::FqName::new(fqn.package, parent),
                 );
-                vlie_def::declared_nested_type_id(db, parent, new_name).is_some()
+                vlie_declaration_index::declared_nested_type_id(db, parent, new_name).is_some()
             };
             taken.then(|| new_name.into())
         }
@@ -59,18 +59,18 @@ pub(super) fn conflict<'db>(
                 let mut pairs = mine.iter().zip(&theirs);
                 pairs.any(|(mine, theirs)| crate::moniker::same_erasure(mine, theirs))
             };
-            if let Some(items) = vlie_hir::local_or_anon_members(db, m.owner) {
+            if let Some(items) = vlie_hir_queries::local_or_anon_members(db, m.owner) {
                 let this = items.get(m.index as usize)?;
                 return items
                     .iter()
                     .enumerate()
                     .any(|(i, other)| match (this, other) {
-                        (vlie_def::MemberItem::Method(_), vlie_def::MemberItem::Method(method)) => {
+                        (vlie_item_tree::MemberItem::Method(_), vlie_item_tree::MemberItem::Method(method)) => {
                             method.name.as_str() == new_name && same_erasure(i as u32)
                         }
                         (
-                            vlie_def::MemberItem::Property(property),
-                            vlie_def::MemberItem::Property(other),
+                            vlie_item_tree::MemberItem::Property(property),
+                            vlie_item_tree::MemberItem::Property(other),
                         ) => {
                             other.name.as_str() == new_name
                                 && same_property_receiver(
@@ -82,7 +82,7 @@ pub(super) fn conflict<'db>(
                                     other.receiver_type.as_ref(),
                                 )
                         }
-                        (vlie_def::MemberItem::Field(_), vlie_def::MemberItem::Field(field)) => {
+                        (vlie_item_tree::MemberItem::Field(_), vlie_item_tree::MemberItem::Field(field)) => {
                             field.name.as_str() == new_name
                         }
                         _ => false,
@@ -94,7 +94,7 @@ pub(super) fn conflict<'db>(
             let my_receiver = matches!(this.kind, MemberDeclKind::Property { .. })
                 .then(|| crate::target::extension_receiver(db, *m))
                 .flatten();
-            decl.members_by_name(db, &vlie_def::Name::new(new_name))
+            decl.members_by_name(db, &vlie_item_tree::Name::new(new_name))
                 .iter()
                 .find(|d| match (&this.kind, &d.kind) {
                     (MemberDeclKind::Method { .. }, MemberDeclKind::Method { .. }) => {
@@ -131,9 +131,9 @@ fn same_property_receiver(
     db: &dyn Db,
     owner: vlie_salsa::TypeId<'_>,
     left_index: u32,
-    left: Option<&vlie_def::TypeRef>,
+    left: Option<&vlie_item_tree::TypeRef>,
     right_index: u32,
-    right: Option<&vlie_def::TypeRef>,
+    right: Option<&vlie_item_tree::TypeRef>,
 ) -> bool {
     match (left, right) {
         (None, None) => true,

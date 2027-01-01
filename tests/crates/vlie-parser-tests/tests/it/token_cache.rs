@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Integration regressions for [`vlie_parser::token_cache::TokenCache`].
+//! Integration regressions for [`vlie_parse_queries::token_cache::TokenCache`].
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_parser::token_cache::{
+use vlie_parse_queries::token_cache::{
     CHECKPOINT_INTERVAL, Edit, EditResult, TokenCache, token_stream_in_range,
 };
 

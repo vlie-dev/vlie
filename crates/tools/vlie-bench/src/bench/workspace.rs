@@ -23,8 +23,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
-use vlie_project::sync::{PROJECT_CONFIG_VERSION, SourceRootConfig};
-use vlie_project::{ClasspathItem, ModuleConfig, ProjectConfig};
+use vlie_sync_dispatch::sync::{PROJECT_CONFIG_VERSION, SourceRootConfig};
+use vlie_sync_dispatch::{ClasspathItem, ModuleConfig, ProjectConfig};
 
 use vlie_bench_harness::record::Conditions;
 
@@ -179,7 +179,7 @@ fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
         round += 1;
     }
 
-    vlie_project::write_project_config(out, &combined)
+    vlie_sync_dispatch::write_project_config(out, &combined)
         .with_context(|| format!("writing workspace model under {}", out.display()))?;
     Ok(files)
 }
@@ -195,7 +195,7 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
         if !model.exists() {
             continue;
         }
-        let Some(mut config) = vlie_project::load_project_config(&dir)
+        let Some(mut config) = vlie_sync_dispatch::load_project_config(&dir)
             .with_context(|| format!("reading {}", model.display()))?
         else {
             continue;
@@ -460,7 +460,7 @@ mod tests {
                 .iter()
                 .all(|file| file.file_name().is_some_and(|n| n != "Ignored.java"))
         );
-        let combined = vlie_project::load_project_config(&out).unwrap().unwrap();
+        let combined = vlie_sync_dispatch::load_project_config(&out).unwrap().unwrap();
         for module in combined.modules {
             let root = &module.source_roots[0].path;
             assert!(Path::new(root).is_relative());

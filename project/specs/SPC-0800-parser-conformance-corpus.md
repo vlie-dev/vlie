@@ -293,7 +293,7 @@ sequentially:
    semantic availability, and collects every method and constructor of
    every class, nested classes included, and every top-level Kotlin
    function via `vlie_def::queries::item_tree` (per-unit item-tree
-   collection and per-function `vlie_hir::function_body` both run inside
+   collection and per-function `vlie_hir_queries::function_body` both run inside
    `catch_salsa_panic`, which isolates panics while re-raising
    non-`PropagatedPanic` Salsa cancellations):
 
@@ -306,7 +306,7 @@ sequentially:
      as `hir_unexpected_missing` and appends a
      `hir_unexpected_missing: <function>:` entry to the unit's
      `structural_failures`.
-   - `vlie_hir::validate_body(&result.body)` checks HIR arena invariants
+   - `vlie_hir_queries::validate_body(&result.body)` checks HIR arena invariants
      (index bounds and the `Expr::SafeCall` target variant); failures
      count as `hir_arena_violations` and append
      `hir_arena_violation: <function>:` entries to the unit's
@@ -324,7 +324,7 @@ sequentially:
      (for `module-info.java` or `*/module-info.java`), `parse_java`, or
      `parse_kotlin`.
    - Collects diagnostics from the lexer, parser, CST syntax analysis
-     (`vlie_parser::analysis::run_checks` over every built-in syntax
+     (`vlie_parse_queries::analysis::run_checks` over every built-in syntax
      check with default `TargetVersions`, whatever the check's default
      state, so opt-in checks still run and are counted in
      `totals.opt_in_diagnostics`), and HIR lowering. Each
@@ -348,7 +348,7 @@ sequentially:
      differing byte offset in `roundtrip_failure` on mismatch. Every
      token of a Kotlin corpus unit stays in the tree, so a Kotlin unit's
      text round-trips (`REQ-8016`).
-   - **Structural check (`vlie_parser::structural::validate_cst`):**
+   - **Structural check (`vlie_parse_queries::structural::validate_cst`):**
      Verifies that no node has the kind of a trivia token. The ranges
      need no check: the tree derives each of them from the lengths of
      the tokens below it, so they are contiguous and ordered by

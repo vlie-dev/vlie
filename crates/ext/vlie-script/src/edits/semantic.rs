@@ -14,7 +14,7 @@ use smol_str::SmolStr;
 use vlie_analysis::{Jobs, Schedule};
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_parser::{LineIndex, SyntaxNode};
+use vlie_parse_queries::{LineIndex, SyntaxNode};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
 use vlie_service::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
@@ -458,7 +458,7 @@ impl SemanticGate<'_> {
                 continue;
             }
             let root =
-                SyntaxNode::new_root(vlie_parser::queries::full_cst(db, file).green().clone());
+                SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, file).green().clone());
             let edits = edits_by_file
                 .get(&self.vfs.file_of(file.file_id(db)))
                 .copied()
@@ -705,7 +705,7 @@ fn enclosing(
     edits: &[TextEdit],
     need_fallback: bool,
 ) -> (DeclarationId, DeclarationId) {
-    let Some(node) = vlie_parser::positioning::token_at_offset(root, offset)
+    let Some(node) = vlie_parse_queries::positioning::token_at_offset(root, offset)
         .right_biased()
         .and_then(|token| {
             token

@@ -362,7 +362,7 @@ fn mapped_project_model_resolves_its_classpath() {
         &[("external/Service", None)],
     );
     let model = serde_json::json!({"version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{"id": "main", "source_roots": [{"path": client_root.join("src"), "kind": "source", "language": "java"}], "dependencies": [{"id": "external:service:1", "group": "external", "artifact": "service", "version": "1", "path": client_cache_root.join("service.jar"), "scope": "compile"}]}]});
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
@@ -472,7 +472,7 @@ fn mapped_cli_quick_fixes_use_client_uris_in_stdout_and_files() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/project.json"), serde_json::json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{"id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "java"}], "dependencies": []}]
     }).to_string()).unwrap();
@@ -899,7 +899,7 @@ fn mapped_transform_confines_diff_and_apply() {
         ],
     );
     let model = serde_json::json!({"version":3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules":[{"id":"main","source_roots":[{"path":"src","kind":"source","language":"java"}],"dependencies":[{"id":"test:annotations:1","group":"test","artifact":"annotations","version":"1","path":"annotations.jar","scope":"compile"}]}]});
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();

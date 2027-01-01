@@ -117,10 +117,10 @@ fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_dat
     let project = tempfile::tempdir().unwrap();
     let library_cache = project.path().join(".vlie/cache/workspace-bench");
     let store_base =
-        vlie_def::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
+        vlie_item_tree::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
     let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
     let other_format = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
-    let other_cache = vlie_stubs::default_cache_dir(Some(project.path()));
+    let other_cache = vlie_library_index::default_cache_dir(Some(project.path()));
     for directory in [&store, &other_format, &library_cache, &other_cache] {
         std::fs::create_dir_all(directory).unwrap();
         std::fs::write(directory.join("prior-run"), "").unwrap();

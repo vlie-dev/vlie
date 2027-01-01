@@ -3,12 +3,12 @@
 
 //! A type as a Kotlin type node.
 
-use vlie_parser::ast::kotlin::make::{
+use vlie_parse_queries::ast::kotlin::make::{
     self, FunctionType, FunctionTypeParameter, Identifier, Projection, TypeSegment,
 };
-use vlie_parser::ast::kotlin::{KtType, KtTypeProjection};
+use vlie_parse_queries::ast::kotlin::{KtType, KtTypeProjection};
 use vlie_salsa::{Db, SourceFile, TypeId, WellKnownType};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use super::scope::{NameScope, is_anonymous};
 use super::{MAX_DEPTH, Unrepresentable};
@@ -61,7 +61,7 @@ impl<'db> Writer<'_, 'db> {
 
     /// The outermost type of `ty` as Kotlin reads it.
     fn kotlin_reading(&self, ty: Type<'db>) -> Type<'db> {
-        vlie_infer::type_node_for_kotlin_source(self.db, self.file.file_id(self.db), ty)
+        vlie_inference_bodies::type_node_for_kotlin_source(self.db, self.file.file_id(self.db), ty)
     }
 
     /// `ty`, already read as Kotlin reads it, without its nullability.
@@ -128,7 +128,7 @@ impl<'db> Writer<'_, 'db> {
 
     fn builtin(&mut self, name: &str) -> Result<KtType, Unrepresentable> {
         let class =
-            vlie_def::kotlin_builtin_type_id_from(self.db, self.file.file_id(self.db), name)
+            vlie_declaration_index::kotlin_builtin_type_id_from(self.db, self.file.file_id(self.db), name)
                 .ok_or(Unrepresentable::NotDenotable)?;
         self.class(class, &[], None)
     }
@@ -146,9 +146,9 @@ impl<'db> Writer<'_, 'db> {
         let mut args = args.to_vec();
         // A raw Java class takes a star for each parameter.
         if args.is_empty() {
-            let params = vlie_hir::class_type_params(
+            let params = vlie_hir_queries::class_type_params(
                 db,
-                vlie_def::ClassViewKey::of_file(db, self.file.file_id(db)),
+                vlie_declaration_index::ClassViewKey::of_file(db, self.file.file_id(db)),
                 base,
             );
             args = vec![TypeArg::Star; params.len()];

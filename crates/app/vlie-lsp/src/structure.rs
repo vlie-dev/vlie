@@ -21,7 +21,7 @@ use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
 
-pub use vlie_lsp_proto::text::Text;
+pub use vlie_lsp_protocol::text::Text;
 
 pub(crate) fn symbol_kind(kind: vlie_service::SymbolKind) -> SymbolKind {
     use vlie_service::SymbolKind as S;

@@ -5,8 +5,8 @@
 //! `.vlie/captured.json`, and that the choice changes no trust rule
 //! (REQ-6951, REQ-0756).
 
-use vlie_project::sync::capture::{CAPTURED_FILE, load_captured};
-use vlie_project::{CaptureMode, sync};
+use vlie_sync_dispatch::sync::capture::{CAPTURED_FILE, load_captured};
+use vlie_sync_dispatch::{CaptureMode, sync};
 
 use crate::support::{EMPTY_GRADLE_MODEL, Workspace, gradle_wrapper, line_count};
 

@@ -5,10 +5,10 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::{
+use vlie_analysis_semantic_context::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at,
 };
 
@@ -56,7 +56,7 @@ impl SemanticVisitor for KotlinTypeParameterInCatchClauseVisitor {
         else {
             return;
         };
-        let type_ref = vlie_def::kotlin_type_ref(&type_node);
+        let type_ref = vlie_item_tree::kotlin_type_ref(&type_node);
         let names: Vec<_> = type_param_names_in_scope(node).collect();
         if let Some(target) = type_param_bound_target(&type_ref, &names) {
             out.push(Diagnostic::with_args(
@@ -145,7 +145,7 @@ pub(crate) fn companion_receiver_type_parameter(
     let type_node = receiver_node
         .children()
         .find(|c| is_kotlin_bound_type_node(c.kind()))?;
-    let type_ref = vlie_def::kotlin_type_ref(&type_node);
+    let type_ref = vlie_item_tree::kotlin_type_ref(&type_node);
     let target = type_param_bound_target(&type_ref, &names)?;
     (!kotlin_type_parameter_at(&type_node, &type_ref)
         && cx.resolve_type_ref_at(&type_node, &type_ref).is_none()

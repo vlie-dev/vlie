@@ -5,14 +5,14 @@
 
 use std::path::Path;
 
-use vlie_hir::MemberId;
+use vlie_hir_queries::MemberId;
 use vlie_salsa::{Language, TestDb};
 
 use super::*;
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../tests/crates/vlie-stubs-tests/tests/fixtures"
+    "/../../../tests/crates/vlie-binary-library-tests/tests/fixtures"
 );
 
 /// A database with the types of these functions that no archive of the
@@ -37,9 +37,9 @@ fn compiled(jar: &str, (package, class): (&str, &str), name: &str) -> Vec<String
     );
     let db = db.db();
     let owner = crate::archive::type_in_archive(db, 1, package, &[class.into()]).unwrap();
-    let view = vlie_def::ClassViewKey::POOL;
+    let view = vlie_declaration_index::ClassViewKey::POOL;
     let mut found: Vec<_> = type_decl(db, view, owner)
-        .members_by_name(db, &vlie_def::Name::new(name))
+        .members_by_name(db, &vlie_item_tree::Name::new(name))
         .iter()
         .map(|member| DefKind::Function(MemberId::new(owner, member.member_index)))
         .map(|function| identity(db, view, &function).unwrap().0)
@@ -70,7 +70,7 @@ fn declared(path: &str, text: &str, name: &str) -> Vec<String> {
 #[test]
 fn a_member_function_has_the_moniker_of_its_class_file() {
     let source = include_str!(
-        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-overrides/Overrides.kt"
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-overrides/Overrides.kt"
     );
     for (name, own) in [
         (

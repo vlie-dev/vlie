@@ -190,7 +190,7 @@ fn a_java_getter_renames_with_its_kotlin_property_reads() {
     let (kt_file, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
     db.seal_workspace();
     assert!(
-        vlie_infer::type_diagnostics(db.db(), kt_file).is_empty(),
+        vlie_inference_bodies::type_diagnostics(db.db(), kt_file).is_empty(),
         "Kotlin reads the Java getter as a property"
     );
     let renamed = rename(db.db(), java_file, at(java, "getName", 0), "getTitle").unwrap();
@@ -216,7 +216,7 @@ fn a_java_setter_renames_with_its_kotlin_writes() {
     let (java_file, java_id) = db.add_file_at("src/p/J.java", java, Language::Java);
     let (kt_file, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
     db.seal_workspace();
-    let reported = vlie_infer::type_diagnostics(db.db(), kt_file);
+    let reported = vlie_inference_bodies::type_diagnostics(db.db(), kt_file);
     assert!(reported.is_empty(), "{reported:?}");
     let renamed = rename(db.db(), java_file, at(java, "setSize", 0), "setCount").unwrap();
     let writes: Vec<TextSize> = (0..5).map(|n| at(kt, "size", n)).collect();
@@ -1184,8 +1184,8 @@ fn property_override_rename_exact_accessors_and_receiver() {
         assert_eq!(
             texts(&edit, java_id, java),
             [(
-                vlie_def::jvm_names::getter_name(old),
-                vlie_def::jvm_names::getter_name(new)
+                vlie_item_tree::jvm_names::getter_name(old),
+                vlie_item_tree::jvm_names::getter_name(new)
             )]
         );
     }
@@ -1272,11 +1272,11 @@ fn property_override_rename_val_to_var_uses_setter_spelling() {
 
 #[test]
 fn property_override_rename_refuses_library_accessor() {
-    let Some(image) = vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()) else {
+    let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
         assert!(std::env::var_os("CI").is_none(), "JDK unavailable");
         return;
     };
-    let Some(ct_sym) = vlie_stubs::jdk_release_view(&image, 17) else {
+    let Some(ct_sym) = vlie_library_index::jdk_release_view(&image, 17) else {
         assert!(
             std::env::var_os("CI").is_none(),
             "JDK release view unavailable"
@@ -1764,7 +1764,7 @@ fn a_kotlin_function_takes_the_name_equals_for_other_parameters() {
     let (file, _) = db.add_kotlin(text);
     db.seal_workspace();
     let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     crate::callables::tests::use_archives(&mut db, [stdlib]);
     let renamed = |old| rename(db.db(), file, at(text, old, 0), "equals");
     assert!(matches!(renamed("one"), Err(RenameError::Conflict { .. })));

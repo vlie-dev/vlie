@@ -257,7 +257,7 @@ fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
         vfs: &vfs,
         project_root: Path::new("/project"),
         config,
-        formats: &vlie_project::FormatConfigs::default(),
+        formats: &vlie_sync_dispatch::FormatConfigs::default(),
     };
     let range = rowan::TextRange::up_to(22.into());
     let mut findings = Vec::new();
@@ -580,9 +580,9 @@ fn stale_model_diagnostic_respects_anchors_and_min_severity() {
     let dir = tempfile::tempdir().expect("tempdir");
     let pom = dir.path().join("pom.xml");
     std::fs::write(&pom, "<project/>").expect("write pom");
-    let pom = vlie_project::StaleInput {
+    let pom = vlie_sync_dispatch::StaleInput {
         path: pom,
-        change: vlie_project::InputChange::Changed,
+        change: vlie_sync_dispatch::InputChange::Changed,
     };
 
     assert!(stale_model_diagnostic(dir.path(), &[], None).is_none());

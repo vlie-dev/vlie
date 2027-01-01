@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 use vlie_core::ContentHash;
-use vlie_def::persist::{CheckoutStore, StoreEntry};
+use vlie_item_tree::persist::{CheckoutStore, StoreEntry};
 use vlie_vfs::ChangeKind;
 
 use crate::bridge::Client;
@@ -85,7 +85,7 @@ impl Look {
             content_hash: ContentHash::of(text),
             ..self.entry.clone()
         };
-        let mask = vlie_def::persist::present_masks(&self.store, &[entry], &indexes)[0];
+        let mask = vlie_item_tree::persist::present_masks(&self.store, &[entry], &indexes)[0];
         indexes
             .iter()
             .map(|index| index.table())
@@ -306,7 +306,7 @@ impl Session {
         let path = self.path(name);
         std::fs::write(&path, text).unwrap();
         self.on_loop(|state| {
-            vlie_lsp_runtime::disk_sync::sync_paths(state, [(path, ChangeKind::Modified)]);
+            vlie_lsp_session::disk_sync::sync_paths(state, [(path, ChangeKind::Modified)]);
         })
         .await;
         assert_eq!(&*self.look(name).await.text, text);
@@ -545,7 +545,7 @@ async fn a_live_deletion_releases_the_files_entries() {
         std::fs::remove_file(&deleted).unwrap();
         session
             .on_loop(|state| {
-                vlie_lsp_runtime::disk_sync::sync_paths(state, [(deleted, ChangeKind::Deleted)]);
+                vlie_lsp_session::disk_sync::sync_paths(state, [(deleted, ChangeKind::Deleted)]);
             })
             .await;
 

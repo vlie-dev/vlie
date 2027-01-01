@@ -14,12 +14,12 @@ fn maps_parser_edit_to_syntax_themes_without_full_diagnostics() {
     let graph = sample_graph();
     let scope = ChangeScope::classify(
         &graph,
-        vec!["crates/syntax/vlie-parser/src/java/expr.rs".to_owned()],
+        vec!["crates/syntax/vlie-parse-queries/src/java/expr.rs".to_owned()],
         true,
     );
     assert_eq!(
         scope.changed_crates,
-        BTreeSet::from(["vlie-parser".to_owned()])
+        BTreeSet::from(["vlie-parse-queries".to_owned()])
     );
     assert!(!scope.run_all_diagnostics);
     assert!(scope.gold_filters.contains("01-syntax"));
@@ -50,7 +50,7 @@ fn diagnostic_runs_use_one_filter_and_cover_overlapping_paths_once() {
     let scope = ChangeScope::classify(
         &sample_graph(),
         vec![
-            "crates/syntax/vlie-parser/src/lexer/kotlin/mod.rs".to_owned(),
+            "crates/syntax/vlie-parse-queries/src/lexer/kotlin/mod.rs".to_owned(),
             "tests/diagnostics/kotlin/00-lexical/UnexpectedChar.kt".to_owned(),
         ],
         true,
@@ -113,7 +113,7 @@ fn maps_a_wit_edit_to_the_extension_data_model_and_runtime() {
     let scope = ChangeScope::classify(&graph, vec!["wit/vlie-ext.wit".to_owned()], true);
     assert_eq!(
         scope.changed_crates,
-        BTreeSet::from(["vlie-ext-abi".to_owned(), "vlie-ext-wasm".to_owned()])
+        BTreeSet::from(["vlie-extension-abi".to_owned(), "vlie-extension-wasm".to_owned()])
     );
 }
 
@@ -130,8 +130,28 @@ fn maps_core_edit_to_diagnostics_layers_meta_and_dependents() {
         BTreeSet::from(["vlie-core".to_owned()])
     );
     assert!(scope.affected_crates.contains("vlie-diagnostics"));
-    assert!(scope.affected_crates.contains("vlie-ext-abi"));
-    assert!(scope.affected_crates.contains("vlie-ext-wasm"));
+    assert!(scope.affected_crates.contains("vlie-extension-abi"));
+    assert!(scope.affected_crates.contains("vlie-extension-wasm"));
+    assert!(scope.run_all_diagnostics);
+    assert!(scope.run_meta_testsuite);
+    assert!(scope.run_layers);
+}
+
+#[test]
+fn maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents() {
+    let graph = sample_graph();
+    let scope = ChangeScope::classify(
+        &graph,
+        vec!["crates/base/vlie-core/src/java_ident.rs".to_owned()],
+        true,
+    );
+    assert_eq!(
+        scope.changed_crates,
+        BTreeSet::from(["vlie-core".to_owned()])
+    );
+    assert!(scope.affected_crates.contains("vlie-diagnostics"));
+    assert!(scope.affected_crates.contains("vlie-extension-abi"));
+    assert!(scope.affected_crates.contains("vlie-extension-wasm"));
     assert!(scope.run_all_diagnostics);
     assert!(scope.run_meta_testsuite);
     assert!(scope.run_layers);
@@ -243,7 +263,7 @@ fn what_every_client_shares_checks_every_client() {
     ] {
         assert_eq!(editors(path).len(), Editor::ALL.len(), "{path}");
     }
-    assert!(editors("crates/syntax/vlie-parser/src/lib.rs").is_empty());
+    assert!(editors("crates/syntax/vlie-parse-queries/src/lib.rs").is_empty());
 }
 
 #[test]
@@ -281,7 +301,7 @@ fn maps_dependency_edits_to_the_dependency_policy() {
         "Cargo.lock",
         "deny.toml",
         "about.toml",
-        "crates/syntax/vlie-parser/Cargo.toml",
+        "crates/syntax/vlie-parse-queries/Cargo.toml",
         "editors/zed/Cargo.lock",
         "fuzz/Cargo.lock",
         "grammars/package-lock.json",
@@ -290,7 +310,7 @@ fn maps_dependency_edits_to_the_dependency_policy() {
     ] {
         assert!(classify(&[path]).run_deny, "{path}");
     }
-    assert!(!classify(&["crates/syntax/vlie-parser/src/lib.rs"]).run_deny);
+    assert!(!classify(&["crates/syntax/vlie-parse-queries/src/lib.rs"]).run_deny);
 }
 
 #[test]
@@ -323,7 +343,7 @@ fn a_tool_or_a_workflow_runs_the_xtask_tests() {
 #[test]
 fn only_the_workspace_and_its_workflows_run_the_rust_checks() {
     for path in [
-        "crates/syntax/vlie-parser/src/lib.rs",
+        "crates/syntax/vlie-parse-queries/src/lib.rs",
         "project/requirements/core.md",
         "tests/diagnostics/java/01-syntax/A.java",
         "Cargo.lock",
@@ -370,17 +390,17 @@ fn a_pull_request_tests_direct_dependents_that_start_no_build_tool() {
         scope.pull_request_crates(&graph).into_iter().collect()
     };
     // `vlie-lsp` depends on it through `vlie-def`, and the tests of
-    // `vlie-project` start Bazel.
+    // `vlie-sync-dispatch` start Bazel.
     assert_eq!(
-        crates("crates/syntax/vlie-parser/src/lib.rs"),
-        ["vlie-def", "vlie-parser", TESTSUITE]
+        crates("crates/syntax/vlie-parse-queries/src/lib.rs"),
+        ["vlie-declaration-index", "vlie-parse-queries", TESTSUITE]
     );
     // A crate that changed itself is tested whatever it starts.
     assert_eq!(
-        crates("crates/workspace/vlie-project/src/lib.rs"),
-        ["vlie-project"]
+        crates("crates/workspace/vlie-sync-dispatch/src/lib.rs"),
+        ["vlie-sync-dispatch"]
     );
-    assert_eq!(crates("crates/ext/vlie-ext-abi/src/lib.rs").len(), 3);
+    assert_eq!(crates("crates/ext/vlie-extension-abi/src/lib.rs").len(), 3);
     assert_eq!(crates("tools/install-bolt.sh"), ["vlie-xtask"]);
     assert_eq!(
         crates("rust-toolchain.toml").len(),
@@ -503,7 +523,7 @@ fn reading_repository() -> (tempfile::TempDir, WorkspaceGraph) {
     let root = tempfile::tempdir().expect("a scratch directory");
     for (path, text) in [
         (
-            "crates/ext/vlie-ext-starlark/src/lib.rs",
+            "crates/ext/vlie-extension-starlark/src/lib.rs",
             r#"const A: &str = include_str!("../../../../extensions/lombok/lombok.star");"#,
         ),
         (
@@ -512,7 +532,7 @@ fn reading_repository() -> (tempfile::TempDir, WorkspaceGraph) {
         ),
         (
             "crates/app/vlie-lsp/src/library.rs",
-            r#"fn a() { env!("CARGO_MANIFEST_DIR").join("../../../tests/crates/vlie-stubs-tests/tests/fixtures") }"#,
+            r#"fn a() { env!("CARGO_MANIFEST_DIR").join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures") }"#,
         ),
         (
             "crates/base/vlie-config/src/lib.rs",
@@ -539,10 +559,10 @@ fn reading_repository() -> (tempfile::TempDir, WorkspaceGraph) {
         package("vlie", &[]),
         package("vlie-config", &[]),
         package("vlie-formatter", &["vlie-config"]),
-        package("vlie-lsp", &["vlie-ext-starlark"]),
+        package("vlie-lsp", &["vlie-extension-starlark"]),
         package("vlie-service", &["vlie-lsp"]),
-        package("vlie-ext-starlark", &[]),
-        package("vlie-stubs", &[]),
+        package("vlie-extension-starlark", &[]),
+        package("vlie-library-index", &[]),
         package("vlie-workspace", &[]),
         package("vlie-xtask", &[]),
     ]);
@@ -567,8 +587,8 @@ fn a_change_tests_the_crates_whose_sources_name_the_file() {
     for (path, fast, commit) in [
         (
             "extensions/lombok/lombok.star",
-            vec!["vlie-ext-starlark"],
-            vec!["vlie-ext-starlark", "vlie-lsp", "vlie-service"],
+            vec!["vlie-extension-starlark"],
+            vec!["vlie-extension-starlark", "vlie-lsp", "vlie-service"],
         ),
         (
             "tests/crates/vlie-service-tests/tests/sweep/Shapes.java",
@@ -578,7 +598,7 @@ fn a_change_tests_the_crates_whose_sources_name_the_file() {
         // A directory is named: the commit tier runs its readers too. Test
         // data goes into no build, so what depends on them stays the same.
         (
-            "tests/crates/vlie-stubs-tests/tests/fixtures/iface/I.class",
+            "tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class",
             vec![],
             vec!["vlie-lsp"],
         ),
@@ -608,7 +628,7 @@ fn a_directory_a_gold_crate_is_built_from_runs_every_gold() {
     for (path, golds) in [
         ("samples/acceptance/Main.java", true),
         (
-            "tests/crates/vlie-stubs-tests/tests/fixtures/iface/I.class",
+            "tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class",
             false,
         ),
         ("assets/icons/a.svg", false),
@@ -630,13 +650,13 @@ fn the_readers_of_the_checkouts_own_files_are_tested() -> Result<()> {
     let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
     for (path, reader) in [
         ("build.rs", "vlie"),
-        ("extensions/lombok/lombok.star", "vlie-ext-starlark"),
+        ("extensions/lombok/lombok.star", "vlie-extension-starlark"),
         ("install.sh", "vlie-xtask"),
         (
             "tests/layers/types/kotlin/ImplicitPropertyTypes.kt",
             "vlie-service-tests",
         ),
-        ("tools/vlie-capture/VlieCapture.java", "vlie-project"),
+        ("tools/vlie-capture/VlieCapture.java", "vlie-sync-dispatch"),
         ("editors/emacs/vlie.el", "vlie-service"),
     ] {
         assert!(root.join(path).is_file(), "{path}");
@@ -672,11 +692,11 @@ fn the_root_packages_files_test_it_and_the_engine() {
 #[test]
 fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
     // Only a test of `vlie-gold` uses `vlie-test-support`, and so no gold.
-    let mut gold = package("vlie-gold", &["vlie-stubs"]);
+    let mut gold = package("vlie-gold", &["vlie-library-index"]);
     gold.dependencies.push("vlie-test-support".to_owned());
     let graph = WorkspaceGraph::new(vec![
         package("vlie-store", &[]),
-        package("vlie-stubs", &["vlie-store"]),
+        package("vlie-library-index", &["vlie-store"]),
         gold,
         package("vlie-service", &[]),
         package(TESTSUITE, &["vlie-gold", "vlie-service"]),
@@ -691,8 +711,8 @@ fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
             true,
         ),
         (
-            "vlie-stubs",
-            "crates/frontend/vlie-stubs/src/lib.rs",
+            "vlie-library-index",
+            "crates/frontend/vlie-library-index/src/lib.rs",
             true,
             true,
         ),

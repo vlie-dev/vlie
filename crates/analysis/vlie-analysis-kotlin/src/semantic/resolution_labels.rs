@@ -13,11 +13,11 @@
 //! K19006, which the syntax analysis reports.
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
-use vlie_parser::ast::kotlin::labels::{ReturnTarget, return_target, used_label};
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::ast::kotlin::labels::{ReturnTarget, return_target, used_label};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// K06002 and K19009 — a `return@x` whose label names no function that the
 /// `return` can leave.

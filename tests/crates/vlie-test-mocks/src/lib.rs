@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_compiler_options::PathProbe;
 use vlie_core::{ContentHash, ProcessOutput, ProcessRequest, ProcessRunner};
-use vlie_ext_abi::{
+use vlie_extension_abi::{
     CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
 };
 use vlie_release_check::{Clock, ReleaseTransport};

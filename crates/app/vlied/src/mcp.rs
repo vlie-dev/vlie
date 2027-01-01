@@ -173,14 +173,14 @@ fn items(result: RunResult) -> Vec<EvalItem> {
 
 /// Render a scoped worker path in the client's coordinates.
 fn client_text(text: &str) -> String {
-    match vlie_project::path_map::SessionPaths::in_worker() {
+    match vlie_sync_dispatch::path_map::SessionPaths::in_worker() {
         Ok(Some(paths)) => crate::output::path_translation::translate(text, paths.map()),
         _ => text.to_owned(),
     }
 }
 
 fn client_value(value: &mut serde_json::Value) {
-    if let Ok(Some(paths)) = vlie_project::path_map::SessionPaths::in_worker() {
+    if let Ok(Some(paths)) = vlie_sync_dispatch::path_map::SessionPaths::in_worker() {
         crate::output::path_translation::translate_json(value, paths.map());
     }
 }
@@ -292,7 +292,7 @@ where
                 return tool_error("commit is unavailable in a confined attachment".to_owned());
             }
         }
-        if options.mode == EvalMode::Commit && !vlie_project::is_workspace_trusted(root) {
+        if options.mode == EvalMode::Commit && !vlie_sync_dispatch::is_workspace_trusted(root) {
             return Err(EvalError::Untrusted(
                 "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
             ));

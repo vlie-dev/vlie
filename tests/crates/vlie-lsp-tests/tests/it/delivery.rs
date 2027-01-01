@@ -427,8 +427,8 @@ async fn build_descriptors_have_independent_diagnostic_levels() {
             format!("class {class} {{}}\n"),
         )
         .unwrap();
-        let model = json!({"version": vlie_project::sync::PROJECT_CONFIG_VERSION,
-            "model_features": vlie_project::MODEL_FEATURES,
+        let model = json!({"version": vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": format!(":{name}"), "path": ".",

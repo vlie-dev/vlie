@@ -15,7 +15,14 @@ mod lifecycle;
 mod search;
 mod semantic_tokens;
 mod session;
+mod session_diagnostics_tests;
+mod session_edits_tests;
+mod session_executor;
+mod session_gates;
+mod session_replay;
+mod session_working_set_tests;
 mod signature_help;
+mod snapshot_guard;
 mod window;
 mod wire;
 

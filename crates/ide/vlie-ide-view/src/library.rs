@@ -23,11 +23,11 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::MemberItem;
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::MemberItem;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, TypeId};
-use vlie_stubs::{ClassStub, MemberKind, MemberStub};
+use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 
 mod docs;
 mod facade;
@@ -59,10 +59,10 @@ pub fn library_document_at(db: &dyn Db, path: &str) -> Option<Arc<LibraryDocumen
 /// The location of a library declaration in the copy the reader selects.
 pub fn library_location_in<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Option<LibraryLocation> {
-    location_in(db, symbol, |owner| vlie_def::class_copy_in(db, view, owner))
+    location_in(db, symbol, |owner| vlie_declaration_index::class_copy_in(db, view, owner))
 }
 
 fn document_destination(
@@ -72,7 +72,7 @@ fn document_destination(
 ) -> Option<crate::Destination> {
     let archive = archive_index(db, &document.archive)?;
     location_in(db, symbol, |owner| {
-        let copies = vlie_def::class_copies(db, owner);
+        let copies = vlie_declaration_index::class_copies(db, owner);
         copies
             .iter()
             .find(|c| c.jar_index == archive)
@@ -86,9 +86,9 @@ fn document_destination(
 fn location_in<'db>(
     db: &'db dyn Db,
     symbol: &DefKind<'db>,
-    select: impl FnOnce(TypeId<'db>) -> Option<vlie_def::ClassCopy>,
+    select: impl FnOnce(TypeId<'db>) -> Option<vlie_declaration_index::ClassCopy>,
 ) -> Option<LibraryLocation> {
-    if let DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library { facade, index }) = symbol {
+    if let DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { facade, index }) = symbol {
         let copy = select(*facade)?;
         let (document, parsed, stub) = document_of(db, *facade, &copy)?;
         let (full_range, focus_range) = if facade::is_facade(&stub) {
@@ -99,7 +99,7 @@ fn location_in<'db>(
                 .as_ref()?
                 .type_aliases
                 .get(*index as usize)?;
-            let class = vlie_def::class_item_for_fqn(&parsed.tree, &facade.fqn(db))?;
+            let class = vlie_declaration_index::class_item_for_fqn(&parsed.tree, &facade.fqn(db))?;
             let ast_id = class.members.iter().find_map(|member| match member {
                 MemberItem::TypeAlias(written) if written.name.as_str() == alias.name => {
                     Some(written.ast_id)
@@ -114,7 +114,7 @@ fn location_in<'db>(
             focus_range,
             symbol: crate::symbol::SymbolId::of_in(
                 db,
-                vlie_def::ClassViewKey::of_archive(db, copy.jar_index)?,
+                vlie_declaration_index::ClassViewKey::of_archive(db, copy.jar_index)?,
                 symbol,
             ),
         });
@@ -141,7 +141,7 @@ fn location_in<'db>(
         focus_range,
         symbol: Some(crate::symbol::SymbolId::of_in(
             db,
-            vlie_def::ClassViewKey::of_archive(db, copy.jar_index)?,
+            vlie_declaration_index::ClassViewKey::of_archive(db, copy.jar_index)?,
             symbol,
         )?),
     })
@@ -153,7 +153,7 @@ fn location_in<'db>(
 fn document_of(
     db: &dyn Db,
     owner: TypeId<'_>,
-    copy: &vlie_def::ClassCopy,
+    copy: &vlie_declaration_index::ClassCopy,
 ) -> Option<(Arc<LibraryDocument>, Rc<Parsed>, Arc<ClassStub>)> {
     let top = top_level_name(&owner.fqn(db))?;
     let (document, parsed) = open_document(db, copy.jar_index, &top)?;
@@ -196,7 +196,7 @@ fn open_document(
 ) -> Option<(LibraryDocument, Option<Rc<Parsed>>)> {
     let classpath = db.classpath()?;
     let entry = classpath.jars(db).get(jar_index as usize)?;
-    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
     let class_path = index.class_path_for(binary_name)?;
     let stub = class_stub(db, jar_index, &SmolStr::new(class_path))?;
     if let Some((document, parsed)) = source_document(db, entry, class_path, binary_name, &stub) {
@@ -257,7 +257,7 @@ const MAX_NESTING: usize = 64;
 fn nested_classes(
     db: &dyn Db,
     jar_index: u32,
-    index: &vlie_stubs::JarClassIndex,
+    index: &vlie_binary_archives::JarClassIndex,
     binary_name: &str,
     language: Language,
 ) -> Vec<(usize, Arc<ClassStub>)> {
@@ -303,7 +303,7 @@ fn locate(
     fqn: &FqName,
     member: Option<&MemberStub>,
 ) -> Option<(TextRange, TextRange)> {
-    let class = vlie_def::class_item_for_fqn(&parsed.tree, fqn)?;
+    let class = vlie_declaration_index::class_item_for_fqn(&parsed.tree, fqn)?;
     let ast_id = match member {
         None => class.ast_id,
         Some(member) => Declarations::of_class(class, parsed.from_source, parsed.language)
@@ -318,7 +318,7 @@ fn locate(
 /// position are read from.
 struct Parsed {
     root: SyntaxNode,
-    tree: vlie_def::ItemTree,
+    tree: vlie_item_tree::ItemTree,
     nodes: Vec<SyntaxNode>,
     from_source: bool,
     language: Language,
@@ -327,7 +327,7 @@ struct Parsed {
 impl Parsed {
     fn of(document: &LibraryDocument) -> Self {
         let (tree, root) = crate::document::library_declarations(document);
-        let nodes = vlie_def::declaration_nodes(&root, document.language);
+        let nodes = vlie_item_tree::declaration_nodes(&root, document.language);
         Parsed {
             root,
             tree,
@@ -338,7 +338,7 @@ impl Parsed {
     }
 
     /// The range of the declaration `ast_id` and of its name.
-    fn ranges(&self, ast_id: vlie_def::FileAstId) -> Option<(TextRange, TextRange)> {
+    fn ranges(&self, ast_id: vlie_item_tree::FileAstId) -> Option<(TextRange, TextRange)> {
         let node = self.nodes.get(ast_id.0 as usize)?;
         let focus = self
             .name(ast_id)
@@ -348,7 +348,7 @@ impl Parsed {
 
     /// The name of the declaration `ast_id`: its own where a Java
     /// declaration names several fields.
-    fn name(&self, ast_id: vlie_def::FileAstId) -> Option<SyntaxToken> {
+    fn name(&self, ast_id: vlie_item_tree::FileAstId) -> Option<SyntaxToken> {
         let index = ast_id.0 as usize;
         let node = self.nodes.get(index)?;
         let declarator = crate::navigation::field_declarator(node, &self.nodes, index);
@@ -412,12 +412,12 @@ pub fn library_type_definition(
             let Some(archive) = archive_index(db, &document.archive) else {
                 return Vec::new();
             };
-            let copies = vlie_def::class_copies(db, m.owner);
+            let copies = vlie_declaration_index::class_copies(db, m.owner);
             let Some(copy) = copies.iter().find(|copy| copy.jar_index == archive) else {
                 return Vec::new();
             };
             let Some(tid) = crate::implementation::declared_type(db, m, || {
-                vlie_def::class_copy_decl_of(db, m.owner, copy)
+                vlie_declaration_index::class_copy_decl_of(db, m.owner, copy)
             }) else {
                 return Vec::new();
             };
@@ -450,13 +450,13 @@ pub fn library_hover(
 
 /// The stub of the class `owner` in the `jar_index`-th archive.
 fn stub_of(db: &dyn Db, jar_index: u32, owner: TypeId<'_>) -> Option<Arc<ClassStub>> {
-    let copies = vlie_def::class_copies(db, owner);
+    let copies = vlie_declaration_index::class_copies(db, owner);
     let copy = copies.iter().find(|copy| copy.jar_index == jar_index)?;
     class_stub(db, jar_index, &copy.class_path)
 }
 
 /// The symbol of the member `id`, whose stub is `member`.
-fn symbol_of<'db>(id: vlie_hir::MemberId<'db>, member: &MemberStub) -> DefKind<'db> {
+fn symbol_of<'db>(id: vlie_hir_queries::MemberId<'db>, member: &MemberStub) -> DefKind<'db> {
     match member.kind {
         MemberKind::Method { .. } => DefKind::Function(id),
         MemberKind::Constructor { .. } => DefKind::Constructor(id),

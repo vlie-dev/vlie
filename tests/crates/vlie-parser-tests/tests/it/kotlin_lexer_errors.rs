@@ -5,7 +5,7 @@
 
 use proptest::prelude::*;
 
-use vlie_parser::lexer::kotlin::token_stream;
+use vlie_parse_queries::lexer::kotlin::token_stream;
 
 proptest! {
     #[test]

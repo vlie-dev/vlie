@@ -15,10 +15,10 @@ use super::{CompletionKind, completion};
 /// expression of the function that `head` starts. Checks nothing on a machine
 /// without a JDK and the Kotlin standard library, which fails under `CI`.
 fn check(java: &str, head: &str, values: &[(&str, bool)]) {
-    let image = vlie_stubs::detect_jdk()
+    let image = vlie_binary_archives::detect_jdk()
         .path()
         .map(std::path::Path::to_path_buf);
-    let library = vlie_stubs::detect_kotlin_stdlib();
+    let library = vlie_binary_archives::detect_kotlin_stdlib();
     if vlie_fixtures::testing::lacks("a JDK", image.is_some())
         || vlie_fixtures::testing::lacks("the Kotlin standard library", library.is_some())
     {

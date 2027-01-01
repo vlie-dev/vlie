@@ -10,7 +10,7 @@ use gen_lsp_types::{
 };
 use salsa::Durability;
 use vlie_core::{FileId, Language};
-use vlie_lsp_proto::document_edits::{ContentUpdate, coalesce_changes};
+use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_salsa::{Db, VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
@@ -865,7 +865,7 @@ fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
 }
 
 fn tokens_lexed() -> u64 {
-    vlie_parser::counters::snapshot()
+    vlie_parse_queries::counters::snapshot()
         .iter()
         .filter(|c| c.name == "tokens_lexed")
         .map(|c| c.value)
@@ -930,11 +930,11 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
         let file = state.open[path].file;
         let source = state.workspace.db.lookup_file(file).unwrap();
         let _ = (
-            vlie_parser::queries::lexer_diagnostics(&state.workspace.db, source),
-            vlie_parser::queries::diet_cst(&state.workspace.db, source),
-            vlie_parser::queries::full_cst(&state.workspace.db, source),
+            vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source),
+            vlie_parse_queries::queries::diet_cst(&state.workspace.db, source),
+            vlie_parse_queries::queries::full_cst(&state.workspace.db, source),
         );
-        let full_tokens = vlie_parser::token_cache::TokenSnapshot::lex(
+        let full_tokens = vlie_parse_queries::token_cache::TokenSnapshot::lex(
             language,
             Arc::from(initial_text.as_str()),
         )
@@ -970,9 +970,9 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
             },
             content_changes: vec![ranged],
         });
-        let lexer_diags = vlie_parser::queries::lexer_diagnostics(&state.workspace.db, source);
-        let diet = vlie_parser::queries::diet_cst(&state.workspace.db, source);
-        let full = vlie_parser::queries::full_cst(&state.workspace.db, source);
+        let lexer_diags = vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source);
+        let diet = vlie_parse_queries::queries::diet_cst(&state.workspace.db, source);
+        let full = vlie_parse_queries::queries::full_cst(&state.workspace.db, source);
         let delta = tokens_lexed() - before;
 
         let base = source
@@ -993,7 +993,7 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
         );
 
         let fresh_snap =
-            vlie_parser::token_cache::TokenSnapshot::lex(language, updated_text.clone());
+            vlie_parse_queries::token_cache::TokenSnapshot::lex(language, updated_text.clone());
         assert_eq!(
             base_tokens.tokens.as_ref(),
             fresh_snap.tokens(),
@@ -1007,21 +1007,21 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
         assert_eq!(lexer_diags.as_ref(), fresh_snap.diagnostics(), "{path_str}");
         assert_eq!(
             diet,
-            vlie_parser::parse_text(
+            vlie_parse_queries::parse_text(
                 source.path(&state.workspace.db),
                 &updated_text,
                 language,
-                vlie_parser::ParseMode::Diet,
+                vlie_parse_queries::ParseMode::Diet,
             ),
             "{path_str} diet"
         );
         assert_eq!(
             full,
-            vlie_parser::parse_text(
+            vlie_parse_queries::parse_text(
                 source.path(&state.workspace.db),
                 &updated_text,
                 language,
-                vlie_parser::ParseMode::Full,
+                vlie_parse_queries::ParseMode::Full,
             ),
             "{path_str} full"
         );
@@ -1042,14 +1042,14 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
             content_changes: vec![whole],
         });
         assert!(source.reparse_base(&state.workspace.db).is_none());
-        let lexer_diags = vlie_parser::queries::lexer_diagnostics(&state.workspace.db, source);
+        let lexer_diags = vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source);
         let delta = tokens_lexed() - before;
         assert!(
             delta >= full_tokens,
             "{path_str}: whole-document didChange must fall back to full lex (>= {full_tokens}), got {delta}"
         );
         let fresh_replaced =
-            vlie_parser::token_cache::TokenSnapshot::lex(language, Arc::from(replaced));
+            vlie_parse_queries::token_cache::TokenSnapshot::lex(language, Arc::from(replaced));
         assert_eq!(
             lexer_diags.as_ref(),
             fresh_replaced.diagnostics(),
@@ -1216,7 +1216,7 @@ async fn large_document_keystrokes_preserve_folds() {
         let document = SyntaxDocument::File(source);
         let baseline = vlie_service::folding_ranges(&state.workspace.db, &document);
         assert_eq!(baseline.len(), 201, "{language}");
-        vlie_parser::queries::diet_cst(&state.workspace.db, source);
+        vlie_parse_queries::queries::diet_cst(&state.workspace.db, source);
         for key in 0..10 {
             let insert = key % 2 == 0;
             let range = gen_lsp_types::Range::new(
@@ -1237,7 +1237,7 @@ async fn large_document_keystrokes_preserve_folds() {
                 },
                 content_changes: vec![change],
             });
-            let parsed = vlie_parser::queries::full_cst(&state.workspace.db, source);
+            let parsed = vlie_parse_queries::queries::full_cst(&state.workspace.db, source);
             let folds = vlie_service::folding_ranges(&state.workspace.db, &document);
 
             assert_eq!(folds.len(), baseline.len(), "{language}: {key}");
@@ -1309,7 +1309,7 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
     }
 
     let parser_count = |name: &str| -> u64 {
-        vlie_parser::counters::snapshot()
+        vlie_parse_queries::counters::snapshot()
             .iter()
             .filter(|c| c.name == name)
             .map(|c| c.value)
@@ -1360,7 +1360,7 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
         }
         text.push_str("}\n");
         let total_tokens =
-            vlie_parser::token_cache::TokenSnapshot::lex(lang_enum, Arc::from(text.as_str()))
+            vlie_parse_queries::token_cache::TokenSnapshot::lex(lang_enum, Arc::from(text.as_str()))
                 .tokens()
                 .len() as u64;
         // Pick a statement line strictly inside a method/function body near the middle.

@@ -6,10 +6,10 @@
 
 use rowan::TextRange;
 use vlie_analysis::body_classes::{enclosing_body_class_at, is_class_body};
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::{FileImportMap, Namespace, ResolvedName};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName};
 use vlie_salsa::{Db, SourceFile, TypeId};
-use vlie_types::TypeKind;
+use vlie_type_model::TypeKind;
 
 use super::{CursorScope, cursor_scope};
 use crate::navigation::{header_name, is_type_declaration, source_type, type_parameters};
@@ -67,7 +67,7 @@ impl<'db> NamePlace<'_, 'db> {
             return vec![ResolvedName::Type(class)];
         }
         if let Some(cursor) = cursor {
-            return vlie_resolve::resolve_name_in_body(
+            return vlie_name_resolution::resolve_name_in_body(
                 db,
                 map,
                 cursor.func,
@@ -75,7 +75,7 @@ impl<'db> NamePlace<'_, 'db> {
                 cursor.scope,
                 name,
                 ns,
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             )
             .into_vec();
         }
@@ -87,7 +87,7 @@ impl<'db> NamePlace<'_, 'db> {
             .filter(|node| is_type_declaration(node.kind()))
             .filter_map(|node| source_type(db, file, &node))
             .collect();
-        vlie_resolve::resolve_name_in_class(db, map, file.file_id(db), &enclosing, name, ns)
+        vlie_name_resolution::resolve_name_in_class(db, map, file.file_id(db), &enclosing, name, ns)
             .into_vec()
     }
 
@@ -96,7 +96,7 @@ impl<'db> NamePlace<'_, 'db> {
     /// the place.
     fn body_class(&self, cursor: Option<&CursorScope<'db>>, name: &str) -> Option<TypeId<'db>> {
         let (db, file) = (self.db, self.file);
-        let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+        let view = vlie_declaration_index::ClassViewKey::of_file(db, file.file_id(db));
         let at = self.token.text_range().start();
         let members = self
             .token
@@ -105,7 +105,7 @@ impl<'db> NamePlace<'_, 'db> {
             .filter(is_declared_in_code);
         // The body the place is in, unless a class in that body is nearer.
         let cursor = cursor.and_then(|cursor| {
-            let base = vlie_hir::body_base_offset(db, cursor.func);
+            let base = vlie_hir_queries::body_base_offset(db, cursor.func);
             let nearest = members
                 .as_ref()
                 .is_none_or(|members| members.text_range().start() < base);
@@ -114,12 +114,12 @@ impl<'db> NamePlace<'_, 'db> {
         });
         if let Some((cursor, at)) = cursor {
             let body = &cursor.body.body;
-            return vlie_infer::body_class_named(db, view, cursor.func, body, name, at);
+            return vlie_inference_bodies::body_class_named(db, view, cursor.func, body, name, at);
         }
         members?;
         let class = enclosing_body_class_at(db, file, at)?;
-        let written = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
-        let ty = vlie_infer::resolve_body_class_member_type(db, view, self.map, class, &written);
+        let written = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new(name));
+        let ty = vlie_inference_bodies::resolve_body_class_member_type(db, view, self.map, class, &written);
         match ty.kind(db) {
             TypeKind::Applied { base, .. } if !ty.has_error(db) => Some(*base),
             _ => None,
@@ -136,7 +136,7 @@ impl<'db> NamePlace<'_, 'db> {
             .any(|declaration| {
                 type_parameters(&declaration)
                     .filter_map(|parameter| header_name(&parameter))
-                    .any(|token| vlie_parser::identifier_name(token.text()) == name)
+                    .any(|token| vlie_parse_queries::identifier_name(token.text()) == name)
             })
     }
 }

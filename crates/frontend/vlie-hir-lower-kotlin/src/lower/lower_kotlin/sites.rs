@@ -8,7 +8,7 @@
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use text_size::TextRange;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::IMPLICIT_PARAMETER;
@@ -310,7 +310,7 @@ fn segment_ident(node: &SyntaxNode) -> Option<(SmolStr, TextRange)> {
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)?;
     Some((
-        SmolStr::new(vlie_parser::identifier_name(token.text())),
+        SmolStr::new(vlie_parse_queries::identifier_name(token.text())),
         token.text_range(),
     ))
 }

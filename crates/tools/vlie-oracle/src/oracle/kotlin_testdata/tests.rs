@@ -184,7 +184,7 @@ fun use(l: Lib) = l
         "",
     )
     .unwrap();
-    let config = vlie_project::load_project_config(&staged.project_dir)
+    let config = vlie_sync_dispatch::load_project_config(&staged.project_dir)
         .unwrap()
         .unwrap();
     assert_eq!(config.modules.len(), 2);
@@ -224,7 +224,7 @@ actual class Foo
     )
     .unwrap();
 
-    let config = vlie_project::load_project_config(&staged.project_dir)
+    let config = vlie_sync_dispatch::load_project_config(&staged.project_dir)
         .unwrap()
         .unwrap();
     assert_eq!(config.modules.len(), 1);
@@ -297,7 +297,7 @@ fn staged_friend_bundle_records_friend_compilations_and_skips_non_jvm_kmp() {
     assert_eq!(staged.tests.len(), 1);
     assert_eq!(staged.skipped.values().sum::<usize>(), 1);
 
-    let config = vlie_project::load_project_config(&staged.tests[0].project_dir)
+    let config = vlie_sync_dispatch::load_project_config(&staged.tests[0].project_dir)
         .unwrap()
         .unwrap();
     assert_eq!(config.modules.len(), 1);

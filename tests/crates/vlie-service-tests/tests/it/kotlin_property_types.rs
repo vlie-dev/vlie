@@ -9,7 +9,7 @@ use vlie_service::inlay_hints::{HintKinds, inlay_hints};
 /// REQ-8481: member and top-level properties use their initializer or getter.
 #[test]
 fn kotlin_properties_get_their_types() {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };

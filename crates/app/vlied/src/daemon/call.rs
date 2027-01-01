@@ -16,7 +16,7 @@ use vlie::daemon::{
 };
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use vlie_lsp::logging::DAEMON_TARGET;
-use vlie_project::path_map::SessionPaths;
+use vlie_sync_dispatch::path_map::SessionPaths;
 
 use super::host::DaemonHost;
 use super::listen::Origin;

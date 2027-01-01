@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use vlie_core::{FileId, Language};
-use vlie_def::ItemTree;
-use vlie_parser::{ParseMode, SyntaxNode};
+use vlie_item_tree::ItemTree;
+use vlie_parse_queries::{ParseMode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::archive::LibraryDocument;
@@ -51,7 +51,7 @@ impl SyntaxDocument {
     pub fn root(&self, db: &dyn Db) -> SyntaxNode {
         match self {
             SyntaxDocument::File(file) => {
-                SyntaxNode::new_root(vlie_parser::queries::full_cst(db, *file).green().clone())
+                SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, *file).green().clone())
             }
             SyntaxDocument::Library(document) => parse(document, ParseMode::Full),
         }
@@ -62,8 +62,8 @@ impl SyntaxDocument {
     pub fn declarations(&self, db: &dyn Db) -> (Arc<ItemTree>, SyntaxNode) {
         match self {
             SyntaxDocument::File(file) => (
-                vlie_def::queries::item_tree(db, *file).clone(),
-                SyntaxNode::new_root(vlie_parser::queries::diet_cst(db, *file).green().clone()),
+                vlie_item_tree::queries::item_tree(db, *file).clone(),
+                SyntaxNode::new_root(vlie_parse_queries::queries::diet_cst(db, *file).green().clone()),
             ),
             SyntaxDocument::Library(document) => {
                 let (tree, root) = library_declarations(document);
@@ -79,17 +79,17 @@ pub fn library_declarations(document: &LibraryDocument) -> (ItemTree, SyntaxNode
     let root = parse(document, ParseMode::Diet);
     // A library document has no file id; the tree's ids index its own
     // nodes alone.
-    let tree = vlie_def::extract_item_tree(FileId::new(u32::MAX), &root, document.language);
+    let tree = vlie_item_tree::extract_item_tree(FileId::new(u32::MAX), &root, document.language);
     (tree, root)
 }
 
 fn parse(document: &LibraryDocument, mode: ParseMode) -> SyntaxNode {
     let green = if document.language == Language::Kotlin {
-        vlie_parser::parse_kotlin(&document.text, mode)
+        vlie_parse_queries::parse_kotlin(&document.text, mode)
             .green()
             .clone()
     } else {
-        vlie_parser::parse_java(&document.text, mode)
+        vlie_parse_queries::parse_java(&document.text, mode)
             .green()
             .clone()
     };

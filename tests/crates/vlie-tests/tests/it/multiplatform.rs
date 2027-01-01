@@ -42,7 +42,7 @@ fn project_with_jars(
     }
     let model = json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "module_edges_complete": true,
         "jar_pool": jar_pool,
@@ -702,7 +702,7 @@ fn a_platform_view_resolves_inline_callable_for_non_local_return() {
 /// The JVM standard library fixture holding `kotlin/*.kotlin_builtins`.
 fn stdlib_slice_jar() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
+        .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     json!([{
         "id": "org.jetbrains.kotlin:kotlin-stdlib:2.4.20",
         "group": "org.jetbrains.kotlin",
@@ -937,7 +937,7 @@ fn a_forwarded_callback_over_an_absent_library_class_has_no_bound_error() {
         ("linuxX64Main", "native", &["nativeMain"]),
     ];
     let library = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-stubs-tests/tests/fixtures/kmplib-metadata-1.0.jar");
+        .join("../vlie-binary-library-tests/tests/fixtures/kmplib-metadata-1.0.jar");
     let jars = json!([{
         "id": "fixture:kmplib:1.0",
         "group": "fixture",
@@ -1052,7 +1052,7 @@ fn common_supertypes_generics_and_overrides_match_a_platform_stdlib() {
 /// `kotlin-stdlib-wasm-js.klib`) beside the detected Kotlin stdlib or
 /// alongside `kotlinc` on `PATH`.
 fn kotlinc_lib(name: &str) -> Option<std::path::PathBuf> {
-    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib()
+    if let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib()
         && let Some(candidate) = stdlib.parent().map(|dir| dir.join(name))
         && candidate.is_file()
     {
@@ -1368,7 +1368,7 @@ fn common_metadata_klib_types_stay_compatible_with_platform_stdlib() {
         vlie_fixtures::testing::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
         return;
     };
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let sets: &[(&str, &str, &[&str])] = &[
         ("commonMain", "common", &[]),
         ("jsMain", "js", &["commonMain"]),

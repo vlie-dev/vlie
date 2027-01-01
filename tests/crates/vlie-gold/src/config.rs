@@ -18,13 +18,13 @@ pub(crate) fn apply_fixture_config(
     // `processors:` enables each named bundled plugin, as a build that
     // runs its processor does (ADR-0686).
     if !header.processors.is_empty() {
-        let sources = vlie_ext_starlark::StarlarkHost::bundled_sources();
+        let sources = vlie_extension_starlark::StarlarkHost::bundled_sources();
         let enable = header
             .processors
             .iter()
             .map(smol_str::SmolStr::new)
             .collect();
-        let host = vlie_ext_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
+        let host = vlie_extension_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
             HeaderError {
                 line: 1,
                 message: error.to_string(),

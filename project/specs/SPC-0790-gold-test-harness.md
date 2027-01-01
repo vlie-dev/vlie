@@ -229,7 +229,7 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   Gradle store (`xtask gradle-test-store`, exported as
   `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
   compiled init-script caches that each test copies into its isolated
-  home. The Maven compile capture tests in `vlie-project` sync offline,
+  home. The Maven compile capture tests in `vlie-sync-dispatch` sync offline,
   once. `cargo xtask maven-test-repository`
   (`mise run maven-test-repository`) downloads the plugins their fixture
   POM pins, falling back to Central's Google-hosted mirror, and proves
@@ -263,7 +263,7 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   its process: the `harness = false` runners (`diagnostics`, `layers`);
   readers of process-wide counters (`body_scaling.rs`, `counts.rs`,
   `disabled_checks.rs` and `folder_diagnostics.rs` in `vlie-testsuite`,
-  `scope_lookup.rs` in `vlie-resolve-tests`); tests that confine their
+  `scope_lookup.rs` in `vlie-name-resolution-tests`); tests that confine their
   process to a few directories (`confined_reader.rs` in
   `vlie-vfs-tests`, `confined_configuration.rs` and
   `confined_discovery.rs` in `vlie-project-tests`, `confined_store.rs`
@@ -299,7 +299,7 @@ crates or fixtures is kept by hand.
   `cargo nextest list`. A crate whose tests start a tool has a job of
   its own, named after it, or several if its manifest splits its tests.
   The other crates share jobs: one for each 250 tests, at most three for
-  the crates that read no JDK and at most four for those that do. The
+  the crates that read no JDK and at most six for those that do. The
   crate with the most tests is placed first, each in the job with the
   fewest so far.
 - **A split crate** — under `[package.metadata.vlie]`, `test-jobs` says
@@ -312,7 +312,7 @@ crates or fixtures is kept by hand.
   The jobs read the same archive and install only the tools of their own
   tests. `vlie-project-tests` is split into three jobs for its Gradle
   and Maven builds and one for Bazel, which prepares the Android tools.
-  The remaining `vlie-project` dispatcher tests run together, and
+  The remaining `vlie-sync-dispatch` dispatcher tests run together, and
   `vlie-sync-gradle` splits its tests over two jobs.
 - **Gold fixtures** — the fixtures of `tests/diagnostics/` and
   `tests/pipeline/` share jobs of their own, one for each 150 fixtures
@@ -390,7 +390,7 @@ crates or fixtures is kept by hand.
   through the gold harness, without `jdk` fails the tests of
   `vlie-xtask`. `vlie-gold` alone names `gold`.
   `tests/toolchains/sync/mise.toml` pins the oldest supported Gradle and
-  the JDK it runs on. `vlie-project` alone names `android`, whose
+  the JDK it runs on. `vlie-sync-dispatch` alone names `android`, whose
   fixture Bazel builds ahead of the tests.
 - **Verdict** — a job has 60 minutes. `cargo xtask ci verify-gate`
   decides the required check `CI` from the results of all workflows and
@@ -435,7 +435,8 @@ stable compiler can't measure them.
   the gold runners render fixtures with, that no fixture reaches.
 - **Jobs** — `plan` derives them from the workspace and the gold trees:
   one job for each crate whose tests run builds, the other crates dealt
-  out to a job for every four of them and at most eight, and a job for
+  out to a job for every four of them and at most twelve, with the
+  largest test dependency closures assigned first, and a job for
   each kind and language of fixtures, split at 150 fixtures into at most
   eight (`layers` isn't split). Each `measure` job writes parts that
   hold every instrumented line, region and function and which of them
@@ -487,7 +488,7 @@ A diagnostics gold does not apply a code action. The applied result of a
 quick fix is verified on fixtures with the same `//!` headers and
 `// ===== file: =====` markers, which the `vlie-service` tests load
 through `vlie_gold::GoldWriter`
-(`crates/ide/vlie-ide-refactor/src/fixes/harness.rs`). The harness
+(`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`). The harness
 applies each offered `WorkspaceEdit` and fails when the diagnostic code
 that offered it is still reported at the edited position (`REQ-9410`).
 `SPC-0370` defines the harness's whole contract.
@@ -557,13 +558,13 @@ crate-local loader or database setup (`REQ-9407`, `REQ-9418`,
 
 | Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                        |
 | ---------- | --------------- | ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexer`    | `vlie-parser`   | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                     |
-| `cst`      | `vlie-parser`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                   |
-| `items`    | `vlie-def`      | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                 |
-| `items`    | `vlie-hir`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                    |
-| `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                    |
-| `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                  |
-| `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Per function: edges before types are known (`## Skeleton`), edges the types leave or add (`## Typed flow`), and `vlie_cfg::body_flow_graph` as `Cfg::display` prints it, dead edges included (`## CFG`) |
+| `lexer`    | `vlie-parse-queries`   | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                     |
+| `cst`      | `vlie-parse-queries`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                   |
+| `items`    | `vlie-item-tree` | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                 |
+| `items`    | `vlie-hir-queries`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                    |
+| `resolve`  | `vlie-name-resolution`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                    |
+| `types`    | `vlie-inference-bodies`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                  |
+| `flow`     | `vlie-cfg-queries`      | `flow::`                  | `flow`                 | Per function: edges before types are known (`## Skeleton`), edges the types leave or add (`## Typed flow`), and `vlie_cfg_queries::body_flow_graph` as `Cfg::display` prints it, dead edges included (`## CFG`) |
 | `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                    |
 
 Lexer dumps check losslessness and nonempty tokens before rendering. The
@@ -884,7 +885,7 @@ conditions and guards, and integer array indices and dimensions. It also
 includes javac's compatibility check of a throw operand against
 `Throwable`.
 
-`vlie_infer::type_records` visits the file's declared and nested bodies,
+`vlie_inference_bodies::type_records` visits the file's declared and nested bodies,
 including Java field initializers, using opt-in inference facts. Each
 observation has a logical source file name, one-based UTF-16 start and
 exclusive end, and a role (expression, inferred declaration, inferred
@@ -1008,7 +1009,7 @@ that captures the verdict again.
 A file's marker name is its logical workspace path
 (`GoldWriter::logical_path`), which is `src/<fixture>` when it has no
 marker; the lexer, CST and parse stages read it through
-`vlie_parser::parse_java_at`, so a file named `module-info.java`, by
+`vlie_parse_queries::parse_java_at`, so a file named `module-info.java`, by
 marker alone, is parsed as a module descriptor even in a single-file
 fixture, where the section label is left out.
 `vlie_fixtures::split_multi_file_fixture` splits a fixture on
@@ -1169,15 +1170,15 @@ The edit sequence covers:
   (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`).
 - Class-file reader panic-freedom property tests over arbitrary and
   mutated bytes
-  (`tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs`).
+  (`tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs`).
 - Seeded property tests that damaged input is read or refused without a
   panic: Kotlin library metadata and archives
-  (`tests/crates/vlie-stubs-tests/tests/it/kotlin_reader_properties.rs`),
-  runtime images (`tests/crates/vlie-stubs-tests/tests/it/jimage.rs`),
+  (`tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs`),
+  runtime images (`tests/crates/vlie-binary-library-tests/tests/it/jimage.rs`),
   the configuration, EditorConfig files and the project model
   (`tests/crates/vlie-project-tests/tests/it/readers.rs`), baselines
   (`crates/workspace/vlie-workspace/src/baseline.rs`), WebAssembly
-  components (`crates/ext/vlie-ext-wasm/src/tests.rs`), daemon messages
+  components (`crates/ext/vlie-extension-wasm/src/tests.rs`), daemon messages
   (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
   (`tests/crates/vlie-mcp-tests/tests/it/conformance.rs`), and source
   encodings (`crates/workspace/vlie-vfs/src/encoding.rs`).
@@ -1223,7 +1224,7 @@ The edit sequence covers:
   job, `mise run ci:fuzz-seeds` also collects seed inputs from the
   checkout: the Java or Kotlin files and scripts under
   `tests/diagnostics/` for the parsers, all of them with the selector
-  byte for `full_pipeline`, the `vlie-stubs` test archives for
+  byte for `full_pipeline`, the `vlie-library-index` test archives for
   `archive_reader`, their classes for `class_reader` and their Kotlin
   metadata for `kotlin_library`, the bundled plugins for
   `starlark_source`, `fuzz/seeds/project_files/`, and

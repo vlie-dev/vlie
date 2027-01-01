@@ -3,8 +3,8 @@
 
 //! Type reference helpers and operator lookup tables for Kotlin lowering.
 
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::BinaryOp;
@@ -27,7 +27,7 @@ pub(super) fn is_kt_type(kind: SyntaxKind) -> bool {
 /// local's `(Box) -> Int` or `List<String>` keeps its function type, its
 /// qualifier and its arguments.
 pub(super) fn kt_type_ref(node: &SyntaxNode) -> TypeRef {
-    vlie_def::kotlin_type_ref(node)
+    vlie_item_tree::kotlin_type_ref(node)
 }
 
 /// The type written after `node`'s own colon. A missing type is an error
@@ -54,7 +54,7 @@ pub(super) fn kt_type_after_colon(node: &SyntaxNode) -> Option<TypeRef> {
 pub(super) fn kt_type_args(node: &SyntaxNode) -> Vec<TypeRef> {
     node.children()
         .filter(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
-        .flat_map(|list| vlie_def::kotlin_type_arg_list(&list))
+        .flat_map(|list| vlie_item_tree::kotlin_type_arg_list(&list))
         .collect()
 }
 

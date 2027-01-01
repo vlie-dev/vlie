@@ -3,7 +3,7 @@
 
 //! Project schema compatibility and Kotlin refinement validation.
 
-use vlie_project::load_project_config;
+use vlie_sync_dispatch::load_project_config;
 
 fn model(json: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("temporary project");
@@ -22,7 +22,7 @@ fn v2_release_survives_kotlin_schema_upgrade() {
     let compiler = config.modules[0].compiler.as_ref().unwrap();
     assert_eq!(compiler.java_release, Some(17));
     assert_eq!(compiler.java_source, None);
-    assert_eq!(config.version, vlie_project::sync::PROJECT_CONFIG_VERSION);
+    assert_eq!(config.version, vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION);
     assert_eq!(config.working_set, ["app"]);
 }
 
@@ -115,7 +115,7 @@ fn metadata_visibility_policy_is_an_optional_enum() {
         let compilation = &config.modules[0].compilations[0];
         assert_eq!(compilation.kmp_metadata_visibility, expected);
         let json = serde_json::to_string(&config).unwrap();
-        let round_trip: vlie_project::ProjectConfig = serde_json::from_str(&json).unwrap();
+        let round_trip: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(
             round_trip.modules[0].compilations[0].kmp_metadata_visibility,
             expected

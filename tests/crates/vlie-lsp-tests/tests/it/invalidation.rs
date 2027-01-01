@@ -67,7 +67,7 @@ fn query_name(event: &str) -> &str {
 /// spells them.
 fn keys_of(db: &TestDb, file: SourceFile) -> Vec<String> {
     let mut keys = vec![format!("({:?})", file.as_id())];
-    for function in vlie_hir::file_functions(db.db(), file) {
+    for function in vlie_hir_queries::file_functions(db.db(), file) {
         keys.push(format!("({:?})", function.as_id()));
     }
     keys
@@ -668,7 +668,7 @@ fn a_warm_document_check_does_not_execute_memoized_analysis_stages() {
 #[test]
 fn warm_completion_does_not_relex_the_whole_document() {
     let tokens_lexed = || {
-        vlie_parser::counters::snapshot()
+        vlie_parse_queries::counters::snapshot()
             .iter()
             .find(|count| count.name == "tokens_lexed")
             .unwrap()
@@ -697,7 +697,7 @@ fn warm_completion_does_not_relex_the_whole_document() {
         let mut db = TestDb::new();
         let file = db.add_file_lang(&text, language).0;
         db.seal_workspace();
-        let whole = vlie_parser::token_cache::TokenSnapshot::lex(language, Arc::from(text.as_str()))
+        let whole = vlie_parse_queries::token_cache::TokenSnapshot::lex(language, Arc::from(text.as_str()))
             .tokens()
             .len() as u64;
         let first = vlie_service::completion(db.db(), file, at);
@@ -779,9 +779,9 @@ fn logged_queries(events: &[String], key_filter: Option<&str>) -> Vec<String> {
 /// A downstream memo that reads only HIR and sites. It stays memoized
 /// when both of those results backdate.
 #[salsa::tracked]
-fn body_layout_probe<'db>(db: &'db dyn vlie_salsa::Db, func: vlie_hir::FunctionLoc<'db>) -> usize {
-    let body = vlie_hir::function_body(db, func);
-    let sites = vlie_hir::body_sites(db, func);
+fn body_layout_probe<'db>(db: &'db dyn vlie_salsa::Db, func: vlie_hir_queries::FunctionLoc<'db>) -> usize {
+    let body = vlie_hir_queries::function_body(db, func);
+    let sites = vlie_hir_queries::body_sites(db, func);
     body.body.exprs.len() + sites.kotlin().local_class_scopes().len()
 }
 
@@ -816,8 +816,8 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
         db.seal_workspace();
 
         *logs.lock() = Some(Vec::new());
-        let functions = vlie_hir::file_functions(db.db(), file);
-        let tree = vlie_def::queries::item_tree(db.db(), file);
+        let functions = vlie_hir_queries::file_functions(db.db(), file);
+        let tree = vlie_item_tree::queries::item_tree(db.db(), file);
         let find_fn = |name: &str| {
             functions
                 .iter()
@@ -836,8 +836,8 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
         let run_all = |db: &TestDb, text: &str| {
             let results = run_every_class(db, file, warm_at(text));
             let _ = vlie_analysis::module_graph::module_graph(db.db());
-            let tree = vlie_def::queries::item_tree(db.db(), file);
-            let second = vlie_hir::file_functions(db.db(), file)
+            let tree = vlie_item_tree::queries::item_tree(db.db(), file);
+            let second = vlie_hir_queries::file_functions(db.db(), file)
                 .into_iter()
                 .find(|f| {
                     f.function_item(db.db(), tree)
@@ -985,7 +985,7 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
                 before_diagnostics
                     .iter()
                     .cloned()
-                    .map(|d| vlie_hir::diagnostic_at(d, shift))
+                    .map(|d| vlie_hir_queries::diagnostic_at(d, shift))
                     .collect::<Vec<_>>()
             );
             assert_eq!(
@@ -1030,8 +1030,8 @@ fn shifted_cyclic_and_completing_inference_stays_memoized() {
             .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
         let file = db.add_file_lang(source, language).0;
         db.seal_workspace();
-        let tree = vlie_def::queries::item_tree(db.db(), file);
-        let second = vlie_hir::file_functions(db.db(), file)
+        let tree = vlie_item_tree::queries::item_tree(db.db(), file);
+        let second = vlie_hir_queries::file_functions(db.db(), file)
             .into_iter()
             .find(|f| {
                 f.function_item(db.db(), tree)

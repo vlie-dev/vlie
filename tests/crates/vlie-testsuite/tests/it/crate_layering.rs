@@ -25,7 +25,7 @@ fn check_no_cfg_dependencies(crate_name: &str, table: &toml::Table) {
                 .and_then(toml::Value::as_str)
                 .unwrap_or(name);
             assert!(
-                package != "vlie-cfg" && package != "vlie-cfg-core",
+                package != "vlie-cfg-queries" && package != "vlie-cfg-model",
                 "{crate_name} [{section}] contains {name}"
             );
         }
@@ -64,7 +64,7 @@ fn inference_is_independent_of_control_flow() {
     );
 }
 
-/// A syntax analysis check reads only the CST (REQ-2913), so `vlie-parser`
+/// A syntax analysis check reads only the CST (REQ-2913), so `vlie-parse-queries`
 /// depends on no workspace crate that resolves names, builds declarations,
 /// lowers bodies or infers types: its only workspace dependencies are the
 /// base primitives, syntax crates, and the database.
@@ -81,13 +81,13 @@ fn the_parser_depends_on_no_model_builder() {
         "vlie-ast-kotlin",
         "vlie-parser-java",
         "vlie-parser-kotlin",
-        "vlie-doc-comment",
+        "vlie-documentation-comment",
         "vlie-syntax-check-java",
         "vlie-syntax-check-kotlin",
     ];
-    let manifest = sources::read(&workspace_root().join("crates/syntax/vlie-parser/Cargo.toml"))
+    let manifest = sources::read(&workspace_root().join("crates/syntax/vlie-parse-queries/Cargo.toml"))
         .parse::<toml::Table>()
-        .expect("vlie-parser must have a valid Cargo manifest");
+        .expect("vlie-parse-queries must have a valid Cargo manifest");
     let mut sections = vec![&manifest];
     if let Some(targets) = manifest.get("target") {
         let targets = targets.as_table().expect("target must be a table");
@@ -108,19 +108,19 @@ fn the_parser_depends_on_no_model_builder() {
                 .unwrap_or(name);
             assert!(
                 !package.starts_with("vlie-") || ALLOWED.contains(&package),
-                "vlie-parser [dependencies] contains {name}, a crate a syntax check may not read"
+                "vlie-parse-queries [dependencies] contains {name}, a crate a syntax check may not read"
             );
         }
     }
 }
 
-/// Every extension runtime reads the data model, so `vlie-ext-abi` brings in
+/// Every extension runtime reads the data model, so `vlie-extension-abi` brings in
 /// neither one of them nor the engine's database or syntax tree, directly or
 /// through another crate. `Cargo.lock` names the whole tree.
 #[test]
 fn the_extension_data_model_depends_on_no_runtime() {
     assert_lock_dependencies(
-        &["vlie-ext-abi"],
+        &["vlie-extension-abi"],
         &["starlark", "wasmtime", "salsa", "rowan"],
     );
 }
@@ -129,7 +129,7 @@ fn the_extension_data_model_depends_on_no_runtime() {
 /// dependency closure in the lockfile includes development dependencies.
 #[test]
 fn declaration_and_inference_crates_depend_on_no_runtime() {
-    assert_lock_dependencies(&["vlie-def", "vlie-infer"], &["starlark", "wasmtime"]);
+    assert_lock_dependencies(&["vlie-declaration-index", "vlie-declarations-kotlin", "vlie-extension-declarations", "vlie-inference-bodies"], &["starlark", "wasmtime"]);
 }
 
 fn assert_lock_dependencies(roots: &[&str], banned: &[&str]) {

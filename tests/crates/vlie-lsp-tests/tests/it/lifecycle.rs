@@ -683,7 +683,7 @@ async fn a_workspace_in_trust_toml_runs_vlie_sync_when_trusted_option_is_omitted
     )
     .unwrap();
 
-    vlie_project::trust_workspace_in(root, Some(trust_dir.path())).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(trust_dir.path())).unwrap();
 
     let mut client = initialize_with_trust_dir(
         json!({"rootUri": vlie_lsp::uri::from_path(root).0}),
@@ -729,7 +729,7 @@ async fn a_file_deleted_on_disk_republishes_the_open_documents() {
     // A project model, because a bare folder reports no unresolved name.
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -787,7 +787,7 @@ async fn the_server_watches_the_disk_for_a_client_that_cant() {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
         let model = json!({"version": 2,
-            "model_features": vlie_project::MODEL_FEATURES,
+            "model_features": vlie_sync_dispatch::MODEL_FEATURES,
             "build_files": {},
             "modules": [{
             "id": ":app", "path": ".",
@@ -852,7 +852,7 @@ async fn an_open_document_under_a_deleted_directory_keeps_its_text() {
     std::fs::create_dir_all(real.join(".vlie")).unwrap();
     std::os::unix::fs::symlink(&real, &workspace).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -906,7 +906,7 @@ async fn a_directory_deleted_and_created_on_disk_reaches_the_workspace() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -975,7 +975,7 @@ async fn a_directory_deleted_and_created_on_disk_reaches_the_workspace() {
 /// machine without a JDK has no `String` to open.
 #[tokio::test]
 async fn on_type_formatting_edits_no_library_document() {
-    if vlie_stubs::detect_jdk().path().is_none() {
+    if vlie_binary_archives::detect_jdk().path().is_none() {
         return;
     }
     let workspace = tempfile::tempdir().unwrap();
@@ -1048,7 +1048,7 @@ async fn the_background_scanner_delivers_unreported_disk_changes_to_salsa() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
     let model = json!({"version": 2,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "modules": [{
         "id": ":app", "path": ".",
@@ -1220,9 +1220,9 @@ fn write_working_set_model(root: &std::path::Path, modules: &[(&str, &str)], wor
             })
         })
         .collect();
-    let model: vlie_project::ProjectConfig = serde_json::from_value(json!({
+    let model: vlie_sync_dispatch::ProjectConfig = serde_json::from_value(json!({
         "version": 4,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "build_system": "gradle",
         "working_set": working_set,

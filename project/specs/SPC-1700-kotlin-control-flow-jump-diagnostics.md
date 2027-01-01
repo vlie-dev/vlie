@@ -30,7 +30,7 @@ states:
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                        |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                          |
 | Gold fixtures     | one or more for each condition under Conditions                                                            |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`) |
+| Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg-queries` (`src/kotlin_jumps.rs`) |
 
 ## Scope
 
@@ -49,14 +49,14 @@ jumps crossing non-inline lambdas. It defines ten error codes
   `LoopJumpTarget`, `ReturnLabelTarget`, `MultipleLabelsForbidden`, and
   `DuplicateLabel`.
 - Rules that need the callee of a lambda (`K19009`–`K19011`) run in flow
-  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) as a
+  analysis (`crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs`) as a
   Kotlin-only built-in pass, walking each HIR body alongside
   `InferenceResult` using a task worklist and an explicit frame stack of
   loops, local/anonymous functions, and lambdas (SPC-0620). The pass
-  lives in `vlie-cfg` rather than in `vlie-parser` syntax analysis
+  lives in `vlie-cfg-queries` rather than in `vlie-parse-queries` syntax analysis
   (determining lambda transparency requires resolved callee `inline`,
   `noinline`, and `crossinline` modifiers, which would break the
-  CST-only contract of syntax analysis), in `vlie-infer` (keeping call
+  CST-only contract of syntax analysis), in `vlie-inference-bodies` (keeping call
   typing separate from control-flow frame tracking), or in a separate
   crate (a single flow-stage check does not justify a dedicated crate).
   Java is gated off because Java's structural syntax check treats every
@@ -155,7 +155,7 @@ category and `Counterpart::Kotlinc` in
 #### K19009 ReturnNotAllowed
 
 - **Trigger**: `Walker::check_return` in
-  `crates/analysis/vlie-cfg/src/kotlin_jumps.rs` inspects every
+  `crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs` inspects every
   unlabeled `Expr::Return`, a `return@f` to the function `f` around it
   included (excluding labeled returns and entries in
   `source_map.unresolved_jump_labels`) by walking the active frame stack
@@ -168,7 +168,7 @@ category and `Counterpart::Kotlinc` in
   non-local return to the enclosing function.
 - A lambda not in call-argument position is always opaque; for a
   call-argument lambda, `lambda_frame` queries
-  `vlie_infer::inline_argument_kind` (which
+  `vlie_inference_bodies::inline_argument_kind` (which
   `inline_argument_is_transparent` delegates to), passing
   `InlineCallee::Function` from `infer.call_resolutions` or
   `InlineCallee::Constructor` from `infer.constructor_resolution`. It
@@ -186,14 +186,14 @@ category and `Counterpart::Kotlinc` in
   `Noinline`, `Crossinline`, `Inline`), and demotes
   `Inline`/`Crossinline` to `NonInline` when the resolved declared
   parameter type is not a non-nullable Kotlin functional type
-  (`vlie_infer::is_kotlin_function_type`, covering function types and
+  (`vlie_inference_bodies::is_kotlin_function_type`, covering function types and
   explicit `kotlin.FunctionN`/`SuspendFunctionN` classes), falling back
   to explicit-receiver source top-level class method lookup when neither
   resolution table has an entry, and defaulting `None` to opaque.
 - `Walker::check_call` also checks every call inside a clean body that
   references an enclosing `inline` function's or `inline` property
   setter's inlinable non-`crossinline`, non-nullable functional
-  parameter (classified by `vlie_infer::is_kotlin_function_type` and
+  parameter (classified by `vlie_inference_bodies::is_kotlin_function_type` and
   collected from `func` and any enclosing `inline` ancestor across
   object-literal or local-class boundaries via `FunctionLoc::parent`):
   - Invoking the parameter implicitly (`block(...)` or `a block b`,
@@ -223,7 +223,7 @@ category and `Counterpart::Kotlinc` in
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
   (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution_labels.rs`).
 - **Stage and range**: flow analysis
-  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) and semantic
+  (`crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs`) and semantic
   analysis; anchored on the return expression for disallowed `return`
   statements, on the `ValueCall` convention-site identifier for implicit
   or infix value invocations of an inlinable parameter, on the receiver
@@ -327,7 +327,7 @@ category and `Counterpart::Kotlinc` in
 - **Trigger**: `LoopJumpTarget` finds the loop of a `break` with a
   function, an anonymous function, an accessor or a class body between
   them. Otherwise `Walker::check_jump`
-  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) walks the active
+  (`crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs`) walks the active
   frame stack outward for a Kotlin `Expr::Break` (labeled or unlabeled),
   stopping at `Frame::LocalFunction` or the matching `Frame::Loop`, and
   emits `K19010` when it finds a matching enclosing loop after crossing

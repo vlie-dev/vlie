@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
-use vlie_def::ClassViewKey;
-use vlie_hir::DefKind;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId, VlieDatabase};
-use vlie_stubs::{ClassStub, MemberKind, MergedClassIndex, Visibility};
+use vlie_binary_declarations::{ClassStub, MemberKind, Visibility};
+use vlie_library_index::MergedClassIndex;
 
 use super::{Resolved, matches_name, matching, name_base, qualify};
 use crate::symbol::{member_symbol, owner_of};
@@ -20,10 +21,10 @@ fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
     if owner.origin(db) != DeclOrigin::Bytecode {
         return None;
     }
-    let copy = vlie_def::class_copy_in(db, ClassViewKey::POOL, owner)?;
+    let copy = vlie_declaration_index::class_copy_in(db, ClassViewKey::POOL, owner)?;
     let entry = db.classpath()?.jars(db).get(copy.jar_index as usize)?;
     let path = vlie_salsa::InternedPath::new(db, copy.class_path);
-    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path).filter(|stub| !stub.parse_failed())
+    vlie_library_index::lookup_class_stub(db, entry.jar_id(db), path).filter(|stub| !stub.parse_failed())
 }
 
 fn binary_owner<'db>(db: &'db dyn Db, binary: &str) -> TypeId<'db> {
@@ -64,8 +65,8 @@ pub(super) fn aliases<'db>(db: &'db dyn Db, decl: Resolved<'db>, name: &str) -> 
         return Vec::new();
     };
     let kotlin_name = match &member.kotlin_info {
-        Some(vlie_stubs::KotlinMemberInfo::Function(function)) => function.name.as_str(),
-        Some(vlie_stubs::KotlinMemberInfo::Property(property)) => property.name.as_str(),
+        Some(vlie_binary_declarations::KotlinMemberInfo::Function(function)) => function.name.as_str(),
+        Some(vlie_binary_declarations::KotlinMemberInfo::Property(property)) => property.name.as_str(),
         _ => return Vec::new(),
     };
     let fqn = owner.fqn(db);
@@ -111,7 +112,7 @@ pub(super) fn declared_part<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Resolv
             continue;
         };
         if let Some(found) =
-            vlie_def::type_decl_in(db, ClassViewKey::POOL, part).member(db, index as u32)
+            vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, part).member(db, index as u32)
         {
             return member_symbol(part, &found);
         }
@@ -136,7 +137,7 @@ fn qualified_owners(index: &MergedClassIndex, query: &str, owners: &mut FxHashSe
 /// The top-level class of the classpath that holds the declaration with
 /// the source-spelled qualified name `name`, whose document it is in.
 pub fn top_level_class(db: &dyn Db, name: &str) -> Option<String> {
-    let index = vlie_stubs::classpath_class_index(db, db.classpath()?);
+    let index = vlie_library_index::classpath_class_index(db, db.classpath()?);
     name.match_indices('.')
         .map(|(end, _)| end)
         .chain([name.len()])
@@ -155,7 +156,7 @@ pub fn indexed_declarations<'db>(
     let Some(classpath) = db.classpath() else {
         return Vec::new();
     };
-    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let index = vlie_library_index::classpath_class_index(db, classpath);
     let is_member = matches!(
         symbol.kind,
         SymbolKind::Method | SymbolKind::Field | SymbolKind::Property | SymbolKind::EnumConstant
@@ -205,7 +206,7 @@ pub fn indexed_declarations<'db>(
 
 fn is_workspace_decl(db: &dyn Db, decl: Resolved<'_>) -> bool {
     match decl {
-        DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library { .. }) => false,
+        DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { .. }) => false,
         DefKind::TypeAlias(_) => true,
         _ => owner_of(&decl).is_some_and(|owner| {
             matches!(
@@ -266,7 +267,7 @@ fn members<'db>(
     let Some(stub) = stub(db, owner) else {
         return;
     };
-    let ty = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
+    let ty = vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner);
     for (index, member) in (0u32..).zip(&stub.members) {
         let kind = match member.kind {
             MemberKind::Method { .. } => SymbolKind::Method,
@@ -301,10 +302,10 @@ pub(super) fn matches<'db>(
     let (owner_query, member_query) = base
         .split_once('#')
         .map_or((base, None), |(owner, member)| (owner, Some(member)));
-    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let index = vlie_library_index::classpath_class_index(db, classpath);
     let mut owners = FxHashSet::default();
     qualified_owners(&index, owner_query, &mut owners);
-    if simple && base == vlie_def::CONSTRUCTOR_NAME {
+    if simple && base == vlie_item_tree::CONSTRUCTOR_NAME {
         for (i, binary) in index.classes().enumerate() {
             if i.is_multiple_of(1024) {
                 db.unwind_if_revision_cancelled();
@@ -323,11 +324,11 @@ pub(super) fn matches<'db>(
         let lowered = base.to_lowercase();
         for jar in classpath.jars(db).iter() {
             db.unwind_if_revision_cancelled();
-            let symbols = vlie_stubs::jar_symbol_index(db, jar.jar_id(db));
+            let symbols = vlie_library_index::jar_symbol_index(db, jar.jar_id(db));
             for (i, alias) in symbols
                 .callables()
                 .named(base)
-                .filter(|entry| entry.kind == vlie_stubs::LibraryCallableKind::TypeAlias)
+                .filter(|entry| entry.kind == vlie_library_index::LibraryCallableKind::TypeAlias)
                 .enumerate()
             {
                 if i.is_multiple_of(1024) {
@@ -382,14 +383,14 @@ pub(super) fn matches<'db>(
         }
         let alias_name = member_query.unwrap_or_else(|| base.rsplit('.').next().unwrap_or(base));
         if let Some(alias) =
-            vlie_def::declared_type_alias(db, ClassViewKey::POOL, owner, alias_name)
+            vlie_declarations_kotlin::declared_type_alias(db, ClassViewKey::POOL, owner, alias_name)
         {
             let symbol = DefKind::TypeAlias(alias);
             if matches_name(db, symbol, query, simple) {
                 out.insert(symbol);
             }
         }
-        let ty = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
+        let ty = vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner);
         for member in ty.members(db).iter() {
             let kotlin_name = ty
                 .kotlin_member(member.member_index)

@@ -32,7 +32,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning modules | `crates/ide/vlie-ide-core/src/{callables,scope,declarations,portable,dependencies,dependents,symbol,usages}.rs`, `crates/ide/vlie-ide-view/src/{workspace_symbols,text_search}.rs`, `crates/frontend/vlie-resolve/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-def-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-def-model/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
+| Owning modules | `crates/ide/vlie-ide-core/src/{callables,scope,declarations,portable,dependencies,dependents,symbol,usages}.rs`, `crates/ide/vlie-ide-view/src/{workspace_symbols,text_search}.rs`, `crates/frontend/vlie-source-index/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-library-index/src/{library_symbols,library_callables,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`, `crates/frontend/vlie-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-declaration-index/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
@@ -59,13 +59,13 @@ trigram index behind workspace regex text search, the search for the
 files a changed declaration reaches, and the cross-request `SymbolId`
 identity. There is no separate `vlie-index` crate; the index queries
 live in `vlie-service`, except the module partition and the workspace's
-Kotlin tables, which name resolution reads in `vlie-def`, and persist
+Kotlin tables, which name resolution reads in `vlie-declaration-index`, and persist
 through `vlie_def::persist` into `vlie-store` (`SPC-0175`). Reference
 verification and usage-index consumers live in `SPC-0290`, completion
 ranking in `SPC-0300`, and classpath archive stub and class index
-caching (`JarClassIndex`) in `vlie-stubs`. Each classpath archive's
+caching (`JarClassIndex`) in `vlie-library-index`. Each classpath archive's
 declaration FST (`LibrarySymbolIndex`) is built, persisted and read in
-`vlie-stubs` and searched by `workspace_symbols`.
+`vlie-library-index` and searched by `workspace_symbols`.
 
 ## Boundary
 
@@ -90,7 +90,7 @@ pub fn unit_index<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitIndex>
 pub fn workspace_symbols(db: &VlieDatabase, query: &str, scope: &SearchScope) -> Vec<FoundSymbol>;
 pub fn all_symbol_matches(db: &VlieDatabase, query: &str, scope: &SearchScope, kind: Option<SymbolKind>) -> Vec<FoundSymbol>;
 
-// crates/frontend/vlie-stubs/src/queries.rs
+// crates/frontend/vlie-library-index/src/queries.rs
 #[salsa::tracked(returns(clone))]
 pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySymbolIndex>;
 
@@ -98,7 +98,7 @@ pub fn jar_callable_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Option<Arc<L
 
 pub fn index_builds() -> IndexBuilds;
 
-// crates/frontend/vlie-stubs/src/library_callables.rs
+// crates/frontend/vlie-library-index/src/library_callables.rs
 impl LibraryCallables {
  pub fn named(&self, name: &str) -> impl Iterator<Item = LibraryCallable<'_>>;
  pub fn without_receiver<F: Fn(&str) -> bool>(
@@ -112,14 +112,14 @@ impl LibraryCallables {
  ) -> impl Iterator<Item = LibraryCallable<'_>>;
 }
 
-// crates/frontend/vlie-def-item-tree/src/module_units.rs
+// crates/frontend/vlie-item-tree/src/module_units.rs
 #[salsa::tracked(returns(ref))]
 pub fn symbol_units<'db>(db: &'db dyn Db) -> Box<[SymbolUnit<'db>]>;
 
 #[salsa::tracked(returns(clone))]
 pub fn unit_files<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<[FileId]>;
 
-// crates/frontend/vlie-def-model/src/source_callables.rs
+// crates/frontend/vlie-declaration-index/src/source_callables.rs
 pub fn source_callables_named<'db>(db: &'db dyn Db, name: &str) -> Vec<SourceCallable<'db>>;
 
 pub fn source_callables_without_receiver<'db>(
@@ -133,7 +133,7 @@ pub fn source_extensions_on<'db>(
  name: Option<&str>,
 ) -> Vec<(&'db str, SourceTopLevel<'db>)>;
 
-// crates/analysis/vlie-analysis-nav/src/callables.rs
+// crates/analysis/vlie-analysis-symbols/src/callables.rs
 pub enum CallableLookup<'a, 'db> {
  Name(&'a str),
  Receiver(Type<'db>),
@@ -170,7 +170,7 @@ pub struct Dependents {
 
 pub fn dependent_files(db: &dyn Db, changes: &[ChangedFile]) -> Dependents;
 
-// crates/frontend/vlie-resolve/src/word_filter.rs
+// crates/frontend/vlie-source-index/src/word_filter.rs
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter>;
 pub fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool;
@@ -213,7 +213,7 @@ pub struct SymbolId {
   partitions workspace files by `ModuleAssignments` (with unassigned
   files grouped into one unit with an empty module name). This satisfies
   `REQ-8601`'s source-root sharding requirement at module granularity
-  via `SymbolUnit`, while library indexes in `vlie-stubs` remain
+  via `SymbolUnit`, while library indexes in `vlie-library-index` remain
   completely decoupled per JAR. The shared partition records module
   order and file order once, and indexes module names for constant-time
   expected lookup. Each `unit_index` reads only its own `unit_files`,
@@ -463,13 +463,13 @@ start from.
   looked up under its mutable Kotlin name and then its key, so an
   `ArrayList` finds the extensions on `MutableList` and `List`. The
   interfaces that only the JVM class of a builtin has come after its
-  declared supertypes (`vlie_infer::undeclared_jvm_interfaces`, the rule
+  declared supertypes (`vlie_inference_bodies::undeclared_jvm_interfaces`, the rule
   subtyping uses, `SPC-0530`): `IntArray` finds the extensions on
   `java.io.Serializable` and `kotlin.Cloneable`. A type parameter has
   the keys of its bounds, and an erroneous type has none. The match is
   by class: the caller checks type arguments, the bounds of a
   type-parameter receiver, and nullability, as
-  `vlie_infer::extension_overloads` does.
+  `vlie_inference_bodies::extension_overloads` does.
 - **Consumers**: Signature help (`SPC-0310`) finds the top-level
   functions and extensions in scope through it, completion (`SPC-0300`)
   the extensions on a receiver (an implicit lambda receiver's among
@@ -542,7 +542,7 @@ start from.
   spelling of a Windows directory (`SPC-0160`). Sibling worktrees with
   equal declarations have equal fingerprints.
 
-### Subtype edges (`crates/frontend/vlie-resolve/src/subtype_edges.rs`)
+### Subtype edges (`crates/frontend/vlie-source-index/src/subtype_edges.rs`)
 
 `SubtypeEdgesIndex` stores one `SubtypeEdges` value per file, computed
 from the file's content alone:
@@ -644,7 +644,7 @@ search also uses an in-process per-file index of owned usage keys and
 ranges, which depends on the workspace declaration fingerprint and the
 file's own text (`SPC-0290`).
 
-### Word filter (`crates/frontend/vlie-resolve/src/word_filter.rs`)
+### Word filter (`crates/frontend/vlie-source-index/src/word_filter.rs`)
 
 - **`file_word_filter`**: Checks the in-memory daemon interner slot
   `SourceFile::shared` (`SPC-0140`) and the workspace LMDB store before
@@ -866,7 +866,7 @@ scan probes for cancellation at each archive entry.
 
 - **In-process identity (`REQ-1323`)**: Navigation, reference search,
   and semantic queries identify declarations by typed handles
-  (`vlie_hir::DefKind<'db>`, wrapping `TypeId<'db>`, `MemberId<'db>`, or
+  (`vlie_hir_queries::DefKind<'db>`, wrapping `TypeId<'db>`, `MemberId<'db>`, or
   local IDs), normalized through `declared_symbol` from JVM projections
   back to Kotlin source declarations, never by bare names. Bare names
   cannot serve as identity keys because overloads, properties, imports,
@@ -914,7 +914,7 @@ scan probes for cancellation at each archive entry.
   payloads. The usage index stores these keys per file's compilation
   view.
 
-### Persistence (`vlie-def::persist`, `vlie-store`)
+### Persistence (`vlie-declaration-index::persist`, `vlie-store`)
 
 `vlie_service::content_indexes` and `workspace_indexes` register
 per-file indexes with the shared LMDB workspace store (`SPC-0175`),

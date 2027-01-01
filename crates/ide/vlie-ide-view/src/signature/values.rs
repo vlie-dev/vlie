@@ -8,13 +8,15 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_def::{DeclKind, Item, KotlinValueParam, MemberItem, TypeRef};
-use vlie_hir::{BindingId, Body, DefKind, Expr, FunctionLoc, MemberId, Pat, Stmt};
-use vlie_parser::SyntaxNode;
-use vlie_resolve::{Namespace, ResolvedName};
+use vlie_declaration_types::DeclKind;
+use vlie_item_tree::{Item, MemberItem, TypeRef};
+use vlie_binary_declarations::KotlinValueParam;
+use vlie_hir_queries::{BindingId, Body, DefKind, Expr, FunctionLoc, MemberId, Pat, Stmt};
+use vlie_parse_queries::SyntaxNode;
+use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 use crate::access::Access;
 use crate::implementation::class_of;
@@ -154,7 +156,7 @@ fn object_named<'db>(access: &Access<'db>, name: &str) -> Option<Type<'db>> {
     let class = constructed(access, &[], name)?;
     let object = match type_decl(db, access.view, class).kind(db) {
         DeclKind::Object | DeclKind::CompanionObject => class,
-        _ => vlie_def::companion_type_id_in(db, access.view, class)?,
+        _ => vlie_declaration_index::companion_type_id_in(db, access.view, class)?,
     };
     Some(applied(db, object))
 }
@@ -170,15 +172,15 @@ fn values_in_scope<'db>(
     let Some(&scope) = call.body.scopes.expr_scopes.get(&call.expr) else {
         return Vec::new();
     };
-    vlie_resolve::resolve_name_in_body(
+    vlie_name_resolution::resolve_name_in_body(
         db,
-        &vlie_resolve::file_import_map(db, access.file),
+        &vlie_name_resolution::file_import_map(db, access.file),
         call.func,
         &call.body,
         scope,
         name,
         Namespace::Value,
-        &vlie_infer::InferredFacts,
+        &vlie_inference_bodies::InferredFacts,
     )
     .into_iter()
     .filter_map(|name| match name {
@@ -216,7 +218,7 @@ fn local_function<'db>(
     binding: BindingId<'db>,
     written: &[TypeRef],
 ) -> Option<Overload> {
-    let source = vlie_hir::function_body(db, owner);
+    let source = vlie_hir_queries::function_body(db, owner);
     if !source.source_map.is_kotlin_local_function(binding) {
         return None;
     }
@@ -367,13 +369,13 @@ fn value_type<'db>(
             body_owner,
             binding,
         } => {
-            let inference = vlie_infer::inference(db, body_owner);
+            let inference = vlie_inference_bodies::inference(db, body_owner);
             return inference.binding_types.get(binding).copied();
         }
         DefKind::Property(member) | DefKind::Field(member) => member,
         _ => return None,
     };
-    let imports = vlie_resolve::file_import_map(db, access.file);
+    let imports = vlie_name_resolution::file_import_map(db, access.file);
     if !type_decl(db, view, member.owner).is_kotlin_file_facade(db) {
         let on = on.unwrap_or_else(|| {
             let classes = classes_around(access, call.func);
@@ -381,11 +383,11 @@ fn value_type<'db>(
             declared_type(db, view, class)
         });
         return property_type(access, on, member)
-            .or_else(|| vlie_infer::member_field_type(db, &imports, on, member.owner, member.index))
+            .or_else(|| vlie_inference_bodies::member_field_type(db, &imports, on, member.owner, member.index))
             .or_else(|| crate::expression_types::inferred_property_type(db, member));
     }
     let resolved = |imports: &_, ty: &TypeRef| {
-        let ty = vlie_infer::resolve_type_ref_with_owner(db, imports, ty, None);
+        let ty = vlie_inference_bodies::resolve_type_ref_with_owner(db, imports, ty, None);
         (!ty.has_error(db)).then_some(ty)
     };
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
@@ -393,7 +395,7 @@ fn value_type<'db>(
         return resolved(&imports, &declared);
     };
     let file = db.lookup_file(file)?;
-    let Item::Property(property) = vlie_def::declarations_in(db, view, file)
+    let Item::Property(property) = vlie_declaration_index::declarations_in(db, view, file)
         .items
         .get(member.index as usize)?
     else {
@@ -401,7 +403,7 @@ fn value_type<'db>(
     };
     match &property.type_ref {
         Some(declared) => {
-            let imports = vlie_resolve::file_import_map(db, file);
+            let imports = vlie_name_resolution::file_import_map(db, file);
             known_parts(db, file, declared, |ty| resolved(&imports, ty))
         }
         None => crate::expression_types::inferred_property_type(db, member),
@@ -417,14 +419,14 @@ fn property_type<'db>(
     member: MemberId<'db>,
 ) -> Option<Type<'db>> {
     let (db, view) = (access.db, access.view);
-    if let Some(items) = vlie_hir::local_or_anon_members(db, member.owner) {
+    if let Some(items) = vlie_hir_queries::local_or_anon_members(db, member.owner) {
         let MemberItem::Property(property) = items.get(member.index as usize)? else {
             return None;
         };
-        let ty = vlie_infer::resolve_body_class_member_type(
+        let ty = vlie_inference_bodies::resolve_body_class_member_type(
             db,
             view,
-            &vlie_resolve::file_import_map(db, access.file),
+            &vlie_name_resolution::file_import_map(db, access.file),
             member.owner,
             property.type_ref.as_ref()?,
         );
@@ -433,7 +435,7 @@ fn property_type<'db>(
     let written = crate::render::source_return_type(db, view, member)?;
     let holder = std::iter::once(on)
         .chain(
-            vlie_infer::parameterized_supertypes(db, view, on)
+            vlie_inference_bodies::parameterized_supertypes(db, view, on)
                 .iter()
                 .copied(),
         )
@@ -442,7 +444,7 @@ fn property_type<'db>(
         return None;
     };
     known_parts(db, db.lookup_file(file)?, &written, |ty| {
-        vlie_infer::kotlin_member_type(db, view, holder, ty)
+        vlie_inference_bodies::kotlin_member_type(db, view, holder, ty)
     })
 }
 
@@ -455,7 +457,7 @@ fn known_parts<'db>(
     read: impl Fn(&TypeRef) -> Option<Type<'db>>,
 ) -> Option<Type<'db>> {
     read(written).or_else(|| {
-        let aliased = vlie_def::expand_type_alias(db, file.file_id(db), written);
+        let aliased = vlie_declarations_kotlin::expand_type_alias(db, file.file_id(db), written);
         let TypeRef::Function {
             context,
             receiver,
@@ -520,8 +522,8 @@ fn written_function_type<'db>(
                 });
             }
             TypeRef::Named { type_args, .. } => {
-                let alias = vlie_def::type_alias_named(db, file, &ty)?;
-                let params = vlie_def::type_alias_decl(db, file, alias)?.type_params;
+                let alias = vlie_declarations_kotlin::type_alias_named(db, file, &ty)?;
+                let params = vlie_declarations_kotlin::type_alias_decl(db, file, alias)?.type_params;
                 arguments = params
                     .iter()
                     .zip(type_args)
@@ -544,13 +546,13 @@ fn written_function_type<'db>(
 /// The type that the declaration of `holder` writes, and the file it is in.
 fn written_type(db: &dyn Db, holder: &DefKind<'_>) -> Option<(FileId, SyntaxNode, TypeRef)> {
     let target = def_target(db, holder)?;
-    let root = vlie_parser::queries::full_cst(db, db.lookup_file(target.file)?).cst();
-    let name = vlie_parser::positioning::token_at_offset(&root, target.focus_range.start())
+    let root = vlie_parse_queries::queries::full_cst(db, db.lookup_file(target.file)?).cst();
+    let name = vlie_parse_queries::positioning::token_at_offset(&root, target.focus_range.start())
         .right_biased()?;
     // The name, its declaration, and the declaration of several variables.
     let (node, ty) = name.parent_ancestors().take(3).find_map(|node| {
         node.children().find_map(|child| {
-            let ty = vlie_def::kotlin_type_ref(&child);
+            let ty = vlie_item_tree::kotlin_type_ref(&child);
             (ty != TypeRef::Error).then_some((child, ty))
         })
     })?;
@@ -566,7 +568,7 @@ fn lambda_type(db: &dyn Db, holder: &DefKind<'_>) -> Option<WrittenFunctionType>
     else {
         return None;
     };
-    let source = vlie_hir::function_body(db, body_owner);
+    let source = vlie_hir_queries::function_body(db, body_owner);
     let Expr::Lambda { param_types, .. } = initializer(&source.body, binding)? else {
         return None;
     };
@@ -592,7 +594,7 @@ fn parameter_names(node: &SyntaxNode) -> Vec<Option<String>> {
                 .any(|child| child.kind() == SyntaxKind::COLON)
                 .then(|| header_name(&param))
                 .flatten()
-                .map(|name| vlie_parser::identifier_name(name.text()).to_owned())
+                .map(|name| vlie_parse_queries::identifier_name(name.text()).to_owned())
         })
         .collect()
 }

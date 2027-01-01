@@ -59,7 +59,7 @@ impl Case {
         self.file.content(self.db.db()).find(marker)
     }
 
-    fn ty(&self) -> vlie_types::Type<'_> {
+    fn ty(&self) -> vlie_type_model::Type<'_> {
         let start = self.marker("/*<*/").expect("start marker") + "/*<*/".len();
         let end = self.marker("/*>*/").expect("end marker");
         let range = TextRange::new(

@@ -5,11 +5,11 @@
 //! lowering steps for [`JavaLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::ast::java::{
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::ast::java::{
     CallExpr, HasArgList, HasClassBody, HasParamList, LambdaExpr, NewExpr,
 };
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{
@@ -409,12 +409,12 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 dimensions.push(id);
             }
         }
-        let mut written = vlie_def::java_dimensions(state.node.children_with_tokens());
+        let mut written = vlie_item_tree::java_dimensions(state.node.children_with_tokens());
         if dimensions.is_empty() && initializer.is_none() {
             written.pop();
         }
         let sized = dimensions.len().min(written.len());
-        let element_type = vlie_def::java_array_of(state.element_type, &written[sized..]);
+        let element_type = vlie_item_tree::java_array_of(state.element_type, &written[sized..]);
         written.truncate(sized);
         let creation = self.ctx.alloc_expr_with_ptr(
             Expr::ArrayNew {
@@ -491,8 +491,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .iter()
             .map(|p| {
                 let declared = java_type_ref(&p.children().find(|c| is_java_type(c.kind()))?);
-                let declared = vlie_def::java_variable_arity(&declared, p).unwrap_or(declared);
-                Some(vlie_def::java_trailing_dimensions(declared, p))
+                let declared = vlie_item_tree::java_variable_arity(&declared, p).unwrap_or(declared);
+                Some(vlie_item_tree::java_trailing_dimensions(declared, p))
             })
             .collect();
 
@@ -552,10 +552,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 Some(prim)
             } else if is_ctor
                 && is_pure_name_chain(&first)
-                && let Some(mut class) = vlie_def::java_named_type(&first)
+                && let Some(mut class) = vlie_item_tree::java_named_type(&first)
             {
                 if let TypeRef::Named { nullable, .. } = class.unannotated_mut() {
-                    *nullable = vlie_types::Nullability::NotNull;
+                    *nullable = vlie_type_model::Nullability::NotNull;
                 }
                 Some(class)
             } else {
@@ -598,7 +598,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .skip_while(|c| c.kind() != SyntaxKind::COLON_COLON)
             .filter_map(|c| c.into_node())
             .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
-            .map(|l| vlie_def::java_type_arg_list(&l).into_boxed_slice())
+            .map(|l| vlie_item_tree::java_type_arg_list(&l).into_boxed_slice())
             .unwrap_or_default();
         self.ctx.alloc_expr_with_ptr(
             Expr::MethodRef {

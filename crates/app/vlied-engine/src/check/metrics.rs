@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// Wall-clock breakdown of a [`crate::run_check`] pass.
 ///
 /// No phase here covers a build-system invocation: any pre-answer build sync
-/// when build files changed runs in [`vlie_project::ensure_model_current`]
+/// when build files changed runs in [`vlie_sync_dispatch::ensure_model_current`]
 /// before [`crate::run_check_scoped`] begins, and [`crate::run_check_scoped`]
 /// reads the `.vlie/project.json` model on disk. The sum of the phases is the
 /// whole cold-start analysis cost of the command.

@@ -6,9 +6,9 @@
 //! Real dependency resolution needs Gradle/Maven's own dependency graph, not
 //! just the local JDK/Kotlin stdlib — without it, every third-party import
 //! (error-prone, jspecify, …) is a permanent false positive. This runs the
-//! same `vlie_project::sync` a real user invokes via `vlie sync`, writing
+//! same `vlie_sync_dispatch::sync` a real user invokes via `vlie sync`, writing
 //! `.vlie/project.json` at the repo root — exactly where `vlie check` runs
-//! (see [`super`]), since `vlie_project::load_project_config` only
+//! (see [`super`]), since `vlie_sync_dispatch::load_project_config` only
 //! checks the exact directory it's given.
 //!
 //! A sync can still fail: a Gradle or Maven version or plugin incompatibility
@@ -35,7 +35,7 @@ pub(crate) fn ensure_synced(
     project: &Project,
     repo_dir: &Path,
     resync: bool,
-) -> Result<Option<String>, vlie_project::SyncError> {
+) -> Result<Option<String>, vlie_sync_dispatch::SyncError> {
     // The Gradle/Maven wrapper commands run with `current_dir` set to the
     // project (or module) root; a relative `repo_dir` would then have the
     // wrapper's own relative executable path resolve against that new cwd
@@ -72,7 +72,7 @@ pub(crate) fn ensure_synced(
     if resync {
         return synced(&from_scratch);
     }
-    match vlie_project::load_project_config(repo_dir) {
+    match vlie_sync_dispatch::load_project_config(repo_dir) {
         Ok(None) => synced(&plain),
         Err(e) => {
             println!("{}'s model doesn't load ({e}); syncing again", project.name);
@@ -104,9 +104,9 @@ pub(crate) fn ensure_synced(
 /// The options every corpus sync of `repo_dir` runs with. The harness
 /// downloaded the project at a pinned commit to build it, so it vouches for
 /// the root itself and needs no entry in the user's trust list.
-fn sync_options(project: &Project, repo_dir: &Path) -> vlie_project::SyncOptions {
-    let mut options = vlie_project::SyncOptions::new(repo_dir.to_path_buf())
-        .with_trust_policy(vlie_project::TrustPolicy::ClientTrusted)
+fn sync_options(project: &Project, repo_dir: &Path) -> vlie_sync_dispatch::SyncOptions {
+    let mut options = vlie_sync_dispatch::SyncOptions::new(repo_dir.to_path_buf())
+        .with_trust_policy(vlie_sync_dispatch::TrustPolicy::ClientTrusted)
         .with_progress(log_line);
     for property in project.build_properties {
         let properties = options.settings.properties_mut(property.tool);
@@ -136,12 +136,12 @@ fn project_stamp(project: &Project) -> String {
 /// the last model, which the check then answers from, and returns the error,
 /// as does every later call while the build files are unchanged (REQ-7925).
 fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
-    use vlie_project::ModelSyncOutcome;
+    use vlie_sync_dispatch::ModelSyncOutcome;
 
-    let outcome = vlie_project::ensure_model_current(
+    let outcome = vlie_sync_dispatch::ensure_model_current(
         repo_dir,
         &sync_options(project, repo_dir),
-        vlie_project::SyncCheckMode::AutoSync,
+        vlie_sync_dispatch::SyncCheckMode::AutoSync,
     );
     let outcome = match outcome {
         Ok(outcome) => outcome,
@@ -183,7 +183,7 @@ fn log_line(line: &str) {
 }
 
 /// How the console describes a project with a usable model.
-pub(super) fn model_status(config: &vlie_project::ProjectConfig) -> &'static str {
+pub(super) fn model_status(config: &vlie_sync_dispatch::ProjectConfig) -> &'static str {
     if config.is_complete() {
         "synced"
     } else {
@@ -199,8 +199,8 @@ pub(super) fn model_status(config: &vlie_project::ProjectConfig) -> &'static str
 /// goes to the progress sink `options` carry.
 fn sync_and_stamp(
     project: &Project,
-    options: &vlie_project::SyncOptions,
-) -> Result<(), vlie_project::SyncError> {
+    options: &vlie_sync_dispatch::SyncOptions,
+) -> Result<(), vlie_sync_dispatch::SyncError> {
     let repo_dir = options.project_dir.as_path();
     let _ = std::fs::remove_file(stamp_path(repo_dir));
     for property in project.build_properties {
@@ -209,7 +209,7 @@ fn sync_and_stamp(
             property.tool, property.name, property.value, property.reason
         ));
     }
-    match vlie_project::sync(repo_dir, options) {
+    match vlie_sync_dispatch::sync(repo_dir, options) {
         Ok(config) => {
             if let Err(e) = std::fs::write(stamp_path(repo_dir), project_stamp(project)) {
                 eprintln!(
@@ -260,7 +260,7 @@ fn synced_by(repo_dir: &Path, fingerprint: &str) -> bool {
 /// Every archive or class directory outside `project` that `config` names
 /// and that doesn't exist, from both the inline and the pooled dependency
 /// forms, sorted.
-fn missing_archives(config: &vlie_project::ProjectConfig, project: &Path) -> Vec<String> {
+fn missing_archives(config: &vlie_sync_dispatch::ProjectConfig, project: &Path) -> Vec<String> {
     let mut missing: Vec<String> = config
         .jar_pool
         .iter()
@@ -283,7 +283,7 @@ mod tests {
     /// produce the same console summary as a fully resolved build.
     #[test]
     fn a_model_with_failed_builds_is_reported_as_partly_synced() {
-        let mut model: vlie_project::ProjectConfig = serde_json::from_str(concat!(
+        let mut model: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(concat!(
             r#"{"version": 2, "modules": [], "#,
             r#""failed_builds": [{"path": "app", "error": "missing classpath"}]}"#,
         ))
@@ -306,7 +306,7 @@ mod tests {
         let gone = cache.join("gone.jar");
         let pooled_gone = cache.join("pooled-gone.jar");
         let unbuilt = project.join("other/build/classes/java/main");
-        let config: vlie_project::ProjectConfig = serde_json::from_str(&format!(
+        let config: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(&format!(
             r#"{{"version": 2,
               "jar_pool": [
                 {{"id": "g:p:1", "group": "g", "artifact": "p", "version": "1", "path": "{pooled}", "scope": "compile"}},
@@ -372,10 +372,10 @@ mod tests {
         std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n// v2\n").unwrap();
         ensure_synced(&project, &root, false).unwrap();
         assert_eq!(run_count(), 2, "changed build files sync in preparation");
-        let model = vlie_project::load_project_config(&root).unwrap().unwrap();
+        let model = vlie_sync_dispatch::load_project_config(&root).unwrap().unwrap();
         assert_eq!(
             model.build_files,
-            Some(vlie_project::collect_build_file_hashes(&root, Some(&model))),
+            Some(vlie_sync_dispatch::collect_build_file_hashes(&root, Some(&model))),
             "the check that follows finds the model current"
         );
         assert!(synced_by(&root, SYNC_FINGERPRINT));
@@ -392,13 +392,13 @@ mod tests {
         )
         .with_build_properties(&[
             projects::BuildProperty {
-                tool: vlie_project::BuildPropertyTool::Maven,
+                tool: vlie_sync_dispatch::BuildPropertyTool::Maven,
                 name: "example.mode",
                 value: "maven",
                 reason: "Exercise Maven user properties.",
             },
             projects::BuildProperty {
-                tool: vlie_project::BuildPropertyTool::Gradle,
+                tool: vlie_sync_dispatch::BuildPropertyTool::Gradle,
                 name: "example.mode",
                 value: "gradle",
                 reason: "Exercise Gradle project properties.",
@@ -511,7 +511,7 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
                 error.as_ref().is_some_and(|e| e.contains("script blew up")),
                 "{run}: {error:?}"
             );
-            assert!(vlie_project::load_project_config(&root).unwrap().is_some());
+            assert!(vlie_sync_dispatch::load_project_config(&root).unwrap().is_some());
         }
     }
 
@@ -553,7 +553,7 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
             build_properties: &[],
         };
         let result = ensure_synced(&project, root, true);
-        assert!(matches!(result, Err(vlie_project::SyncError::NoBuild)));
+        assert!(matches!(result, Err(vlie_sync_dispatch::SyncError::NoBuild)));
         assert!(!root.join(".vlie/project.json").exists());
         assert!(!stamp_path(root).exists());
     }
@@ -612,7 +612,7 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
             projects::Language::Java,
         )
         .with_build_properties(&[projects::BuildProperty {
-            tool: vlie_project::BuildPropertyTool::Maven,
+            tool: vlie_sync_dispatch::BuildPropertyTool::Maven,
             name: "example.mode",
             value: "enabled",
             reason: "Exercise Maven user properties in the fixture.",

@@ -166,7 +166,7 @@ where
     T: Send + 'static,
     F: for<'db> Fn(
             &'db VlieDatabase,
-            vlie_def::ClassViewKey<'db>,
+            vlie_declaration_index::ClassViewKey<'db>,
             vlie_service::DefKind<'db>,
         ) -> Result<Option<T>, ResponseError>
         + Send

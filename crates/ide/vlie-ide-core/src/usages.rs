@@ -16,8 +16,8 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
-use vlie_def::persist::PerFileIndex;
-use vlie_hir::DefKind;
+use vlie_item_tree::persist::PerFileIndex;
+use vlie_hir_queries::DefKind;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::{CheckoutId, Table};
 
@@ -362,7 +362,7 @@ fn fresh_list<R>(
     f: impl FnOnce(&ArchivedHeldUsages) -> R,
 ) -> Option<R> {
     // The callbacks read the store and must call no query.
-    let stamps = vlie_def::persist::with_archived::<UsageIndex, _>(db, file, |stored| {
+    let stamps = vlie_item_tree::persist::with_archived::<UsageIndex, _>(db, file, |stored| {
         let stamps = stored.lists.iter().map(|held| held.list.stamp.native());
         stamps.collect::<Vec<_>>()
     })?;
@@ -371,7 +371,7 @@ fn fresh_list<R>(
         Stamp::Workspace(stamp) => stamp == workspace_declaration_fingerprint(db),
     })?;
     // A peer may have rewritten the value since, so the list is found again.
-    vlie_def::persist::with_archived::<UsageIndex, _>(db, file, |stored| {
+    vlie_item_tree::persist::with_archived::<UsageIndex, _>(db, file, |stored| {
         let mut lists = stored.lists.iter();
         lists.find(|held| held.list.stamp.native() == fresh).map(f)
     })

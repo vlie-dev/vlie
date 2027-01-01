@@ -7,10 +7,10 @@ use std::num::NonZeroUsize;
 
 use rustc_hash::FxHashSet;
 use vlie_core::JavaVersion;
-use vlie_parser::ast::java::make::{self, Identifier, NameContext, Primitive, TypeSegment};
-use vlie_parser::ast::java::{ClassType, Type as Node};
+use vlie_parse_queries::ast::java::make::{self, Identifier, NameContext, Primitive, TypeSegment};
+use vlie_parse_queries::ast::java::{ClassType, Type as Node};
 use vlie_salsa::{Db, SourceFile, TypeId, WellKnownType};
-use vlie_types::{CaptureSite, PrimitiveType, Type, TypeArg, TypeKind};
+use vlie_type_model::{CaptureSite, PrimitiveType, Type, TypeArg, TypeKind};
 
 use super::scope::{NameScope, is_anonymous, is_unresolved};
 use super::{MAX_DEPTH, Slot, Unrepresentable};
@@ -62,7 +62,7 @@ fn java_reading<'db>(db: &'db dyn Db, ty: Type<'db>, reference: bool) -> Type<'d
     if matches!(ty.kind(db), TypeKind::Primitive(_)) {
         ty
     } else {
-        vlie_infer::type_node_for_java_source(db, ty, reference)
+        vlie_inference_bodies::type_node_for_java_source(db, ty, reference)
     }
 }
 
@@ -201,7 +201,7 @@ impl<'db> Writer<'_, 'db> {
     }
 
     fn object(&mut self) -> Result<Node, Unrepresentable> {
-        let object = vlie_def::resolve_type_id(self.db, "java.lang", "Object")
+        let object = vlie_declaration_index::resolve_type_id(self.db, "java.lang", "Object")
             .ok_or(Unrepresentable::NotDenotable)?;
         self.class(object, &[], None).map(Node::ClassType)
     }

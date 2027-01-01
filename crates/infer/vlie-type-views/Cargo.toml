@@ -1,0 +1,34 @@
+[package]
+name = "vlie-type-views"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Java and Kotlin type projections, structural identities, and owner substitution"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"
+
+[features]
+default = []
+test-utils = ["vlie-salsa/test-utils"]
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

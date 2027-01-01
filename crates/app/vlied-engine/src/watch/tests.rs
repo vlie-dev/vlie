@@ -191,7 +191,7 @@ fn change_propagation_mock_watcher_to_salsa() {
 
     let sf = db.lookup_file(file_id).unwrap();
     assert_eq!(sf.content(&db).as_ref(), "class Foo {}");
-    let diags_before = vlie_parser::queries::syntax_diagnostics(&db, sf);
+    let diags_before = vlie_parse_queries::queries::syntax_diagnostics(&db, sf);
     assert!(diags_before.is_empty(), "no initial diagnostics");
 
     // Wire up the pipeline (as run_check_watch would)
@@ -230,7 +230,7 @@ fn change_propagation_mock_watcher_to_salsa() {
     let sf_after = db.lookup_file(file_id).unwrap();
     assert_eq!(sf_after.content(&db).as_ref(), "class Foo {");
 
-    let diags_after = vlie_parser::queries::syntax_diagnostics(&db, sf_after);
+    let diags_after = vlie_parse_queries::queries::syntax_diagnostics(&db, sf_after);
     assert!(
         !diags_after.is_empty(),
         "broken file should produce parse diagnostics after update"

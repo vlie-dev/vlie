@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests for `vlie-hir` data-structure invariants, arena validation, cycle
+//! Tests for `vlie-hir-queries` data-structure invariants, arena validation, cycle
 //! termination, ID stability across edits, and body enumeration.
 
 use la_arena::{Arena, ArenaMap, Idx, RawIdx};
@@ -9,15 +9,17 @@ use rowan::{TextRange, TextSize};
 use salsa::plumbing::AsId;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_def::{ClassWalkEvent, Item, ItemLoc, TypeRef, queries::item_tree, walk_class};
-use vlie_hir::{
+use vlie_declaration_index::{ClassWalkEvent, walk_class};
+use vlie_item_tree::{Item, TypeRef, queries::item_tree};
+use vlie_declaration_types::ItemLoc;
+use vlie_hir_queries::{
     AnnotationRef, Binding, BindingId, Body, BodySourceMap, CstPtr, Expr, ExprId, ExprSet,
     ExprTypeMap, FunctionLoc, FunctionSignature, InferenceExtras, InferenceResult, InnerBodies,
     JavaSites, LocalClassInfo, PatId, SparseMap, SparseSet, StmtId, anonymous_class_type_id,
     anonymous_method_item, counters, file_field_initializers, file_functions, function_body,
     function_contract, java_body_class_signatures, local_class_type_id, validate_body,
 };
-use vlie_parser::{AstNode, ParseMode, parse_java};
+use vlie_parse_queries::{AstNode, ParseMode, parse_java};
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -60,7 +62,7 @@ fn validate_body_checks_nested_ids_and_side_tables() {
     let dangling_expr: ExprId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     let dangling_pat: PatId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     let dangling_context_pat: PatId<'_> = Idx::from_raw(RawIdx::from_u32(98));
-    let context_type = TypeRef::named(Vec::new(), vlie_def::Name::new("Context"));
+    let context_type = TypeRef::named(Vec::new(), vlie_item_tree::Name::new("Context"));
     let dangling_stmt: StmtId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     let dangling_binding: BindingId<'_> = Idx::from_raw(RawIdx::from_u32(99));
 
@@ -68,7 +70,7 @@ fn validate_body_checks_nested_ids_and_side_tables() {
     let e0 = exprs.alloc(Expr::Missing);
     let anon_ty = TypeId::new(&db, DeclOrigin::Error, FqName::empty());
     let e_anon = exprs.alloc(Expr::NewAnonymous {
-        base_type: TypeRef::named(Vec::new(), vlie_def::Name::new("A")),
+        base_type: TypeRef::named(Vec::new(), vlie_item_tree::Name::new("A")),
         args: Box::new([]),
         type_args: Box::new([]),
         anonymous_type_id: anon_ty,
@@ -155,8 +157,8 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
     let db = VlieDatabase::new();
     let e0: ExprId<'_> = Idx::from_raw(RawIdx::from_u32(0));
     let e1: ExprId<'_> = Idx::from_raw(RawIdx::from_u32(1));
-    let receiver = vlie_types::Type::new_primitive(&db, vlie_types::PrimitiveType::Int);
-    let excluded = vlie_hir::Narrowing::IsNotType(receiver);
+    let receiver = vlie_type_model::Type::new_primitive(&db, vlie_type_model::PrimitiveType::Int);
+    let excluded = vlie_hir_queries::Narrowing::IsNotType(receiver);
     let plain = InferenceResult::empty();
     let schema = TypeId::new(
         &db,
@@ -173,9 +175,9 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         },
         FqName::from_segments("", &["<schema>"]),
     );
-    let sources = vlie_hir::SchemaSources {
+    let sources = vlie_hir_queries::SchemaSources {
         schema,
-        columns: Box::new([vlie_hir::SchemaColumnSource::Expression(e1)]),
+        columns: Box::new([vlie_hir_queries::SchemaColumnSource::Expression(e1)]),
     };
     let extras = InferenceExtras {
         schema_sources: SparseMap::from_entries(vec![(e0, sources.clone())]),
@@ -248,7 +250,7 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
 #[test]
 fn initializer_flow_retains_present_empty_transfer() {
     let absent = InferenceResult::empty();
-    let flow = vlie_hir::InitializerFlow::default();
+    let flow = vlie_hir_queries::InitializerFlow::default();
     let present = InferenceResult::new(
         ExprTypeMap::empty(),
         SparseMap::empty(),
@@ -269,7 +271,7 @@ fn initializer_flow_retains_present_empty_transfer() {
 
 #[test]
 fn null_only_elvis_operands_retain_compact_flow_extras() {
-    use vlie_hir::{
+    use vlie_hir_queries::{
         HirNode, TypedFlow,
         flow::{FlowEdgeKind, FlowPoint, flow_skeleton},
     };
@@ -595,7 +597,7 @@ fn malformed_cyclic_arenas_terminate_without_panic() {
         type_params: Box::new([]),
         superclass: None,
         interfaces: Box::new([]),
-        kind: vlie_def::ClassKind::Class,
+        kind: vlie_item_tree::ClassKind::Class,
     };
     let empty_body = Body {
         local_classes: Box::new([make_local(1), make_local(0)]),
@@ -742,7 +744,7 @@ class Outer {
                 trace.push(format!("enter:{}", c.name.as_ref().unwrap().as_str()));
             }
             ClassWalkEvent::Member {
-                member: vlie_def::MemberItem::Method(m),
+                member: vlie_item_tree::MemberItem::Method(m),
                 ..
             } => {
                 trace.push(format!("method:{}", m.name.as_str()));

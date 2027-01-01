@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use vlie_core::{JavaVersion, Language};
-use vlie_hir::DefKind;
-use vlie_parser::ast::java::make::{Identifier, NameContext};
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::ast::java::make::{Identifier, NameContext};
 use vlie_salsa::{Db, SourceFile};
 
 /// `name` in the backticks Kotlin needs around a name that isn't an
@@ -54,7 +54,7 @@ pub fn is_identifier(name: &str, language: Language) -> bool {
 /// Whether `name` is an identifier `language` accepts as it stands.
 pub fn is_plain_identifier(name: &str, language: Language) -> bool {
     if language.is_kotlin() {
-        return vlie_parser::ast::kotlin::make::is_plain_name(name);
+        return vlie_parse_queries::ast::kotlin::make::is_plain_name(name);
     }
     // The latest release has the most reserved words, so a name it accepts is
     // an identifier in every file.

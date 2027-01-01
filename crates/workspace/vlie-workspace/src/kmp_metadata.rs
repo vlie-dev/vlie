@@ -8,7 +8,7 @@
 //! library. The classpath pool holds one entry per source set it holds
 //! ([`vlie_salsa::JarEntry::source_set`]), and a metadata compilation, one
 //! whose target is common, ranks the entries of the source sets it sees,
-//! as [`vlie_stubs::ProjectStructure::visible_source_sets_for`] decides from
+//! as [`vlie_binary_archives::ProjectStructure::visible_source_sets_for`] decides from
 //! the variants its platform compilations resolved the library to.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::{KmpMetadataVisibility, TargetPlatform};
 use vlie_project_model::{ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig};
-use vlie_stubs::{CompositeArchive, PlatformResolution};
+use vlie_binary_archives::{CompositeArchive, PlatformResolution};
 
 /// The composite metadata archives bootstrap has opened, by path: `None`
 /// for an archive that is no composite one.
@@ -110,7 +110,7 @@ pub(crate) fn kmp_source_sets(
 fn library_source_sets<'a>(
     config: &'a ProjectConfig,
     module: &'a ModuleConfig,
-    structure: &vlie_stubs::ProjectStructure,
+    structure: &vlie_binary_archives::ProjectStructure,
     platforms: &[&'a CompilationConfig],
     library: Option<(&str, &str, &str)>,
     visibility: KmpMetadataVisibility,
@@ -346,8 +346,8 @@ mod tests {
     }
 
     /// kotlin-test's composite metadata, as `crates/vlie-stubs` reads it.
-    fn kotlin_test() -> vlie_stubs::ProjectStructure {
-        vlie_stubs::ProjectStructure::parse(
+    fn kotlin_test() -> vlie_binary_archives::ProjectStructure {
+        vlie_binary_archives::ProjectStructure::parse(
             br#"{"projectStructure":{"variants":[
               {"name":"jvmApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
               {"name":"jvmJUnitApiElements","sourceSet":["annotationsCommonMain","commonMain"]},
@@ -418,7 +418,7 @@ mod tests {
     /// its JVM-only resolution contributes shared metadata.
     #[test]
     fn omitted_platforms_obey_the_consuming_visibility_rule() {
-        let structure = vlie_stubs::ProjectStructure::parse(
+        let structure = vlie_binary_archives::ProjectStructure::parse(
             br#"{"projectStructure":{"variants":[
               {"name":"jvmApiElements","sourceSet":["commonMain","sharedMain"]},
               {"name":"nativeApiElements","sourceSet":["commonMain"]}],
@@ -497,7 +497,7 @@ mod tests {
         let build: serde_json::Value = serde_json::from_str(fixture).expect("a recorded build");
         let structure = |id: &str| {
             let document = serde_json::to_vec(&build["libraries"][id]).expect("a structure");
-            vlie_stubs::ProjectStructure::parse(&document).expect("a structure")
+            vlie_binary_archives::ProjectStructure::parse(&document).expect("a structure")
         };
         let mut checked = 0;
         let mut mismatches = Vec::new();
@@ -612,7 +612,7 @@ mod tests {
             let file = std::fs::File::create(&common_jar).unwrap();
             let mut zip = zip::ZipWriter::new(file);
             let opts = zip::write::SimpleFileOptions::default();
-            zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+            zip.start_file(vlie_binary_archives::PROJECT_STRUCTURE_ENTRY, opts)
                 .unwrap();
             std::io::Write::write_all(
                 &mut zip,
@@ -754,7 +754,7 @@ mod tests {
             let file = std::fs::File::create(&common_jar).unwrap();
             let mut zip = zip::ZipWriter::new(file);
             let opts = zip::write::SimpleFileOptions::default();
-            zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+            zip.start_file(vlie_binary_archives::PROJECT_STRUCTURE_ENTRY, opts)
                 .unwrap();
             std::io::Write::write_all(
                 &mut zip,
@@ -889,7 +889,7 @@ mod tests {
         let file = std::fs::File::create(path).unwrap();
         let mut zip = zip::ZipWriter::new(file);
         let opts = zip::write::SimpleFileOptions::default();
-        zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+        zip.start_file(vlie_binary_archives::PROJECT_STRUCTURE_ENTRY, opts)
             .unwrap();
         std::io::Write::write_all(
             &mut zip,

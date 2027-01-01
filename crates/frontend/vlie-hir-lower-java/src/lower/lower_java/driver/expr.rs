@@ -5,8 +5,8 @@
 
 use rowan::TextRange;
 use smallvec::SmallVec;
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{BinaryChainState, JavaLowerDriver, JavaLowerTask, TernaryLowerState, UnaryLowerKind};
@@ -93,7 +93,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                                     SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR
                                 )
                             })
-                            .and_then(|n| vlie_def::java_named_type(&n))
+                            .and_then(|n| vlie_item_tree::java_named_type(&n))
                     })
                     .unwrap_or(TypeRef::Error);
                 let id = self

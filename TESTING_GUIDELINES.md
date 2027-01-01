@@ -256,7 +256,7 @@ same change.
   parsers keep every byte of any input in their tree
   (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`), and
   the class-file reader never panics on arbitrary bytes
-  (`tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs`);
+  (`tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs`);
   all of them run on CI.
 - The standalone workspace in `fuzz/` contains `java_parser`,
   `kotlin_parser`, `class_reader`, `kotlin_library` (the Kotlin metadata
@@ -316,7 +316,7 @@ same change.
   themes, because CI fetches that jar and sets the variable, and without
   it the harness takes whichever stdlib `KOTLIN_HOME`, `kotlinc` on
   `PATH` or a common install root holds
-  (`crates/frontend/vlie-stubs/src/kotlin_stdlib.rs`). A local result
+  (`crates/frontend/vlie-binary-archives/src/kotlin_stdlib.rs`). A local result
   matches CI's only with the same jar.
 - Every test process gets a new empty `XDG_CONFIG_HOME` before `main`,
   whatever root its caller has, and removes it when it ends.

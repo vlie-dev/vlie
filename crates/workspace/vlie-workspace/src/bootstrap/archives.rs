@@ -28,7 +28,7 @@ impl ArchiveMetadataCache {
     fn manifest_entries(&mut self, archive: &Path) -> &[PathBuf] {
         if !self.manifest_class_paths.contains_key(archive) {
             let entries = match vlie_runtime::filesystem::open_read(archive) {
-                Ok(file) => vlie_stubs::manifest_class_path_from_file(archive, file),
+                Ok(file) => vlie_binary_archives::manifest_class_path_from_file(archive, file),
                 Err(_) => Vec::new(),
             };
             self.manifest_class_paths
@@ -41,7 +41,7 @@ impl ArchiveMetadataCache {
         if let Some(&cached) = self.declared_modules.get(entry) {
             return cached;
         }
-        let declared = vlie_stubs::declared_archive_module(entry).is_some();
+        let declared = vlie_binary_archives::declared_archive_module(entry).is_some();
         self.declared_modules.insert(entry.to_path_buf(), declared);
         declared
     }

@@ -48,14 +48,14 @@ states:
   (`J27001`–`J27014`, `J27019`–`J27021`) and 7 `Warning` codes
   (`J27015`–`J27018`, `J27023` in lint `always`; `J27022`, `J27024` in
   lint `preview`).
-- **Emitting crates**: `vlie-parser`
+- **Emitting crates**: `vlie-parse-queries`
   (`parser/java/declarations/08_helpers.rs` for `J27020`–`J27021`;
   `analysis/java/version_gates.rs` for `J27001`–`J27014`;
   `analysis/java/restricted.rs` for `J27015`–`J27018`, `J27023`),
   `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`, `J27011`,
   `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for `J27022`;
   `semantic/java/deprecation.rs` for `J27019`, `J27024`), and
-  `vlie-infer` (`walk/deprecation.rs` for `J27019`, `J27024`).
+  `vlie-inference-bodies` (`walk/deprecation.rs` for `J27019`, `J27024`).
 
 ## Scope
 
@@ -110,7 +110,7 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
 - With preview off or at a release below the compiling JDK’s release,
   `PatternMatchingVersionCheck` gates syntactic primitive `TYPE_PATTERN`
   nodes while `JavaPrimitivePatternsGateCheck`
-  (`crates/analysis/vlie-analysis-java-hir/src/java/version_gates.rs`, a
+  (`crates/analysis/vlie-analysis-hir-java/src/java/version_gates.rs`, a
   HIR-analysis file check) reuses `preview_use::primitive_pattern_uses`
   to gate type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double`
   switch selectors and compatible constant case labels, primitive

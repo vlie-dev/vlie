@@ -55,7 +55,7 @@ pub(super) fn library_types(
     let expected = wanted.expected.map(|symbol| source_name(&symbol.key));
     // The mapped name is the one a symbol, and so a usage count, has.
     let has_bonus = |ty: &ClasspathType| {
-        let name = vlie_def::jvm_mapped_name(&ty.fqn, platform);
+        let name = vlie_declaration_types::jvm_mapped_name(&ty.fqn, platform);
         used.as_ref().is_some_and(|used| used.contains(name)) || expected.as_deref() == Some(name)
     };
     let mut kept: Vec<usize> = Vec::new();
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(source_name("java/util/Map$Entry"), "java.util.Map.Entry");
         assert_eq!(source_name("Plain"), "Plain");
         assert_eq!(
-            vlie_def::jvm_mapped_name("kotlin.collections.Map.Entry", TargetPlatform::Jvm),
+            vlie_declaration_types::jvm_mapped_name("kotlin.collections.Map.Entry", TargetPlatform::Jvm),
             "java.util.Map.Entry"
         );
         assert_eq!(

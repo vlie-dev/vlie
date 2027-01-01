@@ -45,7 +45,7 @@ MUST NOT contain `Rc`, `RefCell`, or `Cell`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 The temporary file of a write-then-rename MUST be named with the process
 id and a per-process counter, never derived from the target path alone,
@@ -57,7 +57,7 @@ so two concurrent writers of one entry never share a temporary file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 A cache directory's destructive validation (version-marker check and
 wipe) MUST run once per process under a lock, not on every read and
@@ -70,7 +70,7 @@ write.
 - revised: 2026-12-20
 - verification: judgement
 - verifier: person
-- tests: [crates/frontend/vlie-stubs/src/disk_cache.rs]
+- tests: [crates/frontend/vlie-library-index/src/disk_cache.rs]
 
 A change to the stored layout of either a class stub or an archive index
 MUST bump the shared `CACHE_FORMAT_VERSION` and update its wire snapshot
@@ -286,7 +286,7 @@ investigation.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at
 least three real Kotlin JARs, parsing at least ten classes per JAR and
@@ -487,7 +487,7 @@ or misaligned TextEdit cannot ship undetected.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/harness.rs]
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
 
 When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST
 NOT report the diagnostic code that offered the CodeAction at the edited
@@ -1022,7 +1022,7 @@ with the fixture suite as rules and diagnostics evolve.
   tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
   tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
-  tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs]
 
 The lexers, the parsers and the class-file reader MUST each have
 property tests on CI over generated input, for these invariants: the
@@ -1039,7 +1039,7 @@ invariants fail on inputs nobody thought of.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  [tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-xtask-tests/tests/it/fuzz_workflow.rs]
 
 The lexers, the parsers and the class-file reader MUST each have a fuzz

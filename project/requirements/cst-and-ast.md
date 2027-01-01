@@ -29,7 +29,7 @@ full and diet parses, so the tree's text equals the source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/parser.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/parser.rs,
   tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 `TreeSink` MUST attach each trivia token (whitespace, newline, comment)
@@ -41,7 +41,7 @@ as leading trivia of the next meaningful token.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/parser.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/parser.rs,
   tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 When the root node closes, `TreeSink` MUST attach the trivia remaining
@@ -53,7 +53,7 @@ at the end of the file to the root.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/parser.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/parser.rs,
   tests/layers/cst/java/it_missing_operand.java,
   tests/layers/cst/kotlin/it_missing_operand.kt]
 
@@ -118,8 +118,8 @@ produces, so consumers never wait for nodes that never arrive.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs,
-  crates/syntax/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests: [crates/frontend/vlie-item-tree/src/collector/mod.rs,
+  crates/syntax/vlie-parse-queries/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/unit_module_entry_point.java]
 
 Diet parse MUST parse `package-info.java` and `module-info.java` in
@@ -131,7 +131,7 @@ full.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs]
+- tests: [crates/frontend/vlie-item-tree/src/collector/mod.rs]
 
 Diet parse MUST keep the expression text of Java and Kotlin annotation
 arguments, including Kotlin `@file:` annotations.
@@ -142,7 +142,7 @@ arguments, including Kotlin `@file:` annotations.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs,
+- tests: [crates/frontend/vlie-item-tree/src/collector/mod.rs,
   tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
@@ -168,7 +168,7 @@ field and of a Kotlin `const val`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/parser.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/parser.rs]
 
 `TreeSink` MUST build the Rowan green tree and the parse diagnostics
 from the parser event stream and the raw token list alone.
@@ -331,7 +331,7 @@ invalidation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/analysis.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/analysis.rs]
 
 The output of one syntax-analysis check MUST NOT affect the output of
 another.
@@ -342,7 +342,7 @@ another.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/analysis.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/analysis.rs]
 
 Syntax analysis MUST return the same sorted diagnostics every time it
 runs on the same CST.
@@ -353,7 +353,7 @@ runs on the same CST.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/analysis.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/analysis.rs]
 
 `run_checks` MUST collect every diagnostic its checks report for a file,
 without a per-file limit, in accordance with REQ-1273.
@@ -444,6 +444,6 @@ result.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/syntax/vlie-syntax/src/analysis/context.rs,
-  crates/syntax/vlie-parser/src/analysis.rs]
+  crates/syntax/vlie-parse-queries/src/analysis.rs]
 
 The CST validator MUST NOT panic on any input tree.

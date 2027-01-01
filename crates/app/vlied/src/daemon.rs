@@ -33,7 +33,7 @@ use tokio::time::Instant;
 use vlie::cli::{BenchScenario, Cli, Commands};
 use vlie_ipc::Endpoint;
 use vlie_lsp::logging::{DAEMON_TARGET, RECORD_TARGET};
-use vlie_project::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
+use vlie_sync_dispatch::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
 use self::host::DaemonHost;
 pub(crate) use self::launch::{SERVE_ARG, launch};
@@ -311,7 +311,7 @@ async fn accept_calls(
             );
         }
         if stopping && clients.is_empty() && !flushed && flushing.is_none() {
-            flushing = Some(tokio::task::spawn_blocking(vlie_stubs::drain_stub_cache));
+            flushing = Some(tokio::task::spawn_blocking(vlie_library_index::drain_stub_cache));
         }
         let left = if stopping || pressed {
             retry
@@ -404,7 +404,7 @@ async fn retire(endpoint: &Endpoint, listeners: Listeners, stopping: bool) -> Re
         // The next process starts from the stubs this one parsed (REQ-3114).
         // Clients that connect meanwhile wait in the listener's queue.
         if !stopping {
-            let flushed = tokio::task::spawn_blocking(vlie_stubs::flush_stub_cache).await;
+            let flushed = tokio::task::spawn_blocking(vlie_library_index::flush_stub_cache).await;
             if let Err(e) = flushed {
                 tracing::warn!(target: DAEMON_TARGET, "the stub cache wasn't flushed: {e}");
             }

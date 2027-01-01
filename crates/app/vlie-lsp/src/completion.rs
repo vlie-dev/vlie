@@ -56,7 +56,7 @@ mod tests {
     use tokio::sync::oneshot;
 
     use crate::cancellation::SERVER_CANCELLED;
-    use crate::executor::CancelHandle;
+    use vlie_lsp_scheduling::superseding::CancelHandle;
     use crate::router::Router;
     use crate::server::ServerState;
     use crate::wire_tests::Wire;

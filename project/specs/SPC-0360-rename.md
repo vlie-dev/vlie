@@ -24,7 +24,7 @@ states:
 | Property          | Value                                                                                                                                                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                          |
-| Owning crates     | `vlie-service` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-nav/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-proto` (`edits.rs`) |
+| Owning crates     | `vlie-service` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-symbols/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-protocol` (`edits.rs`) |
 | Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
 
 ## Scope

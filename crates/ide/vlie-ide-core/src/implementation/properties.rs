@@ -3,7 +3,7 @@
 
 //! How Kotlin properties relate to one another and to Java accessors.
 
-use vlie_stubs::kotlin_model::KotlinMemberInfo;
+use vlie_binary_declarations::kotlin_model::KotlinMemberInfo;
 
 use super::functions::declared_item;
 use super::relation::member_name;
@@ -13,14 +13,14 @@ use super::*;
 struct PropertySignature {
     name: smol_str::SmolStr,
     /// The types of the context parameters.
-    context: Vec<vlie_def::TypeRef>,
-    receiver: Option<vlie_def::TypeRef>,
-    ty: Option<vlie_def::TypeRef>,
+    context: Vec<vlie_item_tree::TypeRef>,
+    receiver: Option<vlie_item_tree::TypeRef>,
+    ty: Option<vlie_item_tree::TypeRef>,
     mutable: bool,
 }
 
 /// The declaration of the property `member` in source.
-fn property_item(db: &dyn Db, member: MemberId<'_>) -> Option<vlie_def::PropertyItem> {
+fn property_item(db: &dyn Db, member: MemberId<'_>) -> Option<vlie_item_tree::PropertyItem> {
     match declared_item(db, member)? {
         MemberItem::Property(property) => Some(property),
         _ => None,
@@ -29,7 +29,7 @@ fn property_item(db: &dyn Db, member: MemberId<'_>) -> Option<vlie_def::Property
 
 fn property_signature(
     db: &dyn Db,
-    view: vlie_def::ClassViewKey<'_>,
+    view: vlie_declaration_index::ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> Option<PropertySignature> {
     if let Some(p) = property_item(db, member) {
@@ -65,7 +65,7 @@ fn property_signature(
             .context_receivers
             .iter()
             .chain(info.context_parameters.iter().map(|p| &p.ty))
-            .map(vlie_def::kotlin_metadata_type_ref)
+            .map(vlie_declaration_types::kotlin_metadata_type_ref)
             .collect(),
         _ => Vec::new(),
     };
@@ -176,14 +176,14 @@ fn projected_setter_type(
     db: &dyn Db,
     property: MemberId<'_>,
     name: &str,
-) -> Option<vlie_def::TypeRef> {
+) -> Option<vlie_item_tree::TypeRef> {
     let DeclOrigin::Source(file) = property.owner.origin(db) else {
         return None;
     };
-    let projection = vlie_def::jvm_projection::jvm_projection(db, db.lookup_file(file)?);
-    let loc = vlie_def::locate_class_path(&projection.tree, &property.owner.fqn(db).class_path)?;
-    let class = vlie_def::navigate_class_item(&projection.tree, &loc)?;
-    let setter = vlie_def::jvm_names::setter_name(name);
+    let projection = vlie_declarations_kotlin::jvm_projection::jvm_projection(db, db.lookup_file(file)?);
+    let loc = vlie_declaration_index::locate_class_path(&projection.tree, &property.owner.fqn(db).class_path)?;
+    let class = vlie_declaration_index::navigate_class_item(&projection.tree, &loc)?;
+    let setter = vlie_item_tree::jvm_names::setter_name(name);
     class.members.iter().enumerate().find_map(|(i, item)| {
         let MemberItem::Method(method) = item else {
             return None;
@@ -198,7 +198,7 @@ fn projected_setter_type(
         {
             return None;
         }
-        (!matches!(param.type_ref, vlie_def::TypeRef::Error)).then(|| param.type_ref.clone())
+        (!matches!(param.type_ref, vlie_item_tree::TypeRef::Error)).then(|| param.type_ref.clone())
     })
 }
 
@@ -218,7 +218,7 @@ fn accessor<'db>(
     let leading = signature.context.iter().chain(&signature.receiver);
     let mut types: Vec<_> = leading.map(Stated::Written).collect();
     let written;
-    if signature.mutable && method_name == vlie_def::jvm_names::setter_name(name) {
+    if signature.mutable && method_name == vlie_item_tree::jvm_names::setter_name(name) {
         if params.len() != types.len() + 1 {
             return Match::Overloads;
         }
@@ -231,7 +231,7 @@ fn accessor<'db>(
                 None => return Match::Unknown,
             },
         });
-    } else if method_name != vlie_def::jvm_names::getter_name(name) {
+    } else if method_name != vlie_item_tree::jvm_names::getter_name(name) {
         return Match::Overloads;
     }
     reader.accessor((method, &params), (property, &types))

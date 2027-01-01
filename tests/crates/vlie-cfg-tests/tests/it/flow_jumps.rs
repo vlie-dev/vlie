@@ -5,7 +5,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_hir::{WalkStep, file_functions, function_body, walk_body};
+use vlie_hir_queries::{WalkStep, file_functions, function_body, walk_body};
 use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 
@@ -38,10 +38,10 @@ fn deeply_nested_return_is_checked_on_the_default_stack() {
                 WalkStep::Enter(node) => {
                     level += 1;
                     if let Some(expr) = node.as_expr()
-                        && matches!(body.body.exprs[expr], vlie_hir::Expr::Return { .. })
+                        && matches!(body.body.exprs[expr], vlie_hir_queries::Expr::Return { .. })
                         && body
                             .source_map
-                            .expr_range_at(expr, vlie_hir::body_base_offset(db.db(), function))
+                            .expr_range_at(expr, vlie_hir_queries::body_base_offset(db.db(), function))
                             == range
                     {
                         assert!(level > depth::MAX_DEPTH);
@@ -52,14 +52,14 @@ fn deeply_nested_return_is_checked_on_the_default_stack() {
             });
             assert!(reached, "the innermost return must survive lowering");
             drop(body);
-            vlie_infer::inference(db.db(), function);
+            vlie_inference_bodies::inference(db.db(), function);
             std::thread::scope(|scope| {
                 let db = &mut db;
                 std::thread::Builder::new()
                     .name("flow-jump-analysis".into())
                     .spawn_scoped(scope, move || {
                         let function = file_functions(db.db(), file)[0];
-                        let diagnostics = vlie_cfg::flow_diagnostics(db.db(), function);
+                        let diagnostics = vlie_cfg_queries::flow_diagnostics(db.db(), function);
                         let returns: Vec<_> = diagnostics
                             .iter()
                             .filter(|diagnostic| {
@@ -84,7 +84,7 @@ fn disallowed_return_texts(source: &str) -> Vec<(usize, String)> {
     db.seal_workspace();
     let mut hits = Vec::new();
     for func in file_functions(db.db(), file) {
-        for diag in vlie_cfg::flow_diagnostics(db.db(), func).iter() {
+        for diag in vlie_cfg_queries::flow_diagnostics(db.db(), func).iter() {
             if diag.kind == DiagnosticKind::KReturnNotAllowed {
                 let start: usize = diag.range.start().into();
                 let end: usize = diag.range.end().into();

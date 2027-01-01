@@ -39,7 +39,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates / modules | `vlie-diagnostics::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`), `vlie-compiler-options` (`javac_options.rs`), `vlie-syntax` (`analysis/mod.rs`), `vlie-parser` (`queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`), `vlie-analysis-java-meta` (`unused_imports.rs`), `vlie-analysis-nav` (`suppression.rs`), `vlie-service::fixes`, `vlie-lsp-runtime` (`server.rs`), `vlie-lsp-proto` (`diagnostics.rs`) |
+| Owning crates / modules | `vlie-diagnostics::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-sync-dispatch::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`), `vlie-compiler-options` (`javac_options.rs`), `vlie-syntax` (`analysis/mod.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`), `vlie-analysis-annotations-java` (`unused_imports.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie-service::fixes`, `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
@@ -71,7 +71,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ```mermaid
 flowchart TD
- TOML[".vlie.toml [lint] (vlie-project)"] --> DC["DiagnosticsConfig (Salsa input)"]
+ TOML[".vlie.toml [lint] (vlie-sync-dispatch)"] --> DC["DiagnosticsConfig (Salsa input)"]
  CLI["CLI --min-severity (vlie check)"] --> DC
  BUILD["Build javac args (vlie-salsa::JavacOptions)"] --> GATE["vlie_salsa::check_enabled(db, file, kind)"]
  DC --> GATE
@@ -124,7 +124,7 @@ policy if users enable most off-by-default advisories in reported
 
 ### Configuration and precedence (`.vlie.toml`)
 
-`vlie-project::config::parse`
+`vlie-sync-dispatch::config::parse`
 (`crates/workspace/vlie-project-model/src/config.rs`) parses the
 `[lint]` section and `vlie-workspace::config::diagnostics_config`
 translates it into the `DiagnosticsConfig` Salsa input:
@@ -161,7 +161,7 @@ javadoc = "off"
   accepted parameter names and types in `diagnostics!`
   (`DiagnosticKind::params`), and a built-in rule accepts only the
   parameters its descriptor declares (no built-in descriptor declares
-  any parameters). `vlie_project::config::parse` validates built-in rule
+  any parameters). `vlie_sync_dispatch::config::parse` validates built-in rule
   parameters against that schema (`InvalidSetting::InvalidRuleParam`)
   while passing extension-rule parameters through unchecked.
   `vlie-workspace::config::diagnostics_config` copies rule parameters
@@ -368,10 +368,10 @@ purity and collection roles stay in the domain tables that own them.
 
 | Facts required                           | Owning stage query                                                 | Examples                                                                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CST only                                 | `vlie_parser::syntax_check_diagnostics`                            | `J29001 EmptyIfBody`, `J15016 JMissingDeprecatedAnnotation`, `J15017`, `J15018`, `J24009`–`J24010`, `J28001`–`J28022`, `K01066`, `K09018`, `K19008`                        |
+| CST only                                 | `vlie_parse_queries::syntax_check_diagnostics`                            | `J29001 EmptyIfBody`, `J15016 JMissingDeprecatedAnnotation`, `J15017`, `J15018`, `J24009`–`J24010`, `J28001`–`J28022`, `K01066`, `K09018`, `K19008`                        |
 | Import map / resolution                  | `vlie_resolve::file_import_map`                                    | `K03006 KOperatorRenamedOnImport`                                                                                                                                          |
-| Types and expressions                    | `vlie_infer::infer_body`                                           | `J09011`–`J09017` (`unchecked`/`rawtypes`), `J29002 RedundantCast`, `J29003`–`J29006`, `K12012`, `K46001 KPlatformTypeCoercion`                                            |
-| Control and dataflow                     | `vlie_cfg::flow_diagnostics`                                       | `J19007 CaseFallThrough`, `J20008 FinallyCannotComplete`, `K11010 KTailRecursionInTry`, `K20003 KUnreachableCode`, `J50002`, `J50003`, `K29001`–`K29004`                   |
+| Types and expressions                    | `vlie_inference_bodies::infer_body`                                           | `J09011`–`J09017` (`unchecked`/`rawtypes`), `J29002 RedundantCast`, `J29003`–`J29006`, `K12012`, `K46001 KPlatformTypeCoercion`                                            |
+| Control and dataflow                     | `vlie_cfg_queries::flow_diagnostics`                                       | `J19007 CaseFallThrough`, `J20008 FinallyCannotComplete`, `K11010 KTailRecursionInTry`, `K20003 KUnreachableCode`, `J50002`, `J50003`, `K29001`–`K29004`                   |
 | Cross-declaration / whole-file semantics | `vlie_analysis::semantic_diagnostics`                              | `J50001 UnusedImport`, `J24002`–`J24011` (`serial`, `this-escape`, `exports`), `J30001`–`J30006` (`deprecation`/`removal`/`preview`), `J33058`–`J33060`, `J28023`–`J28033` |
 | Resolved initialization references       | `vlie_analysis::hir_diagnostics`                                   | `J24001 IllegalFieldReference`                                                                                                                                             |
 | Compilation options / class files        | `vlie_analysis::compilation_diagnostics`, `class_file_diagnostics` | `J33002` (`-Werror`), `J33006`–`J33040` (`options`/`path`/`processing`), `J33041`–`J33046` (`classfile`), `J33061`–`J33062` (configuration advisories, on by default)      |
@@ -434,16 +434,16 @@ Disabled checks are skipped structurally before running (`REQ-7420`,
   `lexer_diagnostics`, and `item_tree` independent of lint configuration
   (matching the accepted tradeoff with `REQ-1005` in `SPC-0100`).
 - Because hard compiler errors are unconfigurable, stages whose
-  intermediate representation feeds compiler errors (such as `vlie-cfg`
+  intermediate representation feeds compiler errors (such as `vlie-cfg-queries`
   building CFGs for non-configurable flow errors alongside configurable
   warnings `J19007`, `J20008`, `J50002`, `J50003`, `K20003`, and
   `K29001`–`K29004`) skip only the disabled configurable checks rather
   than skipping CFG construction wholesale.
-- In `vlie-parser`, `syntax_check_diagnostics` skips any `SyntaxCheck`
+- In `vlie-parse-queries`, `syntax_check_diagnostics` skips any `SyntaxCheck`
   whose `codes` are all disabled before entering the CST walk; a
   configurable check raises its own execution counter in `visit` (such
   as `K01066`'s `WrappedLhsInAssignment`).
-- In `vlie-resolve`, `vlie-infer`, `vlie-cfg`, and `vlie-analysis`,
+- In `vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`, and `vlie-analysis`,
   configurable checks gate themselves on `check_enabled` and increment
   their execution counter only when enabled (`K03006` once per named
   Kotlin import, `K11010` and `K20003` once per Kotlin body, and each
@@ -655,7 +655,7 @@ precedence:
   `40`–`83`)**: Seventeen advisory codes are implemented:
 - `J50001 UnusedImport` (`50-unused-code`, `Information`, tagged
   `Unnecessary`, in
-  `crates/analysis/vlie-analysis-java-meta/src/unused_imports.rs`,
+  `crates/analysis/vlie-analysis-declarations-java/src/unused_imports.rs`,
   `REQ-9918`), enabled by default.
 - `K50001 KUnusedImport` (`50-unused-code`, `Information`, tagged
   `Unnecessary`, in
@@ -663,25 +663,25 @@ precedence:
   `REQ-9966`), enabled by default (`SPC-1950`).
 - `J50002 UnusedLocalVariable` and `J50003 DeadStore` (`50-unused-code`,
   `Warning`, tagged `Unnecessary`, in
-  `crates/analysis/vlie-cfg/src/unused_locals.rs`, `REQ-6594`,
+  `crates/analysis/vlie-cfg-queries/src/unused_locals.rs`, `REQ-6594`,
   `REQ-6595`), off by default (`SPC-1850`).
 - `J43001 OptionalAsFieldOrParameterType`,
   `J43002 ReturnsNullInsteadOfEmpty`, `J43003 OptionalOfCollection`,
   `J43004 NestedOptionalType`, `J43005 OptionalAsCollectionElement`
   (`Warning`) and `J43006 MutableStaticFinalCollection` (`Hint`)
   (`43-collections-arrays-and-optionals`, in
-  `crates/analysis/vlie-analysis-java-meta/src/declared_types.rs`,
+  `crates/analysis/vlie-analysis-types-java/src/declared_types.rs`,
   `REQ-8962` to `REQ-8967`), all off by default (`SPC-1843`).
 - `J54001 TemporaryObjectOnStringParse`,
   `J54002 TemporaryObjectOnToString`, `J54003 ManualPrimitiveHashCode`,
   `J54004 HashOfHashCode`, `J54005 DoubleDateComparison` (`Warning`) and
   `J54006 ManualHashCombination` (`Hint`)
   (`54-simplifiable-library-calls`, in
-  `crates/analysis/vlie-analysis-java-hir/src/java/library_calls/mod.rs`,
+  `crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`,
   `REQ-8975` to `REQ-8980`), all off by default, each with a quick fix
   that applies the rewrite the diagnostic carries (`SPC-1854`).
 - `K46001 KPlatformTypeCoercion` (`46-nullness`, `Warning`, in
-  `vlie-infer`), enabled by default.
+  `vlie-inference-bodies`), enabled by default.
 
 ### Suppression, quick fixes, and generated sources
 

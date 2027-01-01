@@ -157,7 +157,7 @@ fn of_extension(directory: &Path, extension: &str, selector: Option<u8>) -> Resu
 
 /// The libraries that the tests of the stub reader open.
 fn archives(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut archives = files(&root.join("tests/crates/vlie-stubs-tests/tests/fixtures"))?;
+    let mut archives = files(&root.join("tests/crates/vlie-binary-library-tests/tests/fixtures"))?;
     archives.retain(|path| has_extension(path, "jar") || has_extension(path, "klib"));
     Ok(archives)
 }

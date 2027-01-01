@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use vlie_project::{
+use vlie_sync_dispatch::{
     ModelSyncOutcome, SyncCheckMode, SyncError, collect_build_file_hashes, ensure_model_current,
     load_project_config, sync, sync_gradle, sync_maven,
 };
@@ -282,7 +282,7 @@ fn an_explicit_sync_that_waited_for_an_equal_one_reuses_its_model() {
     let release = root.join("release.marker");
     workspace.write("build.gradle.kts", "plugins { java }\n");
     gradle_wrapper(&root, &runs, &pause(&started, &release), EMPTY_GRADLE_MODEL);
-    let explicit = |options: vlie_project::SyncOptions| {
+    let explicit = |options: vlie_sync_dispatch::SyncOptions| {
         let root = root.clone();
         spawn_reporting(move || sync(&root, &options))
     };

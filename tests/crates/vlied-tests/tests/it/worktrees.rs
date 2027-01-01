@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_def::persist::{CheckoutStore, PerFileIndex, load, persist};
+use vlie_item_tree::persist::{CheckoutStore, PerFileIndex, load, persist};
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 use vlie_service::usages::{UsageIndex, file_usages};
 
@@ -170,7 +170,7 @@ fn synced_worktrees_open_one_store_and_read_what_a_cold_start_computes() {
     let [main, linked] = worktrees(dir.path());
     let indexes = vlie_service::workspace_indexes();
     let open = |root: &Path, model: u64| -> Arc<CheckoutStore> {
-        vlie_def::persist::open_workspace_store_for_model_in(root, cache.path(), model, &indexes)
+        vlie_item_tree::persist::open_workspace_store_for_model_in(root, cache.path(), model, &indexes)
             .unwrap()
     };
     let first = session(&main);
@@ -247,7 +247,7 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
             },
         }
     }
-    let workspace_store_path = vlie_def::persist::workspace_store_dir;
+    let workspace_store_path = vlie_item_tree::persist::workspace_store_dir;
 
     let main_store = workspace_store_path(&main);
     session.check(request(&main), |_| {}).unwrap();
@@ -256,7 +256,7 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
             .expect("live session holds its workspace store open")
             .store(),
     );
-    let lib_cache_dir = vlie_stubs::default_cache_dir(None);
+    let lib_cache_dir = vlie_library_index::default_cache_dir(None);
     assert!(
         vlie_store::Store::live_reader(&lib_cache_dir).is_some(),
         "live session holds a session lease on the shared library store"

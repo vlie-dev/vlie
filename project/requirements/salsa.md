@@ -135,9 +135,9 @@ workspace.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/parser/reparse/tests.rs,
-  crates/syntax/vlie-parser/src/queries.rs,
-  crates/syntax/vlie-parser/src/queries/token_cache_tests.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs,
+  crates/syntax/vlie-parse-queries/src/queries.rs,
+  crates/syntax/vlie-parse-queries/src/queries/token_cache_tests.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
   tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java]
@@ -164,7 +164,7 @@ a `// SAFETY:` comment naming the specific blocker that makes the
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/tests.rs]
+- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs]
 
 The Salsa query graph MUST NOT be serialized to disk.
 
@@ -263,9 +263,9 @@ type with the same name to bypass `PartialEq` backdating review.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
-  crates/frontend/vlie-def-item-tree/src/queries.rs,
-  tests/crates/vlie-def-tests/tests/it/warm_top_levels.rs,
-  tests/crates/vlie-def-tests/tests/it/warm_types.rs]
+  crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs]
 
 An edit confined to a function body MUST NOT invalidate any cross-file
 query, including name resolution, type inference of other functions, and
@@ -376,7 +376,7 @@ rather than `Snapshot<T>`.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
+- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The item tree and type index SHOULD persist across sessions, so the
@@ -390,8 +390,8 @@ once per session.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
-  crates/frontend/vlie-resolve/src/subtype_edges.rs,
+  crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  crates/frontend/vlie-source-index/src/subtype_edges.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   tests/crates/vlied-tests/tests/it/worktrees.rs]
 
@@ -404,14 +404,14 @@ persisted index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
+- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-service-tests/tests/it/usage_freshness.rs,
   tests/crates/vlie-service-tests/tests/scale.rs,
   crates/ide/vlie-ide-core/src/declarations.rs,
   crates/ide/vlie-ide-core/src/dependencies/graph.rs,
-  crates/frontend/vlie-stubs/src/class_references.rs,
-  crates/frontend/vlie-resolve/src/subtype_edges.rs,
+  crates/frontend/vlie-class-file/src/class_references.rs,
+  crates/frontend/vlie-source-index/src/subtype_edges.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When a file changes, a persisted index MUST invalidate every entry that
@@ -424,7 +424,7 @@ changed supertype.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/persist/workspace.rs,
+- tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,
@@ -457,8 +457,9 @@ backdating.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [crates/app/vlie-lsp/src/wire_tests/cancellation_tests.rs,
-  crates/app/vlie-lsp-runtime/src/executor.rs,
-  crates/app/vlie-lsp-runtime/src/executor/requests.rs]
+  crates/app/vlie-lsp-session/src/executor.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
+  crates/app/vlie-lsp-session/src/executor/requests.rs]
 
 While a document is unchanged, a diagnostics pull for it MUST return an
 answer other than a cancellation within one retry, even after a cycle in
@@ -475,7 +476,7 @@ diagnostics for the document until the next edit.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/app/vlie-lsp-proto/src/logging.rs]
+- tests: [crates/app/vlie-lsp-protocol/src/logging.rs]
 
 When a query panics inside a Salsa cycle, the server MUST log the
 panic's message and source location once, before any request that

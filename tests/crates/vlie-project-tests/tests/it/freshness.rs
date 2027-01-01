@@ -8,7 +8,7 @@ mod settings;
 
 use std::fs;
 
-use vlie_project::{
+use vlie_sync_dispatch::{
     BuildSystemOverride, Freshness, InputChange, MODEL_FEATURES, ModelSyncOutcome, ProjectConfig,
     StaleInput, SyncCheckMode, SyncError, check_model, collect_build_file_hashes,
     ensure_model_current, load_project_config, model_freshness, stale_anchors, sync,
@@ -800,7 +800,7 @@ fn an_input_a_model_does_not_record_costs_one_sync() {
 fn with_on_start_stays_silent_unless_a_build_tool_starts() {
     use parking_lot::Mutex;
     use std::sync::Arc;
-    use vlie_project::SyncStart;
+    use vlie_sync_dispatch::SyncStart;
 
     let workspace = Workspace::new();
     let root = &workspace.root;

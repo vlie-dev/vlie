@@ -9,13 +9,13 @@ use rowan::{NodeOrToken, TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_hir::DefKind;
-use vlie_parser::positioning::significant_token_before;
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::CompletionCandidateKind;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::positioning::significant_token_before;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_name_completion::CompletionCandidateKind;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use crate::navigation::def_target;
 
@@ -64,13 +64,13 @@ pub(super) fn names<'db>(
     let gap = TextRange::new(last.as_ref().map_or(at, |t| t.text_range().end()), at);
     let cursor = crate::cursor_scope::cursor_scope(db, file, root, gap);
     let visible = cursor.as_ref().map_or_else(Vec::new, |cursor| {
-        vlie_resolve::visible_names_at(
+        vlie_name_completion::visible_names_at(
             db,
             cursor.func,
             cursor.scope,
-            vlie_resolve::Namespace::Value,
+            vlie_name_resolution::Namespace::Value,
             None,
-            &vlie_infer::InferredFacts,
+            &vlie_inference_bodies::InferredFacts,
         )
     });
     let mut out: Vec<CompletionItem> = cursor
@@ -115,7 +115,7 @@ pub(super) fn names<'db>(
         }
     }
     let hidden = |tid: TypeId<'db>| {
-        !lambdas.markers.is_empty() && lambdas.hides(&vlie_resolve::dsl_markers_of(db, file, tid))
+        !lambdas.markers.is_empty() && lambdas.hides(&vlie_name_resolution::dsl_markers_of(db, file, tid))
     };
     out.extend(
         extension_receiver_members(site, &visible)
@@ -238,7 +238,7 @@ pub(super) const KOTLIN_KEYWORDS: &[&str] = &[
 /// receiver's and no local or parameter shadows.
 fn extension_receiver_members<'db>(
     site: &Site<'db>,
-    visible: &[vlie_resolve::CompletionCandidate<'db>],
+    visible: &[vlie_name_completion::CompletionCandidate<'db>],
 ) -> Vec<CompletionItem> {
     let mut receivers: Vec<TypeId<'db>> = Vec::new();
     let mut names: FxHashSet<&str> = FxHashSet::default();
@@ -259,7 +259,7 @@ fn extension_receiver_members<'db>(
 
 /// The locals and parameters in scope at the cursor, as name resolution
 /// sees them there: those of `visible`, the value names visible at the
-/// cursor's scope (memoized per scope by `vlie_resolve::visible_names_at`),
+/// cursor's scope (memoized per scope by `vlie_name_completion::visible_names_at`),
 /// less those declared at or after the cursor at `at` or whose own
 /// declaration the cursor is still inside (REQ-9328).
 pub(super) fn locals<'db>(
@@ -268,7 +268,7 @@ pub(super) fn locals<'db>(
     at: TextSize,
     last: Option<&SyntaxToken>,
     cursor: &crate::cursor_scope::CursorScope<'db>,
-    visible: &[vlie_resolve::CompletionCandidate<'db>],
+    visible: &[vlie_name_completion::CompletionCandidate<'db>],
 ) -> Vec<CompletionItem> {
     let db = site.access.db;
     let file = site.access.file;
@@ -282,12 +282,12 @@ pub(super) fn locals<'db>(
         let body = if func == cursor.func {
             Arc::clone(&cursor.body)
         } else {
-            vlie_hir::function_body(db, func)
+            vlie_hir_queries::function_body(db, func)
         };
         // A synthetic parameter may have a declaration node but no name.
         let Some(name) = body
             .source_map
-            .binding_name_range_at(binding, vlie_hir::body_base_offset(db, func))
+            .binding_name_range_at(binding, vlie_hir_queries::body_base_offset(db, func))
         else {
             continue;
         };
@@ -296,7 +296,7 @@ pub(super) fn locals<'db>(
         }
         // A for-each variable has no node of its own, only its name.
         let node = match body.source_map.binding_source(binding) {
-            Some(Some(ptr)) => ptr.node_in_file(root, vlie_hir::body_base_offset(db, func)),
+            Some(Some(ptr)) => ptr.node_in_file(root, vlie_hir_queries::body_base_offset(db, func)),
             Some(None) | None => match root.covering_element(name) {
                 NodeOrToken::Node(node) => Some(node),
                 NodeOrToken::Token(token) => token.parent(),
@@ -320,13 +320,13 @@ pub(super) fn locals<'db>(
             body_owner: func,
             binding,
         };
-        let ty = vlie_infer::inference(db, func)
+        let ty = vlie_inference_bodies::inference(db, func)
             .binding_types
             .get(binding)
             .copied()
             .filter(|ty| !ty.has_error(db));
         let detail = ty.map(|ty| {
-            vlie_infer::TypePrinter::new(db)
+            vlie_inference_bodies::TypePrinter::new(db)
                 .with_kotlin_style(file.language(db) != Language::Java)
                 .display_type(ty)
         });

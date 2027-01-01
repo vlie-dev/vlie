@@ -10,9 +10,9 @@ mod prelude {
     pub use rowan::{TextRange, TextSize};
     pub use smol_str::SmolStr;
     pub use vlie_core::{FileId, Language};
-    pub use vlie_def::Visibility;
-    pub use vlie_def::persist::PerFileIndex;
-    pub use vlie_hir::DefKind;
+    pub use vlie_item_tree::Visibility;
+    pub use vlie_item_tree::persist::PerFileIndex;
+    pub use vlie_hir_queries::DefKind;
     pub use vlie_salsa::{Db, SourceFile, VlieDatabase};
     pub use vlie_service::navigation::{Destination, NavTarget, symbol_view};
     pub use vlie_service::references::{

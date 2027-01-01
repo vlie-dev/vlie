@@ -304,7 +304,7 @@ fn work(shape: &Shape, n: usize) -> Vec<WorkCount> {
         db.db_mut().set_compiler_options(options);
     }
     db.seal_workspace();
-    let syntax = vlie_parser::queries::syntax_diagnostics(db.db(), file);
+    let syntax = vlie_parse_queries::queries::syntax_diagnostics(db.db(), file);
     assert!(
         syntax.is_empty(),
         "{:?} {}: the body doesn't parse: {syntax:?}",

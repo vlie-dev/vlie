@@ -80,7 +80,7 @@ instead of analyzing against a stale project model.
   crates/workspace/vlie-sync-core/src/nested.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   editors/vscode/test/lookup.test.ts,
@@ -134,7 +134,7 @@ the refusal; on the CLI, this refusal exits with code 2.
   tests/crates/vlie-project-tests/tests/confined_configuration.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
@@ -265,7 +265,7 @@ module and write the modules that succeeded.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
-  crates/workspace/vlie-project/src/sync/mod.rs,
+  crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-maven/src/failure_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
@@ -283,7 +283,7 @@ per-run flag override.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
-  crates/workspace/vlie-project/src/sync/mod.rs,
+  crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/failure_tests.rs]
@@ -297,8 +297,9 @@ later or a `JAVA_HOME` setting.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-runtime/src/staleness.rs,
-  crates/app/vlie-lsp-runtime/src/watch.rs,
+- tests: [crates/app/vlie-lsp-session/src/staleness.rs,
+  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
@@ -426,7 +427,7 @@ lines of the build tool's standard error.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/frontend/vlie-resolve/src/import_map.rs]
+- tests: [crates/frontend/vlie-name-resolution/src/import_map.rs]
 
 When the model `vlie sync` writes lists a compilation's class path, Vlie
 MUST NOT resolve a class for that compilation from an archive the list
@@ -482,7 +483,7 @@ same module, it MUST know the module each file belongs to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Checking whether an imported class file is corrupt MUST NOT re-read and
 re-parse a loadable class for each import.
@@ -494,8 +495,8 @@ re-parse a loadable class for each import.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
-  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs]
+  [crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
 binary name, in every compilation that sees it, whichever archive or
@@ -518,8 +519,8 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
-  crates/infer/vlie-infer/src/lib.rs,
+  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  crates/infer/vlie-inference-bodies/src/lib.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java,
@@ -581,13 +582,13 @@ diagnostics.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
-  crates/frontend/vlie-stubs/src/jar.rs,
+  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  crates/frontend/vlie-binary-archives/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
-  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
 
@@ -619,10 +620,10 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
+  [crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
-  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs]
+  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
 copy that compilation reads, before its platform's copy of the same
@@ -670,7 +671,7 @@ reported `J11002` that javac doesn't.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-project/src/sync/mod.rs,
+- tests: [crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   crates/workspace/vlie-project-model/src/model.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
@@ -680,7 +681,7 @@ reported `J11002` that javac doesn't.
   crates/workspace/vlie-sync-maven/src/lib.rs,
   crates/workspace/vlie-sync-maven/src/failure_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
-  crates/app/vlie-lsp-runtime/src/sync.rs,
+  crates/app/vlie-lsp-session/src/sync.rs,
   crates/tools/vlie-corpus/src/check_corpus/sync.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 

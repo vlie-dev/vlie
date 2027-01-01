@@ -54,7 +54,7 @@ async fn session_in(
         json!(["vlie/syncStatus"])
     );
     client.notify("initialized", json!({})).await;
-    if vlie_project::needs_first_sync(workspace.path()) {
+    if vlie_sync_dispatch::needs_first_sync(workspace.path()) {
         // These sessions exercise explicit sync commands. Dismiss the initial
         // offer before withholding or inspecting a failure prompt.
         let offer = client.server_request(PROMPT).await;
@@ -247,7 +247,7 @@ async fn an_accepted_build_change_does_not_sync_after_trust_revocation() {
     let workspace = tempfile::tempdir().unwrap();
     let trust = tempfile::tempdir().unwrap();
     let root = workspace.path();
-    vlie_project::trust_workspace_in(root, Some(trust.path())).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(trust.path())).unwrap();
     let mut client = session_in(
         &workspace,
         &[],
@@ -272,7 +272,7 @@ async fn an_accepted_build_change_does_not_sync_after_trust_revocation() {
         asked["params"]["message"],
         "pom.xml changed. Sync the project model?"
     );
-    assert!(vlie_project::revoke_workspace_in(root, Some(trust.path())).unwrap());
+    assert!(vlie_sync_dispatch::revoke_workspace_in(root, Some(trust.path())).unwrap());
     client.skipped.clear();
     client.answer(&asked, &json!({"title": "Sync"}));
 
@@ -298,7 +298,7 @@ async fn retry_refuses_a_folder_whose_trust_was_revoked() {
     let trust = tempfile::tempdir().unwrap();
     let root = workspace.path();
     let folder = vlie_lsp::uri::from_path(root);
-    vlie_project::trust_workspace_in(root, Some(trust.path())).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(trust.path())).unwrap();
     let mut client = session_in(
         &workspace,
         &[],
@@ -309,7 +309,7 @@ async fn retry_refuses_a_folder_whose_trust_was_revoked() {
     .await;
     client.withheld.push(FAILURE_PROMPT.to_owned());
     let notice = fail_sync(&mut client, 2, &folder.0).await;
-    assert!(vlie_project::revoke_workspace_in(root, Some(trust.path())).unwrap());
+    assert!(vlie_sync_dispatch::revoke_workspace_in(root, Some(trust.path())).unwrap());
     client.skipped.clear();
     client.answer(&notice, &json!({"title": "Retry"}));
     let log = client.notification("window/logMessage").await;
@@ -334,7 +334,7 @@ async fn a_sync_refused_after_it_was_accepted_names_the_remedy() {
         .unwrap();
     let trust = tempfile::tempdir().unwrap();
     let root = workspace.path();
-    vlie_project::trust_workspace_in(root, Some(trust.path())).unwrap();
+    vlie_sync_dispatch::trust_workspace_in(root, Some(trust.path())).unwrap();
     let mut client = session_in(
         &workspace,
         &[POM],
@@ -348,7 +348,7 @@ async fn a_sync_refused_after_it_was_accepted_names_the_remedy() {
     client.withheld.push(FAILURE_PROMPT.to_owned());
     sync_workspace(&mut client, 2).await;
     let progress = client.server_request(CREATE_PROGRESS).await;
-    assert!(vlie_project::revoke_workspace_in(root, Some(trust.path())).unwrap());
+    assert!(vlie_sync_dispatch::revoke_workspace_in(root, Some(trust.path())).unwrap());
     client.answer(&progress, &Value::Null);
 
     let reason = format!(
@@ -417,7 +417,7 @@ async fn a_missing_maven_is_shown_once_and_can_be_retried() {
 
     let (mut client, workspace) = session(&[POM], json!({}), true).await;
     let folder = vlie_lsp::uri::from_path(workspace.path());
-    let error = vlie_project::SyncError::NoMaven.to_string();
+    let error = vlie_sync_dispatch::SyncError::NoMaven.to_string();
     let request = "window/showMessageRequest";
     client.withheld.push(request.to_owned());
     sync_workspace(&mut client, 2).await;
@@ -1045,8 +1045,8 @@ async fn an_added_folder_is_offered_once_a_session() {
     std::fs::create_dir(synced.path().join(".vlie")).unwrap();
     std::fs::write(
         synced.path().join(".vlie/project.json"),
-        json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES,
-            "build_files": vlie_project::collect_build_file_hashes(synced.path(), None), "modules": []}).to_string(),
+        json!({"version": 2, "model_features": vlie_sync_dispatch::MODEL_FEATURES,
+            "build_files": vlie_sync_dispatch::collect_build_file_hashes(synced.path(), None), "modules": []}).to_string(),
     )
     .unwrap();
     let first = tempfile::tempdir().unwrap();
@@ -1233,8 +1233,8 @@ async fn an_accepted_offer_is_dropped_once_the_folder_is_synced() {
     std::fs::create_dir(root.join(".vlie")).unwrap();
     std::fs::write(
         root.join(".vlie/project.json"),
-        json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES,
-            "build_files": vlie_project::collect_build_file_hashes(root, None), "modules": []})
+        json!({"version": 2, "model_features": vlie_sync_dispatch::MODEL_FEATURES,
+            "build_files": vlie_sync_dispatch::collect_build_file_hashes(root, None), "modules": []})
         .to_string(),
     )
     .unwrap();

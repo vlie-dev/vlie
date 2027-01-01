@@ -41,7 +41,7 @@ impl DaemonHost {
             &self.least_recently_used(),
             now,
             || budget.is_some_and(|budget| rss().is_some_and(|rss| rss > budget)),
-            vlie_stubs::evict_cold_stub_archives,
+            vlie_library_index::evict_cold_stub_archives,
         ) {
             self.scheduler.purge_workers();
         }

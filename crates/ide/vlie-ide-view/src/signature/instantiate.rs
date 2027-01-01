@@ -8,10 +8,11 @@
 
 use std::sync::Arc;
 
-use vlie_def::{ClassViewKey, TypeRef};
-use vlie_hir::{ExprId, InferenceResult, MemberId};
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::TypeRef;
+use vlie_hir_queries::{ExprId, InferenceResult, MemberId};
 use vlie_salsa::{Db, SourceFile, TypeId};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::render::{TypeArgument, TypeArguments};
 
@@ -45,7 +46,7 @@ impl<'db> Instantiation<'db> {
         if let Some(receiver) = self.receiver {
             class_arguments(db, view, receiver, member.owner, kotlin, &mut out);
         }
-        let Some(names) = vlie_infer::method_type_param_names(db, view, member.owner, member.index)
+        let Some(names) = vlie_inference_bodies::method_type_param_names(db, view, member.owner, member.index)
         else {
             return out;
         };
@@ -62,7 +63,7 @@ impl<'db> Instantiation<'db> {
         if chosen
             && let Some(inference) = &self.inference
             && let Some((file, call)) = self.call
-            && let Some(solved) = vlie_infer::solved_method_type_args(
+            && let Some(solved) = vlie_inference_bodies::solved_method_type_args(
                 db,
                 file.file_id(db),
                 inference,
@@ -105,7 +106,7 @@ fn class_arguments<'db>(
     let mut level = if is_owner(&receiver) {
         Some(receiver)
     } else {
-        vlie_infer::parameterized_supertypes(db, view, receiver)
+        vlie_inference_bodies::parameterized_supertypes(db, view, receiver)
             .iter()
             .copied()
             .find(is_owner)
@@ -114,7 +115,7 @@ fn class_arguments<'db>(
         let TypeKind::Applied { base, args, outer } = ty.kind(db) else {
             break;
         };
-        for (param, arg) in vlie_hir::class_type_params(db, view, *base)
+        for (param, arg) in vlie_hir_queries::class_type_params(db, view, *base)
             .iter()
             .zip(args)
         {
@@ -137,7 +138,7 @@ pub fn declared_type<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Type<'db> {
-    let own = (0..vlie_hir::class_type_params(db, view, class).len())
+    let own = (0..vlie_hir_queries::class_type_params(db, view, class).len())
         .filter_map(|index| u16::try_from(index).ok())
         .map(|index| {
             let kind = TypeKind::TypeParam {
@@ -160,7 +161,7 @@ pub fn declared_type<'db>(
 
 /// `ty` as signature help writes a type.
 pub(super) fn type_text<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> String {
-    let text = vlie_infer::TypePrinter::new(db)
+    let text = vlie_inference_bodies::TypePrinter::new(db)
         .with_kotlin_style(kotlin)
         .with_max_depth(16)
         .display_type(ty);

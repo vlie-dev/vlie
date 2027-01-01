@@ -11,15 +11,15 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;
-use vlie_def::{TypeRef, Variance};
+use vlie_item_tree::{TypeRef, Variance};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_infer::SubtypeChecker;
-use vlie_parser::SyntaxNode;
+use vlie_inference_bodies::SubtypeChecker;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
-use vlie_analysis_jpms::semantic::{
+use vlie_analysis_semantic_context::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at,
 };
 
@@ -99,7 +99,7 @@ fn forbidden_outer_arguments(
     cx: &SemanticContext<'_>,
 ) -> FxHashSet<rowan::TextRange> {
     let mut forbidden = FxHashSet::default();
-    let mut member = vlie_def::kotlin_type_ref(node);
+    let mut member = vlie_item_tree::kotlin_type_ref(node);
     let mut lists = segment_arguments(node);
     lists.pop();
     for list in lists.into_iter().rev() {
@@ -112,7 +112,7 @@ fn forbidden_outer_arguments(
             && cx.type_alias_loc_at(node, &member).is_none()
             && !cx.type_decl(class).is_inner_class(cx.db())
             && let Some(outer) = cx.resolve_type_ref_at(node, &owner)
-            && !vlie_hir::class_type_params(cx.db(), cx.view(), outer).is_empty()
+            && !vlie_hir_queries::class_type_params(cx.db(), cx.view(), outer).is_empty()
         {
             forbidden.insert(list.text_range());
         }
@@ -148,7 +148,7 @@ fn segment_arguments(user_type: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
 /// arguments, each as a type of its own with its argument list:
 /// `Outer<Int>` and `Outer<Int>.Inner<String>` for the latter.
 fn applied_segments(user_type: &SyntaxNode) -> Vec<(TypeRef, SyntaxNode)> {
-    let prefixes = std::iter::successors(Some(vlie_def::kotlin_type_ref(user_type)), |ty| {
+    let prefixes = std::iter::successors(Some(vlie_item_tree::kotlin_type_ref(user_type)), |ty| {
         ty.qualifier_type_ref()
     });
     let mut segments: Vec<_> = segment_arguments(user_type)
@@ -268,7 +268,7 @@ fn check_arity(
     let declared = if let Some(alias) = cx.type_alias_at(node, type_ref) {
         alias.type_params.len()
     } else if let Some(tid) = cx.resolve_type_ref_at(node, type_ref) {
-        vlie_hir::class_type_params(cx.db(), cx.view(), tid).len()
+        vlie_hir_queries::class_type_params(cx.db(), cx.view(), tid).len()
     } else {
         return;
     };
@@ -369,7 +369,7 @@ impl KotlinTypeArgBoundsVisitor {
         let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
-        let type_params = vlie_hir::class_type_params(cx.db(), cx.view(), tid);
+        let type_params = vlie_hir_queries::class_type_params(cx.db(), cx.view(), tid);
         // A count mismatch is K09002/K09003's concern; only bound-check aligned
         // arguments.
         if type_params.len() != arg_nodes.len() {
@@ -387,7 +387,7 @@ impl KotlinTypeArgBoundsVisitor {
             let Some(arg_node) = type_arg_inner(&arg_nodes[i]) else {
                 continue;
             };
-            let arg_ref = vlie_def::kotlin_type_ref(&arg_node);
+            let arg_ref = vlie_item_tree::kotlin_type_ref(&arg_node);
             let TypeRef::Named { name: arg_name, .. } = arg_ref.unannotated() else {
                 continue;
             };
@@ -540,7 +540,7 @@ impl KotlinProjectionConflictVisitor {
         let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
-        let type_params = vlie_hir::class_type_params(cx.db(), cx.view(), tid);
+        let type_params = vlie_hir_queries::class_type_params(cx.db(), cx.view(), tid);
         // Only judge aligned arguments; a count mismatch is K09002/K09003's concern.
         if type_params.len() != arg_nodes.len() {
             return;
@@ -684,7 +684,7 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
             return;
         }
 
-        let type_ref = vlie_def::kotlin_type_ref(node);
+        let type_ref = vlie_item_tree::kotlin_type_ref(node);
         if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
             return;
         }
@@ -699,7 +699,7 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
             .and_then(|inner| {
-                if let TypeRef::Named { name, .. } = vlie_def::kotlin_type_ref(&inner).unannotated()
+                if let TypeRef::Named { name, .. } = vlie_item_tree::kotlin_type_ref(&inner).unannotated()
                 {
                     Some(SmolStr::new(name.as_str()))
                 } else {

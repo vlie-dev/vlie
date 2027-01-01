@@ -159,7 +159,7 @@ fn the_dependency_scope_searches_attached_sources() {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("api/Api.class", options).unwrap();
     zip.write_all(include_bytes!(
-        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules/classes-only/api/Api.class"
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
     ))
     .unwrap();
     zip.finish().unwrap();
@@ -226,7 +226,7 @@ fn release_scoped_library_source_match_keeps_release_in_document_path() {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("api/Api.class", options).unwrap();
     zip.write_all(include_bytes!(
-        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules/classes-only/api/Api.class"
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
     ))
     .unwrap();
     zip.finish().unwrap();
@@ -267,7 +267,7 @@ fn a_library_source_in_another_encoding_is_searched() {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("api/Api.class", options).unwrap();
     zip.write_all(include_bytes!(
-        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/modules/classes-only/api/Api.class"
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
     ))
     .unwrap();
     zip.finish().unwrap();

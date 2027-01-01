@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use salsa::Durability;
 use text_size::{TextRange, TextSize};
 use vlie_core::{Undecodable, UndecodableSequence};
-use vlie_parser::TextEdit;
-use vlie_parser::queries::{edit_open_document, full_cst};
+use vlie_parse_queries::TextEdit;
+use vlie_parse_queries::queries::{edit_open_document, full_cst};
 use vlie_salsa::{Db, FileId, Language, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 
 #[salsa::tracked(returns(copy))]

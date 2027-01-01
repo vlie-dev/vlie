@@ -10,8 +10,8 @@ mod invocation;
 
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
-use vlie_parser::SyntaxNode;
-use vlie_parser::positioning::{
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::positioning::{
     catch_clause_header, javac_tree_position, member_selection, significant_range,
 };
 use vlie_syntax_kind::SyntaxKind;
@@ -361,7 +361,7 @@ fn catch_site<'db>(
     let alternatives: Box<[TextRange]> = source_map
         .catch_keyword_at(&binding, body_base)
         .and_then(|keyword| {
-            vlie_parser::positioning::token_at_offset(root, keyword.start())
+            vlie_parse_queries::positioning::token_at_offset(root, keyword.start())
                 .right_biased()
                 .and_then(|t| t.parent())
                 .filter(|p| p.kind() == SyntaxKind::CATCH_CLAUSE)

@@ -6,7 +6,7 @@
 use crate::api::Me;
 use crate::api::{Method, PLAIN, Param, Pass, Type, field, record};
 use std::sync::Arc;
-use vlie_ext_starlark::Stability;
+use vlie_extension_starlark::Stability;
 
 use allocative::Allocative;
 use smol_str::SmolStr;
@@ -18,8 +18,8 @@ use starlark::values::structs::AllocStruct;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_core::FileId;
-use vlie_def::ClassViewKey;
-use vlie_hir::MemberId;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_service::document::SyntaxDocument;
 use vlie_service::{CompletionKind, DefKind, Symbol};
@@ -173,10 +173,10 @@ fn declarations(run: &Run, db: &VlieDatabase, file: SourceFile) -> Vec<Key> {
         let DefKind::Type(owner) = declared else {
             continue;
         };
-        let decl = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
+        let decl = vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner);
         for member in decl.members(db).iter() {
             if member.source_location.is_some()
-                && matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. })
+                && matches!(member.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. })
             {
                 let constructor = MemberId::new(owner, member.member_index);
                 found.extend(Key::of(db, &DefKind::Constructor(constructor)));
@@ -320,7 +320,7 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         })?;
         let heap = eval.heap();
         Ok(ty.map_or_else(Value::new_none, |ty| {
-            vlie_ext_starlark::values::type_value(heap, &ty)
+            vlie_extension_starlark::values::type_value(heap, &ty)
         }))
     }
 

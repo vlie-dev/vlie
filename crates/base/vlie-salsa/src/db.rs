@@ -147,7 +147,7 @@ impl VlieDatabase {
             availability: Arc::new(AtomicU8::new(AvailabilityLevel::Lexical as u8)),
             full_parse_observations: Arc::new(crate::FullParseObservations::default()),
             handles: None,
-            extension_host: Arc::new(vlie_ext_abi::NoExtensions),
+            extension_host: Arc::new(vlie_extension_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
             library_cache_lease: None,
         };
@@ -1194,7 +1194,7 @@ mod tests {
         let mut db = VlieDatabase::with_validation_count(validated.clone());
         let enable = BTreeSet::from([SmolStr::new("ext.a")]);
         db.set_extension_host(
-            Arc::new(vlie_ext_abi::NoExtensions),
+            Arc::new(vlie_extension_abi::NoExtensions),
             enable.clone(),
             BTreeSet::new(),
         );
@@ -1203,7 +1203,7 @@ mod tests {
         // Reapplying equal ActiveExtensions does not bump revision.
         let rev = salsa::plumbing::current_revision(&db);
         db.set_extension_host(
-            Arc::new(vlie_ext_abi::NoExtensions),
+            Arc::new(vlie_extension_abi::NoExtensions),
             enable,
             BTreeSet::new(),
         );

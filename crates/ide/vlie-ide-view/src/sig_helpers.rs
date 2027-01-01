@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use vlie_def::{
-    ClassViewKey, ConstructorItem, FunctionItem, MemberDeclKind, MemberItem, Modifiers, TypeRef,
-};
-use vlie_hir::MemberId;
-use vlie_resolve::FileImportMap;
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::{ConstructorItem, FunctionItem, MemberItem, Modifiers, TypeRef};
+use vlie_declaration_types::MemberDeclKind;
+use vlie_hir_queries::MemberId;
+use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
-use vlie_types::{Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 use vlie_ide_core::implementation::{all_supertypes, class_of};
 use vlie_ide_core::navigation::{body_member_item, symbol_view, type_decl};
@@ -79,15 +79,15 @@ pub fn member_function_item(db: &dyn Db, member: MemberId<'_>) -> Option<Functio
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
     };
-    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+    let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
     let index = member.index as usize;
-    match vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+    match vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
         Some(class) => match class.members.get(index)? {
             MemberItem::Method(function) => Some(function.clone()),
             _ => None,
         },
         None => match tree.items.get(index)? {
-            vlie_def::Item::Function(function) => Some(function.clone()),
+            vlie_item_tree::Item::Function(function) => Some(function.clone()),
             _ => None,
         },
     }
@@ -98,8 +98,8 @@ pub fn member_constructor_item(db: &dyn Db, member: MemberId<'_>) -> Option<Cons
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
     };
-    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-    let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+    let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
+    let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
     match class.members.get(member.index as usize)? {
         MemberItem::Constructor(ctor) => Some(ctor.clone()),
         _ => None,
@@ -118,7 +118,7 @@ pub fn member_imports<'db>(
         | DeclOrigin::Local { file, .. } => db.lookup_file(file),
         _ => None,
     };
-    vlie_resolve::file_import_map(db, declaring.unwrap_or(file))
+    vlie_name_resolution::file_import_map(db, declaring.unwrap_or(file))
 }
 
 /// The types in the `throws` clause of `member`, which `file` declares or
@@ -141,7 +141,7 @@ pub fn declared_exceptions<'db>(
     written
         .iter()
         .filter_map(|ty| {
-            vlie_infer::resolve_member_type_ref(db, &imports, member.owner, member.index, ty)
+            vlie_inference_bodies::resolve_member_type_ref(db, &imports, member.owner, member.index, ty)
         })
         .collect()
 }

@@ -18,7 +18,7 @@ use crate::common::{LoweringTestCase, format_body};
 #[test]
 fn source_map_round_trip_java() {
     let tc = LoweringTestCase::java("class Foo { int bar() { return 42; } }", "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
 
     for (id, ptr) in result.source_map.expr_source_entries() {
         if let Some(p) = ptr {
@@ -60,7 +60,7 @@ fn source_map_round_trip_java() {
 #[test]
 fn source_map_round_trip_kotlin() {
     let tc = LoweringTestCase::kotlin("fun bar(): Int = 42", "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
 
     for (id, ptr) in result.source_map.expr_source_entries() {
         if let Some(p) = ptr {
@@ -82,7 +82,7 @@ fn source_map_round_trip_kotlin() {
 #[test]
 fn error_recovery_missing_body() {
     let tc = LoweringTestCase::java("class Foo { abstract void bar(); }", "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     assert!(result.body.exprs.is_empty());
     assert!(result.body.body_expr.is_none());
 }
@@ -90,7 +90,7 @@ fn error_recovery_missing_body() {
 #[test]
 fn error_recovery_syntax_error_java() {
     let tc = LoweringTestCase::java("class Foo { void bar() { this.; } }", "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     assert!(
         !result.body.exprs.is_empty(),
         "Should still produce some expressions even with syntax error"
@@ -100,7 +100,7 @@ fn error_recovery_syntax_error_java() {
 #[test]
 fn error_recovery_syntax_error_kotlin() {
     let tc = LoweringTestCase::kotlin("fun bar() = .invalid", "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     let _ = format!(
         "exprs: {}, body_expr: {:?}",
         result.body.exprs.len(),
@@ -112,9 +112,9 @@ fn error_recovery_syntax_error_kotlin() {
 /// pointer in the source map.
 fn assert_missing_nodes_have_ptrs(tc: &LoweringTestCase, source: &str) -> (usize, usize) {
     let (mut exprs, mut pats) = (0, 0);
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     for (id, expr) in result.body.exprs.iter() {
-        if matches!(expr, vlie_hir::Expr::Missing) {
+        if matches!(expr, vlie_hir_queries::Expr::Missing) {
             exprs += 1;
             assert!(
                 matches!(result.source_map.expr_source(id), Some(Some(_))),
@@ -123,7 +123,7 @@ fn assert_missing_nodes_have_ptrs(tc: &LoweringTestCase, source: &str) -> (usize
         }
     }
     for (id, pat) in result.body.pats.iter() {
-        if matches!(pat, vlie_hir::Pat::Missing) {
+        if matches!(pat, vlie_hir_queries::Pat::Missing) {
             pats += 1;
             assert!(
                 matches!(result.source_map.pat_source(id), Some(Some(_))),
@@ -190,17 +190,17 @@ fn unreadable_lambda_parameter_lowers_to_a_pointered_missing_pattern() {
 /// `1 +` keeps the written operator and lowers the absent right operand to a
 /// `Missing` mapped to the parser's ERROR recovery node.
 fn assert_incomplete_add_operand_is_missing(tc: &LoweringTestCase) {
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
     let rhs = result
         .body
         .exprs
         .iter()
         .find_map(|(_, e)| match e {
-            vlie_hir::Expr::BinaryOp { rhs, .. } => Some(*rhs),
+            vlie_hir_queries::Expr::BinaryOp { rhs, .. } => Some(*rhs),
             _ => None,
         })
         .expect("the written `+` stays a binary operation");
-    assert!(matches!(result.body.exprs[rhs], vlie_hir::Expr::Missing));
+    assert!(matches!(result.body.exprs[rhs], vlie_hir_queries::Expr::Missing));
     let ptr = result
         .source_map
         .expr_source(rhs)
@@ -239,18 +239,18 @@ fn no_panics_on_malformed_input() {
             match lang {
                 "java" => {
                     let (sf, file_id) = db.add_java(source);
-                    let item_tree = vlie_def::queries::item_tree(&*db, sf);
+                    let item_tree = vlie_item_tree::queries::item_tree(&*db, sf);
                     let tree = item_tree.as_ref();
                     let func = find_method_function_loc(&db, file_id, tree, "bar");
-                    let result = vlie_hir::function_body(&*db, func);
+                    let result = vlie_hir_queries::function_body(&*db, func);
                     result.body.exprs.len()
                 }
                 "kotlin" => {
                     let (sf, file_id) = db.add_kotlin(source);
-                    let item_tree = vlie_def::queries::item_tree(&*db, sf);
+                    let item_tree = vlie_item_tree::queries::item_tree(&*db, sf);
                     let tree = item_tree.as_ref();
                     let func = find_kotlin_function_function_loc(&db, file_id, tree, "bar");
-                    let result = vlie_hir::function_body(&*db, func);
+                    let result = vlie_hir_queries::function_body(&*db, func);
                     result.body.exprs.len()
                 }
                 _ => unreachable!(),
@@ -270,19 +270,19 @@ fn no_panics_on_malformed_input() {
 fn find_method_function_loc<'a>(
     db: &'a TestDb,
     file_id: vlie_core::FileId,
-    tree: &'a vlie_def::ItemTree,
+    tree: &'a vlie_item_tree::ItemTree,
     method_name: &str,
-) -> vlie_hir::FunctionLoc<'a> {
+) -> vlie_hir_queries::FunctionLoc<'a> {
     for (top_idx, item) in tree.items.iter().enumerate() {
-        if let vlie_def::Item::Class(c) = item {
+        if let vlie_item_tree::Item::Class(c) = item {
             for (member_idx, member) in c.members.iter().enumerate() {
-                if let vlie_def::MemberItem::Method(m) = member {
+                if let vlie_item_tree::MemberItem::Method(m) = member {
                     let name = m.name.as_str();
                     if name == method_name {
-                        return vlie_hir::FunctionLoc::of_member(
+                        return vlie_hir_queries::FunctionLoc::of_member(
                             db.db(),
                             file_id,
-                            vlie_def::ItemLoc::top_level(top_idx as u32),
+                            vlie_declaration_types::ItemLoc::top_level(top_idx as u32),
                             member_idx as u32,
                         );
                     }
@@ -290,39 +290,39 @@ fn find_method_function_loc<'a>(
             }
         }
     }
-    vlie_hir::FunctionLoc::of_member(db.db(), file_id, vlie_def::ItemLoc::top_level(0), 0)
+    vlie_hir_queries::FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0)
 }
 
 fn find_kotlin_function_function_loc<'a>(
     db: &'a TestDb,
     file_id: vlie_core::FileId,
-    tree: &'a vlie_def::ItemTree,
+    tree: &'a vlie_item_tree::ItemTree,
     function_name: &str,
-) -> vlie_hir::FunctionLoc<'a> {
+) -> vlie_hir_queries::FunctionLoc<'a> {
     for (top_idx, item) in tree.items.iter().enumerate() {
         match item {
-            vlie_def::Item::Class(c) => {
+            vlie_item_tree::Item::Class(c) => {
                 for (member_idx, member) in c.members.iter().enumerate() {
-                    if let vlie_def::MemberItem::Method(m) = member {
+                    if let vlie_item_tree::MemberItem::Method(m) = member {
                         let name = m.name.as_str();
                         if name == function_name {
-                            return vlie_hir::FunctionLoc::of_member(
+                            return vlie_hir_queries::FunctionLoc::of_member(
                                 db.db(),
                                 file_id,
-                                vlie_def::ItemLoc::top_level(top_idx as u32),
+                                vlie_declaration_types::ItemLoc::top_level(top_idx as u32),
                                 member_idx as u32,
                             );
                         }
                     }
                 }
             }
-            vlie_def::Item::Function(f) => {
+            vlie_item_tree::Item::Function(f) => {
                 let name = f.name.as_str();
                 if name == function_name {
-                    return vlie_hir::FunctionLoc::of_member(
+                    return vlie_hir_queries::FunctionLoc::of_member(
                         db.db(),
                         file_id,
-                        vlie_def::ItemLoc::top_level(top_idx as u32),
+                        vlie_declaration_types::ItemLoc::top_level(top_idx as u32),
                         0,
                     );
                 }
@@ -330,7 +330,7 @@ fn find_kotlin_function_function_loc<'a>(
             _ => {}
         }
     }
-    vlie_hir::FunctionLoc::of_member(db.db(), file_id, vlie_def::ItemLoc::top_level(0), 0)
+    vlie_hir_queries::FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0)
 }
 
 // =============================================================================
@@ -343,8 +343,8 @@ fn determinism_java() {
     let tc1 = LoweringTestCase::java(source, "bar");
     let tc2 = LoweringTestCase::java(source, "bar");
 
-    let result1 = vlie_hir::function_body(&*tc1.db, tc1.func());
-    let result2 = vlie_hir::function_body(&*tc2.db, tc2.func());
+    let result1 = vlie_hir_queries::function_body(&*tc1.db, tc1.func());
+    let result2 = vlie_hir_queries::function_body(&*tc2.db, tc2.func());
 
     let dump1 = format_body(&result1.body, &result1.source_map);
     let dump2 = format_body(&result2.body, &result2.source_map);
@@ -361,8 +361,8 @@ fn determinism_kotlin() {
     let tc1 = LoweringTestCase::kotlin(source, "bar");
     let tc2 = LoweringTestCase::kotlin(source, "bar");
 
-    let result1 = vlie_hir::function_body(&*tc1.db, tc1.func());
-    let result2 = vlie_hir::function_body(&*tc2.db, tc2.func());
+    let result1 = vlie_hir_queries::function_body(&*tc1.db, tc1.func());
+    let result2 = vlie_hir_queries::function_body(&*tc2.db, tc2.func());
 
     let dump1 = format_body(&result1.body, &result1.source_map);
     let dump2 = format_body(&result2.body, &result2.source_map);
@@ -388,8 +388,8 @@ fn determinism_complex_expressions() {
     let tc1 = LoweringTestCase::java(source, "bar");
     let tc2 = LoweringTestCase::java(source, "bar");
 
-    let result1 = vlie_hir::function_body(&*tc1.db, tc1.func());
-    let result2 = vlie_hir::function_body(&*tc2.db, tc2.func());
+    let result1 = vlie_hir_queries::function_body(&*tc1.db, tc1.func());
+    let result2 = vlie_hir_queries::function_body(&*tc2.db, tc2.func());
 
     let dump1 = format_body(&result1.body, &result1.source_map);
     let dump2 = format_body(&result2.body, &result2.source_map);
@@ -404,11 +404,11 @@ fn determinism_complex_expressions() {
 // Anonymous class TypeId uniqueness
 // =============================================================================
 
-fn anonymous_type_ids<'db>(body: &vlie_hir::Body<'db>) -> Vec<vlie_salsa::TypeId<'db>> {
+fn anonymous_type_ids<'db>(body: &vlie_hir_queries::Body<'db>) -> Vec<vlie_salsa::TypeId<'db>> {
     body.exprs
         .iter()
         .filter_map(|(_, expr)| match expr {
-            vlie_hir::Expr::NewAnonymous {
+            vlie_hir_queries::Expr::NewAnonymous {
                 anonymous_type_id, ..
             } => Some(*anonymous_type_id),
             _ => None,
@@ -428,7 +428,7 @@ fn anonymous_class_type_ids_are_unique_within_one_function() {
         }
     "#;
     let tc = LoweringTestCase::java(source, "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
 
     let ids = anonymous_type_ids(&result.body);
     assert_eq!(ids.len(), 2, "expected two anonymous classes");
@@ -454,15 +454,15 @@ fn anonymous_class_type_ids_are_unique_across_functions() {
     "#;
     let mut db = TestDb::new();
     let (sf, file_id) = db.add_java(source);
-    let item_tree = vlie_def::queries::item_tree(&*db, sf);
+    let item_tree = vlie_item_tree::queries::item_tree(&*db, sf);
 
     let mut foo_top_idx = None;
     let mut bar_member = None;
     let mut baz_member = None;
     for (top_idx, item) in item_tree.items.iter().enumerate() {
-        if let vlie_def::Item::Class(c) = item {
+        if let vlie_item_tree::Item::Class(c) = item {
             for (idx, member) in c.members.iter().enumerate() {
-                if let vlie_def::MemberItem::Method(m) = member {
+                if let vlie_item_tree::MemberItem::Method(m) = member {
                     match m.name.as_str() {
                         "bar" => {
                             bar_member = Some(idx as u32);
@@ -477,21 +477,21 @@ fn anonymous_class_type_ids_are_unique_across_functions() {
     }
     let foo_top_idx = foo_top_idx.expect("class Foo not found");
 
-    let bar_func = vlie_hir::FunctionLoc::of_member(
+    let bar_func = vlie_hir_queries::FunctionLoc::of_member(
         &*db,
         file_id,
-        vlie_def::ItemLoc::top_level(foo_top_idx),
+        vlie_declaration_types::ItemLoc::top_level(foo_top_idx),
         bar_member.expect("bar method not found"),
     );
-    let baz_func = vlie_hir::FunctionLoc::of_member(
+    let baz_func = vlie_hir_queries::FunctionLoc::of_member(
         &*db,
         file_id,
-        vlie_def::ItemLoc::top_level(foo_top_idx),
+        vlie_declaration_types::ItemLoc::top_level(foo_top_idx),
         baz_member.expect("baz method not found"),
     );
 
-    let bar_result = vlie_hir::function_body(&*db, bar_func);
-    let baz_result = vlie_hir::function_body(&*db, baz_func);
+    let bar_result = vlie_hir_queries::function_body(&*db, bar_func);
+    let baz_result = vlie_hir_queries::function_body(&*db, baz_func);
 
     let bar_ids = anonymous_type_ids(&bar_result.body);
     let baz_ids = anonymous_type_ids(&baz_result.body);
@@ -516,7 +516,7 @@ fn kotlin_object_literal_type_ids_are_unique() {
         }
     "#;
     let tc = LoweringTestCase::kotlin(source, "bar");
-    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let result = vlie_hir_queries::function_body(&*tc.db, tc.func());
 
     let ids = anonymous_type_ids(&result.body);
     assert_eq!(ids.len(), 2, "expected two object literals");
@@ -540,12 +540,12 @@ fn body_source_accessors_round_trip_both_languages() {
     for tc in cases {
         let db = tc.db.db();
         let func = tc.func();
-        let declaration = vlie_hir::function_declaration_node(db, func).expect("body declaration");
-        let base = vlie_hir::body_base_offset(db, func);
+        let declaration = vlie_hir_queries::function_declaration_node(db, func).expect("body declaration");
+        let base = vlie_hir_queries::body_base_offset(db, func);
         assert_eq!(base, declaration.text_range().start());
         assert!(base > rowan::TextSize::default());
         let root = declaration.ancestors().last().expect("file root");
-        let lowered = vlie_hir::function_body(db, func);
+        let lowered = vlie_hir_queries::function_body(db, func);
         let map = &lowered.source_map;
         // A node preceding this body's declaration cannot be represented
         // in its relative coordinates.
@@ -607,24 +607,24 @@ fn body_base_and_source_lookup_follow_edits() {
         db.seal_workspace();
         let snapshot = |db: &TestDb, text: &str| {
             let db = db.db();
-            let tree = vlie_def::queries::item_tree(db, file);
-            let func = vlie_hir::file_functions(db, file)
+            let tree = vlie_item_tree::queries::item_tree(db, file);
+            let func = vlie_hir_queries::file_functions(db, file)
                 .into_iter()
                 .find(|f| {
                     f.function_item(db, tree)
                         .is_some_and(|item| item.name.as_str() == "bar")
                 })
                 .expect("later body");
-            let node = vlie_hir::function_declaration_node(db, func).expect("body declaration");
-            let base = vlie_hir::body_base_offset(db, func);
+            let node = vlie_hir_queries::function_declaration_node(db, func).expect("body declaration");
+            let base = vlie_hir_queries::body_base_offset(db, func);
             assert_eq!(base, node.text_range().start());
             let root = node.ancestors().last().expect("file tree");
-            let body = vlie_hir::function_body(db, func);
+            let body = vlie_hir_queries::function_body(db, func);
             let literal = body
                 .body
                 .exprs
                 .iter()
-                .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Literal(_)).then_some(id))
+                .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::Literal(_)).then_some(id))
                 .expect("literal");
             let node = body
                 .source_map
@@ -634,7 +634,7 @@ fn body_base_and_source_lookup_follow_edits() {
             let range = body.source_map.expr_range_at(literal, base);
             assert_eq!(range, node.text_range());
             assert_eq!(text[std::ops::Range::<usize>::from(range)].trim(), "2");
-            let sites = vlie_hir::body_sites(db, func);
+            let sites = vlie_hir_queries::body_sites(db, func);
             let mut positions = Vec::new();
             for (id, _) in body.body.exprs.iter() {
                 if let Some(names) = sites.kotlin().dotted_names_in_body(&id) {
@@ -649,7 +649,7 @@ fn body_base_and_source_lookup_follow_edits() {
                 base,
                 range,
                 body.source_map.expr_source(literal).unwrap().clone(),
-                vlie_hir::body_syntax(db, func).expect("declaration syntax"),
+                vlie_hir_queries::body_syntax(db, func).expect("declaration syntax"),
                 positions,
             )
         };
@@ -685,11 +685,11 @@ fn body_source_accessors_cover_recovery_and_synthetic_entries() {
     ] {
         let db = tc.db.db();
         let func = tc.func();
-        let base = vlie_hir::body_base_offset(db, func);
+        let base = vlie_hir_queries::body_base_offset(db, func);
         assert!(base > rowan::TextSize::default());
         let file = db.lookup_file(func.file(db)).expect("file");
-        let root = vlie_parser::queries::full_cst(db, file).cst();
-        let body = vlie_hir::function_body(db, func);
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
+        let body = vlie_hir_queries::function_body(db, func);
         let map = &body.source_map;
         let mut synthetic = false;
         let mut recovered = false;
@@ -703,7 +703,7 @@ fn body_source_accessors_cover_recovery_and_synthetic_entries() {
                 }
                 Some(ptr) if ptr.kind() == vlie_syntax_kind::SyntaxKind::ERROR => {
                     recovered = true;
-                    assert!(matches!(body.body.exprs[expr], vlie_hir::Expr::Missing));
+                    assert!(matches!(body.body.exprs[expr], vlie_hir_queries::Expr::Missing));
                     let node = map.expr_node(expr, &root, base).expect("recovered syntax");
                     assert_eq!(node.text_range(), ptr.file_range(base));
                     assert_eq!(map.expr_range_in_body(expr), node.text_range() - base);
@@ -721,7 +721,7 @@ fn body_source_accessors_cover_recovery_and_synthetic_entries() {
 /// pointers, including bodies whose sites also read enclosing declarations.
 #[test]
 fn body_base_covers_declaration_kinds() {
-    use vlie_hir::{BodyOwner, FunctionLoc};
+    use vlie_hir_queries::{BodyOwner, FunctionLoc};
     use vlie_salsa::{Annotated, InnerClass, InnerMember, Language};
 
     let java = "/* prefix */\n@A(1) package p; @interface A { int value(); }\n@A(2) class C { int field = 1; { field++; } void f() { class Local { int nested = 2; { nested++; } int g() { return nested; } } Object o = new Object() { int h() { return 3; } }; } }";
@@ -743,36 +743,36 @@ fn body_base_covers_declaration_kinds() {
     let mut inner_members = rustc_hash::FxHashSet::default();
 
     for file in [java_file, kotlin_file, script] {
-        let root = vlie_parser::queries::full_cst(db, file).cst();
-        let mut functions = vlie_hir::file_functions(db, file);
-        functions.extend(vlie_hir::file_field_initializers(db, file));
-        functions.extend(vlie_hir::file_annotation_bodies(db, file));
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
+        let mut functions = vlie_hir_queries::file_functions(db, file);
+        functions.extend(vlie_hir_queries::file_field_initializers(db, file));
+        functions.extend(vlie_hir_queries::file_annotation_bodies(db, file));
         let property_values: Vec<_> = functions
             .iter()
             .flat_map(|&f| {
-                vlie_hir::class_init_property_values(db, f)
+                vlie_hir_queries::class_init_property_values(db, f)
                     .into_iter()
                     .map(move |value| (f, value))
             })
             .collect();
         for (init, value) in property_values {
             assert_eq!(
-                vlie_hir::body_base_offset(db, init),
-                vlie_hir::body_base_offset(db, value)
+                vlie_hir_queries::body_base_offset(db, init),
+                vlie_hir_queries::body_base_offset(db, value)
             );
             functions.push(value);
             property_value = true;
         }
-        for (func, node) in vlie_hir::annotation_sites(db, file, &root) {
+        for (func, node) in vlie_hir_queries::annotation_sites(db, file, &root) {
             assert_eq!(
-                vlie_hir::body_base_offset(db, func),
+                vlie_hir_queries::body_base_offset(db, func),
                 node.text_range().start()
             );
         }
         for func in functions {
-            let base = vlie_hir::body_base_offset(db, func);
-            let body = vlie_hir::function_body(db, func);
-            let _ = vlie_hir::body_sites(db, func);
+            let base = vlie_hir_queries::body_base_offset(db, func);
+            let body = vlie_hir_queries::function_body(db, func);
+            let _ = vlie_hir_queries::body_sites(db, func);
             for (ptr, _) in body.source_map.expr_sources() {
                 let node = ptr
                     .node_in_file(&root, base)
@@ -782,8 +782,8 @@ fn body_base_covers_declaration_kinds() {
             if let Some(step) = func.inner_step(db) {
                 let parent = func.parent(db);
                 let offset =
-                    vlie_hir::body_offset_in_ancestor(db, func, parent).expect("parent anchor");
-                assert_eq!(base, vlie_hir::body_base_offset(db, parent) + offset);
+                    vlie_hir_queries::body_offset_in_ancestor(db, func, parent).expect("parent anchor");
+                assert_eq!(base, vlie_hir_queries::body_base_offset(db, parent) + offset);
                 local |= matches!(step.class, InnerClass::Local(_));
                 anonymous |= matches!(step.class, InnerClass::Anonymous(_));
                 inner_members.insert(std::mem::discriminant(&step.member));
@@ -829,7 +829,7 @@ fn body_base_covers_declaration_kinds() {
         );
     }
     assert_eq!(
-        vlie_hir::body_base_offset(db, FunctionLoc::script(db, script_id)),
+        vlie_hir_queries::body_base_offset(db, FunctionLoc::script(db, script_id)),
         rowan::TextSize::default()
     );
 }
@@ -855,7 +855,7 @@ fn body_diagnostic_materialization_preserves_related_location() {
             names: Box::new([]),
         })
         .with_related(related_file, related, "Other declaration");
-    let shifted = vlie_hir::diagnostic_at(diagnostic.clone(), base);
+    let shifted = vlie_hir_queries::diagnostic_at(diagnostic.clone(), base);
     assert_eq!(shifted.range, primary + base);
     let context = shifted.context.as_ref().expect("context");
     assert_eq!(context.reported_at, Some(TextSize::from(105)));

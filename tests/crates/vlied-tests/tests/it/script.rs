@@ -187,7 +187,7 @@ fn transform_semantic_gate_refuses_dependent_errors_and_restores_workspace() {
 /// even if an external process changes the disk before the write turn ends.
 #[test]
 fn transform_refuses_disk_changes_after_preview() {
-    use vlie_workspace::write::WriteOptions;
+    use vlie_workspace_writes::write::WriteOptions;
     use vlied::script::ScriptCall;
     use vlied::transaction::{render_unified_diff, to_write_batch_with_reader, write_batch};
 
@@ -230,7 +230,7 @@ fn transform_refuses_disk_changes_after_preview() {
             assert!(
                 matches!(
                     error,
-                    vlie_workspace::write::WriteError::HashMismatch { .. }
+                    vlie_workspace_writes::write::WriteError::HashMismatch { .. }
                 ),
                 "{error}"
             );

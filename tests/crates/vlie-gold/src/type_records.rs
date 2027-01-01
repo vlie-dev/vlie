@@ -31,7 +31,7 @@ pub(crate) fn collect(writer: &GoldWriter) -> Vec<TypeRecord> {
                 .trim_start_matches("src/")
                 .to_string()
         });
-        records.extend(vlie_infer::type_records::collect_file(
+        records.extend(vlie_inference_bodies::type_records::collect_file(
             db,
             source,
             name,

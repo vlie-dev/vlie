@@ -64,7 +64,7 @@ pub trait CostLedger: Sync {
 /// classpath module names. A memo hit when they are already warm.
 pub fn warm_shared_queries(db: &dyn Db) {
     crate::module_graph::module_graph(db);
-    vlie_def::workspace_type_index(db);
+    vlie_declaration_index::workspace_type_index(db);
     crate::module_graph::classpath_module_names(db);
 }
 

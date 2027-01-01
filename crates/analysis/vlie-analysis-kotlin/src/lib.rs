@@ -9,7 +9,7 @@ use vlie_test_support as _;
 pub mod hir;
 pub mod semantic;
 
-use vlie_analysis_nav::{navigation, reference_types};
+use vlie_analysis_symbols::{navigation, reference_types};
 
 /// Re-exports of the shared semantic check framework alongside the Kotlin
 /// semantic checks under `crate::semantic::kotlin` paths.
@@ -25,32 +25,32 @@ pub(crate) fn all_diagnostics(
 ) -> std::sync::Arc<[vlie_diagnostics::Diagnostic]> {
     let mut out = Vec::new();
     out.extend(
-        vlie_parser::queries::syntax_diagnostics(db, file)
+        vlie_parse_queries::queries::syntax_diagnostics(db, file)
             .iter()
             .cloned(),
     );
     let syntax_len = out.len();
     out.extend(
-        vlie_resolve::resolution_diagnostics(db, file)
+        vlie_name_resolution::resolution_diagnostics(db, file)
             .iter()
             .cloned(),
     );
-    out.extend(vlie_infer::type_diagnostics(db, file).iter().cloned());
-    out.extend(vlie_cfg::file_flow_diagnostics(db, file).iter().cloned());
+    out.extend(vlie_inference_bodies::type_diagnostics(db, file).iter().cloned());
+    out.extend(vlie_cfg_queries::file_flow_diagnostics(db, file).iter().cloned());
     out.extend(
-        vlie_analysis_jpms::semantic::run_semantic_checks(db, file, semantic::checks())
+        vlie_analysis_semantic_context::semantic::run_semantic_checks(db, file, semantic::checks())
             .iter()
             .cloned(),
     );
     out.extend(
-        vlie_analysis_java_hir::run_hir_checks(db, file, hir::body_checks(), hir::file_checks())
+        vlie_analysis_hir_java::run_hir_checks(db, file, hir::body_checks(), hir::file_checks())
             .iter()
             .cloned(),
     );
-    vlie_analysis_nav::trim_ranges(db, file, &mut out, syntax_len);
-    let suppressions = vlie_analysis_nav::suppression::suppressions(db, file);
+    vlie_analysis_symbols::trim_ranges(db, file, &mut out, syntax_len);
+    let suppressions = vlie_analysis_suppression::suppression::suppressions(db, file);
     out.retain(|d| {
-        !vlie_analysis_nav::suppression::is_suppressed(&suppressions, d, d.kind.default_severity())
+        !vlie_analysis_suppression::suppression::is_suppressed(&suppressions, d, d.kind.default_severity())
     });
     out.sort_by_key(|d| (d.range.start(), d.range.end()));
     std::sync::Arc::from(out)

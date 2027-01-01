@@ -16,7 +16,7 @@ states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 | Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                       |
 | Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                  |
 | Gold fixtures     | Source fixtures under the theme directory                                         |
-| Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-infer` (`K18001`, `K18003`, `K18005`) |
+| Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-inference-bodies` (`K18001`, `K18003`, `K18005`) |
 
 ## Scope
 
@@ -77,7 +77,7 @@ lint category, and `Counterpart::Kotlinc` in
   `=` that the assignment compiler plugin turns into a call of `assign`
   reports the same for that function (`SPC-1720`). (REQ-6451)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-infer-flow/src/assign_operator.rs`, and
+  (`crates/infer/vlie-inference-expressions/src/assign_operator.rs`, and
   `walk/assign_plugin.rs` for `=`); anchored on the operator.
 - **Message template**:
   `"Assignment operator '{0}' must return 'Unit', not '{1}'. Change the declared return type to 'Unit'."`
@@ -141,7 +141,7 @@ lint category, and `Counterpart::Kotlinc` in
   `Nothing` included. A call by name and a result that doesn't resolve
   report nothing. (REQ-6453)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-infer-flow/src/operator_call.rs`); anchored on the
+  (`crates/infer/vlie-inference-expressions/src/operator_call.rs`); anchored on the
   operator.
 - **Message template**:
   `"Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'."`
@@ -183,7 +183,7 @@ take more than one parameter.
   and the `invoke` of a called value, report it when only a function
   without the modifier answers.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-infer-flow/src/operator_selection.rs` and
+  (`crates/infer/vlie-inference-expressions/src/operator_selection.rs` and
   `convention.rs`); anchored on the operator between or after operands,
   on the whole expression for a prefix operator and an index expression,
   on the whole assignment for an assignment operator, on the iterable or

@@ -24,10 +24,12 @@ default = ["compiler-targets"]
 compiler-targets = [
     "dep:vlie-analysis",
     "dep:vlie-core",
-    "dep:vlie-parser",
-    "dep:vlie-project",
+    "dep:vlie-parse-queries",
+    "dep:vlie-sync-dispatch",
     "dep:vlie-salsa",
-    "dep:vlie-stubs",
+    "dep:vlie-metadata-kotlin",
+    "dep:vlie-class-file",
+    "dep:vlie-binary-archives",
     "dep:zip",
 ]
 
@@ -36,11 +38,13 @@ libfuzzer-sys = "0.4"
 vlie-analysis = { path = "../crates/analysis/vlie-analysis", optional = true }
 vlie-core = { path = "../crates/base/vlie-core", optional = true }
 vlie-runtime = { path = "../crates/base/vlie-runtime" }
-vlie-parser = { path = "../crates/syntax/vlie-parser", optional = true }
-vlie-project = { path = "../crates/workspace/vlie-project", optional = true }
+vlie-parse-queries = { path = "../crates/syntax/vlie-parse-queries", optional = true }
+vlie-sync-dispatch = { path = "../crates/workspace/vlie-sync-dispatch", optional = true }
 vlie-salsa = { path = "../crates/base/vlie-salsa", optional = true }
-vlie-ext-starlark = { path = "../crates/ext/vlie-ext-starlark" }
-vlie-stubs = { path = "../crates/frontend/vlie-stubs", optional = true }
+vlie-extension-starlark = { path = "../crates/ext/vlie-extension-starlark" }
+vlie-metadata-kotlin = { path = "../crates/frontend/vlie-metadata-kotlin", optional = true }
+vlie-class-file = { path = "../crates/frontend/vlie-class-file", optional = true }
+vlie-binary-archives = { path = "../crates/frontend/vlie-binary-archives", optional = true }
 # `vlie_stubs::read_klib` takes an archive of this version.
 zip = { version = "9", default-features = false, optional = true }
 

@@ -27,7 +27,7 @@ pub(super) fn prepare(db: &mut VlieDatabase, roots: &[PathBuf]) -> Vec<String> {
         .collect();
     let config = vlie_workspace::diagnostics_config(
         db,
-        &vlie_project::Config::default(),
+        &vlie_sync_dispatch::Config::default(),
         std::path::Path::new("."),
         Some(Severity::Hint),
         None,
@@ -139,8 +139,8 @@ fn organized_text_with(
     analyze: impl FnOnce() -> vlie_analysis::DiagnosticReport,
 ) -> Result<Option<String>, IncompleteAnalysis> {
     let work = std::panic::AssertUnwindSafe(|| {
-        let parses = vlie_parser::queries::lexer_diagnostics(db, file).is_empty()
-            && vlie_parser::queries::full_parser_diagnostics(db, file).is_empty();
+        let parses = vlie_parse_queries::queries::lexer_diagnostics(db, file).is_empty()
+            && vlie_parse_queries::queries::full_parser_diagnostics(db, file).is_empty();
         if !parses {
             return Err(IncompleteAnalysis);
         }

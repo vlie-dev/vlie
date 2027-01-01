@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use expect_test::{Expect, expect};
-use vlie_cfg::*;
+use vlie_cfg_queries::*;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
-use vlie_hir::BodyWithSourceMap;
+use vlie_hir_queries::BodyWithSourceMap;
 use vlie_salsa::TestDb;
 
 /// Lower the first Java function whose label ends with `name` and run `f`.
@@ -22,7 +22,7 @@ fn with_java<R>(src: &str, name: &str, f: impl FnOnce(&BodyWithSourceMap<'_>) ->
             let labels: Vec<_> = funcs.iter().map(|(l, _)| l.as_str()).collect();
             panic!("function `{name}` not found in {labels:?}")
         });
-    let body: Arc<BodyWithSourceMap<'_>> = vlie_hir::function_body(db.db(), *func);
+    let body: Arc<BodyWithSourceMap<'_>> = vlie_hir_queries::function_body(db.db(), *func);
     f(&body)
 }
 
@@ -36,7 +36,7 @@ fn with_kotlin<R>(src: &str, name: &str, f: impl FnOnce(&BodyWithSourceMap<'_>) 
             let labels: Vec<_> = funcs.iter().map(|(l, _)| l.as_str()).collect();
             panic!("function `{name}` not found in {labels:?}")
         });
-    let body: Arc<BodyWithSourceMap<'_>> = vlie_hir::function_body(db.db(), *func);
+    let body: Arc<BodyWithSourceMap<'_>> = vlie_hir_queries::function_body(db.db(), *func);
     f(&body)
 }
 
@@ -201,10 +201,10 @@ fn kotlin_when_tests_alternatives_in_order() {
     let (db, file) =
         TestDb::single_kotlin("fun f(n: Int, x: Int, y: Int) = when (n) { x, y -> x; else -> y }");
     let (_, func) = collect_kotlin_functions(&db, file)[0];
-    let body = vlie_hir::function_body(db.db(), func);
+    let body = vlie_hir_queries::function_body(db.db(), func);
     assert!(body.body.exprs.iter().any(|(_, expr)| matches!(
         expr,
-        vlie_hir::Expr::Match {
+        vlie_hir_queries::Expr::Match {
             is_expression: true,
             ..
         }
@@ -278,14 +278,14 @@ fn java_folded_short_circuit_evaluates_each_operand_once() {
         .into_iter()
         .find(|(name, _)| name.ends_with(".f"))
         .unwrap();
-    let body = vlie_hir::function_body(db.db(), func);
+    let body = vlie_hir_queries::function_body(db.db(), func);
     let operands = body
         .body
         .exprs
         .iter()
         .find_map(|(_, expr)| match *expr {
-            vlie_hir::Expr::BinaryOp {
-                op: vlie_hir::BinaryOp::And,
+            vlie_hir_queries::Expr::BinaryOp {
+                op: vlie_hir_queries::BinaryOp::And,
                 lhs,
                 rhs,
             } => Some([lhs, rhs]),
@@ -340,7 +340,7 @@ fn assert_links_evaluated_once(src: &str) {
             .body
             .exprs
             .iter()
-            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::SafeCall { .. }));
+            .filter(|(_, expr)| matches!(expr, vlie_hir_queries::Expr::SafeCall { .. }));
         assert_eq!(links.count(), 4);
         assert!(
             bwsm.body
@@ -386,7 +386,7 @@ fn return_from_a_finally_copy_runs_the_enclosing_finally() {
 
 #[test]
 fn deeply_nested_hir_keeps_branches_and_writes_on_a_default_stack() {
-    use vlie_hir::{Expr, Stmt};
+    use vlie_hir_queries::{Expr, Stmt};
 
     std::thread::spawn(|| {
         // Extend a lowered body in its arenas so the parser and HIR lowering's
@@ -1045,7 +1045,7 @@ fn switch_expression_flow(body: &str) -> (bool, usize) {
             .filter(|(_, expr)| {
                 matches!(
                     expr,
-                    vlie_hir::Expr::Match {
+                    vlie_hir_queries::Expr::Match {
                         is_expression: true,
                         ..
                     }
@@ -1282,7 +1282,7 @@ fn with_kotlin_graph<R>(
     let graph = FlowBody::prepare(db.db(), *func)
         .expect("the function has a body")
         .graph();
-    let body = vlie_hir::function_body(db.db(), *func);
+    let body = vlie_hir_queries::function_body(db.db(), *func);
     f(&body, &graph)
 }
 
@@ -2170,12 +2170,12 @@ fn loop_analyses_terminate() {
 #[cfg(test)]
 fn init_unassigned(src: &str, names: &[&str]) -> Vec<String> {
     let (db, sf) = TestDb::single_kotlin(src);
-    let func = vlie_hir::FunctionLoc::class_init(
+    let func = vlie_hir_queries::FunctionLoc::class_init(
         db.db(),
         sf.file_id(db.db()),
-        vlie_def::ItemLoc::top_level(0),
+        vlie_declaration_types::ItemLoc::top_level(0),
     );
-    let body = vlie_hir::function_body(db.db(), func);
+    let body = vlie_hir_queries::function_body(db.db(), func);
     let graph = cfg(
         &body.body,
         &body.scopes,
@@ -2470,12 +2470,12 @@ fn kotlin_nothing_call_ends_normal_flow() {
         .find(|(name, _)| name.ends_with("f"))
         .unwrap();
     let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
-    let body = vlie_hir::function_body(db.db(), func);
+    let body = vlie_hir_queries::function_body(db.db(), func);
     let call = body
         .body
         .exprs
         .iter()
-        .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Call { .. }).then_some(id))
+        .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::Call { .. }).then_some(id))
         .unwrap();
     let block = graph.expr_block_map[&call];
     assert!(matches!(
@@ -2508,13 +2508,13 @@ fn kotlin_index_assignment_evaluates_target_before_value() {
         TestDb::single_kotlin("fun f(a: IntArray, i: () -> Int, v: () -> Int) { a[i()] = v() }");
     let (_, func) = collect_kotlin_functions(&db, file)[0];
     let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
-    let body = vlie_hir::function_body(db.db(), func);
+    let body = vlie_hir_queries::function_body(db.db(), func);
     let calls: Vec<_> = graph.blocks[graph.entry]
         .ops
         .iter()
         .filter_map(|op| {
             let CfgOp::Expr(id) = op else { return None };
-            let vlie_hir::Expr::Call { method_name, .. } = &body.body.exprs[*id] else {
+            let vlie_hir_queries::Expr::Call { method_name, .. } = &body.body.exprs[*id] else {
                 return None;
             };
             Some(method_name.as_str())
@@ -2562,14 +2562,14 @@ class C {
         .find(|(n, _)| n.ends_with(".f"))
         .unwrap()
         .1;
-    let bwsm = vlie_hir::function_body(db.db(), func);
-    let graph = vlie_cfg::body_flow_graph(db.db(), func).expect("body graph");
+    let bwsm = vlie_hir_queries::function_body(db.db(), func);
+    let graph = vlie_cfg_queries::body_flow_graph(db.db(), func).expect("body graph");
     let find_call = |name: &str| {
         bwsm.body
             .exprs
             .iter()
             .find_map(|(id, expr)| match expr {
-                vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == name => {
+                vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == name => {
                     Some(id)
                 }
                 _ => None,
@@ -2683,7 +2683,7 @@ fn dot_empty_switch_arms_with_default_omits_leading_comma() {
 
     let (db, sf) = TestDb::single_java("class C { void f() { int x = 1; } }");
     let func = collect_java_functions(&db, sf)[0].1;
-    let bwsm = vlie_hir::function_body(db.db(), func);
+    let bwsm = vlie_hir_queries::function_body(db.db(), func);
     let scrutinee = bwsm.body.exprs.iter().next().unwrap().0;
     let mut blocks = Arena::default();
     let entry = blocks.alloc(BasicBlock {
@@ -2779,9 +2779,9 @@ fun f(x: A?) {
         .find(|(l, _)| l.ends_with('f'))
         .unwrap()
         .1;
-    let bwsm = vlie_hir::function_body(db.db(), func);
-    let graph = vlie_cfg::body_flow_graph(db.db(), func).expect("graph");
-    let da = vlie_cfg::definite_assignment(&graph);
+    let bwsm = vlie_hir_queries::function_body(db.db(), func);
+    let graph = vlie_cfg_queries::body_flow_graph(db.db(), func).expect("graph");
+    let da = vlie_cfg_queries::definite_assignment(&graph);
     let g_binding = bwsm
         .body
         .bindings
@@ -2962,11 +2962,11 @@ fn a_constant_keeps_code_from_running_through_every_operator() {
         let functions = collect_java_functions(&db, file);
         let (_, func) = functions.iter().find(|(l, _)| l.ends_with(".f")).unwrap();
         let never_run = never_run_exprs(&FlowBody::prepare(db.db(), *func).unwrap().graph());
-        let lowered = vlie_hir::function_body(db.db(), *func);
+        let lowered = vlie_hir_queries::function_body(db.db(), *func);
         let mut numbers = 0;
         for (id, expr) in lowered.body.exprs.iter() {
-            if let vlie_hir::Expr::Literal(literal) = expr
-                && let vlie_hir::LiteralKind::Int(number) = literal.kind
+            if let vlie_hir_queries::Expr::Literal(literal) = expr
+                && let vlie_hir_queries::LiteralKind::Int(number) = literal.kind
             {
                 numbers += 1;
                 assert_eq!(never_run.contains(&id), number >= 100, "{number} in {body}");

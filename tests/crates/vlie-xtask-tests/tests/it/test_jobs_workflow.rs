@@ -150,7 +150,7 @@ fn a_test_job_downloads_the_archives_of_its_crates() -> Result<()> {
     let directory = tempfile::tempdir()?;
     for (crates, expected) in [
         ("vlie", "pattern=nextest-vlie\n"),
-        ("vlie-cfg vlie-ipc", "pattern=nextest-{vlie-cfg,vlie-ipc}\n"),
+        ("vlie-cfg-queries vlie-ipc", "pattern=nextest-{vlie-cfg-queries,vlie-ipc}\n"),
     ] {
         let output = directory.path().join(crates);
         let status = Command::new("bash")

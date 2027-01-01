@@ -69,7 +69,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates / modules | `crates/base/vlie-runtime/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/analysis/vlie-analysis-nav/src/counters.rs`, `crates/analysis/vlie-analysis/src/driver.rs`, `crates/base/vlie-salsa/src/lib.rs`, `crates/app/vlied/src/{main,lib,bench,logging}.rs`, `crates/tools/vlie-bench/src/bench/`, `crates/tools/vlie-xtask/src/main.rs`, `crates/tools/vlie-xtask-verify/src/check_jobs.rs`, `crates/tools/vlie-xtask-release/src/pgo.rs`, `crates/tools/vlie-xtask-release/src/pgo/`, `crates/tools/vlie-xtask-release/src/release/pgo_train.rs`, `crates/tools/vlie-xtask-release/src/release/pgo_train/`, `crates/tools/vlie-corpus/src/rusage.rs`, `tests/crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/analysis/vlie-cfg-core/src/{bitset,counters}.rs`, `crates/frontend/vlie-hir-def/src/scope_index.rs`, `crates/app/vlie-lsp-proto/src/logging.rs`, `Cargo.toml`, `crates/tools/vlie-xtask-release/src/release/first_use.rs`, `crates/tools/vlie-xtask-release/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly,memory}.yml` |
+| Owning crates / modules | `crates/base/vlie-runtime/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/analysis/vlie-analysis-symbols/src/counters.rs`, `crates/analysis/vlie-analysis/src/driver.rs`, `crates/base/vlie-salsa/src/lib.rs`, `crates/app/vlied/src/{main,lib,bench,logging}.rs`, `crates/tools/vlie-bench/src/bench/`, `crates/tools/vlie-xtask/src/main.rs`, `crates/tools/vlie-xtask-verify/src/check_jobs.rs`, `crates/tools/vlie-xtask-release/src/pgo.rs`, `crates/tools/vlie-xtask-release/src/pgo/`, `crates/tools/vlie-xtask-release/src/release/pgo_train.rs`, `crates/tools/vlie-xtask-release/src/release/pgo_train/`, `crates/tools/vlie-corpus/src/rusage.rs`, `tests/crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/analysis/vlie-cfg-model/src/{bitset,counters}.rs`, `crates/frontend/vlie-hir-model/src/scope_index.rs`, `crates/app/vlie-lsp-protocol/src/logging.rs`, `Cargo.toml`, `crates/tools/vlie-xtask-release/src/release/first_use.rs`, `crates/tools/vlie-xtask-release/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly,memory}.yml` |
 
 ## Scope
 
@@ -286,18 +286,18 @@ Each pipeline crate declares phase work counters using
 `AnalysisPhase` variants (`lexing`, `parsing`, `item-tree`,
 `resolution`, `inference`, `flow`, `semantic-checks`, `collection`).
 `vlie_analysis::counters::work_counts` aggregates all seven layer crates
-(`vlie-parser`, `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-infer`,
-`vlie-cfg`, `vlie-analysis`) in phase and crate order:
+(`vlie-parse-queries`, `vlie-declaration-index`, `vlie-hir-queries`, `vlie-name-resolution`, `vlie-inference-bodies`,
+`vlie-cfg-queries`, `vlie-analysis`) in phase and crate order:
 
 | Phase             | Crate(s)                       | Counters                                                                                                                                                            |
 | ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexing`          | `vlie-parser`                  | `files_lexed`, `tokens_lexed`                                                                                                                                       |
-| `parsing`         | `vlie-parser`                  | `full_parses`, `diet_parses`, `parse_events`, `rollbacks`, `events_discarded`, `position_steps`                                                                     |
-| `item-tree`       | `vlie-def`, `vlie-hir`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                                          |
-| `resolution`      | `vlie-hir`, `vlie-resolve`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                                           |
-| `inference`       | `vlie-infer`                   | `bodies_inferred`, `lowering_facts_bodies`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
-| `flow`            | `vlie-cfg`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                                                |
-| `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                                           |
+| `lexing`          | `vlie-parse-queries`                  | `files_lexed`, `tokens_lexed`                                                                                                                                       |
+| `parsing`         | `vlie-parse-queries`                  | `full_parses`, `diet_parses`, `parse_events`, `rollbacks`, `events_discarded`, `position_steps`                                                                     |
+| `item-tree`       | `vlie-declaration-index`, `vlie-hir-queries`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                                          |
+| `resolution`      | `vlie-hir-queries`, `vlie-name-resolution`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                                           |
+| `inference`       | `vlie-inference-bodies`                   | `bodies_inferred`, `lowering_facts_bodies`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
+| `flow`            | `vlie-cfg-queries`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                                                |
+| `semantic-checks` | `vlie-parse-queries`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                                           |
 | `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                                                                          |
 
 The `lexing` phase counts full-file and standalone lex runs in
@@ -354,7 +354,7 @@ collects per-file diagnostics.
   subtype check should approach one or fall below it (`REQ-7416`). The
   `parameterized_supertypes` counter increments once per execution of
   `compute_supertypes` in
-  `crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs`. A memo hit in
+  `crates/infer/vlie-type-hierarchy/src/supertypes/mod.rs`. A memo hit in
   the tracked query `supertypes_in_view` adds nothing. When
   `has_transient_capture` detects an invocation-local capture, the walk
   bypasses the query and increments the counter on every call. The same
@@ -408,7 +408,7 @@ project's analysis time.
   plus a quarter for a logarithmic factor, plus a fixed slack. A pass
   that repeats work over the whole body for each statement grows
   fourfold and fails.
-- **Token at an offset (`vlie_parser::positioning::token_at_offset`):**
+- **Token at an offset (`vlie_parse_queries::positioning::token_at_offset`):**
   Descends from the node to the token by binary search over each node's
   children. Rowan's `SyntaxNode::token_at_offset` scans the children of
   every node on the way down, so `clippy.toml` disallows it.
@@ -442,7 +442,7 @@ project's analysis time.
   redeclaration check reads only the scopes around a binding that
   declare its name (`BodyScopes::bindings_named`), and whether a block
   lies between the two from the nearest block around the binding
-  (`BodyScopes::block_scope`). Outside `vlie-hir`, a scope's parent is
+  (`BodyScopes::block_scope`). Outside `vlie-hir-queries`, a scope's parent is
   read through `ScopeData::parent`, which counts each step as
   `scope_steps`, as `KotlinSites::parameterless_lambda_around` does for
   a step from a lambda without a parameter list to the next, so a walk
@@ -451,7 +451,7 @@ project's analysis time.
 - **Flow graphs:** A body's nested lambda graphs share one table of
   tracked locals and one set of locals declared with a value (`Arc`), so
   building a lambda's graph copies neither.
-- **Dataflow states (`vlie_cfg::BitSet`):** A dataflow state is a set of
+- **Dataflow states (`vlie_cfg_queries::BitSet`):** A dataflow state is a set of
   tracked locals held as a tree of 64-bit words, eight children to a
   node. Sets cloned from one another share their unchanged subtrees, and
   a subtree whose bits are all equal is a single node, so the form is
@@ -563,7 +563,7 @@ updates and database rebuild.
 
 #### `vlie check` default timing output
 
-Before indexing, when `vlie_project::ensure_model_current` (called from
+Before indexing, when `vlie_sync_dispatch::ensure_model_current` (called from
 `project_cli::ensure_model_current` in
 `crates/app/vlied-output/src/project_cli.rs`, `SPC-0160`) runs an
 automatic sync in a trusted workspace, `vlie check` reports sync
@@ -641,7 +641,7 @@ Under `VLIE_PHASES=1`:
   batch's `force_bodies` added to process-wide relaxed atomics: the
   serial lowering and cost-estimate pass with the bodies it measured,
   and the forcing pass with the passes run and
-  `vlie_infer::cycle_initials`. The driver records them on every batch
+  `vlie_inference_bodies::cycle_initials`. The driver records them on every batch
   and prints nothing; `crates/app/vlied/src/timings.rs` reads them after
   the check. Splitting `estimate` from `force` isolates the serial
   Amdahl term (for example ~0.38 s on `pmd`) from parallel inference
@@ -706,7 +706,7 @@ without emitting a successful completion.
   counts (SPC-0150 and SPC-0140). The phase and measurement reports
   retain their formats under `--log-format json`. LSP adds client trace
   forwarding (`crates/app/vlied/src/logging.rs`,
-  `crates/app/vlie-lsp-proto/src/logging.rs`). Workspace benchmark
+  `crates/app/vlie-lsp-protocol/src/logging.rs`). Workspace benchmark
   children receive the parent's verbosity, log format, and validated
   startup settings, so a filter or stack configuration notice appears
   once for the benchmark invocation.
@@ -784,7 +784,7 @@ flowchart LR
  X["cargo xtask bench"] --> B["vlie-bench"]
  B --> C["check (vlie check + /usr/bin/time)"]
  B --> E["edit (vlie check --file + vlied::Session)"]
- B --> P["parse (vlie-parser in-process)"]
+ B --> P["parse (vlie-parse-queries in-process)"]
  B --> K["keystroke (incremental_reparse in-process)"]
  B --> F["format (format_source in-process)"]
  B --> L["lsp (vlie lsp stdio client)"]
@@ -913,7 +913,7 @@ is, so such a record compares only with one that names the same machine.
   `--dir`, failing when the directory is absent, unreadable, or holds no
   matching source files (non-UTF-8 files are skipped with a warning).
   Runs `--warmup` (default `5`) + `--iterations` (default `20`, at least
-  `1`) parses via `vlie_parser`, printing the conditions, file and byte
+  `1`) parses via `vlie_parse_queries`, printing the conditions, file and byte
   counts, best/median ms, `MB/s`, and `files/s` to stdout. `--mode full`
   (default) and `--mode diet` time one `ParseMode`; `--mode compare`
   times both on the same in-memory files in paired iterations that
@@ -924,16 +924,16 @@ is, so such a record compares only with one that names the same machine.
   (`iterations`, `files`, and `bytes` as `Unit::Count`, never judged as
   memory regressions), and conditions.
 - **`bench keystroke`:** Measures `TokenCache::edit` followed by
-  `vlie_parser::incremental_reparse`, as one keystroke runs them, for
+  `vlie_parse_queries::incremental_reparse`, as one keystroke runs them, for
   both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
   (default `200`, at least `1`) space-insert/delete edits on body lines
   selected by the shared midpoint-outward incremental-reparse selector
-  (built on `vlie_parser::parse_text` and `Language::from_extension` and
+  (built on `vlie_parse_queries::parse_text` and `Language::from_extension` and
   shared with `bench lsp`), comparing minimum, p50 and p95 against whole
   parses and counting declined reparses. Defaults to generated
   5,000-line Java and Kotlin files with method bodies. `--file` accepts
   `.java`, `.kt`, and `.kts` via `Language::from_extension` and
-  `vlie_parser::parse_text` and rejects other extensions; `--java` and
+  `vlie_parse_queries::parse_text` and rejects other extensions; `--java` and
   `--kotlin` select custom corpus inputs. Inputs whose byte length plus
   one inserted byte exceeds `u32::MAX` are rejected before parsing.
   `--check` fails when any file and mode has a minimum reparse time
@@ -947,7 +947,7 @@ is, so such a record compares only with one that names the same machine.
   flow analysis checks in each probe project, in process (a declaration
   with no body is not counted) (`REQ-2727`–`REQ-2730`). It opens the
   project as an editor does, prepares each body with
-  `vlie_cfg::FlowBody::prepare` outside the timed region, on a thread
+  `vlie_cfg_queries::FlowBody::prepare` outside the timed region, on a thread
   with the analysis stack, then times `graph`, `definite_assignment`,
   `liveness` and `reachability` per body, the last three over the graph
   the first built. `--runs` (default `5`) repeats the pass over every
@@ -956,17 +956,17 @@ is, so such a record compares only with one that names the same machine.
   the spread, and the body count, against the 1 ms, 0.5 ms, 0.5 ms and
   0.1 ms budgets. The budgets gate nothing. Writes
   `target/bench/<revision>-<label>.json`.
-- **`bench infer`:** Times `vlie_infer::inference_uncached` on every
+- **`bench infer`:** Times `vlie_inference_bodies::inference_uncached` on every
   function body in each probe project, in process (a declaration with no
   body is not counted) (`REQ-3901`). It loads each project once via
   `vlied::Session::open` on a thread with the analysis stack and warms
   workspace item trees and shared queries untimed. Before timing each
   body in each run (`--runs`, default `3`), it runs
-  `vlie_infer::inference`, `vlie_resolve::file_import_map` and
-  `vlie_hir::function_body` untimed so every prerequisite the body reads
+  `vlie_inference_bodies::inference`, `vlie_resolve::file_import_map` and
+  `vlie_hir_queries::function_body` untimed so every prerequisite the body reads
   — including body-only library stubs, supertype hierarchies across
   incomplete edges, implicit return types of callees, and LRU-bounded
-  queries — is warm, then times `vlie_infer::inference_uncached` cold
+  queries — is warm, then times `vlie_inference_bodies::inference_uncached` cold
   without reading or storing that body's Salsa inference memo. It
   reports the median (`p50`, the typical function), 95th and 99th
   percentile and maximum of its per-body latencies, the minimum of each

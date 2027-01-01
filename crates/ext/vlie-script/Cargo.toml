@@ -34,13 +34,15 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-ext-abi = { path = "../vlie-ext-abi" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-extension-abi = { path = "../vlie-extension-abi" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-service = { path = "../../ide/vlie-service" }
-vlie-ext-starlark = { path = "../vlie-ext-starlark" }
+vlie-extension-starlark = { path = "../vlie-extension-starlark" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 
@@ -48,4 +50,3 @@ vlie-workspace = { path = "../../workspace/vlie-workspace" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 expect-test = "1"
-vlie-stubs = { path = "../../frontend/vlie-stubs" }

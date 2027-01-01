@@ -12,7 +12,7 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-resolve/src/word_filter.rs,
+- tests: [crates/frontend/vlie-source-index/src/word_filter.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs]
 
 The word index MUST NOT omit a file that contains a reference to the
@@ -81,11 +81,11 @@ under 2 s.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
-  crates/frontend/vlie-stubs/src/disk_cache.rs,
-  crates/frontend/vlie-stubs/src/library_symbols.rs,
-  crates/frontend/vlie-stubs/src/symbol_cache.rs,
-  tests/crates/vlie-stubs-tests/tests/it/library_symbols.rs,
+- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  crates/frontend/vlie-library-index/src/library_symbols.rs,
+  crates/frontend/vlie-library-index/src/symbol_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_symbols.rs,
   tests/crates/vlie-service-tests/tests/scale.rs]
 
 Library declaration indexes MUST be persisted on disk keyed by JAR
@@ -108,7 +108,7 @@ not by name.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-nav/src/navigation/qualified.rs,
+- tests: [crates/analysis/vlie-analysis-symbols/src/navigation/qualified.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -123,7 +123,7 @@ exists, even when the file is edited.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/analysis/vlie-analysis-jpms/src/references/tests.rs,
+- tests: [crates/analysis/vlie-analysis-references/src/references/tests.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
 
 Go to definition MUST answer the declaration for every name in Java
@@ -320,7 +320,7 @@ ranked, whatever order they were found in.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/completion.rs,
-  crates/app/vlie-lsp-proto/src/recency.rs]
+  crates/app/vlie-lsp-protocol/src/recency.rs]
 
 Accepting a completion MUST NOT invalidate any Salsa query.
 
@@ -397,8 +397,9 @@ MUST rank compatible expected types using semantic types.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/completion.rs,
-  crates/app/vlie-lsp-runtime/src/executor/superseding.rs,
-  crates/app/vlie-lsp-runtime/src/executor.rs,
+  tests/crates/vlie-lsp-scheduling-tests/tests/it/superseding.rs,
+  crates/app/vlie-lsp-session/src/executor.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/middleware.rs]
 
 When a newer `textDocument/completion` request arrives for the same
@@ -516,7 +517,7 @@ Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs,
+- tests: [crates/frontend/vlie-item-tree/src/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 A comment-only edit MUST NOT invalidate the `ItemTree`.
@@ -578,7 +579,7 @@ semantic token MUST win.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-runtime/src/refresh.rs,
+- tests: [crates/app/vlie-lsp-session/src/refresh.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When availability advances, the server MUST send
@@ -604,7 +605,7 @@ name resolution for the open file is available.
 - verification: evaluation
 - tests:
   [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
-  crates/frontend/vlie-resolve/src/word_filter.rs]
+  crates/frontend/vlie-source-index/src/word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose
 identifiers contain the target name before running semantic resolution
@@ -618,9 +619,9 @@ on any of them.
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/scale.rs,
   crates/ide/vlie-ide-view/src/workspace_symbols.rs,
-  crates/frontend/vlie-stubs/src/disk_cache.rs,
-  crates/frontend/vlie-stubs/src/symbol_cache.rs,
-  tests/crates/vlie-stubs-tests/tests/it/library_symbols.rs]
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  crates/frontend/vlie-library-index/src/symbol_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_symbols.rs]
 
 Symbol indexes built for classpath archives MUST survive a server
 restart, so that a warm start does not rebuild them.
@@ -673,9 +674,9 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-item-tree/src/module_units.rs,
+- tests: [crates/frontend/vlie-item-tree/src/module_units.rs,
   crates/ide/vlie-ide-view/src/workspace_symbols.rs,
-  tests/crates/vlie-resolve-tests/tests/it/source_callables.rs]
+  tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be
 rebuilt, leaving library symbol indexes untouched.

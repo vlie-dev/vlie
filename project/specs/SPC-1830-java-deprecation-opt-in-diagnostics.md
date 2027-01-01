@@ -42,13 +42,13 @@ states:
 - `vlie-analysis` (`DeprecatedTypeUseCheck`,
   `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and
   `ProfileImportCheck` in
-  `crates/analysis/vlie-analysis-java-meta/src/deprecation.rs` for
+  `crates/analysis/vlie-analysis-annotations-java/src/deprecation.rs` for
   `J30001`, `J30002`, `J30003`, and `J30005`;
   `AnonymousConstructorDeprecationCheck` in
-  `crates/analysis/vlie-analysis-java-hir/src/java/anonymous_deprecation.rs`
+  `crates/analysis/vlie-analysis-hir-java/src/java/anonymous_deprecation.rs`
   for `J30001` and `J30002` at the superclass constructor an anonymous
   class's implicit constructor calls).
-- `vlie-infer` (`crates/infer/vlie-infer-checks/src/deprecation.rs` for
+- `vlie-inference-bodies` (`crates/infer/vlie-inference-diagnostics/src/deprecation.rs` for
   `J30001`–`J30005`).
 
 ## Scope
@@ -95,7 +95,7 @@ and using a preview API without preview enabled is `J27019`
   `@deprecated` doc-comment tag. Both sources are exposed through the
   declaration provider's `deprecation` and `member_deprecation`.
 - **Reporting passes:**
-- **Type inference post-pass (`vlie-infer`):** Reports body uses —
+- **Type inference post-pass (`vlie-inference-bodies`):** Reports body uses —
   method calls, field accesses, class instance creations (using
   `constructor_resolutions`), static type qualifiers (simple or
   package-qualified), class literals, and restricted method
@@ -175,7 +175,7 @@ deprecated with `forRemoval = true`, from a class file or from source,
 fires at the name (or at the creation for a constructor), tagged
 `Deprecated` (REQ-9900, REQ-9900). Uses inside a deprecated declaration
 still fire, matching javac. Level: Warning. Tag: `Deprecated`. Stage:
-type inference (`vlie-infer`), semantic validator (`vlie-analysis`), and
+type inference (`vlie-inference-bodies`), semantic validator (`vlie-analysis`), and
 HIR analysis (`vlie-analysis`) for the superclass constructor an
 anonymous class calls. Lint: `removal` (on by default). javac ref:
 `compiler.warn.has.been.deprecated.for.removal`. Message:
@@ -188,7 +188,7 @@ declaring type or package).
 The same uses of an element deprecated without `forRemoval = true` fire
 unless an enclosing declaration (other than a local variable or
 parameter) is deprecated (REQ-9904, REQ-5798). Level: Warning. Tag:
-`Deprecated`. Stage: type inference (`vlie-infer`), semantic validator
+`Deprecated`. Stage: type inference (`vlie-inference-bodies`), semantic validator
 (`vlie-analysis`), and HIR analysis (`vlie-analysis`) for the superclass
 constructor an anonymous class calls. Lint: `deprecation` (off by
 default). javac ref: `compiler.warn.has.been.deprecated`. Message:
@@ -254,7 +254,7 @@ class proprietary (REQ-5698), as decided by
 No hard-coded package list is maintained, and
 `sun.Proprietary+Annotation` on a class file outside the JDK is not
 checked. Level: Warning. Stage: semantic validator (`vlie-analysis`) for
-type positions and imports; type inference (`vlie-infer`) for
+type positions and imports; type inference (`vlie-inference-bodies`) for
 expressions. Lint: `always` (on by default, silenced by no `-Xlint`
 option). javac ref: `compiler.warn.sun.proprietary`. Message:
 `"'{0}' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API."`
@@ -267,7 +267,7 @@ A call or method reference in a body resolving to a method marked
 member's `restricted` flag in class stubs) fires at the call's member
 selection or at the method reference, matching `Attr.checkId` calling
 `Check.checkRestricted` (REQ-9992). Level: Warning. Stage: type
-inference (`vlie-infer`). Lint: `restricted` (off by default). javac
+inference (`vlie-inference-bodies`). Lint: `restricted` (off by default). javac
 ref: `compiler.warn.restricted.method`. Message:
 `"'{0}.{1}' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care."`
 
@@ -289,7 +289,7 @@ class (single-type imports, static imports, and on-demand class imports,
 checked by `ProfileImportCheck`); because javac's `Check.checkProfile`
 has no `importSuppression`, imports are always checked regardless of
 release. Packages and members carry no profile. Level: Error. Stage:
-semantic validator (`vlie-analysis`) and type inference (`vlie-infer`).
+semantic validator (`vlie-analysis`) and type inference (`vlie-inference-bodies`).
 javac ref: `compiler.err.not.in.profile`. Message:
 `"'{0}' is not in profile '{1}', which this compilation is limited to. Use a class of that profile, or compile for a larger one."`
 

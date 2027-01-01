@@ -53,7 +53,7 @@ fn in_wave_test_process(name: &str) -> bool {
 }
 
 fn item_trees() -> u64 {
-    vlie_def::counters::snapshot()
+    vlie_item_tree::counters::snapshot()
         .into_iter()
         .find(|count| count.name == "item_trees")
         .unwrap()
@@ -156,7 +156,7 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
             } = loaded;
             files_indexed.sort_by_key(|&id| !vfs.file_path(id).ends_with("Use.java"));
             let waves = Waves {
-                formats: vlie_project::FormatConfigs::default(),
+                formats: vlie_sync_dispatch::FormatConfigs::default(),
                 fixes: false,
                 size: NonZeroUsize::new(2).unwrap(),
                 store: None,
@@ -291,7 +291,7 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
             ..
         } = loaded;
         let waves = Waves {
-            formats: vlie_project::FormatConfigs::default(),
+            formats: vlie_sync_dispatch::FormatConfigs::default(),
             fixes: false,
             size: NonZeroUsize::new(2).unwrap(),
             store: None,
@@ -412,7 +412,7 @@ fn capped_file_collection_never_forces_inference() {
         .rebuild_into(VlieDatabase::with_logs(logs.clone()));
     let files = loaded.files_indexed.clone();
     let waves = Waves {
-        formats: vlie_project::FormatConfigs::default(),
+        formats: vlie_sync_dispatch::FormatConfigs::default(),
         fixes: false,
         size: Waves::CHECK_SIZE,
         store: None,
@@ -465,7 +465,7 @@ fn shared_fix_project() -> tempfile::TempDir {
     }
     let model = serde_json::json!({
         "version": 3,
-        "model_features": vlie_project::MODEL_FEATURES,
+        "model_features": vlie_sync_dispatch::MODEL_FEATURES,
         "build_files": {},
         "module_edges_complete": true,
         "modules": [{
@@ -531,7 +531,7 @@ fn capped_compilation_views_suppress_fixes_across_waves() {
         }
 
         let waves = Waves {
-            formats: vlie_project::FormatConfigs::default(),
+            formats: vlie_sync_dispatch::FormatConfigs::default(),
             fixes: true,
             size: NonZeroUsize::MIN,
             store: None,
@@ -613,7 +613,7 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
     } = loaded;
     let writer = cancel_pending_write(&db);
     let waves = Waves {
-        formats: vlie_project::FormatConfigs::default(),
+        formats: vlie_sync_dispatch::FormatConfigs::default(),
         fixes: false,
         size: Waves::CHECK_SIZE,
         store: None,

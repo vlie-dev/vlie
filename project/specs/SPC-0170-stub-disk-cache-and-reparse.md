@@ -33,14 +33,14 @@ states:
 | Field                | Value                                                                                                                                                                                                                                              |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                        |
-| Owning crates        | `vlie-runtime` (`fs.rs`), `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`, `cache_writer.rs`, `symbol_cache.rs`), `vlie-store` (`lib.rs`, `lease.rs`, `registry.rs`), `vlie-syntax` (`parser/reparse.rs`), `vlie-parser` (`queries.rs`) |
+| Owning crates        | `vlie-runtime` (`fs.rs`), `vlie-library-index` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`, `cache_writer.rs`, `symbol_cache.rs`), `vlie-store` (`lib.rs`, `lease.rs`, `registry.rs`), `vlie-syntax` (`parser/reparse.rs`), `vlie-parse-queries` (`queries.rs`) |
 
 ## Scope
 
 This specification defines two startup and edit-latency optimizations:
 persistent disk caching and background prefetching of library
-`ClassStub`s and archive indexes in `vlie-stubs`/`vlie-store`, and
-body-level incremental subtree reparsing in `vlie-parser`. General
+`ClassStub`s and archive indexes in `vlie-library-index`/`vlie-store`, and
+body-level incremental subtree reparsing in `vlie-parse-queries`. General
 persistent workspace storage is specified in SPC-0175 (persistent
 store), parse query semantics are specified in SPC-0470, and workspace
 warm-start benchmarking and CI gates are specified in SPC-0830.
@@ -49,7 +49,7 @@ Standalone file publication for project sync and cache files is owned by
 
 ## Boundary
 
-### Library cache API (`vlie-stubs::disk_cache` and `vlie-stubs::prefetch`)
+### Library cache API (`vlie-library-index::disk_cache` and `vlie-library-index::prefetch`)
 
 `default_cache_dir(Some(root))` places the LMDB stub cache under
 `<root>/.vlie/cache/stubs`. Without a project root,
@@ -63,13 +63,13 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
 
 | Surface                                                                   | Owning module            | Role                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 94`). Reading a missing directory returns `Ok(None)` without creating it.                              |
-| `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                      |
-| `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                         |
-| `invalidate_stale_cache` / `clear_library_cache`                          | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
-| `prefetch_archives` / `Prefetch::replace`                                 | `vlie-stubs::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
+| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 94`). Reading a missing directory returns `Ok(None)` without creating it.                              |
+| `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-library-index::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                      |
+| `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                         |
+| `invalidate_stale_cache` / `clear_library_cache`                          | `vlie-library-index::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
+| `prefetch_archives` / `Prefetch::replace`                                 | `vlie-library-index::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
 
-### Incremental reparse API (`vlie-parser::parser::reparse` and `vlie-parser::queries`)
+### Incremental reparse API (`vlie-parse-queries::parser::reparse` and `vlie-parse-queries::queries`)
 
 | Surface                 | Role                                                                                                                                                                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,7 +108,7 @@ replacement is visible but its durability is uncertain.
   by `vlie_store::archive_key(&jar_hash, class_path)` — the archive's
   16-byte hash followed by its internal class entry path (such as
   `java/lang/String.class` or `/java.base/java/lang/String.class`). In
-  `vlie-project::resolve::compute_jar_hash`, ZIP archives hash their
+  `vlie-sync-dispatch::resolve::compute_jar_hash`, ZIP archives hash their
   central directory and other files hash their full bytes with
   `xxh3_128`. A JImage header identifies a whole-file digest even when
   its ending bytes resemble a ZIP footer. A ZIP64 locator identifies an
@@ -175,7 +175,7 @@ replacement is visible but its durability is uncertain.
 - **Explicit maintenance and store leases**: `open_stub_cache` and
   `open_stub_cache_at` return an explicit `LibraryCacheLease` (wrapping
   a `vlie_store::StoreLease` with `LeaseKind::Session`) managed in
-  `vlie-stubs::cache_lifecycle`. Query-time reads in `disk_cache` and
+  `vlie-library-index::cache_lifecycle`. Query-time reads in `disk_cache` and
   `symbol_cache` upgrade the readiness registry into a short-lived
   `ReaderLease` without creating directories or writing to disk; once
   every session, prefetch, reader, and publisher lease drops, the

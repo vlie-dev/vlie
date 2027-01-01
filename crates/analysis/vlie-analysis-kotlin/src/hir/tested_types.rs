@@ -14,14 +14,14 @@ use std::cell::OnceCell;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir::{Expr, Pat, TypeRefSource};
+use vlie_hir_queries::{Expr, Pat, TypeRefSource};
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::semantic::resolution::{
     context_sensitive_names_enabled, in_scope_type_param_names, tested_bare_name, unresolved_head,
 };
-use vlie_analysis_java_hir::HirFileCheck;
-use vlie_analysis_jpms::semantic::SemanticContext;
+use vlie_analysis_hir_java::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// The check that reports K06001 on each tested bare name that neither
 /// ordinary nor context-sensitive resolution finds.
@@ -68,9 +68,9 @@ fn resolved_tests<'db>(cx: &SemanticContext<'db>) -> FxHashSet<TextRange> {
     let db = cx.db();
     let mut resolved = FxHashSet::default();
     for func in cx.functions() {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
-        let inference = vlie_infer::inference(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
+        let inference = vlie_inference_bodies::inference(db, func);
         let is_known = |source: TypeRefSource<'db>| {
             inference
                 .type_ref_resolution(&source)

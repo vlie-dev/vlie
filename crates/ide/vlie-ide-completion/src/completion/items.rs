@@ -3,10 +3,11 @@
 
 //! The completion items of members (SPC-0300).
 
-use vlie_def::{MemberDeclKind, MemberItem, TypeRef};
-use vlie_hir::{DefKind, MemberId};
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, TypeRef};
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin};
-use vlie_types::Type;
+use vlie_type_model::Type;
 
 use super::members::members;
 use super::{CompletionItem, CompletionKind, Site, expected};
@@ -37,7 +38,7 @@ pub(super) fn simple_item(label: String, kind: CompletionKind) -> CompletionItem
 /// snippet for a method.
 pub(super) fn member_item<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
     kotlin: bool,
 ) -> Option<CompletionItem> {
@@ -105,7 +106,7 @@ pub(super) fn member_item<'db>(
 /// Each of `params`, those of `member`, as its language declares it.
 pub(super) fn parameter_texts<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
     params: &[(Option<String>, TypeRef)],
     kotlin: bool,
@@ -153,7 +154,7 @@ pub(super) fn method_snippet(
 /// A source method's declared return type, or a library one's.
 pub(super) fn return_type<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Option<TypeRef> {
     match source_member(db, view, member) {
@@ -166,7 +167,7 @@ pub(super) fn return_type<'db>(
 /// A source field's or property's declared type, or a library one's.
 pub(super) fn field_type<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Option<TypeRef> {
     match source_member(db, view, member) {
@@ -180,14 +181,14 @@ pub(super) fn field_type<'db>(
 /// A source member as `view`, whose members its index counts, declares it.
 pub(super) fn source_member(
     db: &dyn Db,
-    view: vlie_def::ClassViewKey<'_>,
+    view: vlie_declaration_index::ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> Option<MemberItem> {
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
     };
-    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
-    if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+    let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
+    if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
         return class.members.get(member.index as usize).cloned();
     }
     // A Kotlin file facade's members are the file's top-level declarations.
@@ -195,8 +196,8 @@ pub(super) fn source_member(
         return None;
     }
     match tree.items.get(member.index as usize)? {
-        vlie_def::Item::Function(f) => Some(MemberItem::Method(f.clone())),
-        vlie_def::Item::Property(p) => Some(MemberItem::Property(p.clone())),
+        vlie_item_tree::Item::Function(f) => Some(MemberItem::Method(f.clone())),
+        vlie_item_tree::Item::Property(p) => Some(MemberItem::Property(p.clone())),
         _ => None,
     }
 }
@@ -211,7 +212,7 @@ pub(super) fn array_members(site: &Site<'_>) -> Vec<CompletionItem> {
             score: 40
                 + expected::type_match(
                     &site.access,
-                    Some(Type::new_primitive(db, vlie_types::PrimitiveType::Int)),
+                    Some(Type::new_primitive(db, vlie_type_model::PrimitiveType::Int)),
                     site.expected,
                 ),
             ..simple_item("length".to_owned(), CompletionKind::Field)
@@ -222,7 +223,7 @@ pub(super) fn array_members(site: &Site<'_>) -> Vec<CompletionItem> {
             ..simple_item("clone".to_owned(), CompletionKind::Method)
         },
     ];
-    if let Some(object) = vlie_def::resolve_type_id(db, "java.lang", "Object") {
+    if let Some(object) = vlie_declaration_index::resolve_type_id(db, "java.lang", "Object") {
         out.extend(
             members(site, object, Some(false))
                 .into_iter()
@@ -235,15 +236,15 @@ pub(super) fn array_members(site: &Site<'_>) -> Vec<CompletionItem> {
 /// The compiler-generated column properties of a typed schema receiver.
 pub(super) fn schema_items<'db>(site: &Site<'db>, receiver: Type<'db>) -> Vec<CompletionItem> {
     let db = site.access.db;
-    if !vlie_infer::dataframe_enabled(db, site.access.file.file_id(db)) {
+    if !vlie_inference_bodies::dataframe_enabled(db, site.access.file.file_id(db)) {
         return Vec::new();
     }
-    vlie_infer::schema_properties(db, site.access.view, receiver)
+    vlie_inference_bodies::schema_properties(db, site.access.view, receiver)
         .into_iter()
         .map(|(member, name, ty)| {
             let mut item = simple_item(name.to_string(), CompletionKind::Property);
             item.detail = Some(
-                vlie_infer::TypePrinter::new(db)
+                vlie_inference_bodies::TypePrinter::new(db)
                     .with_kotlin_style(true)
                     .display_type(ty),
             );

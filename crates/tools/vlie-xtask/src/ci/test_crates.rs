@@ -91,12 +91,12 @@ mod tests {
     fn a_job_runs_its_part_of_the_archive_or_all_of_it() {
         let arguments = |filter: &str, partition: &str| {
             let args = TestCratesArgs {
-                crates: "vlie-cfg".to_owned(),
+                crates: "vlie-cfg-queries".to_owned(),
                 archives: PathBuf::from("/archives"),
                 filter: filter.to_owned(),
                 partition: partition.to_owned(),
             };
-            let command = command(Path::new("/repo"), &args, "vlie-cfg");
+            let command = command(Path::new("/repo"), &args, "vlie-cfg-queries");
             let arguments: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
             arguments.join(" ")
         };

@@ -58,9 +58,9 @@ requests, cancellation, and internal failures.
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/analysis/vlie-analysis/src/driver/unit.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs,
-  crates/app/vlie-lsp-runtime/src/delivery/push.rs,
-  crates/app/vlie-lsp-runtime/src/diagnostics_tests.rs,
+  crates/app/vlie-lsp-session/src/delivery.rs,
+  crates/app/vlie-lsp-session/src/delivery/push.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics/cache.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
@@ -113,7 +113,7 @@ such as unknown types and missing methods on that type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs,
+  crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
@@ -189,7 +189,7 @@ applying them.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs]
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs]
 
 Code actions SHOULD be returned lightweight, with their edits computed
 on `codeAction/resolve`, each reporting its code action kind.
@@ -215,7 +215,7 @@ broken expression with a placeholder.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-runtime/src/edits_tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_edits_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   crates/ide/vlie-ide-rename/src/file_moves.rs,
@@ -287,8 +287,8 @@ MUST still show its signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-service-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
@@ -304,8 +304,8 @@ or qualifies the use when the import conflicts (REQ-1466).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-service-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -319,8 +319,8 @@ deleting other text on the same line.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-service-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]

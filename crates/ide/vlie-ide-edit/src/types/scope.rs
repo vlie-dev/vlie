@@ -9,12 +9,13 @@ use std::sync::Arc;
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_analysis::body_classes::is_class_body;
-use vlie_def::{ClassViewKey, MemberItem, Name, TypeRef, Visibility};
-use vlie_parser::SyntaxNode;
-use vlie_resolve::FileImportMap;
+use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::{MemberItem, Name, TypeRef, Visibility};
+use vlie_parse_queries::SyntaxNode;
+use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::TypeKind;
+use vlie_type_model::TypeKind;
 
 use super::Unrepresentable;
 use crate::imports::ImportBlock;
@@ -53,10 +54,10 @@ pub struct NameScope<'db> {
 
 impl<'db> NameScope<'db> {
     pub fn new(db: &'db dyn Db, file: SourceFile, at: TextSize) -> Self {
-        let parse = vlie_parser::queries::full_cst(db, file);
+        let parse = vlie_parse_queries::queries::full_cst(db, file);
         let root = SyntaxNode::new_root(parse.green().clone());
         let at = at.min(root.text_range().end());
-        let node = vlie_parser::positioning::token_at_offset(&root, at)
+        let node = vlie_parse_queries::positioning::token_at_offset(&root, at)
             .right_biased()
             .and_then(|token| token.parent())
             .unwrap_or(root);
@@ -65,7 +66,7 @@ impl<'db> NameScope<'db> {
             file,
             at,
             node,
-            map: vlie_resolve::file_import_map(db, file),
+            map: vlie_name_resolution::file_import_map(db, file),
             block: ImportBlock::of(db, file),
             imports: Vec::new(),
             heads: Vec::new(),
@@ -181,7 +182,7 @@ impl<'db> NameScope<'db> {
         index: u16,
     ) -> Result<SmolStr, Unrepresentable> {
         let db = self.db;
-        let params = vlie_hir::class_type_params(db, ClassViewKey::POOL, owner);
+        let params = vlie_hir_queries::class_type_params(db, ClassViewKey::POOL, owner);
         let name = params
             .get(usize::from(index))
             .map(|p| SmolStr::new(p.name.as_str()))
@@ -210,7 +211,7 @@ impl<'db> NameScope<'db> {
                 nesting,
                 member_index,
             } => {
-                let loc = vlie_def::ItemLoc { top_level, nesting };
+                let loc = vlie_declaration_types::ItemLoc { top_level, nesting };
                 !is_type
                     && file == self.file.file_id(db)
                     && method_node(db, self.file, &loc, member_index)
@@ -231,10 +232,10 @@ impl<'db> NameScope<'db> {
     /// class that owns the type parameters `owner`.
     fn declares_inner_method(&self, owner: TypeId<'db>, node: &SyntaxNode) -> bool {
         let db = self.db;
-        let Some((class, member_index)) = vlie_hir::inner_method_owner_class(db, owner) else {
+        let Some((class, member_index)) = vlie_hir_queries::inner_method_owner_class(db, owner) else {
             return false;
         };
-        let Some(members) = vlie_hir::local_or_anon_members(db, class) else {
+        let Some(members) = vlie_hir_queries::local_or_anon_members(db, class) else {
             return false;
         };
         // The member by its name and kind, and its place among the members
@@ -274,7 +275,7 @@ impl<'db> NameScope<'db> {
                 } else {
                     method
                         && navigation::header_name(child).is_some_and(|name| {
-                            vlie_parser::identifier_name(name.text()) == wanted.1
+                            vlie_parse_queries::identifier_name(name.text()) == wanted.1
                         })
                 }
             })
@@ -286,13 +287,13 @@ impl<'db> NameScope<'db> {
     /// declaration itself, not one of the same name elsewhere in the body.
     fn declares_body_class(&self, class: TypeId<'db>, node: &SyntaxNode) -> bool {
         let db = self.db;
-        let Some((func, index)) = vlie_hir::declaring_body(db, class) else {
+        let Some((func, index)) = vlie_hir_queries::declaring_body(db, class) else {
             return false;
         };
         if func.file(db) != self.file.file_id(db) {
             return false;
         }
-        let body = vlie_hir::function_body(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
         let index = index as usize;
         let site = match class.origin(db) {
             DeclOrigin::Local { .. } => body
@@ -306,9 +307,9 @@ impl<'db> NameScope<'db> {
                 .get(index)
                 .and_then(|info| info.declaration_site.clone()),
         };
-        let parse = vlie_parser::queries::full_cst(db, self.file);
+        let parse = vlie_parse_queries::queries::full_cst(db, self.file);
         let root = SyntaxNode::new_root(parse.green().clone());
-        site.and_then(|site| site.node_in_file(&root, vlie_hir::body_base_offset(db, func)))
+        site.and_then(|site| site.node_in_file(&root, vlie_hir_queries::body_base_offset(db, func)))
             .is_some_and(|found| found.text_range() == node.text_range())
     }
 
@@ -323,7 +324,7 @@ impl<'db> NameScope<'db> {
         let package = navigation::file_package(db, self.file);
         if matches!(origin, DeclOrigin::Source(_))
             && fqn.class_path.first().is_some_and(|top| {
-                vlie_def::resolve_type_id_from(db, from, &fqn.package, top).is_none()
+                vlie_declaration_index::resolve_type_id_from(db, from, &fqn.package, top).is_none()
             })
         {
             return Err(Unrepresentable::Inaccessible);
@@ -333,7 +334,7 @@ impl<'db> NameScope<'db> {
         for depth in 1..=fqn.class_path.len() {
             let path = fqn.class_path.iter().take(depth).cloned().collect();
             let part = TypeId::new(db, origin.clone(), FqName::new(fqn.package.clone(), path));
-            let visibility = vlie_def::type_decl_from(db, from, part).visibility(db);
+            let visibility = vlie_declaration_index::type_decl_from(db, from, part).visibility(db);
             let visible = match visibility {
                 // A private member is its containing class's in Kotlin, and
                 // its top-level class's in Java.
@@ -351,7 +352,7 @@ impl<'db> NameScope<'db> {
                     importable &= same_package;
                     same_package || self.is_in_subclass(&fqn, depth - 1)
                 }
-                _ => vlie_resolve::visible_by_origin(db, part, visibility, from, &package),
+                _ => vlie_name_resolution::visible_by_origin(db, part, visibility, from, &package),
             };
             if !visible {
                 return Err(Unrepresentable::Inaccessible);
@@ -413,9 +414,9 @@ impl<'db> NameScope<'db> {
     fn file_binding(&self, name: &str) -> Binding<'db> {
         let db = self.db;
         let written = TypeRef::named([], Name::new(name));
-        let found = vlie_resolve::resolve_type_ref_to_id(db, &self.map, &written);
+        let found = vlie_name_resolution::resolve_type_ref_to_id(db, &self.map, &written);
         let alias = self.file.language(db).is_kotlin()
-            && vlie_def::expand_type_alias(db, self.file.file_id(db), &written).is_some();
+            && vlie_declarations_kotlin::expand_type_alias(db, self.file.file_id(db), &written).is_some();
         match found {
             // The standard library's aliases stand for Java classes; one a
             // source declares may fix or drop type arguments.
@@ -483,7 +484,7 @@ impl<'db> NameScope<'db> {
     ) -> Option<Binding<'db>> {
         let db = self.db;
         let view = ClassViewKey::of_file(db, self.file.file_id(db));
-        if let Some(own) = vlie_def::declared_nested_type_id_in(db, view, class, name) {
+        if let Some(own) = vlie_declaration_index::declared_nested_type_id_in(db, view, class, name) {
             return Some(Binding::Class(own));
         }
         if self.names_member_alias(class, name) {
@@ -493,11 +494,11 @@ impl<'db> NameScope<'db> {
             .children()
             .filter(|child| child.kind() == SyntaxKind::KT_OBJECT_DECL)
             .filter_map(|child| navigation::source_type(db, self.file, &child))
-            .find_map(|object| vlie_def::declared_nested_type_id_in(db, view, object, name));
+            .find_map(|object| vlie_declaration_index::declared_nested_type_id_in(db, view, object, name));
         if let Some(found) = companion {
             return Some(Binding::Class(found));
         }
-        let inherited = vlie_resolve::inherited_nested_types_in(db, view, class, name);
+        let inherited = vlie_name_resolution::inherited_nested_types_in(db, view, class, name);
         match &inherited[..] {
             [] => None,
             [(found, _)] => Some(Binding::Class(*found)),
@@ -509,7 +510,7 @@ impl<'db> NameScope<'db> {
     /// scope in its body.
     fn names_member_alias(&self, class: TypeId<'db>, name: &str) -> bool {
         let written = TypeRef::named([], Name::new(name));
-        vlie_def::enclosing_type_alias_named(
+        vlie_declarations_kotlin::enclosing_type_alias_named(
             self.db,
             self.file.file_id(self.db),
             &[class],
@@ -538,9 +539,9 @@ impl<'db> NameScope<'db> {
         let db = self.db;
         let view = ClassViewKey::of_file(db, self.file.file_id(db));
         self.written_supertypes(node).into_iter().any(|class| {
-            vlie_def::declared_nested_type_id_in(db, view, class, name).is_some()
+            vlie_declaration_index::declared_nested_type_id_in(db, view, class, name).is_some()
                 || self.names_member_alias(class, name)
-                || !vlie_resolve::inherited_nested_types_in(db, view, class, name).is_empty()
+                || !vlie_name_resolution::inherited_nested_types_in(db, view, class, name).is_empty()
         })
     }
 }
@@ -560,13 +561,13 @@ fn is_prefix(class: &FqName, fqn: &FqName, depth: usize) -> bool {
 fn method_node(
     db: &dyn Db,
     file: SourceFile,
-    loc: &vlie_def::ItemLoc,
+    loc: &vlie_declaration_types::ItemLoc,
     member_index: u32,
 ) -> Option<SyntaxNode> {
-    let tree = vlie_def::queries::item_tree(db, file);
-    let ast_id = vlie_def::function_item(tree, loc, member_index)
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    let ast_id = vlie_declaration_index::function_item(tree, loc, member_index)
         .map(|function| function.ast_id)
-        .or_else(|| match vlie_def::class_member(tree, loc, member_index)? {
+        .or_else(|| match vlie_declaration_index::class_member(tree, loc, member_index)? {
             MemberItem::Constructor(constructor) => Some(constructor.ast_id),
             _ => None,
         })?;
@@ -601,7 +602,7 @@ pub(super) fn is_anonymous(db: &dyn Db, ty: &TypeKind<'_>) -> bool {
 fn declares(node: &SyntaxNode, name: &str) -> bool {
     navigation::is_type_declaration(node.kind())
         && navigation::header_name(node)
-            .is_some_and(|token| vlie_parser::identifier_name(token.text()) == name)
+            .is_some_and(|token| vlie_parse_queries::identifier_name(token.text()) == name)
 }
 
 /// Whether the declaration `node` sits in a body of code.
@@ -627,7 +628,7 @@ fn declared_type_params(node: &SyntaxNode) -> impl Iterator<Item = String> + use
                 .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME));
             name.and_then(|name| name.first_token())
                 .or_else(|| navigation::header_name(&param))
-                .map(|token| vlie_parser::identifier_name(token.text()).to_owned())
+                .map(|token| vlie_parse_queries::identifier_name(token.text()).to_owned())
         })
 }
 

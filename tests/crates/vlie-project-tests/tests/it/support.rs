@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use vlie_project::SyncOptions;
+use vlie_sync_dispatch::SyncOptions;
 
 /// The model a stand-in Gradle writes for a build with no module.
 pub(crate) const EMPTY_GRADLE_MODEL: &str = r#"{"version":2,"build_system":"gradle","modules":[]}"#;
@@ -51,13 +51,13 @@ impl Workspace {
 
     /// Trust the build root `root` in the workspace's own trust list.
     pub(crate) fn trust(&self, root: &Path) {
-        vlie_project::trust_workspace_in(root, Some(self.config_dir()))
+        vlie_sync_dispatch::trust_workspace_in(root, Some(self.config_dir()))
             .expect("the grant is written to the test's trust list");
     }
 
     /// Revoke the trust of the build root `root`.
     pub(crate) fn revoke(&self, root: &Path) {
-        vlie_project::revoke_workspace_in(root, Some(self.config_dir()))
+        vlie_sync_dispatch::revoke_workspace_in(root, Some(self.config_dir()))
             .expect("the grant is removed from the test's trust list");
     }
 

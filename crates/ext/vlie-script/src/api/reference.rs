@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use vlie_ext_abi::SCRIPT_API_VERSION;
+use vlie_extension_abi::SCRIPT_API_VERSION;
 
 use super::describe::{overview, signature};
 use super::{TYPES, Type};

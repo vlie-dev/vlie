@@ -197,24 +197,24 @@ fn random_edits_leave_the_trees_a_fresh_parse_builds() {
             } else {
                 PIECES[random.below(PIECES.len())]
             };
-            let edit = vlie_parser::TextEdit::new(
+            let edit = vlie_parse_queries::TextEdit::new(
                 TextRange::new(TextSize::from(start as u32), TextSize::from(end as u32)),
                 inserted,
             );
-            vlie_parser::queries::edit_open_document(db.db_mut(), file, &edit);
+            vlie_parse_queries::queries::edit_open_document(db.db_mut(), file, &edit);
             current.replace_range(start..end, inserted);
 
             let mut fresh = TestDb::new();
             let (fresh_file, _) = fresh.add_file_at(path, &current, language);
-            let full = vlie_parser::queries::full_cst(db.db(), file);
-            let fresh_full = vlie_parser::queries::full_cst(fresh.db(), fresh_file);
+            let full = vlie_parse_queries::queries::full_cst(db.db(), file);
+            let fresh_full = vlie_parse_queries::queries::full_cst(fresh.db(), fresh_file);
             assert!(
                 full.green() == fresh_full.green(),
                 "{path}: edit {step} ({start}..{end} := {inserted:?}) left a full tree a fresh \
                  parse doesn't build"
             );
-            let diet = vlie_parser::queries::diet_cst(db.db(), file);
-            let fresh_diet = vlie_parser::queries::diet_cst(fresh.db(), fresh_file);
+            let diet = vlie_parse_queries::queries::diet_cst(db.db(), file);
+            let fresh_diet = vlie_parse_queries::queries::diet_cst(fresh.db(), fresh_file);
             assert!(
                 diet.green() == fresh_diet.green(),
                 "{path}: edit {step} ({start}..{end} := {inserted:?}) left a diet tree a fresh \

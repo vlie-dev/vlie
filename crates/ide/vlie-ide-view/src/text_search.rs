@@ -19,8 +19,8 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use vlie_core::FileId;
-use vlie_def::persist::PerFileIndex;
-use vlie_def::{SymbolUnit, symbol_units, unit_files};
+use vlie_item_tree::persist::PerFileIndex;
+use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
@@ -74,7 +74,7 @@ fn pack(window: &[u8]) -> u32 {
 /// unchanged, and else one built from its text.
 #[salsa::tracked(returns(clone))]
 pub fn file_trigrams(db: &dyn Db, file: SourceFile) -> Arc<TrigramSet> {
-    if let Some(set) = vlie_def::persist::stored::<TrigramIndex>(db, file) {
+    if let Some(set) = vlie_item_tree::persist::stored::<TrigramIndex>(db, file) {
         return set;
     }
     Arc::new(TrigramSet::of(file.content(db).as_bytes()))
@@ -113,7 +113,7 @@ fn unit_trigrams<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitTrigram
         let mut add = |trigram| {
             postings.entry(trigram).or_default().insert(position as u32);
         };
-        if vlie_def::persist::with_archived::<TrigramIndex, _>(db, source, |set| {
+        if vlie_item_tree::persist::with_archived::<TrigramIndex, _>(db, source, |set| {
             for value in set.0.iter() {
                 add(value.to_native());
             }

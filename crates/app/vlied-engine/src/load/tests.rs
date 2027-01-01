@@ -76,7 +76,7 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
     );
     assert!(matches!(
         check_res,
-        Err(CheckError::Config(vlie_project::ConfigError::Toml { .. }))
+        Err(CheckError::Config(vlie_sync_dispatch::ConfigError::Toml { .. }))
     ));
     assert_eq!(check_warnings, [expected.as_str()]);
 
@@ -86,7 +86,7 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
     });
     assert!(matches!(
         reopen_res,
-        Err(vlie_project::ConfigError::Toml { .. })
+        Err(vlie_sync_dispatch::ConfigError::Toml { .. })
     ));
     assert_eq!(reopen_warnings, [expected.as_str()]);
 
@@ -115,7 +115,7 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
     );
     assert!(matches!(
         watch_res,
-        Err(WatchError::Config(vlie_project::ConfigError::Toml { .. }))
+        Err(WatchError::Config(vlie_sync_dispatch::ConfigError::Toml { .. }))
     ));
     let watch_stderr = String::from_utf8(watch_stderr).unwrap();
     assert!(
@@ -166,7 +166,7 @@ fn the_prefetch_is_joined_first_or_runs_beside_analysis() {
         let (warmed, finished) = mpsc::channel();
         let (release, gate) = mpsc::channel::<()>();
         let gate = parking_lot::Mutex::new(gate);
-        let mut prefetch = vlie_stubs::Prefetch::with_warm(move |_| {
+        let mut prefetch = vlie_library_index::Prefetch::with_warm(move |_| {
             // Held until the gate closes, which lets everything through.
             let _ = gate.lock().recv();
             let _ = warmed.send(());
@@ -203,7 +203,7 @@ fn load_effective_baseline_handles_ignore_override_and_missing_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let config_path = dir.path().join(".vlie.toml");
     std::fs::write(&config_path, "[lint]\nbaseline = \"missing.jsonl\"\n").expect("write toml");
-    let config = vlie_project::load(&config_path).expect("load config");
+    let config = vlie_sync_dispatch::load(&config_path).expect("load config");
 
     assert!(
         load_effective_baseline(

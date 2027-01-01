@@ -34,7 +34,7 @@ entry of its arena.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir/src/tests.rs,
+- tests: [crates/frontend/vlie-hir-queries/src/tests.rs,
   tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
   tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
   tests/crates/vlie-hir-tests/tests/it/main.rs,
@@ -53,7 +53,7 @@ own file anchors.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir/src/tests.rs,
+- tests: [crates/frontend/vlie-hir-queries/src/tests.rs,
   tests/crates/vlie-hir-tests/tests/it/lower_kotlin_tests.rs]
 
 The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an
@@ -333,7 +333,7 @@ because no body held the arguments.
 - verification: behavioural
 - tests: [tests/layers/items/kotlin/LosslessLowering.kt,
   tests/layers/items/kotlin/NestedControlBodyLowering.kt,
-  crates/frontend/vlie-hir/src/tests.rs]
+  crates/frontend/vlie-hir-queries/src/tests.rs]
 
 Lowering a Kotlin body MUST keep what its source distinguishes: a call's
 type arguments, `===` from `==`, `!is` from `is`, `in` and `!in`
@@ -350,7 +350,7 @@ expression may be the operand of two components.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir/src/tests.rs,
+- tests: [crates/frontend/vlie-hir-queries/src/tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every Kotlin body MUST be lowered, inferred and checked: a function's,
@@ -419,7 +419,7 @@ that iterator's `hasNext()` and `next()` (JLS 14.14.2).
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir/src/tests.rs,
+- tests: [crates/frontend/vlie-hir-queries/src/tests.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
 
 Every value an annotation gives its elements MUST belong to a lowered

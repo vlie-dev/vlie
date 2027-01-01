@@ -69,7 +69,7 @@ are implemented.
 
 ## Override table
 
-`vlie_infer::override_table` is a Salsa query over one class and a
+`vlie_inference_bodies::override_table` is a Salsa query over one class and a
 Kotlin class view. `KotlinOverrideRulesCheck`, the data class facets
 (`SPC-1650`), the `fun interface` count, the cycle check and the `super`
 call check read it, and none of them walks supertypes itself. Java

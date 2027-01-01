@@ -33,7 +33,7 @@ fn all(text: &str) -> TextRange {
 
 #[test]
 fn properties_without_a_written_type_show_it() {
-    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         assert!(std::env::var_os("CI").is_none());
         return;
     };

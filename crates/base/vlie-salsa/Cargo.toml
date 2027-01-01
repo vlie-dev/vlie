@@ -16,7 +16,7 @@ vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-compiler-options = { path = "../vlie-compiler-options" }
 vlie-core = { path = "../vlie-core", features = ["serde"] }
 vlie-diagnostics = { path = "../vlie-diagnostics", features = ["serde"] }
-vlie-ext-abi = { path = "../../ext/vlie-ext-abi" }
+vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures", optional = true }
 vlie-runtime = { path = "../vlie-runtime" }
 salsa = "0.28"

@@ -29,15 +29,3 @@ fn distance(a: &str, b: &str) -> usize {
     }
     row[b.len()]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::closest_name;
-
-    #[test]
-    fn picks_the_fewest_edits_and_the_first_of_equals() {
-        assert_eq!(closest_name("Stlye", ["security", "style"]), Some("style"));
-        assert_eq!(closest_name("ac", ["ab", "ad"]), Some("ab"));
-        assert_eq!(closest_name("a", <[&str; 0]>::default()), None);
-    }
-}

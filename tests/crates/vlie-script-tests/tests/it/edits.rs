@@ -310,7 +310,7 @@ ctx.edits
 #[test]
 fn discarded_edits_and_packaged_read_only_scripts() {
     use std::sync::Arc;
-    use vlie_ext_starlark::{Stability, args::ArgSchema};
+    use vlie_extension_starlark::{Stability, args::ArgSchema};
 
     let db = workspace(&[("C.java", "class C {}")]);
     let discarded = run_with(

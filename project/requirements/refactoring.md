@@ -65,7 +65,7 @@ conflict and shadowing validation.
 - tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/gate.rs,
-  crates/app/vlie-lsp-runtime/src/session/gate.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_gates.rs]
 
 Vlie MUST refuse a Starlark script's edits when applying them would
 introduce any new error-level diagnostic in any file they touch or in a
@@ -147,7 +147,7 @@ moves must project cross-language JVM names consistently.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/write.rs,
+- tests: [crates/workspace/vlie-workspace-writes/src/write.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs]
 
@@ -185,7 +185,7 @@ silently overwritten.
 - tests: [tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
-  crates/app/vlie-lsp-runtime/src/session/actor.rs,
+  crates/app/vlie-lsp-session/src/session/actor.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
   crates/app/vlied/src/daemon/editors.rs,
   crates/app/vlied-engine/src/editor_session.rs]
@@ -247,9 +247,9 @@ editing existing ones.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+- tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
-  crates/workspace/vlie-workspace-ext/src/scripts.rs,
+  crates/workspace/vlie-workspace-extensions/src/scripts.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A Starlark script MUST be able to declare file-selection preconditions
@@ -425,21 +425,21 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/options_tests.rs,
-  crates/ide/vlie-ide-change-sig/src/change_signature/tests/default_values.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/options_tests.rs,
+  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/default_values.rs,
   crates/ide/vlie-ide-edit/src/transaction/placeholder.rs,
   crates/ide/vlie-ide-edit/src/types/tests.rs,
-  crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs,
-  crates/ide/vlie-ide-refactor/src/refactor/extract/tests/constants.rs,
-  crates/ide/vlie-ide-refactor/src/refactor/extract/tests/movement.rs,
-  crates/ide/vlie-ide-change-sig/src/change_signature/tests/refusals.rs,
-  crates/ide/vlie-ide-change-sig/src/change_signature/tests/defaults.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/thrown.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/types.rs,
+  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs,
+  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/constants.rs,
+  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/movement.rs,
+  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/refusals.rs,
+  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/refactor_options.rs,
   tests/crates/vlie-tests/tests/it/refactor_cli.rs]
 
@@ -463,10 +463,10 @@ A refactoring MUST produce the same edits given the same semantic state.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-edit/src/imports/comment_tests.rs,
   tests/crates/vlie-service-tests/tests/it/splice.rs,
-  crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs,
-  crates/ide/vlie-ide-change-sig/src/change_signature/tests/layout.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs]
+  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs,
+  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/layout.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs]
 
 A code transformation MUST preserve comments and formatting outside the
 region it changes.
@@ -544,7 +544,7 @@ references in the declaring callable’s documentation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/tests.rs]
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs]
 
 When one action provider fails or panics, the engine MUST still return
 the other providers' actions without crashing.
@@ -601,8 +601,8 @@ MUST skip providers whose category does not match.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When several public types match an unresolved simple name,
@@ -615,9 +615,9 @@ includes lowercase names from both source files and the classpath.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/harness/qualify.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   crates/ide/vlie-ide-edit/src/imports/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
@@ -659,7 +659,7 @@ missing `@Override`, MUST carry that edit as a fix.
 - verification: behavioural
 - tests: [crates/app/vlied-output/src/output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
@@ -671,20 +671,20 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/batch_import_tests.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/harness.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/harness/qualify.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/imports.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/names.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/overloads.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/own_calls.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/imports.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/names.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/overloads.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/own_calls.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/types.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/thrown.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs]
+  crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
 edited file with no error-level diagnostic it didn't have before.
@@ -695,8 +695,8 @@ edited file with no error-level diagnostic it didn't have before.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
-  crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs,
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
+  crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs,
   tests/crates/vlie-service-tests/tests/core/add_override_tests.rs]
 
 A CodeAction, of kind `quickfix` or any other, whose result uses a
@@ -753,8 +753,8 @@ this baseline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-refactor/src/fixes/harness/qualify.rs,
-  crates/ide/vlie-ide-refactor/src/fixes/harness.rs]
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
+  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
 offered for.

@@ -347,7 +347,7 @@ fn run_check_labels_a_diagnostic_only_one_target_reports() {
     )
     .unwrap();
     let jar = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures/java-fixtures.jar");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
     let root = |dir: &str| {
         format!(r#"{{"path": "src/{dir}/java", "kind": "source", "language": "java"}}"#)
     };
@@ -511,7 +511,7 @@ fn run_check_halts_on_malformed_vlie_toml() {
     };
     assert!(matches!(
         err,
-        CheckError::Config(vlie_project::ConfigError::Toml { .. })
+        CheckError::Config(vlie_sync_dispatch::ConfigError::Toml { .. })
     ));
 }
 
@@ -530,8 +530,8 @@ fn run_check_halts_on_invalid_lint_rule_setting() {
     };
     assert!(matches!(
         err,
-        CheckError::Config(vlie_project::ConfigError::Invalid {
-            setting: vlie_project::InvalidSetting::InvalidRuleSetting { .. },
+        CheckError::Config(vlie_sync_dispatch::ConfigError::Invalid {
+            setting: vlie_sync_dispatch::InvalidSetting::InvalidRuleSetting { .. },
             ..
         })
     ));
@@ -557,7 +557,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
     )
     .unwrap();
     let src_canon = src.canonicalize().unwrap();
-    let config = vlie_project::ProjectConfig {
+    let config = vlie_sync_dispatch::ProjectConfig {
         model_features: 0,
         module_edges_complete: None,
         included_builds: Vec::new(),
@@ -568,12 +568,12 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
         version: 2,
         synced_at: Some("2026-12-16T00:00:00Z".to_string()),
         build_system: Some("maven".to_string()),
-        modules: vec![vlie_project::ModuleConfig {
+        modules: vec![vlie_sync_dispatch::ModuleConfig {
             dependency_refs: Vec::new(),
             id: ":app".to_string(),
             display_name: None,
             path: None,
-            source_roots: vec![vlie_project::sync::SourceRootConfig {
+            source_roots: vec![vlie_sync_dispatch::sync::SourceRootConfig {
                 path: "src".to_string(),
                 kind: "source".to_string(),
                 language: Some("java".to_string()),
@@ -593,7 +593,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
             unresolved_dependencies: Vec::new(),
         }],
     };
-    vlie_project::write_project_config(tmp.path(), &config).unwrap();
+    vlie_sync_dispatch::write_project_config(tmp.path(), &config).unwrap();
 
     let outcome = run_check_scoped(
         tmp.path(),
@@ -621,7 +621,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
     );
     let store = open_store(
         &tmp.path().canonicalize().unwrap(),
-        vlie_project::load_workspace_model_fingerprint(tmp.path()),
+        vlie_sync_dispatch::load_workspace_model_fingerprint(tmp.path()),
     )
     .unwrap();
     let built0 = src_canon.join("Built0.java");
@@ -633,7 +633,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
         .read_files()
         .into_iter()
         .find(|file| file.path == built0)
-        .map(|file| vlie_def::persist::StoreEntry {
+        .map(|file| vlie_item_tree::persist::StoreEntry {
             path: file.path,
             compilation: file.compilation,
             language: file.language,
@@ -642,7 +642,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
         .unwrap();
     use vlie_store::Table;
     assert_eq!(
-        vlie_def::persist::present_masks(&store, &[entry], &vlie_service::workspace_indexes()),
+        vlie_item_tree::persist::present_masks(&store, &[entry], &vlie_service::workspace_indexes()),
         [Table::ItemTree.bit() | Table::TypeIndex.bit()],
         "vlie check should persist the item tree and the types alone"
     );
@@ -677,7 +677,7 @@ fn run_check_keeps_unbuilt_when_lint_group_promotes_to_error() {
         "[lint.groups]\nunused = \"error\"\n",
     )
     .unwrap();
-    let config = vlie_project::ProjectConfig {
+    let config = vlie_sync_dispatch::ProjectConfig {
         model_features: 0,
         module_edges_complete: None,
         included_builds: Vec::new(),
@@ -688,12 +688,12 @@ fn run_check_keeps_unbuilt_when_lint_group_promotes_to_error() {
         version: 2,
         synced_at: Some("2026-12-28T00:00:00Z".to_string()),
         build_system: Some("maven".to_string()),
-        modules: vec![vlie_project::ModuleConfig {
+        modules: vec![vlie_sync_dispatch::ModuleConfig {
             dependency_refs: Vec::new(),
             id: ":app".to_string(),
             display_name: None,
             path: None,
-            source_roots: vec![vlie_project::sync::SourceRootConfig {
+            source_roots: vec![vlie_sync_dispatch::sync::SourceRootConfig {
                 path: "src".to_string(),
                 kind: "source".to_string(),
                 language: Some("java".to_string()),
@@ -713,7 +713,7 @@ fn run_check_keeps_unbuilt_when_lint_group_promotes_to_error() {
             unresolved_dependencies: Vec::new(),
         }],
     };
-    vlie_project::write_project_config(tmp.path(), &config).unwrap();
+    vlie_sync_dispatch::write_project_config(tmp.path(), &config).unwrap();
 
     let outcome = run_check_scoped(
         tmp.path(),

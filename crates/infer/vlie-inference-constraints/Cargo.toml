@@ -1,0 +1,35 @@
+[package]
+name = "vlie-inference-constraints"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Constraint solver core: bounds, forks, substitution, constraint reduction,"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+test-utils = []
+
+[dependencies]
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+rustc-hash = { workspace = true }
+smallvec = "1"
+salsa = "0.28"
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

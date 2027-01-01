@@ -24,7 +24,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                 |
-| Owning crates / modules | `crates/ide/vlie-ide-view/src/inlay_hints.rs`, `crates/ide/vlie-ide-view/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-runtime/src/workspace.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-runtime/src/refresh.rs`, `crates/app/vlie-lsp-proto/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-view/src/inlay_hints.rs`, `crates/ide/vlie-ide-view/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 ## Scope
 
@@ -97,7 +97,7 @@ Inference, formatting, and suppression rules:
   whether top-level, member, extension, local, anonymous, or declared by
   a local or anonymous class, shows its return type after the `)` of its
   parameter list, ahead of any `where` clause. A declared function reads
-  `vlie_infer::fn_inferred_return_type`, so a type that depends on
+  `vlie_inference_bodies::fn_inferred_return_type`, so a type that depends on
   itself shows no hint; a local or anonymous function reads the inferred
   type of its body. Lowering records the position in `BodySourceMap`
   (`implicit_return_anchor_at`, `implicit_return_functions_at`), so a
@@ -106,7 +106,7 @@ Inference, formatting, and suppression rules:
   `vlie_def::kotlin_type_ref`, preserving function types and generic
   arguments so nested lambda parameters receive inferred types.
 - Types render through
-  `vlie_infer::TypePrinter::new(db).with_kotlin_style(kotlin).with_max_depth(6)`
+  `vlie_inference_bodies::TypePrinter::new(db).with_kotlin_style(kotlin).with_max_depth(6)`
   via `display_parts`, which shares `display_type`'s formatting so hints
   match hover while keeping each named type part navigable via its
   `SymbolId`. Adjacent punctuation parts without a `SymbolId` are
@@ -189,17 +189,17 @@ before the last expression of its body (`REQ-8493`):
 
 ### LSP wiring, settings, refresh, and resolve
 
-- **Registration (`crates/app/vlie-lsp-runtime/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-session/src/registration.rs`)**:
   `textDocument/inlayHint` registers at
   `AvailabilityLevel::FullSemantic` with `{"resolveProvider": true}`.
   Library documents (`Document::Library`) return an empty array `[]`.
-- **Settings (`crates/app/vlie-lsp-runtime/src/workspace.rs`)**:
+- **Settings (`crates/app/vlie-lsp-session/src/workspace.rs`)**:
   `vlie.inlayHints.types`, `vlie.inlayHints.parameterNames`,
   `vlie.inlayHints.lambdaReceivers` and `vlie.inlayHints.lambdaReturns`
   default to `true` (`REQ-9937`). Toggling one updates
   `ServerState.settings.inlay_hints` and triggers a refresh; the
   editor's own inlay-hint toggle hides all hints (`REQ-8483`).
-- **Refresh (`crates/app/vlie-lsp-runtime/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-session/src/refresh.rs`)**: sends
   `workspace/inlayHint/refresh` (coalesced over 50 ms) on
   `Cause::Indexed`, `InlayHintSettingsChanged`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares

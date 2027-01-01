@@ -11,7 +11,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_parser::ParseMode;
+use vlie_parse_queries::ParseMode;
 use vlie_salsa::Db;
 
 pub use vlie_formatter::imports::ImportLayout;
@@ -126,7 +126,7 @@ pub fn normalize_generated_edit(
     patched.push_str(&new_text);
     patched.push_str(suffix);
 
-    let root = vlie_parser::parse_text("", &patched, language, ParseMode::Full).cst();
+    let root = vlie_parse_queries::parse_text("", &patched, language, ParseMode::Full).cst();
     let Some(patched_end) = TextSize::try_from(start + new_text.len()).ok() else {
         return (range, new_text);
     };

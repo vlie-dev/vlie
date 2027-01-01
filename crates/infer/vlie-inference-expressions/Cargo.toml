@@ -1,0 +1,55 @@
+[package]
+name = "vlie-inference-expressions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Control-flow statement/pattern/branch inference, refinements conditions, and class facts"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-inference-refinements = { path = "../vlie-inference-refinements" }
+vlie-inference-nullability-kotlin = { path = "../vlie-inference-nullability-kotlin" }
+vlie-inference-interface = { path = "../vlie-inference-interface" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-type-overrides = { path = "../vlie-type-overrides" }
+vlie-inference-constraints = { path = "../vlie-inference-constraints" }
+vlie-inference-constraints-kotlin = { path = "../vlie-inference-constraints-kotlin" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"
+vlie-inference-invocation-java = { path = "../vlie-inference-invocation-java" }
+vlie-inference-functional = { path = "../vlie-inference-functional" }
+vlie-inference-candidate-mapping-kotlin = { path = "../vlie-inference-candidate-mapping-kotlin" }
+vlie-inference-call-completion-kotlin = { path = "../vlie-inference-call-completion-kotlin" }
+vlie-inference-refinement-kotlin = { path = "../vlie-inference-refinement-kotlin" }
+vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
+vlie-inference-references-kotlin = { path = "../vlie-inference-references-kotlin" }
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

@@ -5,10 +5,10 @@
 //! [`KtLowerDriver`].
 
 use smol_str::SmolStr;
-use vlie_def::TypeRef;
-use vlie_parser::ast::kotlin::labels::{ReturnTarget, return_target};
-use vlie_parser::ast::kotlin::{HasBlock, KtCatchClause, KtTryExpr, KtWhenEntry, KtWhenExpr};
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::ast::kotlin::labels::{ReturnTarget, return_target};
+use vlie_parse_queries::ast::kotlin::{HasBlock, KtCatchClause, KtTryExpr, KtWhenEntry, KtWhenExpr};
+use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{

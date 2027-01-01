@@ -159,7 +159,7 @@ pub use text_source::{LazyText, LazyTextError, SourceText, TextLoad, TextLoader}
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};
 pub use vlie_core::{ContentHash, FileId, JvmString, Language};
 pub use vlie_diagnostics::{Baseline, Category, FileBaseline, RuleParamValue, Severity};
-pub use vlie_ext_abi::{ActiveExtensions, ExtensionHost};
+pub use vlie_extension_abi::{ActiveExtensions, ExtensionHost};
 pub use vlie_runtime::alloc_stats;
 pub use well_known::{WellKnownAnnotation, WellKnownType};
 

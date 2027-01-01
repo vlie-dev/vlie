@@ -74,13 +74,13 @@ const MODULE_THEMES: &[(&str, &[&str])] = &[
 /// Whether `krate` is an analysis crate whose source paths `MODULE_THEMES`
 /// maps to diagnostic themes.
 fn is_analysis_crate(krate: &str) -> bool {
-    matches!(krate, "vlie-resolve" | "vlie-types")
+    matches!(krate, "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index" | "vlie-statement-flow" | "vlie-constant-evaluation" | "vlie-type-model" | "vlie-extension-declarations")
         || krate.starts_with("vlie-analysis")
-        || krate.starts_with("vlie-cfg")
-        || krate.starts_with("vlie-def")
-        || krate.starts_with("vlie-hir")
-        || krate.starts_with("vlie-infer")
-        || krate.starts_with("vlie-ty-")
+        || krate.starts_with("vlie-cfg-")
+        || krate.starts_with("vlie-declaration") || krate.starts_with("vlie-item-")
+        || krate.starts_with("vlie-hir-")
+        || krate.starts_with("vlie-inference-")
+        || krate.starts_with("vlie-type-")
 }
 
 /// One fixture with a gold sidecar.
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn a_changed_module_runs_its_theme() {
         let chosen = chosen(
-            &["crates/infer/vlie-infer-flow/src/smart_casts.rs"],
+            &["crates/infer/vlie-inference-expressions/src/smart_casts.rs"],
             false,
             "",
             "",
@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_core_change_samples_every_theme_and_runs_the_pipeline_tree() {
-        let chosen = chosen(&["crates/frontend/vlie-types/src/lib.rs"], true, "", "");
+        let chosen = chosen(&["crates/frontend/vlie-type-model/src/lib.rs"], true, "", "");
         assert_eq!(chosen.len(), 2 * PER_THEME + 40);
         for largest in ["Typed_39.java", "Cast_39.kt"] {
             assert!(chosen.iter().any(|path| path.ends_with(largest)));
@@ -357,7 +357,7 @@ mod tests {
     fn failures_from_ci_run_again_and_unknown_names_are_ignored() {
         let extra = "edit::tests/diagnostics/kotlin/17-smart-casts/Cast_01.kt\n\
                      tests/pipeline/java/01-expressions/Valid_02.java\n\
-                     vlie-def::it collector::works\n";
+                     vlie-declaration-tests::it collector::works\n";
         assert_eq!(
             chosen(&[], false, "", extra),
             BTreeSet::from([

@@ -11,7 +11,7 @@ use std::num::NonZeroU16;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_resolve::{FileImportMap, ImportTarget};
+use vlie_name_resolution::{FileImportMap, ImportTarget};
 use vlie_salsa::{Db, SourceFile};
 
 use super::resolution::{

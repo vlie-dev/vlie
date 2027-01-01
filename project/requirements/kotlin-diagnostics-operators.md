@@ -125,7 +125,7 @@ functions fail. The operator MUST resolve to no function.
   [tests/diagnostics/kotlin/18-operators-and-conventions/OverloadResolutionAmbiguity_variable.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/OverloadResolutionAmbiguity_members_hide_the_exact_extension.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_library_operators.kt,
-  tests/crates/vlie-infer-tests/tests/it/kotlin_operators.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_operators.rs]
 
 When several functions take the operands of a Kotlin operator and none
 is the most specific, or a compound assignment to a target that can be
@@ -141,7 +141,7 @@ operator and MUST resolve the operator to no function.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_unknown_operand.kt,
-  tests/crates/vlie-infer-tests/tests/it/kotlin_operators.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_operators.rs]
 
 When the type of an operand of a Kotlin operator is unknown, the type
 inference MUST resolve the operator to no function and MUST NOT report

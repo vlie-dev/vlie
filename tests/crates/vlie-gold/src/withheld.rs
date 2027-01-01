@@ -9,13 +9,13 @@ use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage, Severity};
 use vlie_fixtures::{VerdictDiagnostic, javac_column_offset};
-use vlie_hir::{BodyWithSourceMap, Expr, file_functions, function_body};
-use vlie_parser::SyntaxNode;
-use vlie_parser::parser::SyntaxToken;
-use vlie_parser::positioning::token_at_offset;
+use vlie_hir_queries::{BodyWithSourceMap, Expr, file_functions, function_body};
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::parser::SyntaxToken;
+use vlie_parse_queries::positioning::token_at_offset;
 use vlie_salsa::SourceFile;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 use crate::GoldWriter;
 
@@ -197,7 +197,7 @@ impl GoldWriter {
             .into_iter()
             .flat_map(|func| {
                 let body = function_body(db, func);
-                let body_base = vlie_hir::body_base_offset(db, func);
+                let body_base = vlie_hir_queries::body_base_offset(db, func);
                 let switches = body.body.exprs.iter().filter_map(|(id, expr)| match expr {
                     Expr::Match { scrutinee, .. } => {
                         let switch = body
@@ -215,12 +215,12 @@ impl GoldWriter {
             })
             .min_by_key(|(len, ..)| *len)
             .and_then(|(_, func, selector)| {
-                vlie_infer::inference(db, func).expr_types.get(selector)
+                vlie_inference_bodies::inference(db, func).expr_types.get(selector)
             });
         let Some(selected) = selected else {
             return false;
         };
-        let view = vlie_def::ClassViewKey::of_file(db, from);
+        let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
         reported.iter().enumerate().any(|(file, diagnostics)| {
             let source = self.source_file(file);
             diagnostics
@@ -229,7 +229,7 @@ impl GoldWriter {
                 .filter_map(|d| self.enclosing(source, d.range.start(), SyntaxKind::PERMITS_LIST))
                 .filter_map(|clause| declared_type(db, source, &clause.parent()?))
                 .any(|incomplete| {
-                    vlie_infer::SubtypeChecker::new(db, view).is_subtype(incomplete, selected)
+                    vlie_inference_bodies::SubtypeChecker::new(db, view).is_subtype(incomplete, selected)
                 })
         })
     }
@@ -254,7 +254,7 @@ impl GoldWriter {
 
     /// The innermost node of `kind` around the token at `at`.
     fn enclosing(&self, file: SourceFile, at: TextSize, kind: SyntaxKind) -> Option<SyntaxNode> {
-        let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
+        let root = vlie_parse_queries::queries::full_cst(self.test_db().db(), file).cst();
         let token = token_at_offset(&root, at).right_biased()?;
         token.parent_ancestors().find(|node| node.kind() == kind)
     }
@@ -266,7 +266,7 @@ impl GoldWriter {
         let is_error = |d: &Diagnostic| d.kind.default_severity() == Severity::Error;
         self.logical_path(index).ends_with("module-info.java")
             && reported.get(index).is_some_and(|d| d.iter().any(is_error))
-            && !vlie_parser::queries::full_cst(self.test_db().db(), self.source_file(index))
+            && !vlie_parse_queries::queries::full_cst(self.test_db().db(), self.source_file(index))
                 .cst()
                 .children()
                 .filter(|node| node.kind() == SyntaxKind::MODULE_DECL)
@@ -282,7 +282,7 @@ impl GoldWriter {
     fn compares_with_an_unknown_module(&self, index: usize, at: TextSize) -> bool {
         let known = |i: usize| self.files()[i].module_id.is_some();
         let root =
-            vlie_parser::queries::full_cst(self.test_db().db(), self.source_file(index)).cst();
+            vlie_parse_queries::queries::full_cst(self.test_db().db(), self.source_file(index)).cst();
         let compared = root
             .children()
             .find(|node| node.text_range().contains(at))
@@ -299,7 +299,7 @@ impl GoldWriter {
 
     /// The package the file at `index` declares, written with dots.
     fn package(&self, index: usize) -> Option<String> {
-        let tree = vlie_def::queries::item_tree(self.test_db().db(), self.source_file(index));
+        let tree = vlie_item_tree::queries::item_tree(self.test_db().db(), self.source_file(index));
         let package = tree.package.as_ref()?;
         let segments: Vec<&str> = package.segments().iter().map(|s| s.as_str()).collect();
         Some(segments.join("."))
@@ -307,7 +307,7 @@ impl GoldWriter {
 
     /// Whether the file at `index` declares a top-level type named `name`.
     fn declares(&self, index: usize, name: &str) -> bool {
-        vlie_parser::queries::full_cst(self.test_db().db(), self.source_file(index))
+        vlie_parse_queries::queries::full_cst(self.test_db().db(), self.source_file(index))
             .cst()
             .children()
             .any(|node| declared_name(&node).as_deref() == Some(name))
@@ -350,7 +350,7 @@ impl GoldWriter {
         at: TextSize,
         errors: &[&Diagnostic],
     ) -> bool {
-        let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
+        let root = vlie_parse_queries::queries::full_cst(self.test_db().db(), file).cst();
         let Some(token) = token_at_offset(&root, at).right_biased() else {
             return false;
         };
@@ -424,7 +424,7 @@ impl GoldWriter {
         at: TextSize,
         errors: &[&Diagnostic],
     ) -> bool {
-        let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
+        let root = vlie_parse_queries::queries::full_cst(self.test_db().db(), file).cst();
         let Some(token) = token_at_offset(&root, at).left_biased() else {
             return false;
         };
@@ -487,7 +487,7 @@ impl GoldWriter {
         key: &str,
         errors: &[&Diagnostic],
     ) -> bool {
-        let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
+        let root = vlie_parse_queries::queries::full_cst(self.test_db().db(), file).cst();
         if key == "compiler.err.illegal.start.of.type" {
             // The restricted-type finding records javac's first missing
             // `(` at the end of the variable name. A subsequent error
@@ -562,7 +562,7 @@ impl GoldWriter {
         {
             return false;
         }
-        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
         self.enclosing(file, at, SyntaxKind::CLASS_TYPE)
             .is_some_and(|ty| {
                 written_range(&ty).start() == at
@@ -587,7 +587,7 @@ impl GoldWriter {
             .into_iter()
             .filter_map(|func| {
                 let body = function_body(db, func);
-                let body_base = vlie_hir::body_base_offset(db, func);
+                let body_base = vlie_hir_queries::body_base_offset(db, func);
                 Some((body_range(&body, body_base)?, body))
             })
             .filter(|(range, _)| range.contains_inclusive(at))
@@ -629,7 +629,7 @@ fn declared_type<'db>(
         .filter_map(|node| declared_name(&node))
         .collect();
     let outermost = path.pop()?;
-    let package = vlie_def::queries::item_tree(db, file)
+    let package = vlie_item_tree::queries::item_tree(db, file)
         .package
         .as_ref()
         .map(|p| {
@@ -640,10 +640,10 @@ fn declared_type<'db>(
                 .join(".")
         })
         .unwrap_or_default();
-    let view = vlie_def::ClassViewKey::of_file(db, from);
-    let mut base = vlie_def::resolve_type_id_from(db, from, &package, &outermost)?;
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
+    let mut base = vlie_declaration_index::resolve_type_id_from(db, from, &package, &outermost)?;
     while let Some(name) = path.pop() {
-        base = vlie_def::declared_nested_type_id_in(db, view, base, &name)?;
+        base = vlie_declaration_index::declared_nested_type_id_in(db, view, base, &name)?;
     }
     Some(Type::new(
         db,

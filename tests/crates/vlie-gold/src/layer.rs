@@ -13,7 +13,7 @@
 //!
 //! A fixture `Name.<lang>` has the sidecar `Name.<lang>.<dump>.gold`, which
 //! starts with `## Source` and follows it with the dump. The dump name is part
-//! of the sidecar because two crates, `vlie-def` and `vlie-hir`, share the
+//! of the sidecar because two crates, `vlie-def` and `vlie-hir-queries`, share the
 //! `items` tree and each writes its own gold beside the fixture.
 
 use std::collections::BTreeSet;

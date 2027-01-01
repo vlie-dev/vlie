@@ -84,7 +84,7 @@ read.
   tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java,
   tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java,
   crates/app/vlied-engine/src/watch/session.rs,
-  crates/analysis/vlie-analysis-jpms/src/class_files.rs]
+  crates/analysis/vlie-analysis-compilation/src/class_files.rs]
 
 When a compilation's javac arguments pass `-Werror` and the
 compilation's files report at least one warning that mirrors a javac
@@ -329,7 +329,7 @@ find.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-jpms/src/compilation.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
   crates/app/vlied-engine/src/check/toolchain_tests.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java]
@@ -349,7 +349,7 @@ checks alone.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-jpms/src/compilation.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
   crates/app/vlied-engine/src/check/toolchain_tests.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java,
@@ -572,7 +572,7 @@ answer to any name, so then nothing is reported.
 - elaborates: [REQ-1481]
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   crates/workspace/vlie-sync-core/src/jdk_tests.rs,
-  crates/workspace/vlie-project/src/sync/jdk_sync_tests.rs]
+  crates/workspace/vlie-sync-dispatch/src/sync/jdk_sync_tests.rs]
 
 When `vlie sync` runs a build's compile with capture on (REQ-6951), it
 MUST record every diagnostic the build's javac reports in that compile,
@@ -597,7 +597,7 @@ processor on the stack.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/analysis/vlie-analysis-jpms/src/external.rs]
+- tests: [crates/analysis/vlie-analysis-compilation/src/external.rs]
 
 A captured diagnostic with a position MUST be reported only while its
 file's text hashes to the hash the sync recorded for it, through a query
@@ -732,7 +732,7 @@ set and no processor is available.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/analysis/vlie-analysis-jpms/src/compilation.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_latest_negative.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_overridden_negative.java]
@@ -785,7 +785,7 @@ one claims depends on what its `process` returns
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-jpms/src/processing.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
   tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard.java,
   tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard_alone_negative.java]
 
@@ -810,7 +810,7 @@ pattern of its own or to the one no-match pattern.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-jpms/src/processing.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
   tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString.java,
   tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString_valid_negative.java]
 
@@ -838,7 +838,7 @@ valid import string (dot-separated identifiers with an optional final
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-jpms/src/processing.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
   tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions.java,
   tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions_supported_negative.java]
 
@@ -890,7 +890,7 @@ answer.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-jpms/src/processing.rs,
+- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
   tests/diagnostics/java/33-compilation/ProcCantFindClass_dollar_negative.java,
   tests/diagnostics/java/33-compilation/ProcCantFindClass.java,
   tests/diagnostics/java/33-compilation/ProcCantFindClass_existing_negative.java]
@@ -1040,7 +1040,7 @@ a build whose javac reported nothing.
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-core/src/run.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
-  crates/app/vlie-lsp-runtime/src/workspace/settings.rs,
+  crates/app/vlie-lsp-session/src/workspace/settings.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync MUST take its capture policy apart from the model it imports:
@@ -1231,8 +1231,8 @@ output the workspace's classpath pools, and javac 25 reports
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-6960]
-- tests: [crates/frontend/vlie-stubs/src/automatic_module.rs,
-  crates/frontend/vlie-stubs/src/jar.rs]
+- tests: [crates/frontend/vlie-binary-archives/src/automatic_module.rs,
+  crates/frontend/vlie-binary-archives/src/jar.rs]
 
 Under `-Xlint:path` or `-Xlint:all` without `-Xlint:-path`, Vlie MUST
 report J33055 once for each missing local path named by a manifest

@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
-pub use vlie_analysis_jpms::UnitReport;
+pub use vlie_analysis_compilation::class_files::UnitReport;
 
 /// What a batch produces: every unit's report in the caller's order, or the
 /// reason the batch was abandoned.
@@ -447,7 +447,7 @@ pub struct ForcingTotals {
     /// Forcing passes that ran to the end, one per batch.
     pub passes: u64,
     /// Cycle fixpoint seeds Salsa forced in this process
-    /// ([`vlie_infer::cycle_initials`]).
+    /// ([`vlie_inference_bodies::cycle_initials`]).
     pub cycle_initials: u64,
 }
 
@@ -458,7 +458,7 @@ pub fn forcing_totals() -> ForcingTotals {
         bodies: ESTIMATE.count.load(Ordering::Relaxed),
         force: Duration::from_nanos(FORCE.nanos.load(Ordering::Relaxed)),
         passes: FORCE.count.load(Ordering::Relaxed),
-        cycle_initials: vlie_infer::cycle_initials(),
+        cycle_initials: vlie_inference_bodies::cycle_initials(),
     }
 }
 
@@ -488,7 +488,7 @@ impl Phase {
             Phase::Estimate => ("estimate", &ESTIMATE, count),
             // The report shows the cycle seeds so far, the one count here
             // that a parallel run can change.
-            Phase::Force => ("analyze", &FORCE, vlie_infer::cycle_initials()),
+            Phase::Force => ("analyze", &FORCE, vlie_inference_bodies::cycle_initials()),
         };
         record_phase(total, elapsed, count);
         tracing::info!(target: PHASE_TARGET, "  [phase] {name} {elapsed:?} n={shown}");
@@ -819,10 +819,10 @@ mod tests {
     /// none reuses another's index.
     #[test]
     fn a_prefetch_never_changes_the_analysis() {
-        use vlie_stubs::prefetch_archives;
+        use vlie_library_index::prefetch_archives;
 
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
         let java_source = "import com.example.Dog; import com.example.Missing; \
              class A { void f(Dog d) { d.noSuchMember(); } }";
         let kotlin_source = "import com.example.KotlinDog\n\
@@ -1070,7 +1070,7 @@ mod tests {
     #[test]
     fn a_longest_first_batch_adds_its_forcing_pass_to_the_totals() {
         let (db, units) = files(&["class A { int a() { return 1; } int b() { return 2; } }"]);
-        let bodies = vlie_hir::file_functions(db.db(), units[0]).len() as u64;
+        let bodies = vlie_hir_queries::file_functions(db.db(), units[0]).len() as u64;
         assert!(bodies >= 2, "the batch must hold bodies to estimate");
 
         let before = forcing_totals();

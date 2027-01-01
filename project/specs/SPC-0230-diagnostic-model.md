@@ -33,7 +33,7 @@ states:
 | Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Owning crates / modules | `crates/base/vlie-diagnostics/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/syntax/vlie-parser/src/queries.rs`, `crates/frontend/vlie-hir/src/lib.rs`, `crates/frontend/vlie-hir-def/src/source_map.rs`, `crates/frontend/vlie-resolve/src/import_map.rs`, `crates/infer/vlie-infer/src/lib.rs`, `crates/infer/vlie-infer-ctx/src/lib.rs`, `crates/analysis/vlie-cfg/src/flow_diagnostics.rs`, `crates/analysis/vlie-cfg/src/initializers.rs`, `crates/analysis/vlie-analysis/src/` (`composition.rs`, `composition/javac.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `tests/crates/vlie-gold/src/diag.rs`, `crates/app/vlie-lsp-proto/src/diagnostics.rs` |
+| Owning crates / modules | `crates/base/vlie-diagnostics/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/syntax/vlie-parse-queries/src/queries.rs`, `crates/frontend/vlie-hir-queries/src/lib.rs`, `crates/frontend/vlie-hir-model/src/source_map.rs`, `crates/frontend/vlie-name-resolution/src/import_map.rs`, `crates/infer/vlie-inference-bodies/src/lib.rs`, `crates/infer/vlie-inference-context/src/lib.rs`, `crates/analysis/vlie-cfg-queries/src/flow_diagnostics.rs`, `crates/analysis/vlie-cfg-queries/src/initializers.rs`, `crates/analysis/vlie-analysis/src/` (`composition.rs`, `composition/javac.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `tests/crates/vlie-gold/src/diag.rs`, `crates/app/vlie-lsp-protocol/src/diagnostics.rs` |
 
 The unified `Diagnostic` type, static descriptor table, range trimming,
 Java positioning rules, desugared-construct range resolution,
@@ -355,8 +355,8 @@ A diagnostic's range starts at the first character of a significant
 token and ends at the last character of one, never inside whitespace or
 a comment (REQ-3419). The CST retains its leading-trivia attachment, and
 `all_diagnostics` runs `trim_ranges`
-(`crates/analysis/vlie-analysis-nav/src/lib.rs`) using
-`vlie_parser::positioning::significant_range` against the file's
+(`crates/analysis/vlie-analysis-symbols/src/lib.rs`) using
+`vlie_parse_queries::positioning::significant_range` against the file's
 memoized `full_cst`:
 
 - Leading and trailing trivia are trimmed from every diagnostic range
@@ -406,9 +406,9 @@ call, or the block around a Kotlin `when` that declares its subject),
 `InferenceContext::expr_range` intentionally stays empty because callers
 use emptiness to detect synthetic expressions. Diagnostic emitters
 instead call `InferenceContext::expr_diagnostic_range`
-(`crates/infer/vlie-infer-ctx/src/lib.rs`), which checks `expr_range`,
+(`crates/infer/vlie-inference-context/src/lib.rs`), which checks `expr_range`,
 falls back to `BodySourceMap::report_site`
-(`crates/frontend/vlie-hir-def/src/source_map.rs`), and then walks
+(`crates/frontend/vlie-hir-model/src/source_map.rs`), and then walks
 `Call` and `FieldAccess` receiver chains and `LocalRef` ->
 `binding_range` so every diagnostic highlights real, actionable source
 text rather than an invisible zero-width synthetic position (REQ-3405).
@@ -417,8 +417,8 @@ text rather than an invisible zero-width synthetic position (REQ-3405).
 
 Conflict diagnostics carry secondary locations in
 `DiagnosticContext::related` (REQ-3420). Cross-file locations are
-resolved through `vlie_hir::decl_name_ranges(db, file)`
-(`crates/frontend/vlie-hir/src/lib.rs`), a memoized query mapping
+resolved through `vlie_hir_queries::decl_name_ranges(db, file)`
+(`crates/frontend/vlie-hir-queries/src/lib.rs`), a memoized query mapping
 item-tree `FileAstId`s to trimmed declaration name ranges so `ItemTree`
 stays range-free. Emitters attaching related locations:
 
@@ -476,13 +476,13 @@ no separate lint phase; an advisory diagnostic is simply one with
 
 ```mermaid
 flowchart LR
- L["lexer_diagnostics (vlie-parser)"] --> SYN["syntax_diagnostics (vlie-parser)"]
- P["full_cst.errors (vlie-parser)"] --> SYN
- SC["syntax_check_diagnostics (vlie-parser)"] --> SYN
+ L["lexer_diagnostics (vlie-parse-queries)"] --> SYN["syntax_diagnostics (vlie-parse-queries)"]
+ P["full_cst.errors (vlie-parse-queries)"] --> SYN
+ SC["syntax_check_diagnostics (vlie-parse-queries)"] --> SYN
  SYN --> ALL["all_diagnostics (vlie-analysis)"]
- R["resolution_diagnostics (vlie-resolve)"] --> ALL
- T["type_diagnostics (vlie-infer)"] --> ALL
- F["file_flow_diagnostics (vlie-cfg)"] --> ALL
+ R["resolution_diagnostics (vlie-name-resolution)"] --> ALL
+ T["type_diagnostics (vlie-inference-bodies)"] --> ALL
+ F["file_flow_diagnostics (vlie-cfg-queries)"] --> ALL
  S["semantic_diagnostics (vlie-analysis)"] --> ALL
  H["hir_diagnostics (vlie-analysis)"] --> ALL
  M["module_diagnostics (vlie-analysis)"] --> ALL
@@ -495,12 +495,12 @@ flowchart LR
 
 | Phase              | Crate           | Query                                           | Configurable                            | Notes                                                                                                                                                                                                                                                                                                                                           |
 | ------------------ | --------------- | ----------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lexer              | `vlie-parser`   | `lexer_diagnostics`                             | No                                      | Lexical errors plus Java undecodable byte sequences (`J00033`)                                                                                                                                                                                                                                                                                  |
-| Parser             | `vlie-parser`   | `parser_diagnostics` (diet) / `full_cst.errors` | No (exceptions in `syntax_diagnostics`) | `parser_diagnostics` serves background indexing; `syntax_diagnostics` reads `full_cst.errors` through `full_parser_diagnostics`, config-gates `K12012`, and downgrades `J01083` to `J01098` below Java 21                                                                                                                                       |
-| Syntax analysis    | `vlie-parser`   | `syntax_check_diagnostics`                      | Per code                                | Single-pass CST checks over `full_cst`; combined with lexer + parser errors in `syntax_diagnostics` with `JavacStage` tags                                                                                                                                                                                                                      |
-| Name resolution    | `vlie-resolve`  | `resolution_diagnostics`                        | Per code                                | Reads `file_import_map(db, file).diagnostics`                                                                                                                                                                                                                                                                                                   |
-| Type and inference | `vlie-infer`    | `type_diagnostics`                              | Per code                                | Aggregates implicit-return, Kotlin type-parameter misuse, per-body `inference` (functions + Java field initializers), and Kotlin member delegates                                                                                                                                                                                               |
-| Flow analysis      | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`    | Per code                                | Per-body CFG reachability, return completeness, switch exhaustiveness, definite assignment, finality, capture, Java and Kotlin liveness (`J50002`/`J50003`, `K29001`–`K29004`), Java field init (`java_field_init_diagnostics`), Java class initializer liveness (`J20002`, `J20001`), and Kotlin non-local jumps (`K19010`/`K19011`, `K19009`) |
+| Lexer              | `vlie-parse-queries`   | `lexer_diagnostics`                             | No                                      | Lexical errors plus Java undecodable byte sequences (`J00033`)                                                                                                                                                                                                                                                                                  |
+| Parser             | `vlie-parse-queries`   | `parser_diagnostics` (diet) / `full_cst.errors` | No (exceptions in `syntax_diagnostics`) | `parser_diagnostics` serves background indexing; `syntax_diagnostics` reads `full_cst.errors` through `full_parser_diagnostics`, config-gates `K12012`, and downgrades `J01083` to `J01098` below Java 21                                                                                                                                       |
+| Syntax analysis    | `vlie-parse-queries`   | `syntax_check_diagnostics`                      | Per code                                | Single-pass CST checks over `full_cst`; combined with lexer + parser errors in `syntax_diagnostics` with `JavacStage` tags                                                                                                                                                                                                                      |
+| Name resolution    | `vlie-name-resolution`  | `resolution_diagnostics`                        | Per code                                | Reads `file_import_map(db, file).diagnostics`                                                                                                                                                                                                                                                                                                   |
+| Type and inference | `vlie-inference-bodies`    | `type_diagnostics`                              | Per code                                | Aggregates implicit-return, Kotlin type-parameter misuse, per-body `inference` (functions + Java field initializers), and Kotlin member delegates                                                                                                                                                                                               |
+| Flow analysis      | `vlie-cfg-queries`      | `flow_diagnostics` / `file_flow_diagnostics`    | Per code                                | Per-body CFG reachability, return completeness, switch exhaustiveness, definite assignment, finality, capture, Java and Kotlin liveness (`J50002`/`J50003`, `K29001`–`K29004`), Java field init (`java_field_init_diagnostics`), Java class initializer liveness (`J20002`, `J20001`), and Kotlin non-local jumps (`K19010`/`K19011`, `K19009`) |
 | Semantic analysis  | `vlie-analysis` | `semantic_diagnostics`                          | Per code                                | Single-pass multiplexed CST walk over resolved declarations (`SemanticContext`), including Java processor plugin reports (`J33058`–`J33060`)                                                                                                                                                                                                    |
 | HIR analysis       | `vlie-analysis` | `hir_diagnostics`                               | Per code                                | Surfaces lowering diagnostics from `BodySourceMap::diagnostics` (e.g., `J90002`/`K90002`) and runs `builtin_hir_checks` and `builtin_hir_file_checks`                                                                                                                                                                                           |
 | Module analysis    | `vlie-analysis` | `module_diagnostics`                            | Per code                                | Java JPMS cross-module checks over `module_graph(db)`                                                                                                                                                                                                                                                                                           |
@@ -517,18 +517,18 @@ flowchart LR
 Ownership invariants:
 
 - **Structural placement**: Filing purely structural checks in
-  `vlie-parser` syntax analysis keeps each rule next to the CST model
+  `vlie-parse-queries` syntax analysis keeps each rule next to the CST model
   that decides it so structural checks do not depend on CFG or
   type-inference stages.
 - **Use-site versus declaration-level symbols**: Unresolved use-site
-  symbols belong to type inference (`vlie-infer`), matching `javac`'s
+  symbols belong to type inference (`vlie-inference-bodies`), matching `javac`'s
   `Attr` phase, while declaration-level resolved checks belong to
   `vlie-analysis::semantic`.
 - **Theme-cohesion exception**: Single-unit CST checks that belong to a
   cohesive semantic theme (such as `J24005` in
   `semantic/java/construction.rs`, and `J25013` and single-unit JPMS
   checks in `semantic/java/modules.rs`) may live in
-  `vlie-analysis::semantic` provided `vlie-parser` does not duplicate
+  `vlie-analysis::semantic` provided `vlie-parse-queries` does not duplicate
   them (REQ-1252).
 - Semantic stages emit diagnostics paired with absorbing recovery values
   (`ResolvedName::Error`, `TypeKind::Error`) so sibling code continues
@@ -599,7 +599,7 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
    (REQ-3915).
 3. Emit it from the stage its `Emission` line names using
    `Diagnostic::new`, `Diagnostic::with_args`, `Diagnostic::at_point`,
-   or `Diagnostic::of_compilation`, using `vlie_parser::positioning`
+   or `Diagnostic::of_compilation`, using `vlie_parse_queries::positioning`
    helpers for range selection and attaching `with_related` or
    `with_reported_at` where required. Pair semantic failures with
    `ResolvedName::Error` or `TypeKind::Error`.
@@ -620,8 +620,8 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
   diagnostic stage or unit boundary becomes `J90001`/`K90001`
   (`Category::Internal`), and exceeding `vlie_runtime::depth::MAX_DEPTH`
   emits `J90002`/`K90002` (REQ-9888, REQ-9889).
-- **HIR integrity**: `vlie_hir::validate_body`
-  (`crates/frontend/vlie-hir/src/lib.rs`) checks arena index bounds and
+- **HIR integrity**: `vlie_hir_queries::validate_body`
+  (`crates/frontend/vlie-hir-queries/src/lib.rs`) checks arena index bounds and
   that every `Expr::SafeCall` targets an `Expr::Call` or
   `Expr::FieldAccess` on lowered bodies for testing and verification
   (`SPC-0610`). `vlie check --strict` reports structural violations on

@@ -37,8 +37,8 @@ use std::process::{Command, Output};
 use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use vlie_project::sync::capture::CaptureKit;
-use vlie_project::sync::{
+use vlie_sync_dispatch::sync::capture::CaptureKit;
+use vlie_sync_dispatch::sync::{
     CompilerConfig, DependencyConfig, JavaModulePlacement, ModuleConfig, ModuleDepConfig,
     PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig, SyncOptions, write_project_config,
 };
@@ -985,7 +985,7 @@ fn compare_example(
             .map(|(name, path)| (path.clone(), name.clone()))
             .collect();
         let compiler_types = super::type_records::compiler_records(captured.rows, &files)?;
-        let vlie_types: Vec<_> = super::type_records::read_vlie(&type_output)?
+        let vlie_type_model: Vec<_> = super::type_records::read_vlie(&type_output)?
             .into_iter()
             .filter_map(|mut record| {
                 record.range.file = relative(&record.range.file)?;
@@ -1008,7 +1008,7 @@ fn compare_example(
         let comparisons = super::report::compare_file_types(
             &names.into_iter().collect::<Vec<_>>(),
             compiler_types,
-            vlie_types,
+            vlie_type_model,
         );
         Ok((comparisons, captured.notes))
     })();
@@ -1285,7 +1285,7 @@ fn capture(
         .args(command_args)
         .output()
         .with_context(|| format!("running {}", kit.wrapper.display()))?;
-    vlie_project::sync::capture::collect(project, config, &kit)
+    vlie_sync_dispatch::sync::capture::collect(project, config, &kit)
         .with_context(|| format!("collecting the capture of {}", project.display()))?;
     Ok(())
 }

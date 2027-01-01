@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
+use vlie_parse_queries::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
 /// Every `.java`, `.kt` and `.kts` file under `dir`.

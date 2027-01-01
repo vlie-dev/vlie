@@ -6,7 +6,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use vlie_ext_starlark::{Manifest, ManifestError};
+use vlie_extension_starlark::{Manifest, ManifestError};
 
 fuzz_target!(|text: &str| {
     match Manifest::parse(text) {

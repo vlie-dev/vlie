@@ -16,14 +16,15 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_def::{OverrideVisibilityIndex, TypeRef, Visibility};
+use vlie_declarations_kotlin::OverrideVisibilityIndex;
+use vlie_item_tree::{TypeRef, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::common::{declared_class, is_interface, is_kotlin_local};
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::common::{declared_class, is_interface, is_kotlin_local};
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
 use super::resolution::{TypePositions, is_type_node, type_heads, user_type_name_token};
@@ -93,7 +94,7 @@ fn is_same_or_subclass<'db>(
             return true;
         }
         if seen.insert(current) {
-            stack.extend(vlie_infer::direct_supertypes(cx.db(), cx.view(), current));
+            stack.extend(vlie_inference_bodies::direct_supertypes(cx.db(), cx.view(), current));
         }
     }
     false
@@ -340,7 +341,7 @@ fn supertypes(
         .filter(|c| is_type_node(c.kind()));
     for ty in types {
         let same_kind = cx
-            .resolve_type_ref_at(&ty, &vlie_def::kotlin_type_ref(&ty))
+            .resolve_type_ref_at(&ty, &vlie_item_tree::kotlin_type_ref(&ty))
             .is_some_and(|tid| is_interface(cx, tid) == interface);
         if same_kind {
             out.push((ty, "supertype"));
@@ -386,7 +387,7 @@ fn check_named_head<'db>(
     cx: &SemanticContext<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let type_ref = vlie_def::kotlin_type_ref(user_type);
+    let type_ref = vlie_item_tree::kotlin_type_ref(user_type);
     let TypeRef::Named { name, .. } = type_ref.unannotated() else {
         return;
     };
@@ -419,13 +420,13 @@ fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
     name.children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
 }
 
 /// The access `tid` and the classes around it require.
 fn type_access<'db>(cx: &SemanticContext<'db>, tid: TypeId<'db>) -> Access<'db> {
     let mut access = Access::default();
-    let classes = vlie_def::class_and_enclosing(cx.db(), tid);
+    let classes = vlie_declarations_kotlin::class_and_enclosing(cx.db(), tid);
     for (index, &class) in classes.iter().enumerate() {
         access.restrict(cx.type_decl(class).visibility(cx.db()), || {
             classes.get(index + 1).copied()
@@ -517,7 +518,7 @@ impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let type_ref = vlie_def::kotlin_type_ref(node);
+        let type_ref = vlie_item_tree::kotlin_type_ref(node);
         let TypeRef::Named { name, .. } = type_ref.unannotated() else {
             return;
         };
@@ -546,19 +547,19 @@ impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
 /// from this file. Name lookup leaves out a private one of another file.
 fn hidden_alias_visibility(
     cx: &SemanticContext<'_>,
-    alias: vlie_def::TypeAliasLoc<'_>,
+    alias: vlie_declaration_index::TypeAliasLoc<'_>,
 ) -> Option<&'static str> {
     let db = cx.db();
     let from = cx.file().file_id(db);
     let declared = match alias {
-        vlie_def::TypeAliasLoc::Source { file, .. } => file,
-        vlie_def::TypeAliasLoc::Member { owner, .. } => match owner.origin(db) {
+        vlie_declaration_index::TypeAliasLoc::Source { file, .. } => file,
+        vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => match owner.origin(db) {
             DeclOrigin::Source(file) => file,
             _ => return None,
         },
-        vlie_def::TypeAliasLoc::Library { .. } => return None,
+        vlie_declaration_index::TypeAliasLoc::Library { .. } => return None,
     };
-    let visibility = vlie_def::type_alias_decl(db, from, alias)?.visibility;
+    let visibility = vlie_declarations_kotlin::type_alias_decl(db, from, alias)?.visibility;
     (visibility == Visibility::Internal && !vlie_salsa::can_read_internal(db, from, declared))
         .then_some("internal")
 }
@@ -606,7 +607,7 @@ fn hidden_type_visibility(
                 .join(".")
         })
         .unwrap_or_default();
-    if vlie_resolve::visible_by_origin(db, class, visibility, from, &from_package) {
+    if vlie_name_resolution::visible_by_origin(db, class, visibility, from, &from_package) {
         return None;
     }
     match visibility {

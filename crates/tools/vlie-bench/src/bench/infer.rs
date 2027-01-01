@@ -12,11 +12,11 @@
 //! body (declarations without a body, such as abstract methods, bodiless
 //! interface methods and fields without initializers, are excluded).
 //!
-//! Why `vlie_infer::inference_uncached` on a warmed database instead of a
+//! Why `vlie_inference_bodies::inference_uncached` on a warmed database instead of a
 //! revision bump or a fresh database per run:
 //!
 //! - A revision bump without mutating inputs leaves every memo valid through
-//!   Salsa's durability and early-cutoff validation, so `vlie_infer::inference`
+//!   Salsa's durability and early-cutoff validation, so `vlie_inference_bodies::inference`
 //!   returns a memo hit instead of running.
 //! - Even a fresh database per run lets an earlier body populate
 //!   `inference_cyclic` (which has no LRU) for a later sampled body in the
@@ -27,13 +27,13 @@
 //!   inside method bodies (e.g. `new java.util.ArrayList<String>()`) and
 //!   supertype edges reachable past an incomplete hierarchy.
 //!
-//! Before timing each body, `vlie_infer::inference(db, func)`,
-//! `vlie_resolve::file_import_map(db, source)` and
-//! `vlie_hir::function_body(db, func)` run untimed so every prerequisite that
+//! Before timing each body, `vlie_inference_bodies::inference(db, func)`,
+//! `vlie_name_resolution::file_import_map(db, source)` and
+//! `vlie_hir_queries::function_body(db, func)` run untimed so every prerequisite that
 //! body actually reads (item trees, declaration index, body-only classpath
 //! stubs, supertype hierarchies in every class view, implicit return types of
 //! callees, and LRU-bounded queries) is warm in `db`. The timed call then
-//! invokes `vlie_infer::inference_uncached(db, func)`, which runs the full
+//! invokes `vlie_inference_bodies::inference_uncached(db, func)`, which runs the full
 //! per-body inference pass without reading or storing `func`'s own Salsa
 //! inference memo.
 //!
@@ -49,7 +49,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use vlie_core::Language;
-use vlie_hir::{FunctionLoc, InferenceResult};
+use vlie_hir_queries::{FunctionLoc, InferenceResult};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::probe::{self, Selected};
@@ -208,7 +208,7 @@ fn collect_bodies<'db>(
         ) {
             continue;
         }
-        vlie_def::queries::item_tree(db, source);
+        vlie_item_tree::queries::item_tree(db, source);
         sources.push(source);
     }
 
@@ -216,10 +216,10 @@ fn collect_bodies<'db>(
 
     let mut bodies = Vec::new();
     for source in sources {
-        let functions = vlie_hir::file_functions(db, source);
-        let initializers = vlie_hir::file_field_initializers(db, source);
+        let functions = vlie_hir_queries::file_functions(db, source);
+        let initializers = vlie_hir_queries::file_field_initializers(db, source);
         for func in functions.into_iter().chain(initializers) {
-            if vlie_hir::function_body(db, func).body.body_expr.is_some() {
+            if vlie_hir_queries::function_body(db, func).body.body_expr.is_some() {
                 bodies.push((source, func));
             }
         }
@@ -228,7 +228,7 @@ fn collect_bodies<'db>(
 }
 
 /// Warm every prerequisite for each body untimed, then time
-/// `vlie_infer::inference_uncached` cold for that body.
+/// `vlie_inference_bodies::inference_uncached` cold for that body.
 ///
 /// `on_sample` receives each sampled body's location, its warmed memoized
 /// result, and the fresh uncached result produced inside the timed interval.
@@ -243,12 +243,12 @@ fn time_bodies<'db>(
         // library stubs, supertype hierarchies across incomplete edges,
         // implicit return types of callees, and LRU-bounded queries — outside
         // the timed interval.
-        let memoized = vlie_infer::inference(db, func);
-        let _ = vlie_resolve::file_import_map(db, source);
-        let _ = vlie_hir::function_body(db, func);
+        let memoized = vlie_inference_bodies::inference(db, func);
+        let _ = vlie_name_resolution::file_import_map(db, source);
+        let _ = vlie_hir_queries::function_body(db, func);
 
         let started = Instant::now();
-        let uncached = std::hint::black_box(vlie_infer::inference_uncached(db, func));
+        let uncached = std::hint::black_box(vlie_inference_bodies::inference_uncached(db, func));
         samples.push(started.elapsed().as_secs_f64());
 
         on_sample(func, &memoized, &uncached);
@@ -394,7 +394,7 @@ mod tests {
         let names: Vec<String> = bodies
             .iter()
             .map(|&(source, func)| {
-                let tree = vlie_def::queries::item_tree(db, source);
+                let tree = vlie_item_tree::queries::item_tree(db, source);
                 func.function_item(db, tree)
                     .map(|f| f.name.to_string())
                     .unwrap_or_else(|| format!("{:?}", func.owner(db)))
@@ -508,12 +508,12 @@ mod tests {
         assert_eq!(bodies.len(), 4);
 
         for &(source, func) in &bodies {
-            let memoized = vlie_infer::inference(&db, func);
-            let _ = vlie_resolve::file_import_map(&db, source);
-            let _ = vlie_hir::function_body(&db, func);
+            let memoized = vlie_inference_bodies::inference(&db, func);
+            let _ = vlie_name_resolution::file_import_map(&db, source);
+            let _ = vlie_hir_queries::function_body(&db, func);
 
             in_timed_window.store(true, Ordering::SeqCst);
-            let uncached = vlie_infer::inference_uncached(&db, func);
+            let uncached = vlie_inference_bodies::inference_uncached(&db, func);
             in_timed_window.store(false, Ordering::SeqCst);
 
             assert!(!Arc::ptr_eq(&memoized, &uncached));

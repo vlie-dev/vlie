@@ -5,7 +5,7 @@
 //! the header a comment belongs to.
 
 use rowan::{NodeOrToken, TextRange, TextSize};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
 
 /// The tokens of a file down to the first code after its last import, which

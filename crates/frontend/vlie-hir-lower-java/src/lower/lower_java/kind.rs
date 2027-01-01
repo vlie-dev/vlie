@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_def::TypeRef;
-use vlie_parser::SyntaxNode;
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::BinaryOp;
@@ -45,7 +45,7 @@ pub(super) fn is_java_type(kind: SyntaxKind) -> bool {
 /// `J08001 IncompatibleTypes`. Delegating to the one correct implementation
 /// fixes every body-position callsite at once.
 pub(super) fn java_type_ref(node: &SyntaxNode) -> TypeRef {
-    vlie_def::java_type_ref(node)
+    vlie_item_tree::java_type_ref(node)
 }
 
 pub(super) fn is_binary_op(kind: SyntaxKind) -> bool {

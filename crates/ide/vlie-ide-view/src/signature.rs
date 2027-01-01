@@ -7,14 +7,16 @@
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{KotlinValueParam, MemberDeclKind, TypeRef};
-use vlie_hir::{DefKind, FunctionLoc, MemberId};
-use vlie_parser::SyntaxNode;
+use vlie_binary_declarations::KotlinValueParam;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::TypeRef;
+use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{
     AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase, WellKnownType,
 };
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 use crate::access::Access;
 use crate::navigation::type_decl;
@@ -59,7 +61,7 @@ pub fn signature_help(
     if level == AvailabilityLevel::Lexical {
         return None;
     }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     let arguments = Arguments::around(&root, offset)?;
     if level < AvailabilityLevel::FullSemantic {
         return source::source_help(db, file, &arguments, level);
@@ -67,7 +69,7 @@ pub fn signature_help(
     let call = call_of(&arguments.node)?;
     // The space before a call is part of its node, and may follow a class
     // whose private members the call doesn't reach.
-    let written = vlie_parser::positioning::significant_range(&root, call.text_range());
+    let written = vlie_parse_queries::positioning::significant_range(&root, call.text_range());
     let access = Access::at(db, file, &root, written.start());
     let kotlin = file.language(db) != Language::Java;
     if matches!(
@@ -218,7 +220,7 @@ fn default_constructor<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Overl
 /// name is `None` where it is the member's own.
 pub fn call_parameters<'db>(
     db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     member: MemberId<'db>,
     kotlin: bool,
 ) -> (Option<String>, Vec<(Option<String>, TypeRef)>) {
@@ -250,7 +252,7 @@ fn declared_parameters<'db>(
     let kotlin = is_kotlin(access);
     let vararg = crate::render::vararg_parameter(db, view, member, kotlin);
     let known = match func.filter(|_| kotlin) {
-        Some(func) => vlie_infer::kotlin_value_parameters(db, func, &[member])
+        Some(func) => vlie_inference_bodies::kotlin_value_parameters(db, func, &[member])
             .pop()
             .flatten(),
         None if kotlin && crate::spelling::declared_in_kotlin(db, member.owner) => {
@@ -311,8 +313,8 @@ fn declared_type_of<'db>(
     source.map_or_else(
         || Type::new_error(db),
         |source| {
-            let imports = vlie_resolve::file_import_map(db, source);
-            vlie_infer::resolve_type_ref_with_owner(db, &imports, written, Some(member.owner))
+            let imports = vlie_name_resolution::file_import_map(db, source);
+            vlie_inference_bodies::resolve_type_ref_with_owner(db, &imports, written, Some(member.owner))
         },
     )
 }
@@ -324,13 +326,13 @@ fn lambda_for<'db>(access: &Access<'db>, ty: Type<'db>) -> Lambda {
         TypeKind::Function { .. } | TypeKind::TypeParam { .. } => Lambda::Taken,
         TypeKind::Applied { base, .. } => {
             let value = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
-            if vlie_infer::is_kotlin_function_type(db, value)
+            if vlie_inference_bodies::is_kotlin_function_type(db, value)
                 || base.is(db, WellKnownType::KotlinAny)
                 || base.is(db, WellKnownType::JavaLangObject)
             {
                 return Lambda::Taken;
             }
-            match vlie_infer::is_functional_interface(db, access.view, *base) {
+            match vlie_inference_bodies::is_functional_interface(db, access.view, *base) {
                 Some(true) => Lambda::Taken,
                 Some(false) => Lambda::Refused,
                 None => Lambda::Unknown,

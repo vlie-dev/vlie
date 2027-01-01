@@ -15,13 +15,14 @@
 //! package after a type or package.
 
 use rowan::TextRange;
-use vlie_def::{MemberDeclKind, MemberItem, Name};
-use vlie_hir::{BindingId, FunctionLoc, ScopeIdx};
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::{Namespace, ResolvedName};
+use vlie_declaration_types::MemberDeclKind;
+use vlie_item_tree::{MemberItem, Name};
+use vlie_hir_queries::{BindingId, FunctionLoc, ScopeIdx};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 use super::{Receiver, named_type, unlowered_super_type, unlowered_this_type};
 use crate::completion::declared_class;
@@ -100,7 +101,7 @@ pub(super) fn chain_receiver<'db>(
                 Lookup::UnknownType => return None,
                 Lookup::NotFound => match named_type(db, file, std::slice::from_ref(&segment)) {
                     Some(tid) => Step::Type(tid),
-                    None if vlie_def::package_exists(db, file.language(db), segment.text()) => {
+                    None if vlie_declaration_index::package_exists(db, file.language(db), segment.text()) => {
                         Step::Package
                     }
                     None => return None,
@@ -111,7 +112,7 @@ pub(super) fn chain_receiver<'db>(
         _ => return None,
     };
 
-    let imports = vlie_resolve::file_import_map(db, file);
+    let imports = vlie_name_resolution::file_import_map(db, file);
     for name in names {
         path.push(name.clone());
         step = match step {
@@ -121,7 +122,7 @@ pub(super) fn chain_receiver<'db>(
                     TypeKind::Applied { .. } => ty.capture_upper_bound(db),
                     _ => class_type(db, class_of(db, ty)?),
                 };
-                Step::Value(vlie_infer::member_field_type(
+                Step::Value(vlie_inference_bodies::member_field_type(
                     db, &imports, receiver, declarer, index,
                 )?)
             }
@@ -129,7 +130,7 @@ pub(super) fn chain_receiver<'db>(
             // members.
             Step::Array => return None,
             Step::Type(tid) => match named_field(db, file, tid, name.text()) {
-                Some((declarer, index)) => Step::Value(vlie_infer::member_field_type(
+                Some((declarer, index)) => Step::Value(vlie_inference_bodies::member_field_type(
                     db,
                     &imports,
                     class_type(db, tid),
@@ -140,7 +141,7 @@ pub(super) fn chain_receiver<'db>(
             },
             Step::Package => match named_type(db, file, &path) {
                 Some(tid) => Step::Type(tid),
-                None if vlie_def::package_exists(db, file.language(db), &dotted(&path)) => {
+                None if vlie_declaration_index::package_exists(db, file.language(db), &dotted(&path)) => {
                     Step::Package
                 }
                 None => return None,
@@ -231,8 +232,8 @@ fn enclosing_scope<'db>(
 ) -> Option<(FunctionLoc<'db>, ScopeIdx<'db>)> {
     let mut best: Option<(rowan::TextSize, FunctionLoc<'db>, ScopeIdx<'db>)> = None;
     for &func in bodies {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
+        let body_base = vlie_hir_queries::body_base_offset(db, func);
         for (ptr, expr) in body.source_map.expr_sources() {
             let len = ptr.file_range(body_base).len();
             if !ptr.file_range(body_base).contains_range(core)
@@ -262,21 +263,21 @@ fn name_value<'db>(
     let Some((func, scope)) = enclosing_scope(db, bodies, segment.text_range()) else {
         return Lookup::NotFound;
     };
-    let body = vlie_hir::function_body(db, func);
-    let imports = vlie_resolve::file_import_map(db, file);
+    let body = vlie_hir_queries::function_body(db, func);
+    let imports = vlie_name_resolution::file_import_map(db, file);
     // The segment is read, not called, so Kotlin takes no function for it.
     let resolved = if kotlin {
-        vlie_resolve::resolve_kotlin_variable_in_body(
+        vlie_name_resolution::resolve_kotlin_variable_in_body(
             db,
             &imports,
             func,
             &body,
             scope,
             segment.text(),
-            &vlie_infer::InferredFacts,
+            &vlie_inference_bodies::InferredFacts,
         )
     } else {
-        vlie_resolve::resolve_name_in_body(
+        vlie_name_resolution::resolve_name_in_body(
             db,
             &imports,
             func,
@@ -284,7 +285,7 @@ fn name_value<'db>(
             scope,
             segment.text(),
             Namespace::Value,
-            &vlie_infer::InferredFacts,
+            &vlie_inference_bodies::InferredFacts,
         )
     };
     match resolved
@@ -300,7 +301,7 @@ fn name_value<'db>(
         Some(&ResolvedName::Member {
             owner,
             member_index,
-        }) => match vlie_infer::member_field_type(
+        }) => match vlie_inference_bodies::member_field_type(
             db,
             &imports,
             class_type(db, owner),
@@ -324,7 +325,7 @@ fn binding_value<'db>(
     binding: BindingId<'db>,
     kotlin: bool,
 ) -> Lookup<'db> {
-    let inference = vlie_infer::inference(db, func);
+    let inference = vlie_inference_bodies::inference(db, func);
     if let Some(&ty) = inference.binding_types.get(binding)
         && (class_of(db, ty).is_some()
             || matches!(ty.capture_upper_bound(db).kind(db), TypeKind::Array(_)))
@@ -334,12 +335,12 @@ fn binding_value<'db>(
     let Some(root) = segment.parent_ancestors().last() else {
         return Lookup::UnknownType;
     };
-    let body = vlie_hir::function_body(db, func);
+    let body = vlie_hir_queries::function_body(db, func);
     let node = match body.source_map.binding_source(binding) {
-        Some(Some(ptr)) => ptr.node_in_file(&root, vlie_hir::body_base_offset(db, func)),
+        Some(Some(ptr)) => ptr.node_in_file(&root, vlie_hir_queries::body_base_offset(db, func)),
         _ => body
             .source_map
-            .binding_name_range_at(binding, vlie_hir::body_base_offset(db, func))
+            .binding_name_range_at(binding, vlie_hir_queries::body_base_offset(db, func))
             .and_then(|name| match root.covering_element(name) {
                 rowan::NodeOrToken::Node(node) => Some(node),
                 rowan::NodeOrToken::Token(token) => token.parent(),
@@ -381,7 +382,7 @@ fn named_field<'db>(
                 tid.origin(db),
                 DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
             ) {
-                vlie_hir::local_or_anon_members(db, tid).and_then(|items| {
+                vlie_hir_queries::local_or_anon_members(db, tid).and_then(|items| {
                     items.iter().position(|item| match item {
                         MemberItem::EnumConstant(c) => c.name.as_str() == name,
                         MemberItem::Field(f) => f.name.as_str() == name,
@@ -853,17 +854,17 @@ class T {{
 
         let assert_state = |db: &TestDb, text: &str, expected_introduced: bool, label: &str| {
             let d = db.db();
-            let funcs = vlie_hir::file_functions(d, file);
-            let fim = vlie_resolve::file_import_map(d, file);
+            let funcs = vlie_hir_queries::file_functions(d, file);
+            let fim = vlie_name_resolution::file_import_map(d, file);
 
             // Check direct name resolution in `resolveCheck` at the `shadowed` expression.
             let (resolve_func, resolve_body, shadowed_scope) = funcs
                 .iter()
                 .copied()
                 .find_map(|f| {
-                    let body = vlie_hir::function_body(d, f);
+                    let body = vlie_hir_queries::function_body(d, f);
                     let scope = body.body.exprs.iter().find_map(|(id, expr)| match expr {
-                        vlie_hir::Expr::Path(p)
+                        vlie_hir_queries::Expr::Path(p)
                             if p.segments.as_ref() == ["shadowed"]
                                 && body
                                     .scopes
@@ -877,18 +878,18 @@ class T {{
                     Some((f, body, scope))
                 })
                 .expect("`shadowed` use in pattern scope");
-            let resolved = vlie_resolve::resolve_name_in_body(
+            let resolved = vlie_name_resolution::resolve_name_in_body(
                 d,
                 &fim,
                 resolve_func,
                 &resolve_body,
                 shadowed_scope,
                 "shadowed",
-                vlie_resolve::Namespace::Value,
-                &vlie_infer::InferredFacts,
+                vlie_name_resolution::Namespace::Value,
+                &vlie_inference_bodies::InferredFacts,
             );
             let resolved_is_local =
-                matches!(resolved.first(), Some(vlie_resolve::ResolvedName::Local(_)));
+                matches!(resolved.first(), Some(vlie_name_resolution::ResolvedName::Local(_)));
             assert_eq!(
                 resolved_is_local, expected_introduced,
                 "{label}: resolve_name_in_body got {resolved:?}"
@@ -899,7 +900,7 @@ class T {{
                 .iter()
                 .copied()
                 .find_map(|f| {
-                    let body = vlie_hir::function_body(d, f);
+                    let body = vlie_hir_queries::function_body(d, f);
                     let scope = body.scopes.iter().find_map(|(idx, s)| {
                         (s.introduced_by.is_some()
                             && s.bindings
@@ -910,13 +911,13 @@ class T {{
                     Some((f, scope))
                 })
                 .expect("pattern introduction scope in `bare`");
-            let visible = vlie_resolve::visible_names_at(
+            let visible = vlie_name_completion::visible_names_at(
                 d,
                 bare_func,
                 bare_scope,
-                vlie_resolve::Namespace::Value,
+                vlie_name_resolution::Namespace::Value,
                 Some("introduced"),
-                &vlie_infer::InferredFacts,
+                &vlie_inference_bodies::InferredFacts,
             );
             assert_eq!(
                 visible.iter().any(|c| c.name == "introduced"),

@@ -27,20 +27,29 @@ smol_str = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-cfg = { path = "../../analysis/vlie-cfg" }
+vlie-cfg-queries = { path = "../../analysis/vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-ext-abi = { path = "../../ext/vlie-ext-abi" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-infer = { path = "../../infer/vlie-infer" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-resolve = { path = "../../frontend/vlie-resolve" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-class-file = { path = "../../frontend/vlie-class-file" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-store = { path = "../../base/vlie-store" }
-vlie-types = { path = "../../frontend/vlie-types" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 xxhash-rust = { workspace = true }
 
@@ -52,4 +61,4 @@ vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
 tempfile = "3"
-vlie-ext-starlark = { path = "../../ext/vlie-ext-starlark" }
+vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }

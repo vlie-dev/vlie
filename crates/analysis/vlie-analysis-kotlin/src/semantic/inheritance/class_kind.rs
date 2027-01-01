@@ -91,7 +91,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
                 return;
             };
             let Some(next) =
-                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), current, param_type)
+                vlie_name_resolution::resolve_type_ref_in_class_in(cx.db(), cx.view(), current, param_type)
             else {
                 return;
             };
@@ -146,7 +146,7 @@ fn sam_abstract_count(table: &OverrideTable<'_>) -> Option<usize> {
 /// K14007 — a Kotlin `fun interface` with supertypes whose effective abstract
 /// method count across its full supertype closure is not equal to 1.
 ///
-/// Complements `vlie-parser`'s CST check (`FunInterfaceInvalidMembers`), which
+/// Complements `vlie-parse-queries`'s CST check (`FunInterfaceInvalidMembers`), which
 /// handles standalone `fun interface` declarations and any `fun interface`
 /// declaring more than one abstract method directly. This pass resolves
 /// inherited signatures and applies overrides in supertype order. An
@@ -190,18 +190,18 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
         let Some(this_item) = class_item_of(cx, tid) else {
             return;
         };
-        if this_item.kind != vlie_def::ClassKind::Interface
+        if this_item.kind != vlie_item_tree::ClassKind::Interface
             || !this_item.modifiers.contains(Modifiers::FUN)
         {
             return;
         }
         // Standalone `fun interface` declarations (no supertypes) are handled
-        // completely by `vlie-parser`'s CST check.
+        // completely by `vlie-parse-queries`'s CST check.
         if this_item.superclass.is_none() && this_item.interfaces.is_empty() {
             return;
         }
         // If the interface directly declares more than one abstract method,
-        // `vlie-parser` already emitted K14007; skip to avoid duplicates.
+        // `vlie-parse-queries` already emitted K14007; skip to avoid duplicates.
         let own_abstract_raw = this_item
             .members
             .iter()
@@ -239,7 +239,7 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
 /// Whether `node` sits inside an executable scope — a statement block or a
 /// lambda body — rather than at the top level or a class/object/interface
 /// body. Mirrors `is_in_executable_scope` in
-/// `crates/vlie-parser/src/analysis/kotlin/class_object.rs` (the syntax-check
+/// `crates/vlie-parse-queries/src/analysis/kotlin/class_object.rs` (the syntax-check
 /// arm's structural local-scope signal), ported here because this check also
 /// needs resolution to confirm the supertype is `sealed`.
 fn is_in_executable_scope(node: &SyntaxNode) -> bool {
@@ -309,7 +309,7 @@ impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
             }) else {
                 continue;
             };
-            let type_ref = vlie_def::kotlin_type_ref(&ty);
+            let type_ref = vlie_item_tree::kotlin_type_ref(&ty);
             let Some(tid) = cx.resolve_type_ref_at(&ty, &type_ref) else {
                 continue;
             };

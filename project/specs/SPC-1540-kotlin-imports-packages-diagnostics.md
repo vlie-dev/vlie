@@ -14,7 +14,7 @@ states:
 | Field                         | Value                                                                        |
 | ----------------------------- | ---------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **7** (`6 Error`, `1 Warning`, `0 Information`, `0 Hint`): `K03001`–`K03007` |
-| Emitting crate                | `vlie-resolve` (`import_map.rs`)                                             |
+| Emitting crate                | `vlie-name-resolution` (`import_map.rs`)                                             |
 
 All 7 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -35,7 +35,7 @@ whole-catalog contract lives in `SPC-1500`.
 ## Boundary
 
 - Every code is a model by-product of building `file_import_map`
-  (`crates/frontend/vlie-resolve/src/import_map.rs`), recorded in
+  (`crates/frontend/vlie-name-resolution/src/import_map.rs`), recorded in
   `FileImportMap.diagnostics` and surfaced by `resolution_diagnostics`:
   `K03001`–`K03003`, `K03005`, and `K03007` are emitted in
   `resolve_kotlin_named_import`, `K03006` is checked per named Kotlin
@@ -66,7 +66,7 @@ whole-catalog contract lives in `SPC-1500`.
 
 `K03001`–`K03005` and `K03007` have `Error` severity in `kind.rs`;
 `K03006` has `Warning` severity (configurable, gated by
-`vlie_salsa::check_enabled`). All seven are emitted by `vlie-resolve`
+`vlie_salsa::check_enabled`). All seven are emitted by `vlie-name-resolution`
 during `file_import_map`.
 
 ### K03001 UnresolvedImport

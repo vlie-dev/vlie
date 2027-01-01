@@ -293,7 +293,7 @@ first.
   [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_top_level_body.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_member_body.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBodyInsideInterface.kt,
-  crates/syntax/vlie-parser/src/queries.rs]
+  crates/syntax/vlie-parse-queries/src/queries.rs]
 
 In both diet and full mode, the parser MUST report K02024
 ConcreteFunctionWithoutBody once for each parsed named Kotlin function

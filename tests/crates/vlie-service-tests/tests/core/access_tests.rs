@@ -44,7 +44,7 @@ fn a_position_after_a_class_body_is_outside_the_class() {
         let mut db = TestDb::new();
         let file = db.add_file_lang(&text.replace('|', ""), language).0;
         db.seal_workspace();
-        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
         let access = Access::at(db.db(), file, &root, at);
         assert_eq!(access.classes.len(), classes, "{text}");
     }
@@ -81,10 +81,10 @@ fn a_private_member_of_a_body_class_is_visible_where_its_language_says() {
         let file = db.add_file_lang(&text.replace('|', ""), language).0;
         db.seal_workspace();
         let db = db.db();
-        let func = vlie_hir::file_functions(db, file)[0];
-        let body = &vlie_hir::function_body(db, func).body;
-        let local = vlie_hir::local_class_type_id(db, body, func, 0).unwrap();
-        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let func = vlie_hir_queries::file_functions(db, file)[0];
+        let body = &vlie_hir_queries::function_body(db, func).body;
+        let local = vlie_hir_queries::local_class_type_id(db, body, func, 0).unwrap();
+        let root = vlie_parse_queries::queries::full_cst(db, file).cst();
         let access = Access::at(db, file, &root, at);
         assert_eq!(
             access.visible(local, Visibility::Private, None),

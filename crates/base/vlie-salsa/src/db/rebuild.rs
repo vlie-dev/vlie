@@ -473,7 +473,7 @@ mod tests {
             .new(&db),
         );
         db.set_extension_host(
-            Arc::new(vlie_ext_abi::NoExtensions),
+            Arc::new(vlie_extension_abi::NoExtensions),
             BTreeSet::from([module.clone()]),
             BTreeSet::new(),
         );

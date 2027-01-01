@@ -164,8 +164,8 @@ exit code 1.
   `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
   `async-lsp`'s main loop and untyped Tower layers through a Vlie-owned
   typed `Router<ServerState>`
-  (`crates/app/vlie-lsp-proto/src/router.rs`), the typed
-  `bridge::Client` (`crates/app/vlie-lsp-proto/src/bridge.rs`) and a
+  (`crates/app/vlie-lsp-protocol/src/router.rs`), the typed
+  `bridge::Client` (`crates/app/vlie-lsp-protocol/src/bridge.rs`) and a
   Vlie-owned transport (see Transport). This keeps the `lsp-types` of
   `async-lsp` out of the server without maintaining a fork of it or
   giving up per-request Tower futures (`tower-lsp-server`) or the Tower
@@ -233,7 +233,7 @@ exit code 1.
 ### Transport
 
 `vlie_lsp::transport::Session`
-(`crates/app/vlie-lsp-proto/src/transport.rs`) serves a client's two
+(`crates/app/vlie-lsp-protocol/src/transport.rs`) serves a client's two
 byte streams, for a direct session and for one in the daemon alike. It
 owns the read loop: it frames, validates and admits what the client
 sends, and it queues and writes what the server sends. `async-lsp`'s
@@ -501,12 +501,12 @@ While a document is poisoned:
 
 ### Server state and protocol caches
 
-`ServerState` (`crates/app/vlie-lsp-runtime/src/server.rs`) holds
+`ServerState` (`crates/app/vlie-lsp-session/src/server.rs`) holds
 connection-local protocol state and borrows the writer's mutable
 `WorkspaceData` for each serialized turn. `WorkspaceData` contains
 `db: VlieDatabase`, `vfs: Vfs`, workspace `roots` and `source_roots`,
 `watch: watch::Watch`,
-`project_configs: Vec<(PathBuf, vlie_project::Config)>`,
+`project_configs: Vec<(PathBuf, vlie_sync_dispatch::Config)>`,
 `usages: usages::Collector`,
 `diagnostics: Arc<Mutex<vlie_service::diagnostics::DiagnosticCache>>`,
 `internal_changes: u64`, `db_mutations: u64`, `jobs: executor::Jobs`,
@@ -520,7 +520,7 @@ Each `ServerState` owns `client: Client`, `connection_roots`, the view
 of workspace `roots`, `settings: EditorSettings`,
 `recency: recency::Recency` (the symbols accepted from completion lists,
 kept for the connection and across document closes; see `SPC-0300`),
-`client_trust: vlie_project::TrustPolicy`,
+`client_trust: vlie_sync_dispatch::TrustPolicy`,
 `trust_config_dir: Option<PathBuf>`, `encoding: Encoding`,
 `open: FxHashMap<PathBuf, OpenDocument>`, `delivery: Delivery`,
 `registrations: Registrations`, `window: Window`,
@@ -544,7 +544,7 @@ diagnostic reports for workspace pulls live in the shared
 | `library: library::Served`                     | `library.rs`                                                                | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
 | `refresh.declarations`                         | `refresh.rs`                                                                | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
 | `refresh.pending_declarations`                 | `refresh.rs`                                                                | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
-| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-runtime` (`guard.rs`, `idle.rs`), `vlie-ide-core` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
+| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-ide-core` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
 lenses, and inlay hints is stateless via `ResolveData` (`resolve.rs`)
@@ -653,7 +653,7 @@ features the level unlocks and requests `Cause::LevelReached` refreshes,
 so a client holding answers from a lower level asks again (`REQ-1383`).
 
 Capability registration follows
-`crates/app/vlie-lsp-runtime/src/registration.rs` and the feature table
+`crates/app/vlie-lsp-session/src/registration.rs` and the feature table
 in `registration/features.rs`. The negotiated client capability data is
 constructed in `capabilities/negotiated.rs`. Each `Feature` states its
 options once (`options: fn -> Value`), deriving both `advertised` (for
@@ -722,8 +722,8 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
   out-of-bounds and EOF positions
-  (`crates/app/vlie-lsp-proto/src/position.rs`) and `on_document` empty
-  fallbacks (`crates/app/vlie-lsp-runtime/src/executor/requests.rs`).
+  (`crates/app/vlie-lsp-protocol/src/position.rs`) and `on_document` empty
+  fallbacks (`crates/app/vlie-lsp-session/src/executor/requests.rs`).
 - **Document lifecycle (`document.rs`, `REQ-8797`–`REQ-8802`)**:
 - `didOpen` interns the file, sets its VFS overlay, writes it to Salsa
   at `Durability::LOW`, records its version, and calls
@@ -747,7 +747,7 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   `document/edits.rs` (`REQ-8019`), from the first changed byte to the
   last: characters that the replaced range and its replacement share at
   either end are left out. The server passes that edit to
-  `vlie_parser::queries::edit_open_document` once per notification, and
+  `vlie_parse_queries::queries::edit_open_document` once per notification, and
   that call writes the file's `reparse_base`, content hash and content,
   each a separate Salsa input write. The parser reparses one body when
   the edit passes its boundary checks and guards, and parses the whole
@@ -1067,7 +1067,7 @@ standalone server owns a private scheduler and transport runtime:
   a `Lazy` input to `Loaded` (including `didOpen` over a lazy file)
   always writes so overlay text and cleared `undecodable` metadata reach
   Salsa without forcing a disk read. A `didChange` of ranged changes
-  calls `vlie_parser::queries::edit_open_document` only when they change
+  calls `vlie_parse_queries::queries::edit_open_document` only when they change
   the text; changes that leave it as it was take the whole-text path,
   which writes nothing and records no `ReparseBase`. Each call names the
   write it guards with a `guard::Update`: a document change (`didOpen`,

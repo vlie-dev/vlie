@@ -187,7 +187,7 @@ fn a_search_reads_the_sources_of_the_first_of_two_copies() {
 fn a_search_finds_the_document_of_a_kotlin_file() {
     let dir = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
     let names = ["Callables.kt", "Parts.kt", "MoreParts.kt"];
     let texts = names.map(|name| {
         let text = std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();
@@ -286,7 +286,7 @@ impl Unfit {
 fn a_cancelled_search_for_nested_classes_stops() {
     let unfit = Unfit::new();
     let db = unfit.db.db();
-    let index = vlie_stubs::jar_class_index(db, unfit.entry.jar_id(db));
+    let index = vlie_library_index::jar_class_index(db, unfit.entry.jar_id(db));
     unfit.stops(ENTRIES, |db| {
         assert!(nested_classes(db, 0, &index, "p.Box", Language::Java).is_empty());
     });
@@ -359,11 +359,11 @@ fn documentation_is_that_of_the_document() {
         let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
         let stub = class_stub(db.db(), 0, &"p/Box.class".into()).unwrap();
         let put = stub.members.iter().position(|m| m.name == "put").unwrap();
-        let view = vlie_def::ClassViewKey::POOL;
+        let view = vlie_declaration_index::ClassViewKey::POOL;
         for (symbol, doc) in [
             (DefKind::Type(owner), expected.to_owned()),
             (
-                DefKind::Function(vlie_hir::MemberId::new(owner, put as u32)),
+                DefKind::Function(vlie_hir_queries::MemberId::new(owner, put as u32)),
                 format!("Puts {expected}"),
             ),
         ] {

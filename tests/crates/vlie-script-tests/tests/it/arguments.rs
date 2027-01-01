@@ -4,8 +4,8 @@
 //! A script's argument declaration and the values an invocation gives it.
 
 use serde_json::json;
-use vlie_ext_starlark::Stability;
-use vlie_ext_starlark::args::{ArgDecl, ArgSchema, ArgType};
+use vlie_extension_starlark::Stability;
+use vlie_extension_starlark::args::{ArgDecl, ArgSchema, ArgType};
 use vlie_script::{Limits, Script, ScriptError};
 
 use crate::support::{run_with, text, workspace};

@@ -10,15 +10,15 @@
 //! [`pairs`] matches the two sides one to one, so finding the declaration of
 //! a member and the member of a declaration undo each other.
 
-use vlie_def::{FileAstId, FunctionItem, Item, Modifiers, TypeRef, WildcardBound};
-use vlie_hir::{DefKind, MemberId};
+use vlie_item_tree::{FileAstId, FunctionItem, Item, Modifiers, TypeRef, WildcardBound};
+use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::Db;
-use vlie_stubs::kotlin_model::{
+use vlie_binary_declarations::kotlin_model::{
     KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
     KotlinValueParameter, KotlinVariance,
 };
-use vlie_stubs::{ClassStub, MemberKind, MemberStub};
-use vlie_types::Nullability;
+use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
+use vlie_type_model::Nullability;
 
 use super::render::rendered_kotlin_members;
 use super::{LibraryDocument, Parsed, stub_of, type_in_archive};
@@ -81,7 +81,7 @@ pub(super) fn symbols<'db>(
                     let id = MemberId::new(owner, u32::try_from(index).ok()?);
                     super::symbol_of(id, stub.members.get(index)?)
                 }
-                Declared::TypeAlias(index) => DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library {
+                Declared::TypeAlias(index) => DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library {
                     facade: owner,
                     index: u32::try_from(index).ok()?,
                 }),
@@ -263,7 +263,7 @@ fn aliases(
 fn agreement(written: &Item, declared: &KotlinMemberInfo) -> usize {
     match (written, declared) {
         (Item::Function(w), KotlinMemberInfo::Function(d)) => {
-            let parameters = |written: &[vlie_def::ParamItem],
+            let parameters = |written: &[vlie_item_tree::ParamItem],
                               declared: &[KotlinValueParameter]| {
                 (written.iter().zip(declared))
                     .filter(|(w, d)| {
@@ -302,11 +302,11 @@ fn result(written: &FunctionItem, declared: &KotlinType) -> usize {
     }
 }
 
-fn bounds(written: &[vlie_def::TypeParam], declared: &[KotlinTypeParameter]) -> usize {
+fn bounds(written: &[vlie_item_tree::TypeParam], declared: &[KotlinTypeParameter]) -> usize {
     if written.len() != declared.len() {
         return 0;
     }
-    let same = |(w, d): (&vlie_def::TypeParam, &KotlinTypeParameter)| {
+    let same = |(w, d): (&vlie_item_tree::TypeParam, &KotlinTypeParameter)| {
         w.bounds.len() == d.upper_bounds.len()
             && w.bounds
                 .iter()
@@ -412,17 +412,17 @@ mod tests {
     use super::*;
 
     const CALLABLES: &str = include_str!(
-        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-callables/Callables.kt"
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-callables/Callables.kt"
     );
     const TOOLS: &str = include_str!(
-        "../../../../../tests/crates/vlie-stubs-tests/tests/fixtures/kotlin-renamed-facade/Tools.kt"
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-renamed-facade/Tools.kt"
     );
 
     fn stub_in(jar: &str, class: &str) -> ClassStub {
         let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures")
+            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures")
             .join(jar);
-        let mut reader = vlie_stubs::JarReader::from_path(&jar).unwrap();
+        let mut reader = vlie_binary_archives::JarReader::from_path(&jar).unwrap();
         reader.read_class(&format!("{class}.class")).unwrap()
     }
 
@@ -478,7 +478,7 @@ mod tests {
                 let (_, focus) =
                     locate(&Parsed::of(&source), &stub, at).expect("a declaration in source");
                 assert_eq!(&source.text[focus], name.as_str());
-                if member.visibility != vlie_stubs::Visibility::Private {
+                if member.visibility != vlie_binary_declarations::Visibility::Private {
                     let (_, focus) = locate(&Parsed::of(&rendered), &stub, at)
                         .unwrap_or_else(|| panic!("{name} is in {}", rendered.text));
                     assert_eq!(&rendered.text[focus], name.as_str());

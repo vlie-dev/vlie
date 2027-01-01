@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 
 use vlie_core::{ContentHash, FileId};
-use vlie_parser::queries::{file_error_count, text_error_count};
+use vlie_parse_queries::queries::{file_error_count, text_error_count};
 use vlie_salsa::{Db, SourceFile};
 
 use super::{TextEdit, TransactionError, checked_apply};

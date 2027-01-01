@@ -5,9 +5,9 @@
 //! what a splice changes comes out formatted, and nothing else changes.
 
 use vlie_core::{JavaVersion, Language};
-use vlie_parser::ast::java::make as java;
-use vlie_parser::ast::kotlin::make as kotlin;
-use vlie_parser::{AstNode, SyntaxElement, SyntaxNode};
+use vlie_parse_queries::ast::java::make as java;
+use vlie_parse_queries::ast::kotlin::make as kotlin;
+use vlie_parse_queries::{AstNode, SyntaxElement, SyntaxNode};
 use vlie_salsa::TestDb;
 use vlie_service::formatting::{FormatOptions, IndentStyle};
 use vlie_service::transaction::{Layout, RefactoringTransaction, Splice, TransactionError, apply};
@@ -34,7 +34,7 @@ fn spliced_with(
 ) -> String {
     let mut db = TestDb::new();
     let (source, id) = db.add_file_lang(text, language);
-    let parse = vlie_parser::queries::full_cst(db.db(), source);
+    let parse = vlie_parse_queries::queries::full_cst(db.db(), source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let run = || {
         let mut tx = RefactoringTransaction::new("splice");
@@ -68,11 +68,11 @@ fn java_name(text: &str) -> java::Identifier {
 
 /// `text(a, b)` as a Java expression statement's call, from a parsed file.
 fn java_node(source: &str, kind: SyntaxKind) -> SyntaxNode {
-    let root = vlie_parser::parse_text(
+    let root = vlie_parse_queries::parse_text(
         "N.java",
         source,
         Language::Java,
-        vlie_parser::ParseMode::Full,
+        vlie_parse_queries::ParseMode::Full,
     )
     .cst();
     root.descendants()
@@ -91,7 +91,7 @@ fn kotlin_expr(text: &str) -> SyntaxNode {
 fn kotlin_property(name: &str, value: &str) -> SyntaxNode {
     let value = kotlin::name_expr(&kotlin_name(value));
     let value =
-        vlie_parser::ast::kotlin::KtExpr::cast(value.syntax().clone()).expect("valid test input");
+        vlie_parse_queries::ast::kotlin::KtExpr::cast(value.syntax().clone()).expect("valid test input");
     kotlin::property(kotlin::Binding::Val, &kotlin_name(name), None, Some(&value))
         .syntax()
         .clone()
@@ -163,7 +163,7 @@ fn java_members_keep_the_file_formatted() {
         name: &java_name("made"),
         parameters: &[],
         throws: &[],
-        body: Some(&java::block(&[vlie_parser::ast::java::Stmt::ReturnStmt(
+        body: Some(&java::block(&[vlie_parse_queries::ast::java::Stmt::ReturnStmt(
             java::return_statement(None),
         )])),
     });
@@ -215,7 +215,7 @@ fn java_list_splices_carry_their_commas() {
     let text = "class A { void f(int a, int b, int c) { f(a, b, c); } }";
     let param = java::parameter(
         &[],
-        &vlie_parser::ast::java::Type::PrimitiveType(java::primitive_type(java::Primitive::Int)),
+        &vlie_parse_queries::ast::java::Type::PrimitiveType(java::primitive_type(java::Primitive::Int)),
         &java_name("z"),
     );
     let first = |root: &SyntaxNode| node(root, SyntaxKind::PARAM, "int a");
@@ -376,7 +376,7 @@ fn kotlin_list_insertions_carry_their_commas() {
         let out = spliced(&text, Language::Kotlin, |root| {
             let at = anchor(root, SyntaxKind::KT_VALUE_ARG, anchored);
             let value = kotlin::name_expr(&kotlin_name("z"));
-            let value = vlie_parser::ast::kotlin::KtExpr::cast(value.syntax().clone())
+            let value = vlie_parse_queries::ast::kotlin::KtExpr::cast(value.syntax().clone())
                 .expect("an expression");
             let new = kotlin::value_argument(None, &value).syntax().clone();
             vec![if before {
@@ -463,7 +463,7 @@ fn a_created_file_is_formatted_whole_and_validates() {
     let class = kotlin::class(
         kotlin::ClassKind::Class,
         &kotlin_name("Shape"),
-        &[vlie_parser::ast::kotlin::KtDeclaration::cast(property).expect("valid test input")],
+        &[vlie_parse_queries::ast::kotlin::KtDeclaration::cast(property).expect("valid test input")],
     );
     let mut tx = RefactoringTransaction::new("extract");
     assert_eq!(
@@ -491,7 +491,7 @@ fn a_region_the_formatter_cannot_isolate_is_flagged() {
     let text = "class A { void f() { g(a b c); } }";
     let mut db = TestDb::new();
     let (source, id) = db.add_java(text);
-    let parse = vlie_parser::queries::full_cst(db.db(), source);
+    let parse = vlie_parse_queries::queries::full_cst(db.db(), source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let error = root
         .descendants()
@@ -520,7 +520,7 @@ fn a_region_the_formatter_cannot_isolate_is_flagged() {
 fn overlapping_and_foreign_splices_are_refused() {
     let mut db = TestDb::new();
     let (source, id) = db.add_java(JAVA);
-    let parse = vlie_parser::queries::full_cst(db.db(), source);
+    let parse = vlie_parse_queries::queries::full_cst(db.db(), source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let old = node(&root, SyntaxKind::LOCAL_VAR_DECL, "int a = x;");
     let inner = node(&root, SyntaxKind::NAME_EXPR, "x");
@@ -549,7 +549,7 @@ fn a_deletion_inside_verbatim_output_is_flagged() {
     let text = "fun g() { p(\"${f(a, b)}\") }";
     let mut db = TestDb::new();
     let (source, id) = db.add_kotlin(text);
-    let parse = vlie_parser::queries::full_cst(db.db(), source);
+    let parse = vlie_parse_queries::queries::full_cst(db.db(), source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let inside = node(&root, SyntaxKind::KT_VALUE_ARG, "a");
     let mut tx = RefactoringTransaction::new("splice");

@@ -54,7 +54,7 @@ pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> Strin
 pub fn sarif_document(
     diagnostics: &[FileDiagnostic],
     tool_version: &str,
-    text_sources: &[(PathBuf, vlie_lsp_proto::text_source::TextSource)],
+    text_sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
 ) -> serde_json::Value {
     let located = locate_all(diagnostics);
 

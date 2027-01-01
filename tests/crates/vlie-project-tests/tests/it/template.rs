@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::Value;
-use vlie_project::sync::capture::{CapturedModel, load_captured, write_captured};
-use vlie_project::{ModelSyncOutcome, SyncCheckMode, SyncOptions, ensure_model_current, sync};
+use vlie_sync_dispatch::sync::capture::{CapturedModel, load_captured, write_captured};
+use vlie_sync_dispatch::{ModelSyncOutcome, SyncCheckMode, SyncOptions, ensure_model_current, sync};
 
 use crate::support::{line_count, maven_wrapper, write_script};
 
@@ -49,7 +49,7 @@ impl Repository {
             linked,
         };
         for root in [&repository.main, &repository.linked] {
-            vlie_project::trust_workspace_in(root, Some(&repository.base.join("trust")))
+            vlie_sync_dispatch::trust_workspace_in(root, Some(&repository.base.join("trust")))
                 .expect("the fixture holds");
         }
         repository
@@ -549,7 +549,7 @@ fn a_reused_template_ends_an_earlier_failure() {
         ModelSyncOutcome::SyncFailed { .. }
     ));
     assert!(
-        vlie_project::sync::inspect_model(linked)
+        vlie_sync_dispatch::sync::inspect_model(linked)
             .last_sync_failure
             .is_some()
     );
@@ -563,7 +563,7 @@ fn a_reused_template_ends_an_earlier_failure() {
     );
     assert_eq!(repository.run_count(), runs, "Maven ran again");
     assert_eq!(
-        vlie_project::sync::inspect_model(linked).last_sync_failure,
+        vlie_sync_dispatch::sync::inspect_model(linked).last_sync_failure,
         None
     );
 }
@@ -591,7 +591,7 @@ fn an_untrusted_or_canceled_check_takes_no_template() {
         ModelSyncOutcome::SyncFailed { .. }
     ));
 
-    vlie_project::revoke_workspace_in(linked, Some(&repository.base.join("trust")))
+    vlie_sync_dispatch::revoke_workspace_in(linked, Some(&repository.base.join("trust")))
         .expect("the fixture holds");
     assert!(matches!(
         check(repository.options(linked)),

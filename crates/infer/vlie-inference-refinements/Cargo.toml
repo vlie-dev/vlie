@@ -1,0 +1,31 @@
+[package]
+name = "vlie-inference-refinements"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Persistent flow refinement facts, aliases, graph, loop edges and joins"
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smallvec = "1"
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

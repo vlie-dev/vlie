@@ -22,7 +22,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::KotlinVersion;
 use vlie_fixtures::inferred_types::TypeRecord;
 use vlie_fixtures::{FixtureCompiler, ReferencePins, fixture_header_line};
-use vlie_project::sync::{
+use vlie_sync_dispatch::sync::{
     CompilerConfig, DependencyConfig, ModuleConfig, PROJECT_CONFIG_VERSION, ProjectConfig,
     SourceRootConfig, write_project_config,
 };

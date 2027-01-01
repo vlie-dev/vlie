@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use rustc_hash::FxHashMap;
-use vlie_hir::{BodyOwner, FileId, FunctionLoc, InnerStep, ItemLoc};
+use vlie_hir_queries::{BodyOwner, FileId, FunctionLoc, InnerStep, ItemLoc};
 use vlie_salsa::{Db, SourceFile};
 
 use super::super::costs::{CostKey, CostLedger, priorities};
@@ -35,13 +35,13 @@ pub(super) struct BodyEstimate {
 /// cheaper number that covers every body.
 pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
     let content = unit.content(db);
-    vlie_hir::file_functions(db, unit)
+    vlie_hir_queries::file_functions(db, unit)
         .into_iter()
         .map(|func| {
-            let lowered = vlie_hir::function_body(db, func);
+            let lowered = vlie_hir_queries::function_body(db, func);
             BodyEstimate {
                 exprs: lowered.body.exprs.len(),
-                key: body_key(content, &lowered, vlie_hir::body_base_offset(db, func)),
+                key: body_key(content, &lowered, vlie_hir_queries::body_base_offset(db, func)),
                 func: BodyAddress::new(db, func),
             }
         })
@@ -52,7 +52,7 @@ pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
 /// which an edit elsewhere in the file leaves alone.
 fn body_key(
     content: &str,
-    lowered: &vlie_hir::BodyWithSourceMap<'_>,
+    lowered: &vlie_hir_queries::BodyWithSourceMap<'_>,
     body_base: rowan::TextSize,
 ) -> Option<CostKey> {
     let root = lowered.body.body_expr?;

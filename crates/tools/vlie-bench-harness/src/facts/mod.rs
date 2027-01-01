@@ -273,7 +273,7 @@ fn derive_into(
     dir: &Path,
 ) -> Result<Facts> {
     let name = project_name(project);
-    let config = vlie_project::load_project_config(project)?.with_context(|| {
+    let config = vlie_sync_dispatch::load_project_config(project)?.with_context(|| {
         format!(
             "project {name}: no readable .vlie/project.json in {}; run `vlie sync` first",
             project.display()

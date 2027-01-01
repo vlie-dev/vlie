@@ -6,8 +6,8 @@
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
-use vlie_parser::positioning::significant_token_before;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::positioning::significant_token_before;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::items::parameter_texts;
@@ -50,11 +50,11 @@ pub(super) fn items(
     let members = found.overloads;
     let candidates: Vec<_> = members.iter().map(|m| (m.owner, m.index)).collect();
     let (func, expr) = found.site;
-    let Some(open) = vlie_infer::kotlin_nameable_parameters(db, func, expr, &candidates, typed)
+    let Some(open) = vlie_inference_bodies::kotlin_nameable_parameters(db, func, expr, &candidates, typed)
     else {
         return Vec::new();
     };
-    let named = vlie_infer::kotlin_value_parameters(db, func, &members);
+    let named = vlie_inference_bodies::kotlin_value_parameters(db, func, &members);
     let written = equals_follows(root, replace.end());
     let mut seen = FxHashSet::default();
     let mut out = Vec::new();
@@ -89,7 +89,7 @@ pub(super) fn items(
 
 /// Whether the next token after `at` is the `=` of a name being retyped.
 fn equals_follows(root: &SyntaxNode, at: TextSize) -> bool {
-    vlie_parser::positioning::token_at_offset(root, at)
+    vlie_parse_queries::positioning::token_at_offset(root, at)
         .right_biased()
         .into_iter()
         .flat_map(|first| std::iter::successors(Some(first), SyntaxToken::next_token))

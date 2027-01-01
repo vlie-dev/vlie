@@ -28,7 +28,7 @@ states:
 | Field                   | Value                                                                                                                                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                          |
-| Owning crates / modules | `crates/ide/vlie-service/src/semantic_tokens.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-runtime/src/refresh.rs` |
+| Owning crates / modules | `crates/ide/vlie-service/src/semantic_tokens.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs` |
 
 The service returns no tokens at `Lexical`. Full, delta and range
 requests receive lexical classification at `OpenFilesParsed`, outline
@@ -194,7 +194,7 @@ while letting resolved semantic facts refine identifiers after indexing.
   carry. A local is `readonly` or else `mutable`: a Kotlin one as it is
   declared, a Java one when it is declared `final` or is effectively
   final (JLS 4.12.4), which
-  `vlie_cfg::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
+  `vlie_cfg_queries::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
   decides. A local function takes `async` and `extension` as it writes
   them. A record component's name keeps its property class. A Kotlin use
   whose binding names no syntax node gets no semantic class.
@@ -243,7 +243,7 @@ while letting resolved semantic facts refine identifiers after indexing.
 
 ### LSP encoding, delta caching, range splitting, and refresh
 
-- **Registration (`crates/app/vlie-lsp-runtime/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-session/src/registration.rs`)**:
   `textDocument/semanticTokens` registers dynamically at
   `OpenFilesParsed` with full, delta, and range support. An explicit
   `textDocument.semanticTokens.formats` list without `relative` leaves
@@ -286,7 +286,7 @@ while letting resolved semantic facts refine identifiers after indexing.
   larger single-edit payloads on scattered edits (such as a rename or
   type change reclassifying identifiers across a file). An unknown or
   stale `previous_result_id` returns a full `SemanticTokens` payload.
-- **Refresh (`crates/app/vlie-lsp-runtime/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-session/src/refresh.rs`)**: sends
   `workspace/semanticTokens/refresh` (coalesced over 50 ms) on
   `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares

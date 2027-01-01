@@ -34,7 +34,7 @@ pub(crate) struct Place {
 }
 
 /// The line and column of `offset` in `text`, counted from 1 in characters.
-fn position(lines: &vlie_parser::LineIndex, text: &str, offset: TextSize) -> (u32, u32) {
+fn position(lines: &vlie_parse_queries::LineIndex, text: &str, offset: TextSize) -> (u32, u32) {
     let (line, bytes) = lines.line_col(offset.into());
     let start = lines.line_start(line) as usize;
     let column = text
@@ -75,7 +75,7 @@ impl Place {
         self.snapshot_version
     }
 
-    fn new(path: SmolStr, lines: &vlie_parser::LineIndex, text: &str, range: TextRange) -> Place {
+    fn new(path: SmolStr, lines: &vlie_parse_queries::LineIndex, text: &str, range: TextRange) -> Place {
         let (line, column) = position(lines, text, range.start());
         let (end_line, end_column) = position(lines, text, range.end());
         Place {
@@ -92,7 +92,7 @@ impl Place {
     fn in_library(document: &LibraryDocument, range: TextRange) -> Place {
         Place::new(
             format_smolstr!("vlie-lib:///{}", document.path()),
-            &vlie_parser::LineIndex::new(&document.text),
+            &vlie_parse_queries::LineIndex::new(&document.text),
             &document.text,
             range,
         )

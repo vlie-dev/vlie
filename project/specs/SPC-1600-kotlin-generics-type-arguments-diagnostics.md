@@ -44,7 +44,7 @@ states:
   `semantic/generics/bounds.rs`, `semantic/generics/parameter_uses.rs`,
   `semantic/expansive_inheritance.rs`): `K09002`, `K09003`,
   `K09006`–`K09015`, `K09017`, `K09018`.
-- `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`):
+- `vlie-inference-bodies` (`lib.rs`, `type_parameter_misuse_diagnostics`):
   `K09016`.
 
 ## Scope
@@ -75,13 +75,13 @@ production.
   annotation on a generic reference preserves its arity, its bound
   classification, and the nesting of its type arguments.
 - Declaration-site checks live in `vlie-analysis` rather than
-  `vlie-infer` because a written type is not a call: checking it on the
+  `vlie-inference-bodies` because a written type is not a call: checking it on the
   declaration reports once per written type regardless of how many calls
   reach it. Bound violations that arise only through call-site type
   inference belong to theme `10`.
 - Kotlin generics checks stay separate from Java's
   (`crates/analysis/vlie-analysis-kotlin/src/semantic/generics.rs`
-  versus `crates/analysis/vlie-analysis-java-decl/src/generics.rs`)
+  versus `crates/analysis/vlie-analysis-declarations-java/src/generics.rs`)
   because projections, `where` clauses, and `KClass` signatures are
   Kotlin-only rules; sharing one checker with Java would branch on
   language at most steps, at the cost of maintaining shared arity and
@@ -90,11 +90,11 @@ production.
   `crates/analysis/vlie-analysis-kotlin/src/semantic/generics.rs`.
 - When a written type's head fails to resolve, theme `09` stays silent
   so only the unresolved-type diagnostic fires. A rule moves from
-  `vlie-analysis` to `vlie-infer` only if it requires an expression type
+  `vlie-analysis` to `vlie-inference-bodies` only if it requires an expression type
   to be sound or if a false positive traces to resolving a written head
   without its enclosing walk scope.
 - `K09016` is emitted by `type_parameter_misuse_diagnostics` in
-  `vlie-infer` (`lib.rs`) over Kotlin HIR lowering and body scopes
+  `vlie-inference-bodies` (`lib.rs`) over Kotlin HIR lowering and body scopes
   without running full expression-type inference.
 - Theme `09` has no catch-all type-parameter placement code because
   placement rules are split across theme `09` (`K09004` for variance on
@@ -390,7 +390,7 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
   produces its parameterized `KClass`. (REQ-6016)
 - Message:
   `"Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration."`
-- Emission: inference (`crates/infer/vlie-infer/src/lib.rs`); FIR
+- Emission: inference (`crates/infer/vlie-inference-bodies/src/lib.rs`); FIR
   `TYPE_PARAMETER_IS_NOT_AN_EXPRESSION`, `TYPE_PARAMETER_ON_LHS_OF_DOT`.
 
 ### K09017 ExpansiveInheritance
@@ -408,7 +408,7 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
 - Design boundary: inspecting only the class's written `TypeRef` trees
   avoids an inheritance walk and keeps `K09017` in theme `09`'s
   declaration checks. Although `SupertypeTypeArg::Concrete` in
-  `vlie-def` preserves recursive nesting, `vlie-infer`'s
+  `vlie-declaration-index` preserves recursive nesting, `vlie-inference-bodies`'s
   `parameterized_supertypes` deduplicates
   `(current_base, super_type_id)` edges by declaration identity, and a
   separate multi-class expansion graph overlaps with plain cyclic

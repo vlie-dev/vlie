@@ -169,7 +169,7 @@ fn warm_subtypes_read_only_the_files_the_edges_select() {
         )
     };
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).unwrap(),
         dir.path(),
     );
@@ -178,12 +178,12 @@ fn warm_subtypes_read_only_the_files_the_edges_select() {
     let files = open(&mut cold);
     let expected = found(&cold, files[0]);
     assert_eq!(expected, ["Sub", "<anonymous Base>"]);
-    vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+    vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
 
     let logs = Arc::new(Mutex::new(None));
     let mut warm = TestDb::with_logs_at(logs.clone(), AvailabilityLevel::FullSemantic);
     let files = open(&mut warm);
-    vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+    vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
     *logs.lock() = Some(Vec::new());
     assert_eq!(found(&warm, files[0]), expected);
     let ran = logs.lock().take().unwrap();
@@ -253,7 +253,7 @@ fn an_implicit_supertype_in_the_workspace_has_its_subtypes() {
         }
     };
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_def::persist::CheckoutStore::new(
+    let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(dir.path()).unwrap(),
         dir.path(),
     );
@@ -261,10 +261,10 @@ fn an_implicit_supertype_in_the_workspace_has_its_subtypes() {
     let mut cold = TestDb::new();
     let files = open(&mut cold);
     assert_found(&cold, &files);
-    vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+    vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
     let mut warm = TestDb::new();
     let files = open(&mut warm);
-    vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+    vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
     assert_found(&warm, &files);
 }
 

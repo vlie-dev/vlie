@@ -1,0 +1,32 @@
+[package]
+name = "vlie-name-completion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Visible-name completion candidates for the Vlie platform"
+
+[package.metadata.vlie]
+test-tools = ["jdk", "kotlinc"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-declaration-index = { path = "../vlie-declaration-index" }
+vlie-declaration-types = { path = "../vlie-declaration-types" }
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-hir-queries = { path = "../vlie-hir-queries" }
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+smallvec = "1"
+salsa = "0.28"
+vlie-name-resolution = { path = "../vlie-name-resolution" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

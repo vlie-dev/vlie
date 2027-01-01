@@ -23,8 +23,8 @@ use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 pub use vlie_formatter::imports::ImportKind as ImportGroup;
 use vlie_formatter::imports::{ImportKey, ImportLayout};
-use vlie_parser::token_cache::TokenSnapshot;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parse_queries::token_cache::TokenSnapshot;
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -135,12 +135,12 @@ enum Anchor {
 
 /// A single-type import cannot redeclare a top-level type (JLS 7.5.1).
 pub fn declares_top_level(db: &dyn Db, file: SourceFile, name: &str) -> bool {
-    vlie_def::queries::item_tree(db, file)
+    vlie_item_tree::queries::item_tree(db, file)
         .items
         .iter()
         .any(|item| match item {
-            vlie_def::Item::Class(class) => class.name.as_ref().is_some_and(|n| n.as_str() == name),
-            vlie_def::Item::TypeAlias(alias) => alias.name.as_str() == name,
+            vlie_item_tree::Item::Class(class) => class.name.as_ref().is_some_and(|n| n.as_str() == name),
+            vlie_item_tree::Item::TypeAlias(alias) => alias.name.as_str() == name,
             _ => false,
         })
 }
@@ -148,18 +148,18 @@ pub fn declares_top_level(db: &dyn Db, file: SourceFile, name: &str) -> bool {
 /// Whether `file` declares a class named `name`, at the top level or nested
 /// at any depth.
 pub fn declares_type(db: &dyn Db, file: SourceFile, name: &str) -> bool {
-    fn named(class: &vlie_def::ClassItem, name: &str) -> bool {
+    fn named(class: &vlie_item_tree::ClassItem, name: &str) -> bool {
         class.name.as_ref().is_some_and(|n| n.as_str() == name)
             || class.members.iter().any(|member| match member {
-                vlie_def::MemberItem::Nested(nested) => named(nested, name),
+                vlie_item_tree::MemberItem::Nested(nested) => named(nested, name),
                 _ => false,
             })
     }
     declares_top_level(db, file, name)
-        || vlie_def::queries::item_tree(db, file)
+        || vlie_item_tree::queries::item_tree(db, file)
             .items
             .iter()
-            .any(|item| matches!(item, vlie_def::Item::Class(class) if named(class, name)))
+            .any(|item| matches!(item, vlie_item_tree::Item::Class(class) if named(class, name)))
 }
 
 impl ImportBlock {
@@ -178,16 +178,16 @@ impl ImportBlock {
 
     /// The import block of `file`, read from its syntax tree.
     pub fn of(db: &dyn Db, file: SourceFile) -> ImportBlock {
-        let parse = vlie_parser::queries::full_cst(db, file);
+        let parse = vlie_parse_queries::queries::full_cst(db, file);
         let root = SyntaxNode::new_root(parse.green().clone());
         ImportBlock::read(&root, file.content(db), file.language(db), &|| {
-            leaves_comment_open(&vlie_parser::queries::lexed(db, file))
+            leaves_comment_open(&vlie_parse_queries::queries::lexed(db, file))
         })
     }
 
     /// Read imports from staged source text, with the same parser as a workspace file.
     pub fn from_text(path: &str, text: &str, language: Language) -> ImportBlock {
-        let parse = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_text(path, text, language, vlie_parse_queries::ParseMode::Full);
         let root = SyntaxNode::new_root(parse.green().clone());
         Self::read(&root, text, language, &|| {
             leaves_comment_open(&TokenSnapshot::lex(language, Arc::from(text)))
@@ -201,7 +201,7 @@ impl ImportBlock {
         } else {
             format!("import {path}\n")
         };
-        let parse = vlie_parser::parse_text("", &text, language, vlie_parser::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_text("", &text, language, vlie_parse_queries::ParseMode::Full);
         if !parse.errors.is_empty() {
             return false;
         }
@@ -749,7 +749,7 @@ fn read_import(node: &SyntaxNode, text: &str) -> Option<Import> {
             SyntaxKind::KT_AS_KW => {
                 alias = rest
                     .next()
-                    .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())));
+                    .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())));
                 break;
             }
             _ => {
@@ -780,7 +780,7 @@ fn read_import(node: &SyntaxNode, text: &str) -> Option<Import> {
 /// The names of the dotted `path`, without the backticks Kotlin writes some
 /// in.
 fn names(path: &str) -> impl DoubleEndedIterator<Item = &str> {
-    path.split('.').map(vlie_parser::identifier_name)
+    path.split('.').map(vlie_parse_queries::identifier_name)
 }
 
 #[cfg(test)]

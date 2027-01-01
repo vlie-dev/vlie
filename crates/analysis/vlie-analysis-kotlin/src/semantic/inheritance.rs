@@ -10,20 +10,18 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::{
-    ClassItem, ClassKind, DeclKind, DeclarationNodeTable, MemberItem, Modifiers, PackageName,
-    TypeRef,
-};
+use vlie_item_tree::{ClassItem, ClassKind, DeclarationNodeTable, MemberItem, Modifiers, PackageName, TypeRef};
+use vlie_declaration_types::DeclKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_infer::{Comparer, OverrideTable, TableMember};
-use vlie_parser::SyntaxNode;
+use vlie_inference_bodies::{Comparer, OverrideTable, TableMember};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::common::{
+use vlie_analysis_semantic_context::semantic::common::{
     MAX_SUPERTYPE_NODES, class_item_of, declared_class, last_ident, significant_text,
 };
-use vlie_analysis_jpms::semantic::{
+use vlie_analysis_semantic_context::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, is_header_type_parameter,
     kotlin_type_parameter_at,
 };
@@ -51,7 +49,7 @@ fn supertype_table<'db>(
     node.children()
         .find(|c| c.kind() == SyntaxKind::KT_SUPER_TYPE_LIST)?;
     let tid = declared_class(cx, node)?;
-    Some(vlie_infer::override_table(cx.db(), cx.view(), tid))
+    Some(vlie_inference_bodies::override_table(cx.db(), cx.view(), tid))
 }
 
 /// Accessible members other than `Any`'s. An inherited member carries
@@ -76,7 +74,7 @@ fn members_of<'a, 'db>(
 
 /// Whether `tid` is a Java declaration, in source or on the classpath.
 fn declared_in_java(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
-    vlie_def::declaring_language(cx.db(), cx.view(), tid) == Some(Language::Java)
+    vlie_declaration_index::declaring_language(cx.db(), cx.view(), tid) == Some(Language::Java)
 }
 
 /// The simple name (`KT_NAME` → `IDENT`) of a Kotlin class or object
@@ -87,7 +85,7 @@ fn owner_name(node: &SyntaxNode) -> Option<SmolStr> {
         .children_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
 }
 
 /// A dotted display string for a package (`"com.example"`), or `"<default>"`
@@ -336,7 +334,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             }
 
             // A type parameter names no class or interface.
-            let type_ref = vlie_def::kotlin_type_ref(&ty);
+            let type_ref = vlie_item_tree::kotlin_type_ref(&ty);
             if kotlin_type_parameter_at(&ty, &type_ref)
                 || matches!(type_ref.unannotated(), TypeRef::Named { qualifier, name, .. } if qualifier.is_empty() && is_header_type_parameter(&ty, name.as_str()))
             {
@@ -387,7 +385,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                 && let DeclOrigin::Source(sealed_file) = decl.origin()
                 && let Some(sealed_sf) = cx.db().lookup_file(sealed_file)
             {
-                let sealed_fim = vlie_resolve::file_import_map(cx.db(), sealed_sf);
+                let sealed_fim = vlie_name_resolution::file_import_map(cx.db(), sealed_sf);
                 if fim.package != sealed_fim.package {
                     let subclass_name = node
                         .parent()

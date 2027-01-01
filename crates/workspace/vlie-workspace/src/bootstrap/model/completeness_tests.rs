@@ -762,7 +762,7 @@ mod metadata_tests {
             let file = std::fs::File::create(&common_jar).unwrap();
             let mut zip = zip::ZipWriter::new(file);
             let opts = zip::write::SimpleFileOptions::default();
-            zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+            zip.start_file(vlie_binary_archives::PROJECT_STRUCTURE_ENTRY, opts)
                 .unwrap();
             std::io::Write::write_all(
                 &mut zip,
@@ -918,7 +918,7 @@ mod metadata_tests {
 
         // 1. Concrete JVM artifact present: `Language` resolves cleanly in commonMain,
         // while `MissingAnnotation` and `NonJvmOnly` both report K03001.
-        let idx = vlie_stubs::JarClassIndex::build_from_path(&common_jar, None).unwrap();
+        let idx = vlie_binary_archives::JarClassIndex::build_from_path(&common_jar, None).unwrap();
         assert!(
             idx.source_set("commonMain")
                 .contains("org.intellij.lang.annotations.Language"),
@@ -997,7 +997,7 @@ mod metadata_tests {
             let file = std::fs::File::create(&common_jar).unwrap();
             let mut zip = zip::ZipWriter::new(file);
             let opts = zip::write::SimpleFileOptions::default();
-            zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+            zip.start_file(vlie_binary_archives::PROJECT_STRUCTURE_ENTRY, opts)
                 .unwrap();
             std::io::Write::write_all(
                 &mut zip,

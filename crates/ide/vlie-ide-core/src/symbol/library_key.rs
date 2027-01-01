@@ -7,8 +7,8 @@ use std::fmt::Write;
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_analysis::symbol::{PropertyAccessor, property_accessors, property_of};
-use vlie_stubs::kotlin_model::{JvmMemberSignature, KotlinMemberInfo};
-use vlie_stubs::{ClassStub, MemberKind, MemberNullability, MemberStub, TypeArg, TypeRef};
+use vlie_binary_declarations::kotlin_model::{JvmMemberSignature, KotlinMemberInfo};
+use vlie_binary_declarations::{ClassStub, MemberKind, MemberNullability, MemberStub, TypeArg, TypeRef};
 
 /// The exact member key in its archive and the optional shared usage key.
 pub(super) fn keys(
@@ -32,7 +32,7 @@ pub(super) fn keys(
     }
     let key = format_smolstr!("{owner}#{}:{local}", member.name);
     let dotted = owner.replace(['/', '$'], ".");
-    let mapped = vlie_def::jvm_mapped_name(&dotted, vlie_core::TargetPlatform::Jvm);
+    let mapped = vlie_declaration_types::jvm_mapped_name(&dotted, vlie_core::TargetPlatform::Jvm);
     let mapped_owner = if mapped == dotted {
         owner.to_owned()
     } else {
@@ -153,7 +153,7 @@ fn property_signature(stub: &ClassStub, property: &MemberStub) -> Option<JvmMemb
 /// A JVM-shaped erasure of a metadata-only signature. The class-file
 /// descriptor, when available, always takes precedence over reconstruction.
 fn erased_signature(stub: &ClassStub, member: &MemberStub) -> String {
-    use vlie_stubs::kotlin_model::KotlinModifiers;
+    use vlie_binary_declarations::kotlin_model::KotlinModifiers;
     if !member.jvm_descriptor.is_empty() {
         return member.jvm_descriptor.to_string();
     }
@@ -231,15 +231,15 @@ fn erased_signature(stub: &ClassStub, member: &MemberStub) -> String {
 
 /// The erased Kotlin metadata types, with type-parameter bounds in scope.
 struct MetadataErasure<'a> {
-    class_params: &'a [vlie_stubs::kotlin_model::KotlinTypeParameter],
-    member_params: &'a [vlie_stubs::kotlin_model::KotlinTypeParameter],
+    class_params: &'a [vlie_binary_declarations::kotlin_model::KotlinTypeParameter],
+    member_params: &'a [vlie_binary_declarations::kotlin_model::KotlinTypeParameter],
     active: rustc_hash::FxHashSet<u32>,
 }
 
 impl<'a> MetadataErasure<'a> {
     fn new(
-        class_params: &'a [vlie_stubs::kotlin_model::KotlinTypeParameter],
-        member_params: &'a [vlie_stubs::kotlin_model::KotlinTypeParameter],
+        class_params: &'a [vlie_binary_declarations::kotlin_model::KotlinTypeParameter],
+        member_params: &'a [vlie_binary_declarations::kotlin_model::KotlinTypeParameter],
     ) -> Self {
         Self {
             class_params,
@@ -250,12 +250,12 @@ impl<'a> MetadataErasure<'a> {
 
     fn append(
         &mut self,
-        ty: &vlie_stubs::kotlin_model::KotlinType,
+        ty: &vlie_binary_declarations::kotlin_model::KotlinType,
         boxed: bool,
         returns: bool,
         out: &mut String,
     ) {
-        use vlie_stubs::kotlin_model::{KotlinClassifier, KotlinTypeProjection, KotlinVariance};
+        use vlie_binary_declarations::kotlin_model::{KotlinClassifier, KotlinTypeProjection, KotlinVariance};
         match &ty.classifier {
             KotlinClassifier::Class(name) if name == "kotlin.Array" => {
                 out.push('[');
@@ -395,7 +395,7 @@ fn class_descriptor(name: &str, nullable: bool, returns: bool, out: &mut String)
         return;
     }
     let dotted = name.replace('$', ".");
-    let mapped = vlie_def::jvm_mapped_name(&dotted, vlie_core::TargetPlatform::Jvm);
+    let mapped = vlie_declaration_types::jvm_mapped_name(&dotted, vlie_core::TargetPlatform::Jvm);
     out.push('L');
     if mapped != dotted {
         out.push_str(&crate::moniker::jvm_binary_name(mapped));

@@ -7,8 +7,8 @@
 //! operand, type or body.
 
 use proptest::prelude::*;
-use vlie_parser::DiagnosticKind::{self, *};
-use vlie_parser::{AstNode, Diagnostic, ParseMode, SyntaxNode, parse_java, parse_kotlin};
+use vlie_parse_queries::DiagnosticKind::{self, *};
+use vlie_parse_queries::{AstNode, Diagnostic, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
 type Fault = (&'static str, DiagnosticKind);

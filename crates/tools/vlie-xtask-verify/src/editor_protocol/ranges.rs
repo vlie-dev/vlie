@@ -4,10 +4,10 @@
 //! The source ranges that own a wire contract.
 
 pub(super) const LSP: &str = "crates/app/vlie-lsp/src/";
-pub(super) const LSP_PROTO: &str = "crates/app/vlie-lsp-proto/src/";
-pub(super) const LSP_RUNTIME: &str = "crates/app/vlie-lsp-runtime/src/";
+pub(super) const LSP_PROTO: &str = "crates/app/vlie-lsp-protocol/src/";
+pub(super) const LSP_RUNTIME: &str = "crates/app/vlie-lsp-session/src/";
 pub(super) const LEGACY_LSP: &str = "crates/vlie-lsp/src/";
-pub(super) const PROTOCOL: &str = "crates/app/vlie-lsp-proto/src/protocol.rs";
+pub(super) const PROTOCOL: &str = "crates/app/vlie-lsp-protocol/src/protocol.rs";
 pub(super) const LEGACY_PROTOCOL: &str = "crates/vlie-lsp/src/protocol.rs";
 pub(super) const LSP_ROOTS: [&str; 3] = [LSP, LSP_PROTO, LSP_RUNTIME];
 
@@ -53,7 +53,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ranges: &[same("pub const CUSTOM_REQUESTS", "#[cfg(test)]")],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-runtime/src/sync.rs",
+        path: "crates/app/vlie-lsp-session/src/sync.rs",
         legacy: "crates/vlie-lsp/src/sync.rs",
         ranges: &[moved(
             "pub struct SyncStatusNotification",
@@ -68,7 +68,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ranges: &[same("static COMMANDS", "#[cfg(test)]")],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-proto/src/settings.rs",
+        path: "crates/app/vlie-lsp-protocol/src/settings.rs",
         legacy: "crates/vlie-lsp/src/workspace/settings.rs",
         ranges: &[moved(
             "pub enum SyncMode",
@@ -78,7 +78,7 @@ pub(super) const RANGES: &[WireSource] = &[
         )],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-proto/src/protocol/initialization.rs",
+        path: "crates/app/vlie-lsp-protocol/src/protocol/initialization.rs",
         legacy: "crates/vlie-lsp/src/protocol/initialization.rs",
         ranges: &[moved(
             "pub struct Options",
@@ -88,7 +88,7 @@ pub(super) const RANGES: &[WireSource] = &[
         )],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-runtime/src/server.rs",
+        path: "crates/app/vlie-lsp-session/src/server.rs",
         legacy: "crates/vlie-lsp/src/server.rs",
         ranges: &[same(
             "crate::protocol::initialization::Options::read",
@@ -96,7 +96,7 @@ pub(super) const RANGES: &[WireSource] = &[
         )],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-proto/src/uri.rs",
+        path: "crates/app/vlie-lsp-protocol/src/uri.rs",
         legacy: "crates/vlie-lsp/src/uri.rs",
         ranges: &[
             same("pub const LIBRARY_SCHEME", "const DIAGNOSTIC_DOCS"),
@@ -112,7 +112,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-proto/src/registration_features.rs",
+        path: "crates/app/vlie-lsp-protocol/src/registration_features.rs",
         legacy: "crates/vlie-lsp/src/actions.rs",
         ranges: &[
             moved(
@@ -155,12 +155,12 @@ pub(super) const RANGES: &[WireSource] = &[
         ],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-proto/src/recency.rs",
+        path: "crates/app/vlie-lsp-protocol/src/recency.rs",
         legacy: "crates/vlie-lsp/src/recency.rs",
         ranges: &[same("pub const ACCEPTED", "pub struct Recency")],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-proto/src/resolve.rs",
+        path: "crates/app/vlie-lsp-protocol/src/resolve.rs",
         legacy: "crates/vlie-lsp/src/resolve.rs",
         ranges: &[same("const VERSION", "#[cfg(test)]")],
     },
@@ -181,7 +181,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-refactor/src/fixes.rs",
+        path: "crates/ide/vlie-ide-quick-fixes/src/fixes.rs",
         legacy: "crates/vlie-service/src/fixes.rs",
         ranges: &[
             same("static PROVIDERS", "\n];"),
@@ -190,7 +190,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-refactor/src/fixes/registry.rs",
+        path: "crates/ide/vlie-ide-quick-fixes/src/fixes/registry.rs",
         legacy: "crates/vlie-service/src/fixes/registry.rs",
         ranges: &[same("pub fn offered_kinds", "pub fn code_actions")],
     },

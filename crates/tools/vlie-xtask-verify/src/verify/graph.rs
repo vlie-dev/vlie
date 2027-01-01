@@ -235,6 +235,8 @@ pub struct WorkspaceGraph {
     pub(super) crate_dirs: Vec<(String, String)>,
     /// `dep_name -> set of direct dependent workspace crate names`.
     reverse_deps: BTreeMap<String, BTreeSet<String>>,
+    library_dependencies: BTreeMap<String, Vec<String>>,
+    all_dependencies: BTreeMap<String, Vec<String>>,
     /// All workspace package names.
     pub all_packages: BTreeSet<String>,
     /// The tools each package's tests start, for those that name any.
@@ -291,6 +293,7 @@ impl WorkspaceGraph {
         let mut test_splits = BTreeMap::new();
         let mut testsuite_tests = Vec::new();
         let mut library_dependencies = BTreeMap::new();
+        let mut all_dependencies = BTreeMap::new();
         let mut test_crates = BTreeSet::new();
         let mut integration_targets = BTreeMap::new();
         let mut binary_owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -346,6 +349,7 @@ impl WorkspaceGraph {
                 }
                 test_binaries.insert(package.name.clone(), package.tests.test_binaries);
             }
+            all_dependencies.insert(package.name.clone(), package.dependencies.clone());
             for dependency in package.dependencies {
                 if all_packages.contains(&dependency) {
                     let dependents = reverse_deps.entry(dependency).or_default();
@@ -367,6 +371,8 @@ impl WorkspaceGraph {
         Self {
             crate_dirs,
             reverse_deps,
+            library_dependencies,
+            all_dependencies,
             all_packages,
             test_tools,
             test_splits,
@@ -401,6 +407,31 @@ impl WorkspaceGraph {
             programs.insert(name.as_str(), owner.as_str());
         }
         Ok(programs)
+    }
+
+    /// The crates linked or started by the named test packages. The direct
+    /// dependencies of each test package include its dev-dependencies;
+    /// transitive libraries and executable owners use production edges.
+    ///
+    /// # Errors
+    /// Returns an error when a named test executable has no unique owner.
+    pub fn tested_dependency_closure(
+        &self,
+        tests: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>> {
+        let mut pending = Vec::new();
+        for test in tests {
+            pending.push(test.clone());
+            pending.extend(self.all_dependencies.get(test).into_iter().flatten().cloned());
+            pending.extend(self.test_programs(test)?.into_values().map(str::to_owned));
+        }
+        let mut covered = BTreeSet::new();
+        while let Some(package) = pending.pop() {
+            if self.all_packages.contains(&package) && covered.insert(package.clone()) {
+                pending.extend(self.library_dependencies.get(&package).into_iter().flatten().cloned());
+            }
+        }
+        Ok(covered)
     }
 
     /// The folder from the workspace root and the name of every package.
@@ -475,14 +506,14 @@ pub(super) mod tests {
                 "vlie-core" | "vlie-config" | "vlie-diagnostics" | "vlie-ipc" | "vlie-store" => {
                     format!("crates/base/{name}")
                 }
-                "vlie-parser" | "vlie-formatter" | "vlie-syntax-kind" => {
+                "vlie-parse-queries" | "vlie-formatter" | "vlie-syntax-kind" => {
                     format!("crates/syntax/{name}")
                 }
-                "vlie-ext-abi" | "vlie-ext-wasm" | "vlie-ext-starlark" | "vlie-script" => {
+                "vlie-extension-abi" | "vlie-extension-wasm" | "vlie-extension-starlark" | "vlie-script" => {
                     format!("crates/ext/{name}")
                 }
-                "vlie-def" | "vlie-stubs" => format!("crates/frontend/{name}"),
-                "vlie-project" | "vlie-workspace" => format!("crates/workspace/{name}"),
+                "vlie-declaration-index" | "vlie-library-index" => format!("crates/frontend/{name}"),
+                "vlie-sync-dispatch" | "vlie-workspace" => format!("crates/workspace/{name}"),
                 "vlie-service" => format!("crates/ide/{name}"),
                 "vlie-lsp" | "vlied" => format!("crates/app/{name}"),
                 "vlie-xtask" => format!("crates/tools/{name}"),
@@ -505,18 +536,18 @@ pub(super) mod tests {
             package("vlie", &[]),
             package("vlie-script", &[]),
             package("vlie-core", &[]),
-            package("vlie-ext-abi", &["vlie-core"]),
-            package("vlie-ext-wasm", &["vlie-ext-abi"]),
+            package("vlie-extension-abi", &["vlie-core"]),
+            package("vlie-extension-wasm", &["vlie-extension-abi"]),
             package("vlie-diagnostics", &["vlie-core"]),
-            package("vlie-parser", &["vlie-diagnostics"]),
-            package("vlie-def", &["vlie-parser"]),
-            package("vlie-lsp", &["vlie-def"]),
+            package("vlie-parse-queries", &["vlie-diagnostics"]),
+            package("vlie-declaration-index", &["vlie-parse-queries"]),
+            package("vlie-lsp", &["vlie-declaration-index"]),
             Package {
                 tests: TestNeeds {
                     test_tools: vec![TestTool::Bazel],
                     ..TestNeeds::default()
                 },
-                ..package("vlie-project", &["vlie-parser"])
+                ..package("vlie-sync-dispatch", &["vlie-parse-queries"])
             },
             package("vlie-xtask", &[]),
         ])
@@ -529,14 +560,14 @@ pub(super) mod tests {
     #[test]
     fn computes_direct_and_transitive_reverse_dependencies() {
         let graph = sample_graph();
-        let seeds = names(&["vlie-parser"]);
+        let seeds = names(&["vlie-parse-queries"]);
         assert_eq!(
             graph.reverse_closure(&seeds),
-            names(&["vlie-parser", "vlie-def", "vlie-lsp", "vlie-project"])
+            names(&["vlie-parse-queries", "vlie-declaration-index", "vlie-lsp", "vlie-sync-dispatch"])
         );
         assert_eq!(
             graph.direct_dependents(&seeds),
-            names(&["vlie-def", "vlie-project"])
+            names(&["vlie-declaration-index", "vlie-sync-dispatch"])
         );
 
         let owner = Package {

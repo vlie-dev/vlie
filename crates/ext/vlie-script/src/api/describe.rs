@@ -4,8 +4,8 @@
 //! What `api` answers at each of its levels, as data a script can filter.
 
 use vlie_core::closest_name;
-use vlie_ext_abi::SCRIPT_API_VERSION;
-use vlie_ext_starlark::args::{ArgDecl, ArgType, ArgValue};
+use vlie_extension_abi::SCRIPT_API_VERSION;
+use vlie_extension_starlark::args::{ArgDecl, ArgType, ArgValue};
 
 use super::{BUILTINS, Field, MODES, Method, Param, Pass, TYPES, Type, type_named};
 use crate::snapshot::{PackagedScriptInfo, PackagedScripts};
@@ -638,7 +638,7 @@ fn unknown<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_ext_starlark::args::ArgSchema;
+    use vlie_extension_starlark::args::ArgSchema;
 
     fn script_info(name: &str, description: &str) -> PackagedScriptInfo {
         PackagedScriptInfo {

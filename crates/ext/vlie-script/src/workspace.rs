@@ -7,7 +7,7 @@ use crate::api::Me;
 use crate::api::{LIMIT, Method, PAGED, PLAIN, Param, Pass, Type, field, record};
 use std::path::PathBuf;
 use std::sync::Arc;
-use vlie_ext_starlark::Stability;
+use vlie_extension_starlark::Stability;
 
 use allocative::Allocative;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
@@ -20,7 +20,7 @@ use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::structs::{AllocStruct, StructRef};
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
-use vlie_ext_abi::FilePrecondition;
+use vlie_extension_abi::FilePrecondition;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_service::{FoundSymbol, SearchScope};
 
@@ -719,7 +719,7 @@ mod tests {
                 analysis: Arc::new(EmptyAnalysis),
                 scripts: crate::packaged_scripts(Vec::new),
             },
-            vlie_ext_starlark::Stability::Experimental,
+            vlie_extension_starlark::Stability::Experimental,
             Limits::default(),
             false,
             None,

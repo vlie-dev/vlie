@@ -440,8 +440,8 @@ source and `corpus check` reports no round-trip failure.
 - verification: behavioural
 - tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs,
-  crates/syntax/vlie-parser/src/queries/token_cache_tests.rs,
-  crates/syntax/vlie-parser/src/queries/trivia_edit_tests.rs,
+  crates/syntax/vlie-parse-queries/src/queries/token_cache_tests.rs,
+  crates/syntax/vlie-parse-queries/src/queries/trivia_edit_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When an edit to an open file changes only trivia (whitespace or

@@ -5,7 +5,7 @@
 //! (`SPC-0440`), including error caps, bounded skips, speculation, and
 //! losslessness under exhausted fuel and recursion guards.
 
-use vlie_parser::{
+use vlie_parse_queries::{
     AstNode, DiagnosticKind, ParseMode, SyntaxNode, parse_java, parse_java_module, parse_kotlin,
     parse_kotlin_script,
 };

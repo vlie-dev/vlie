@@ -18,7 +18,7 @@ use vlie_salsa::VlieDatabase;
 use vlie_script::{DiagnosticsDelta, RunOutput, Script, ScriptError, TransactionReport};
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
-use vlie_workspace::write::{WriteBatch, WriteError, WriteOptions, WriteOutcome};
+use vlie_workspace_writes::write::{WriteBatch, WriteError, WriteOptions, WriteOutcome};
 
 use super::CheckSettings;
 use crate::{FileDiagnostic, RelatedLocation, output, relativize, render_merged_files};
@@ -174,7 +174,7 @@ impl Prepared {
         cancelled: &AtomicBool,
     ) -> TransactionReport {
         if mode == EvalMode::Commit && self.report.error.is_none() {
-            if !vlie_project::is_workspace_trusted(root) {
+            if !vlie_sync_dispatch::is_workspace_trusted(root) {
                 self.report.status = "refused";
                 self.report.error = Some(
                     "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
@@ -332,7 +332,7 @@ pub fn render_introduced_diagnostics(
     db: &VlieDatabase,
     vfs: &Vfs,
     project_root: &Path,
-    formats: &vlie_project::FormatConfigs,
+    formats: &vlie_sync_dispatch::FormatConfigs,
     introduced: &[(FileId, Diagnostic)],
 ) -> Vec<Value> {
     let by_file = group_introduced(introduced);
@@ -453,7 +453,7 @@ mod tests {
             ..WriteOptions::default()
         };
         let result =
-            vlie_workspace::write::write_batch(
+            vlie_workspace_writes::write::write_batch(
                 &root,
                 &prepared.batch,
                 &options,

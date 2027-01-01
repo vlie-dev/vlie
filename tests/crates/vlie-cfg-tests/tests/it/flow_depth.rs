@@ -4,12 +4,12 @@
 //! Stack-safety regressions for Java capture and nested assignment analysis.
 
 use rowan::{TextRange, TextSize};
-use vlie_cfg::{
+use vlie_cfg_queries::{
     Cfg, FlowBody, cfg, declared_in, definite_assignment_with_lambdas, not_effectively_final,
 };
 use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
-use vlie_hir::{BodyWithSourceMap, Expr, WalkStep, function_body, walk_body};
+use vlie_hir_queries::{BodyWithSourceMap, Expr, WalkStep, function_body, walk_body};
 use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 
@@ -42,7 +42,7 @@ fn deeply_nested_java_capture_is_reported_on_the_default_stack() {
                     if let Some(expr) = node.as_expr()
                         && body
                             .source_map
-                            .expr_range_at(expr, vlie_hir::body_base_offset(db.db(), function))
+                            .expr_range_at(expr, vlie_hir_queries::body_base_offset(db.db(), function))
                             == range
                     {
                         assert!(level > depth::MAX_DEPTH);
@@ -154,7 +154,7 @@ fn nested_assignment_beyond_the_hir_depth_budget() {
                 &body,
                 &graph,
                 nesting,
-                vlie_hir::body_base_offset(db.db(), function),
+                vlie_hir_queries::body_base_offset(db.db(), function),
             );
         })
         .expect("spawn CFG preparation thread")
@@ -162,7 +162,7 @@ fn nested_assignment_beyond_the_hir_depth_budget() {
         .expect("CFG preparation thread completed");
 }
 
-fn java_function(db: &TestDb, file: vlie_salsa::SourceFile) -> vlie_hir::FunctionLoc<'_> {
+fn java_function(db: &TestDb, file: vlie_salsa::SourceFile) -> vlie_hir_queries::FunctionLoc<'_> {
     collect_java_functions(db, file)
         .into_iter()
         .find(|(name, _)| name.ends_with(".f"))
@@ -173,7 +173,7 @@ fn java_function(db: &TestDb, file: vlie_salsa::SourceFile) -> vlie_hir::Functio
 fn check_nested_assignment(
     source: &str,
     setup: impl FnOnce(&str) -> (TestDb, vlie_salsa::SourceFile) + Send,
-    function: impl for<'db> FnOnce(&'db TestDb, vlie_salsa::SourceFile) -> vlie_hir::FunctionLoc<'db>
+    function: impl for<'db> FnOnce(&'db TestDb, vlie_salsa::SourceFile) -> vlie_hir_queries::FunctionLoc<'db>
     + Send,
     nesting: usize,
 ) {
@@ -192,7 +192,7 @@ fn check_nested_assignment(
                     &body,
                     &graph,
                     nesting,
-                    vlie_hir::body_base_offset(db.db(), function),
+                    vlie_hir_queries::body_base_offset(db.db(), function),
                 );
             })
             .expect("spawn CFG preparation thread")

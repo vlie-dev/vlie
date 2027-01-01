@@ -4,7 +4,7 @@
 //! Non-recursive helpers for Java exception and jump statement lowering.
 
 use smol_str::SmolStr;
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 
 use super::super::LoweringCtx;
 use super::super::node_ident_text;

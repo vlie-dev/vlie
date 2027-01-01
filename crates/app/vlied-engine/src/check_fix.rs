@@ -15,13 +15,13 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use vlie::cli::OutputFormat;
 use vlie_core::FileId;
 use vlie_diagnostics::Severity;
-use vlie_project::FormatConfigs;
+use vlie_sync_dispatch::FormatConfigs;
 use vlie_service::diagnostics::reported_severity;
 use vlie_service::fixes::{
     AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay,
 };
 use vlie_vfs::Vfs;
-use vlie_workspace::write::{FileReplacement, WriteBatch, WriteError, WriteOptions};
+use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteError, WriteOptions};
 
 use crate::{
     CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
@@ -148,8 +148,8 @@ pub enum CheckFixError {
     Write(#[from] WriteError),
 }
 
-impl From<vlie_project::ConfigError> for CheckFixError {
-    fn from(err: vlie_project::ConfigError) -> Self {
+impl From<vlie_sync_dispatch::ConfigError> for CheckFixError {
+    fn from(err: vlie_sync_dispatch::ConfigError) -> Self {
         Self::Check(CheckError::Config(err))
     }
 }
@@ -294,7 +294,7 @@ impl WorkspaceSession {
         );
         let prefetch = prefetch.take();
 
-        let decode_before = vlie_stubs::stub_decode_elapsed();
+        let decode_before = vlie_library_index::stub_decode_elapsed();
         let started = std::time::Instant::now();
         let (analyzed, scope_report) = match scope {
             CheckScope::Text(_) => (Vec::new(), None),
@@ -474,9 +474,9 @@ impl WorkspaceSession {
         }
 
         let analysis = selecting + analyzing;
-        let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
+        let stub_decode = vlie_library_index::stub_decode_elapsed().saturating_sub(decode_before);
         *delta_attached = false;
-        vlie_stubs::flush_stub_cache();
+        vlie_library_index::flush_stub_cache();
         if was_delta_attached {
             db.gc_sweep();
             vlie_runtime::memory::purge();

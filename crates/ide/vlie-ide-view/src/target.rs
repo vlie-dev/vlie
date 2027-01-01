@@ -9,9 +9,9 @@ pub use library::{indexed_declarations, top_level_class};
 
 use rowan::TextSize;
 use rustc_hash::FxHashSet;
-use vlie_def::ClassViewKey;
-use vlie_hir::DefKind;
-use vlie_parser::LineIndex;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
+use vlie_parse_queries::LineIndex;
 use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 use crate::navigation::{NavTarget, def_name, def_target, symbol_at_level};
@@ -134,21 +134,21 @@ fn qualify(package: &str, name: &str) -> String {
 }
 
 /// The qualified name of a source alias, from the declaring file and owner.
-pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> Option<String> {
-    let (file, alias) = vlie_def::source_alias_item(db, loc)?;
+pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_declaration_index::TypeAliasLoc<'db>) -> Option<String> {
+    let (file, alias) = vlie_declarations_kotlin::source_alias_item(db, loc)?;
     let owner = match loc {
-        vlie_def::TypeAliasLoc::Member { owner, .. } => {
+        vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => {
             let fqn = owner.fqn(db);
             qualify(&fqn.package, &fqn.class_path.join("."))
         }
-        _ => vlie_def::queries::file_header(db, db.lookup_file(file)?)
+        _ => vlie_item_tree::queries::file_header(db, db.lookup_file(file)?)
             .package
             .as_ref()
             .map(|package| {
                 package
                     .segments()
                     .iter()
-                    .map(vlie_def::Name::as_str)
+                    .map(vlie_item_tree::Name::as_str)
                     .collect::<Vec<_>>()
                     .join(".")
             })
@@ -174,7 +174,7 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
         if let Some(name) = source_alias_name(db, loc) {
             return vec![name.clone(), format!("{name}@typealias")];
         }
-        let Some(model) = vlie_def::alias_declaration(db, ClassViewKey::POOL, loc) else {
+        let Some(model) = vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, loc) else {
             return Vec::new();
         };
         let owner_name = |owner: TypeId<'db>| {
@@ -182,8 +182,8 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
             qualify(&fqn.package, &fqn.class_path.join("."))
         };
         let package = match loc {
-            vlie_def::TypeAliasLoc::Library { facade, .. }
-                if !vlie_def::type_decl_in(db, ClassViewKey::POOL, facade)
+            vlie_declaration_index::TypeAliasLoc::Library { facade, .. }
+                if !vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, facade)
                     .is_kotlin_file_facade(db) =>
             {
                 owner_name(facade)
@@ -191,7 +191,7 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
             _ => model.package.to_string(),
         };
         let mut names = vec![qualify(&package, &model.name)];
-        if let vlie_def::TypeAliasLoc::Library { facade, .. } = loc {
+        if let vlie_declaration_index::TypeAliasLoc::Library { facade, .. } = loc {
             names.push(format!("{}#{}", owner_name(facade), model.name));
         }
         names.extend(
@@ -241,7 +241,7 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
             format!("{internal}#{name}"),
         ]
     };
-    if source.is_some_and(|file| vlie_def::source_facade(db, file) == Some(owner)) {
+    if source.is_some_and(|file| vlie_declaration_index::source_facade(db, file) == Some(owner)) {
         names.insert(0, qualify(&fqn.package, name));
     }
     if source.is_none() {
@@ -253,7 +253,7 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
             vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
         )
     }) || source.is_none()
-        && vlie_def::type_decl_in(db, ClassViewKey::POOL, owner).is_kotlin_class(db);
+        && vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner).is_kotlin_class(db);
     if let DefKind::Field(_) = decl {
         names.extend(
             names
@@ -311,7 +311,7 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
 
 fn target_name<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<smol_str::SmolStr> {
     if matches!(decl, DefKind::Constructor(_)) {
-        return Some(vlie_def::CONSTRUCTOR_NAME.into());
+        return Some(vlie_item_tree::CONSTRUCTOR_NAME.into());
     }
     def_name(db, ClassViewKey::POOL, &decl)
 }
@@ -320,22 +320,22 @@ fn target_name<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<smol_str::Sm
 /// property.
 pub fn extension_receiver<'db>(
     db: &'db dyn Db,
-    member: vlie_hir::MemberId<'db>,
-) -> Option<vlie_def::TypeRef> {
+    member: vlie_hir_queries::MemberId<'db>,
+) -> Option<vlie_item_tree::TypeRef> {
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return vlie_def::type_decl_in(db, ClassViewKey::POOL, member.owner)
+        return vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, member.owner)
             .kotlin_receiver_type(member.index);
     };
-    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-    match vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+    let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
+    match vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
         Some(class) => match class.members.get(member.index as usize)? {
-            vlie_def::MemberItem::Property(property) => property.receiver_type.clone(),
-            vlie_def::MemberItem::Method(function) => function.receiver_type.clone(),
+            vlie_item_tree::MemberItem::Property(property) => property.receiver_type.clone(),
+            vlie_item_tree::MemberItem::Method(function) => function.receiver_type.clone(),
             _ => None,
         },
         None => match tree.items.get(member.index as usize)? {
-            vlie_def::Item::Property(property) => property.receiver_type.clone(),
-            vlie_def::Item::Function(function) => function.receiver_type.clone(),
+            vlie_item_tree::Item::Property(property) => property.receiver_type.clone(),
+            vlie_item_tree::Item::Function(function) => function.receiver_type.clone(),
             _ => None,
         },
     }
@@ -344,11 +344,11 @@ pub fn extension_receiver<'db>(
 fn qualified_type<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
-    ty: &vlie_def::TypeRef,
+    ty: &vlie_item_tree::TypeRef,
     kotlin: bool,
 ) -> String {
     match ty.unannotated() {
-        vlie_def::TypeRef::Named { qualifier, .. } => {
+        vlie_item_tree::TypeRef::Named { qualifier, .. } => {
             let short = crate::render::source_type_text(ty, kotlin);
             let prefix = crate::moniker::resolve_in(db, owner, ty)
                 .map(|id| {
@@ -369,7 +369,7 @@ fn qualified_type<'db>(
                 });
             qualify(&prefix, &short)
         }
-        vlie_def::TypeRef::Array { element, .. } if !kotlin => {
+        vlie_item_tree::TypeRef::Array { element, .. } if !kotlin => {
             format!("{}[]", qualified_type(db, owner, element, kotlin))
         }
         _ => crate::render::source_type_text(ty, kotlin),
@@ -435,7 +435,7 @@ fn source_matches<'db>(
     let base = name_base(query);
     let leaf = base.rsplit(['.', '#', '$']).next().unwrap_or(base);
     for symbol in crate::file_symbols(db, file).iter() {
-        let constructor = leaf == vlie_def::CONSTRUCTOR_NAME;
+        let constructor = leaf == vlie_item_tree::CONSTRUCTOR_NAME;
         if !constructor
             && symbol.name != leaf
             && !base.ends_with(symbol.name.as_str())
@@ -458,7 +458,7 @@ fn source_matches<'db>(
             out.insert(decl);
         }
         if let DefKind::Type(owner) = decl {
-            for member in vlie_def::type_decl_in(db, ClassViewKey::POOL, owner)
+            for member in vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner)
                 .members(db)
                 .iter()
             {
@@ -624,7 +624,7 @@ fn matching<'db>(
         let mut candidate_files = FxHashSet::default();
         // The outline deliberately omits constructors. A bare `<init>`
         // selects constructors from every declared class.
-        if simple && base == vlie_def::CONSTRUCTOR_NAME {
+        if simple && base == vlie_item_tree::CONSTRUCTOR_NAME {
             candidate_files
                 .extend(crate::workspace_symbols::workspace_types(db).map(|symbol| symbol.file));
         }

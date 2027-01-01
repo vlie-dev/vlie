@@ -1,0 +1,17 @@
+[package]
+name = "vlie-constant-evaluation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Value-level Java and Kotlin constant evaluation for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../vlie-type-model" }
+vlie-hir-queries = { path = "../vlie-hir-queries" }

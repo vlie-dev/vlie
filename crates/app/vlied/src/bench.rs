@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use rowan::{TextRange, TextSize};
 use serde::{Deserialize, Serialize};
 use vlie_core::FileId;
-use vlie_parser::{SyntaxNode, TextEdit};
+use vlie_parse_queries::{SyntaxNode, TextEdit};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
@@ -308,8 +308,8 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     let store = vlied::open_store(project_dir, report.model_fingerprint)
         .ok_or_else(|| std::io::Error::other("benchmark workspace store unavailable"))?;
     store.hold_files(&db, &files);
-    vlie_def::persist::load(&mut db, &store, &files, &vlie_service::workspace_indexes());
-    vlie_def::workspace_type_index(&db);
+    vlie_item_tree::persist::load(&mut db, &store, &files, &vlie_service::workspace_indexes());
+    vlie_declaration_index::workspace_type_index(&db);
     let fully_parsed = started.elapsed();
 
     db.gc_sweep();
@@ -319,7 +319,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     // Full syntax trees for the search indexes are transient. Evict
     // them between batches so the benchmark can finish a cold write.
     for batch in files.chunks(2048) {
-        vlie_def::persist::persist(&db, &store, batch, &vlie_service::content_indexes())
+        vlie_item_tree::persist::persist(&db, &store, batch, &vlie_service::content_indexes())
             .map_err(std::io::Error::other)?;
         db.gc_sweep();
     }
@@ -372,13 +372,13 @@ fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
         .into_iter()
         .map(search)
         .min()?;
-    let builds = vlie_stubs::index_builds();
+    let builds = vlie_library_index::index_builds();
     // The cold run's indexes reach the library cache on the writer thread;
     // wait for them, as a server that exits would, so the next run reads them.
     let waited = Instant::now();
     while waited.elapsed() < Duration::from_secs(120) {
         let flushing = Instant::now();
-        vlie_stubs::flush_stub_cache();
+        vlie_library_index::flush_stub_cache();
         if flushing.elapsed() < Duration::from_secs(2) {
             break;
         }
@@ -414,7 +414,7 @@ fn measure_edit(
         range: TextRange::empty(offset),
         new_text: Arc::from(" "),
     };
-    vlie_parser::queries::edit_open_document(db, file, &edit);
+    vlie_parse_queries::queries::edit_open_document(db, file, &edit);
     let started = Instant::now();
     vlie_analysis::diagnostics_for(
         db,
@@ -428,7 +428,7 @@ fn measure_edit(
 /// An offset just inside the opening brace of the file's first method,
 /// constructor or function body that holds more than its braces.
 fn body_offset(db: &VlieDatabase, file: SourceFile) -> Option<TextSize> {
-    let parse = vlie_parser::queries::full_cst(db, file);
+    let parse = vlie_parse_queries::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     root.descendants().find_map(|node| {
         let parent = node.parent()?;
@@ -465,10 +465,10 @@ fn measure_retained(project_dir: &Path, sample: usize) -> Option<Vec<QueryRetain
     // queries before it already retained for the same file.
     let queries: [(&str, ComputeQuery); 2] = [
         ("diet_cst", |db, file| {
-            vlie_parser::queries::diet_cst(db, file);
+            vlie_parse_queries::queries::diet_cst(db, file);
         }),
         ("item_tree", |db, file| {
-            vlie_def::queries::item_tree(db, file);
+            vlie_item_tree::queries::item_tree(db, file);
         }),
     ];
     let mut retained = [0i64; 2];

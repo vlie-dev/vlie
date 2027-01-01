@@ -16,7 +16,7 @@ revised: 2026-12-31
   [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_kotlin_class_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_mixed_scope_negative.java,
-  crates/analysis/vlie-analysis-java-decl/src/redeclaration.rs,
+  crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When two or more distinct source files in the same compilation declare a
@@ -282,7 +282,7 @@ reports every repeated accessor as `already.defined` with
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicatePackageInfo_other_packages_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicatePackageInfo_qualified_package.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicatePackageInfo_mixed_scope_negative.java,
-  crates/analysis/vlie-analysis-java-decl/src/redeclaration.rs]
+  crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs]
 
 When a `package-info.java` declares a package that another
 `package-info.java` of the same compilation and the same module

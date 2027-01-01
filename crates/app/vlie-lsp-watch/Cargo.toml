@@ -1,0 +1,21 @@
+[package]
+name = "vlie-lsp-watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP file-watch coverage planning, path filtering, and client patterns"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
+

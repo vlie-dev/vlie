@@ -14,43 +14,47 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[dev-dependencies]
+[dependencies]
+vlie-core = { path = "../../../crates/base/vlie-core" }
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
 futures = "0.3"
 gen-lsp-types = "0.11.0"
+salsa = "0.28"
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session", features = ["test-utils"] }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", features = ["test-utils"] }
+
+[dev-dependencies]
 parking_lot = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }
-salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
-serde_json = { workspace = true, features = ["raw_value"] }
 smol_str = { workspace = true }
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat"] }
 tower = "0.5"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-config = { path = "../../../crates/base/vlie-config" }
-vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-def = { path = "../../../crates/frontend/vlie-def" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
-vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
 vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
-vlie-lsp-proto = { path = "../../../crates/app/vlie-lsp-proto" }
-vlie-lsp-runtime = { path = "../../../crates/app/vlie-lsp-runtime", features = ["test-utils"] }
-vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
-vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
-vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-service = { path = "../../../crates/ide/vlie-service" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
-vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }

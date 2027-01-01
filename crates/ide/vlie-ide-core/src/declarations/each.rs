@@ -8,14 +8,10 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_def::{
-    ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId,
-    FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem,
-    TypeAliasItem, TypeRef,
-};
-use vlie_parser::SyntaxNode;
-use vlie_resolve::word_filter::{called_words, filter_word, spelled_name};
-use vlie_resolve::{DeclarationPart, walk_declarations};
+use vlie_item_tree::{ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId, FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem, TypeAliasItem, TypeRef};
+use vlie_parse_queries::SyntaxNode;
+use vlie_source_index::word_filter::{called_words, filter_word, spelled_name};
+use vlie_source_index::{DeclarationPart, walk_declarations};
 use vlie_syntax_kind::SyntaxKind;
 use xxhash_rust::xxh3::Xxh3;
 
@@ -208,9 +204,9 @@ impl<'t> Declared<'t> {
     /// The type-parameter scopes visible to this declaration, from innermost
     /// to outermost, respecting static/inner nesting boundaries without
     /// collapsing shadowed names so outer bounds keep their own lexical scope.
-    pub fn type_param_scopes(&self, language: Language) -> Vec<&'t [vlie_def::TypeParam]> {
+    pub fn type_param_scopes(&self, language: Language) -> Vec<&'t [vlie_item_tree::TypeParam]> {
         let mut scopes = Vec::new();
-        let mut add = |scope: &'t [vlie_def::TypeParam]| {
+        let mut add = |scope: &'t [vlie_item_tree::TypeParam]| {
             if !scope.is_empty() {
                 scopes.push(scope);
             }

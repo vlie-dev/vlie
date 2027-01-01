@@ -15,11 +15,11 @@
 use std::cmp::Ordering;
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir::{BinaryOp, DefKind, Expr, ExprId, HirNode, Literal, LiteralKind, UnaryOp};
-use vlie_resolve::ConventionName;
-use vlie_types::{PrimitiveType, TypeKind};
+use vlie_hir_queries::{BinaryOp, DefKind, Expr, ExprId, HirNode, Literal, LiteralKind, UnaryOp};
+use vlie_name_resolution::ConventionName;
+use vlie_type_model::{PrimitiveType, TypeKind};
 
-use vlie_analysis_java_hir::{HirCheck, HirContext, HirVisitor};
+use vlie_analysis_hir_java::{HirCheck, HirContext, HirVisitor};
 
 /// A literal operand's value, as kotlinc compares it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,7 +163,7 @@ fn report<'db>(
 }
 
 /// Whether `ty` is a `kotlin` number class or the primitive it compiles to.
-fn is_number_type<'db>(cx: &HirContext<'_, 'db>, ty: vlie_types::Type<'db>) -> bool {
+fn is_number_type<'db>(cx: &HirContext<'_, 'db>, ty: vlie_type_model::Type<'db>) -> bool {
     match ty.kind(cx.db()) {
         TypeKind::Primitive(p) => matches!(
             p,

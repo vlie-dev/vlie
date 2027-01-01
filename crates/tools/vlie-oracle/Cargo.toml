@@ -24,9 +24,10 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-fixtures = { path = "../vlie-fixtures" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
-vlie-project = { path = "../../workspace/vlie-project" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"

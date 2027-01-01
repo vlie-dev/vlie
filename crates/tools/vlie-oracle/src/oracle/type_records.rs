@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn reused_capture_requires_new_output() {
         let scratch = tempfile::tempdir().expect("capture directory");
-        let path = scratch.path().join("vlie-types.json");
+        let path = scratch.path().join("vlie-type-model.json");
         fs::write(&path, "[]").expect("previous capture");
         assert!(read_vlie(&path).unwrap().is_empty());
 

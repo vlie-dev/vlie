@@ -17,14 +17,14 @@
 //!
 //! The `expected_tokens` field comes from parser call sites instrumented with
 //! `Parser::error_diagnostic_expecting` (see
-//! `crates/vlie-parser/src/parser/kotlin/expressions/03_prefix_parsing.rs`).
+//! `crates/vlie-parse-queries/src/parser/kotlin/expressions/03_prefix_parsing.rs`).
 
 use std::path::Path;
 
 use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java_at, parse_kotlin};
+use vlie_parse_queries::{AstNode, ParseMode, SyntaxNode, parse_java_at, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::FileDiagnostic;

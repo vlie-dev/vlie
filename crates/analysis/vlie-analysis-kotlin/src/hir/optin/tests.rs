@@ -42,8 +42,8 @@ fn unresolved_enum_entry_does_not_establish_an_error_level() {
     );
     db.seal_workspace();
     let db = db.db();
-    let marker = vlie_def::resolve_type_id(db, "", "Marker").expect("source marker");
-    let decl = vlie_def::type_decl(db, marker);
+    let marker = vlie_declaration_index::resolve_type_id(db, "", "Marker").expect("source marker");
+    let decl = vlie_declaration_index::type_decl(db, marker);
     let annotations = decl.annotations(db);
     assert_eq!(
         annotations[0].arguments[0]

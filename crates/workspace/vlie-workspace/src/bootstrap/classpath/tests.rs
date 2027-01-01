@@ -14,7 +14,7 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
     // Hold a real version-initialized library cache lease across both applies
     // so both writes and assertions operate on the real table versions rather
     // than falling back to version 0 after idle retirement.
-    let cache_lease = vlie_stubs::open_stub_cache_at(&shared_cache_dir).unwrap();
+    let cache_lease = vlie_library_index::open_stub_cache_at(&shared_cache_dir).unwrap();
     let apply = |bytes: &[u8]| {
         std::fs::write(&jar, bytes).unwrap();
         let hash = compute_file_hash(&jar);
@@ -42,12 +42,12 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
             w.put(
                 Table::DeclIndex,
                 &old,
-                &vlie_stubs::JarClassIndex::default(),
+                &vlie_binary_archives::JarClassIndex::default(),
             )?;
             w.put(
                 Table::Stubs,
                 &key,
-                &vlie_stubs::ClassStub::new("p.A".into()),
+                &vlie_binary_declarations::ClassStub::new("p.A".into()),
             )
         })
         .unwrap();
@@ -66,12 +66,12 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
     assert_eq!(present(), [0, 0]);
     assert!(
         store
-            .get::<vlie_stubs::ClassStub>(Table::Stubs, &key)
+            .get::<vlie_binary_declarations::ClassStub>(Table::Stubs, &key)
             .is_none()
     );
     assert!(
         store
-            .get::<vlie_stubs::JarClassIndex>(Table::DeclIndex, &old)
+            .get::<vlie_binary_archives::JarClassIndex>(Table::DeclIndex, &old)
             .is_none()
     );
     let after_status = vlie_store::inspect(&shared_cache_dir).unwrap();
@@ -94,7 +94,7 @@ fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
     std::fs::write(&jar, b"jar-bytes").unwrap();
     let hash = compute_file_hash(&jar);
 
-    let lease = vlie_stubs::open_stub_cache_at(&shared_cache_dir).unwrap();
+    let lease = vlie_library_index::open_stub_cache_at(&shared_cache_dir).unwrap();
     let weak = std::sync::Arc::downgrade(lease.store());
     let scan = ClasspathScan::reconciled(
         vec![JarEntry::new(jar, hash)],
@@ -262,7 +262,7 @@ fn an_unreadable_toolchain_image_falls_back_to_the_detected_jdk() {
 /// is found.
 #[test]
 fn bootstrap_classpath_includes_kotlin_stdlib_when_available() {
-    let Some(stdlib_path) = vlie_stubs::detect_kotlin_stdlib() else {
+    let Some(stdlib_path) = vlie_binary_archives::detect_kotlin_stdlib() else {
         vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
         return;
     };
@@ -361,7 +361,7 @@ fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
                 .contains(&root.join("socket.jar"))
         );
         let release = fc.jar_releases(&db)[id];
-        let mut reader = vlie_stubs::JarReader::from_path(&root.join("socket.jar")).unwrap();
+        let mut reader = vlie_binary_archives::JarReader::from_path(&root.join("socket.jar")).unwrap();
         let entry = &reader.class_entries(Some(release)).unwrap()[0];
         let bytes = reader.read_class_bytes(&entry.1).unwrap();
         assert_eq!(bytes[7], if id.module == "legacy" { 51 } else { 60 });
@@ -375,7 +375,7 @@ fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
 fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
     let root = tempfile::TempDir::new().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
     let dependencies: Vec<PathBuf> = [
         "stdlib-slice.jar",
         "java-fixtures.jar",
@@ -427,7 +427,7 @@ fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
         "platform archives come first"
     );
     assert!(last_platform < first_dependency);
-    let stdlib = vlie_stubs::detect_kotlin_stdlib();
+    let stdlib = vlie_binary_archives::detect_kotlin_stdlib();
     if vlie_fixtures::testing::lacks("the Kotlin standard library jar", stdlib.is_some()) {
         return;
     }

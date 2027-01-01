@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
-use vlie_hir::FunctionLoc;
+use vlie_hir_queries::FunctionLoc;
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use self::plan::{Plan, Slot, Task, file_bodies};
@@ -73,7 +73,7 @@ where
             plan.clone(),
             meter.clone(),
             |db: &D, _: SourceFile, func: FunctionLoc<'_>| {
-                vlie_infer::inference(db, func);
+                vlie_inference_bodies::inference(db, func);
             },
             run_unit,
         );
@@ -93,7 +93,7 @@ where
             &meter,
             jobs,
             |db, _, func| {
-                vlie_infer::inference(db, func);
+                vlie_inference_bodies::inference(db, func);
             },
             run_unit,
             on_report,
@@ -422,7 +422,7 @@ mod tests {
                 |db, _, func| {
                     observe();
                     rendezvous.wait();
-                    vlie_infer::inference(db, func);
+                    vlie_inference_bodies::inference(db, func);
                     active.fetch_sub(1, Ordering::SeqCst);
                 },
                 |db, unit| {
@@ -485,7 +485,7 @@ mod tests {
                     // Release the latch before a tracked function runs.
                     drop(guard);
                 }
-                vlie_infer::inference(db, func);
+                vlie_inference_bodies::inference(db, func);
             },
             |db, unit| {
                 let report = run_unit(db, unit);
@@ -524,7 +524,7 @@ mod tests {
             &Meter::new(&plan),
             Jobs::Serial,
             |db, _, func| {
-                vlie_infer::inference(db, func);
+                vlie_inference_bodies::inference(db, func);
             },
             |db, unit| {
                 let index = units.iter().position(|&u| u == unit).unwrap();
@@ -568,7 +568,7 @@ mod tests {
                     met.fetch_add(1, Ordering::SeqCst);
                 }
                 drop(count);
-                vlie_infer::inference(db, func);
+                vlie_inference_bodies::inference(db, func);
             },
             |db, unit| {
                 collections.lock().push(met.load(Ordering::SeqCst));
@@ -624,7 +624,7 @@ mod tests {
                     if unit == bad && !forcing_broke.swap(true, Ordering::SeqCst) {
                         panic!("inference broke");
                     }
-                    vlie_infer::inference(db, func);
+                    vlie_inference_bodies::inference(db, func);
                 },
                 run_unit,
                 |_, _| {},
@@ -668,7 +668,7 @@ mod tests {
                     if unit == forced {
                         panic!("inference broke");
                     }
-                    vlie_infer::inference(db, func);
+                    vlie_inference_bodies::inference(db, func);
                 },
                 |db, unit| {
                     run_unit_with(db, unit, || {
@@ -815,7 +815,7 @@ mod tests {
                 &Meter::new(&plan),
                 jobs,
                 |db, _, func| {
-                    vlie_infer::inference(db, func);
+                    vlie_inference_bodies::inference(db, func);
                 },
                 |db, unit| {
                     run_unit_with(db, unit, || {
@@ -862,7 +862,7 @@ mod tests {
                 &Meter::new(&plan),
                 Jobs::pool(2),
                 |db, _, func| {
-                    vlie_infer::inference(db, func);
+                    vlie_inference_bodies::inference(db, func);
                 },
                 |db, unit| {
                     collected.fetch_add(1, Ordering::SeqCst);
@@ -895,7 +895,7 @@ mod tests {
                 &Meter::new(&plan),
                 jobs,
                 |db, _, func| {
-                    vlie_infer::inference(db, func);
+                    vlie_inference_bodies::inference(db, func);
                 },
                 |db, unit| {
                     collections.fetch_add(1, Ordering::SeqCst);

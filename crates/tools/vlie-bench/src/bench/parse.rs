@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use walkdir::WalkDir;
 
-use vlie_parser::{ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
+use vlie_parse_queries::{ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
 
 use super::probe;
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};

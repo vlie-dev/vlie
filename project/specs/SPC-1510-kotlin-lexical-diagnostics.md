@@ -46,7 +46,7 @@ states:
 | Field                      | Value                                                                                                                         |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Declared codes (`kind.rs`) | **29** error descriptors, of which **27** emit. `K00018` and `K00019` have no emitter.                                        |
-| Emitting crate             | `vlie-parser` (`lexer/kotlin/{mod.rs,string.rs,number.rs}` for 26 lexer codes and `analysis/kotlin/literals.rs` for `K00016`) |
+| Emitting crate             | `vlie-parse-queries` (`lexer/kotlin/{mod.rs,string.rs,number.rs}` for 26 lexer codes and `analysis/kotlin/literals.rs` for `K00016`) |
 
 All 29 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -65,7 +65,7 @@ identifiers. The whole-catalog contract lives in `SPC-1500`.
 
 - Twenty-six codes (`K00001`–`K00015`, `K00017`, `K00024`,
   `K00026`–`K00028`, `K00030`–`K00035`) are model by-products of the
-  Kotlin lexer (`vlie-parser/src/lexer/kotlin/`), produced while
+  Kotlin lexer (`vlie-parse-queries/src/lexer/kotlin/`), produced while
   `token_stream` tokenizes source text. Per-token scanners return an
   optional `DiagnosticKind` attached to the token's byte range.
   `lex_string_content` pushes sub-token diagnostics into the lexer's

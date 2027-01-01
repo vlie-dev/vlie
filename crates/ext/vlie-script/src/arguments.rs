@@ -6,7 +6,7 @@
 
 use crate::api::{Method, Param, Pass, Type, record};
 use std::sync::Arc;
-use vlie_ext_starlark::Stability;
+use vlie_extension_starlark::Stability;
 
 use allocative::Allocative;
 use starlark::any::ProvidesStaticType;
@@ -17,7 +17,7 @@ use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::structs::AllocStruct;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
-use vlie_ext_starlark::args::{ArgDecl, ArgSchema, ArgType, ArgValue, ArgValues};
+use vlie_extension_starlark::args::{ArgDecl, ArgSchema, ArgType, ArgValue, ArgValues};
 
 use crate::declaration::DeclarationValue;
 use crate::error::ScriptError;

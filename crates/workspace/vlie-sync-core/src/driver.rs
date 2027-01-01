@@ -5,7 +5,7 @@
 //!
 //! Concrete build-tool crates (`vlie-sync-maven`, `vlie-sync-gradle`,
 //! `vlie-sync-bazel`) supply a [`SyncBackend`] implementation through the
-//! top-level `vlie-project` facade so all three tool crates compile in parallel
+//! top-level `vlie-sync-dispatch` facade so all three tool crates compile in parallel
 //! without depending on one another.
 
 use std::collections::BTreeMap;
@@ -44,7 +44,7 @@ pub struct Extracted {
     pub raw_output: Option<PathBuf>,
 }
 
-/// Build-tool extraction backend injected by the `vlie-project` sync dispatcher.
+/// Build-tool extraction backend injected by the `vlie-sync-dispatch` sync dispatcher.
 pub trait SyncBackend {
     /// Extract the model of the build at `root` using `build_system`.
     ///

@@ -5,15 +5,15 @@
 //! their written type. A captured binding belongs to the enclosing body.
 
 use rustc_hash::FxHashMap;
-use vlie_def::{Item, MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{BindingId, DefKind, Expr, ExprId, MemberId, Pat, Stmt};
+use vlie_item_tree::{Item, MemberItem, TypeRef, queries::item_tree};
+use vlie_hir_queries::{BindingId, DefKind, Expr, ExprId, MemberId, Pat, Stmt};
 use vlie_salsa::{Db, DeclOrigin, FileId};
 
-use vlie_analysis_java_hir::{
+use vlie_analysis_hir_java::{
     HirContext, OptInLocalSource as LocalSource, OptInReceivers as Receivers,
 };
 
-fn local_sources<'db>(body: &vlie_hir::Body<'db>) -> FxHashMap<BindingId<'db>, LocalSource<'db>> {
+fn local_sources<'db>(body: &vlie_hir_queries::Body<'db>) -> FxHashMap<BindingId<'db>, LocalSource<'db>> {
     let mut sources = FxHashMap::default();
     for (index, &pat) in body.params.iter().enumerate() {
         if let Pat::Bind { binding, .. } = &body.pats[pat] {
@@ -52,8 +52,8 @@ pub(super) fn is_declared_as_alias<'db>(
         let (body, inference) = if func == cx.func() {
             (cx.body(), cx.inference())
         } else {
-            other = vlie_hir::function_body(db, func);
-            inferred = vlie_infer::inference(db, func);
+            other = vlie_hir_queries::function_body(db, func);
+            inferred = vlie_inference_bodies::inference(db, func);
             (&other.body, inferred.as_ref())
         };
         let resolved = inference
@@ -84,8 +84,8 @@ pub(super) fn is_declared_as_alias<'db>(
                     break false;
                 };
                 break written_type(db, file, member).is_some_and(|ty| {
-                    let enclosing = vlie_def::class_and_enclosing(db, member.owner);
-                    vlie_def::type_alias_in_scope(db, file, &enclosing, ty).is_some()
+                    let enclosing = vlie_declarations_kotlin::class_and_enclosing(db, member.owner);
+                    vlie_declarations_kotlin::type_alias_in_scope(db, file, &enclosing, ty).is_some()
                 });
             }
             _ => break false,
@@ -94,7 +94,7 @@ pub(super) fn is_declared_as_alias<'db>(
         let declaring = if owner == func {
             body
         } else {
-            captured = vlie_hir::function_body(db, owner);
+            captured = vlie_hir_queries::function_body(db, owner);
             &captured.body
         };
         let sources = facts
@@ -126,8 +126,8 @@ pub(super) fn is_declared_as_alias<'db>(
             None => None,
         };
         break written.is_some_and(|ty| {
-            let enclosing = vlie_resolve::enclosing_type_ids(db, owner);
-            vlie_def::type_alias_in_scope(db, owner.file(db), &enclosing, ty).is_some()
+            let enclosing = vlie_name_resolution::enclosing_type_ids(db, owner);
+            vlie_declarations_kotlin::type_alias_in_scope(db, owner.file(db), &enclosing, ty).is_some()
         });
     };
     if result {
@@ -143,7 +143,7 @@ pub(super) fn is_declared_as_alias<'db>(
 fn written_type<'db>(db: &'db dyn Db, file: FileId, member: MemberId<'db>) -> Option<&'db TypeRef> {
     let tree = item_tree(db, db.lookup_file(file)?);
     let index = member.index as usize;
-    match vlie_def::class_item_for_fqn(tree, member.owner.fqn_ref(db)) {
+    match vlie_declaration_index::class_item_for_fqn(tree, member.owner.fqn_ref(db)) {
         Some(class) => match class.members.get(index)? {
             MemberItem::Method(function) => function.return_type.as_ref(),
             MemberItem::Property(property) => property.type_ref.as_ref(),

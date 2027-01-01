@@ -22,13 +22,13 @@
 //! resolve to this declaration, including when it is qualified. This check
 //! handles self-references written directly in the supertype clause.
 
-use vlie_def::TypeRef;
+use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parser::SyntaxNode;
+use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_jpms::semantic::common::declared_class;
-use vlie_analysis_jpms::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::common::declared_class;
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::type_parameters::own_type_param_names;
 
@@ -55,7 +55,7 @@ fn own_supertypes(decl: &SyntaxNode) -> Vec<TypeRef> {
                 )
             })
         })
-        .map(|user_type| vlie_def::kotlin_type_ref(&user_type))
+        .map(|user_type| vlie_item_tree::kotlin_type_ref(&user_type))
         .collect()
 }
 

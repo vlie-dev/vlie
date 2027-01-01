@@ -10,9 +10,10 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_def::Item;
+use vlie_item_tree::Item;
 use vlie_salsa::Db;
-use vlie_stubs::{ClassStub, JarClassIndex};
+use vlie_binary_declarations::ClassStub;
+use vlie_binary_archives::JarClassIndex;
 
 use super::sources::{ArchivedSource, SourceClass, SourceLayout, Sources, attached_sources};
 use super::{archive_hex, class_stub, document_path, parse_document_path};
@@ -70,7 +71,7 @@ pub fn source_archives(db: &dyn Db) -> Vec<SourceArchive> {
         archives[place].views.push(View {
             jar_index,
             archive,
-            classes: vlie_stubs::jar_class_index(db, entry.jar_id(db)),
+            classes: vlie_library_index::jar_class_index(db, entry.jar_id(db)),
         });
     }
     archives
@@ -179,7 +180,7 @@ fn declared_classes(source: &ArchivedSource) -> Vec<String> {
         .collect();
     if source.language() == Language::Kotlin {
         let file_name = source.name().rsplit('/').next().unwrap_or_default();
-        names.push(vlie_def::jvm_names::file_facade_class_name(
+        names.push(vlie_item_tree::jvm_names::file_facade_class_name(
             &parsed.tree.file_annotations,
             file_name,
         ));

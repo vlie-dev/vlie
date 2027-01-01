@@ -3,7 +3,7 @@
 
 //! Tests for `FlowBody`, the body prepared for timing one flow pass at a time.
 
-use vlie_cfg::FlowBody;
+use vlie_cfg_queries::FlowBody;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
 use vlie_salsa::TestDb;
 

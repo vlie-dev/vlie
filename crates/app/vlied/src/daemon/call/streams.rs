@@ -210,7 +210,7 @@ mod tests {
 
     use tokio::io::{AsyncRead, ReadBuf};
     use vlie::daemon::INPUT_WINDOW;
-    use vlie_project::path_map::{PathMap, SessionPaths};
+    use vlie_sync_dispatch::path_map::{PathMap, SessionPaths};
 
     use super::super::super::path_stream::Direction;
     use super::super::OUTBOX;

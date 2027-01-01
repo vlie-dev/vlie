@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
-use vlie_hir::{
+use vlie_hir_queries::{
     Body, BodyScopes, BodySourceMap, BodyWithSourceMap, Expr, FunctionLoc, ItemLoc, Pat, Stmt,
 };
 use vlie_salsa::{SourceFile, TestDb};
@@ -36,7 +36,7 @@ pub fn run(db: &TestDb, sf: SourceFile, language: Language) -> (Vec<Diagnostic>,
     // For each top-level function, lower it and any anonymous class methods it contains.
     // Anonymous class methods are emitted first, before the enclosing function.
     for (label, func) in &functions {
-        let result = vlie_hir::function_body(db.db(), *func);
+        let result = vlie_hir_queries::function_body(db.db(), *func);
 
         // Anonymous class / object-literal methods discovered in this body.
         let mut anon_results: Vec<(String, Arc<BodyWithSourceMap<'_>>, rowan::TextSize)> =
@@ -45,16 +45,16 @@ pub fn run(db: &TestDb, sf: SourceFile, language: Language) -> (Vec<Diagnostic>,
             for (method_idx, method_info) in anon_info.methods.iter().enumerate() {
                 let anon_func = func.child(
                     db.db(),
-                    vlie_hir::InnerStep {
-                        class: vlie_hir::InnerClass::Anonymous(anon_idx as u32),
-                        member: vlie_hir::InnerMember::Method(method_idx as u32),
+                    vlie_hir_queries::InnerStep {
+                        class: vlie_hir_queries::InnerClass::Anonymous(anon_idx as u32),
+                        member: vlie_hir_queries::InnerMember::Method(method_idx as u32),
                     },
                 );
                 let anon_label = format!("{}::anon[{}].{}", label, anon_idx, method_info.name);
                 anon_results.push((
                     anon_label,
-                    vlie_hir::function_body(db.db(), anon_func),
-                    vlie_hir::body_base_offset(db.db(), anon_func),
+                    vlie_hir_queries::function_body(db.db(), anon_func),
+                    vlie_hir_queries::body_base_offset(db.db(), anon_func),
                 ));
             }
         }
@@ -72,7 +72,7 @@ pub fn run(db: &TestDb, sf: SourceFile, language: Language) -> (Vec<Diagnostic>,
             ));
         }
 
-        let body_base = vlie_hir::body_base_offset(db.db(), *func);
+        let body_base = vlie_hir_queries::body_base_offset(db.db(), *func);
         diags.extend(result.source_map.diagnostics_at(body_base));
         sections.push(format!(
             "\n## HIR ({label})\n{}",
@@ -95,16 +95,16 @@ pub fn collect_java_functions<'a>(
     sf: SourceFile,
 ) -> Vec<(String, FunctionLoc<'a>)> {
     let file_id = sf.file_id(db.db());
-    let item_tree = vlie_def::queries::item_tree(db.db(), sf);
+    let item_tree = vlie_item_tree::queries::item_tree(db.db(), sf);
     let tree = item_tree.as_ref();
     let mut functions = Vec::new();
     for (top_idx, item) in tree.items.iter().enumerate() {
-        if let vlie_def::Item::Class(c) = item {
+        if let vlie_item_tree::Item::Class(c) = item {
             let class_name = c.name.as_ref().map(|n| n.as_str().to_string());
             for (member_idx, member) in c.members.iter().enumerate() {
                 let name = match member {
-                    vlie_def::MemberItem::Method(f) => Some(f.name.as_str().to_string()),
-                    vlie_def::MemberItem::Constructor(_) => class_name.clone(),
+                    vlie_item_tree::MemberItem::Method(f) => Some(f.name.as_str().to_string()),
+                    vlie_item_tree::MemberItem::Constructor(_) => class_name.clone(),
                     _ => continue,
                 };
                 let label = match (&class_name, &name) {
@@ -131,18 +131,18 @@ pub fn collect_kotlin_functions<'a>(
     sf: SourceFile,
 ) -> Vec<(String, FunctionLoc<'a>)> {
     let file_id = sf.file_id(db.db());
-    let item_tree = vlie_def::queries::item_tree(db.db(), sf);
+    let item_tree = vlie_item_tree::queries::item_tree(db.db(), sf);
     let tree = item_tree.as_ref();
     let mut functions = Vec::new();
     for (top_idx, item) in tree.items.iter().enumerate() {
         match item {
-            vlie_def::Item::Class(c) => {
+            vlie_item_tree::Item::Class(c) => {
                 let class_name = c.name.as_ref().map(|n| n.as_str().to_string());
                 for (member_idx, member) in c.members.iter().enumerate() {
                     if member.is_generated() {
                         continue;
                     }
-                    if let vlie_def::MemberItem::Method(f) = member {
+                    if let vlie_item_tree::MemberItem::Method(f) = member {
                         let label = match &class_name {
                             Some(cn) => format!("{cn}.{}", f.name.as_str()),
                             None => f.name.as_str().to_string(),
@@ -157,7 +157,7 @@ pub fn collect_kotlin_functions<'a>(
                     }
                 }
             }
-            vlie_def::Item::Function(f) => {
+            vlie_item_tree::Item::Function(f) => {
                 let label = f.name.as_str().to_string();
                 let func =
                     FunctionLoc::of_member(db.db(), file_id, ItemLoc::top_level(top_idx as u32), 0);
@@ -170,9 +170,9 @@ pub fn collect_kotlin_functions<'a>(
 }
 
 // ── Body and scopes formatters ──────────────────────────────────────────────
-// Ported from crates/vlie-hir/tests/it/common/debug.rs.
+// Ported from crates/vlie-hir-queries/tests/it/common/debug.rs.
 
-fn format_source(ptr: Option<&Option<vlie_hir::CstPtr>>, body_base: rowan::TextSize) -> String {
+fn format_source(ptr: Option<&Option<vlie_hir_queries::CstPtr>>, body_base: rowan::TextSize) -> String {
     match ptr {
         Some(Some(ptr)) => format!(
             " @Some(CstPtr {{ range: {:?}, kind: {:?} }})",

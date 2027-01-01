@@ -6,7 +6,7 @@
 
 use super::tests::{archive_db, class_file, document, jar_of, member, method, stub};
 use super::*;
-use vlie_stubs::TypeRef;
+use vlie_binary_declarations::TypeRef;
 
 /// The classes `names` of an archive, rendered as `language` around the first.
 fn rendered(names: &[&str], language: Language) -> LibraryDocument {
@@ -21,7 +21,7 @@ fn rendered(names: &[&str], language: Language) -> LibraryDocument {
         .collect();
     let db = archive_db(jar_of(dir.path().join("names.jar"), &entries));
     let classpath = db.db().classpath().unwrap();
-    let index = vlie_stubs::jar_class_index(db.db(), classpath.jars(db.db())[0].jar_id(db.db()));
+    let index = vlie_library_index::jar_class_index(db.db(), classpath.jars(db.db())[0].jar_id(db.db()));
     let nested = nested_classes(db.db(), 0, &index, "p.Box", language);
     let top = class_stub(db.db(), 0, &"p/Box.class".into()).unwrap();
     let text = if language == Language::Kotlin {
@@ -108,11 +108,11 @@ fn a_kotlin_name_that_needs_backticks_has_them_everywhere() {
             method("a:b", vec![], None),
         ],
     );
-    class.type_params = vec![vlie_stubs::TypeParam {
+    class.type_params = vec![vlie_binary_declarations::TypeParam {
         name: "object".into(),
         bounds: vec![],
     }];
-    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    class.kotlin_info = Some(vlie_binary_declarations::KotlinClassInfo::default());
     let doc = document(render_kotlin(&class, &[]), Language::Kotlin);
     for expected in [
         "package `when`.p\n",

@@ -6,8 +6,12 @@
 
 #[cfg(test)]
 use vlie_test_support as _;
+#[cfg(test)]
+use vlie_declarations_kotlin as _;
+#[cfg(test)]
+use vlie_extension_declarations as _;
 
-pub(crate) use vlie_hir_def::*;
+pub(crate) use vlie_hir_model::*;
 
 pub mod lower;
 

@@ -34,7 +34,7 @@ pub(super) enum Typing {
 /// where this machine has one. A machine without one fails the run under
 /// `CI` and skips the run with it elsewhere.
 pub(super) fn jdk_modes() -> Vec<Jdk> {
-    let found = vlie_stubs::detect_jdk().path().is_some();
+    let found = vlie_binary_archives::detect_jdk().path().is_some();
     if vlie_fixtures::testing::lacks("a JDK", found) {
         vec![Jdk::Absent]
     } else {
@@ -47,7 +47,7 @@ pub(super) fn set_jdk(db: &mut TestDb, jdk: Jdk) {
     if jdk == Jdk::Absent {
         return;
     }
-    let image = vlie_stubs::detect_jdk()
+    let image = vlie_binary_archives::detect_jdk()
         .path()
         .expect("a JDK, which `jdk_modes` found")
         .to_path_buf();
@@ -154,8 +154,8 @@ pub(super) fn setup_tracker_db(jdk: Jdk) -> (TestDb, SourceFile) {
     set_jdk(&mut db, jdk);
     db.seal_workspace();
     // Warm the initial parse so subsequent edits exercise incremental reparse.
-    let _ = vlie_parser::queries::full_cst(db.db(), file);
-    let _ = vlie_parser::queries::diet_cst(db.db(), file);
+    let _ = vlie_parse_queries::queries::full_cst(db.db(), file);
+    let _ = vlie_parse_queries::queries::diet_cst(db.db(), file);
     (db, file)
 }
 
@@ -176,11 +176,11 @@ pub(super) fn type_at(
         Typing::SingleEdit => vec![typed.to_owned()],
     };
     for piece in pieces {
-        let edit = vlie_parser::TextEdit::new(
+        let edit = vlie_parse_queries::TextEdit::new(
             TextRange::empty(TextSize::from(offset as u32)),
             piece.as_str(),
         );
-        vlie_parser::queries::edit_open_document(db.db_mut(), file, &edit);
+        vlie_parse_queries::queries::edit_open_document(db.db_mut(), file, &edit);
         offset += piece.len();
     }
     TextSize::from(offset as u32)

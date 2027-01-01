@@ -15,19 +15,27 @@ test-tools = ["jdk"]
 workspace = true
 
 [features]
-reference-test-probes = ["vlie-analysis-jpms/reference-test-probes"]
+reference-test-probes = ["vlie-analysis-references/reference-test-probes"]
 
 [dependencies]
+vlie-analysis-inheritance-java = { path = "../vlie-analysis-inheritance-java" }
+vlie-analysis-suppression = { path = "../vlie-analysis-suppression" }
 serde = { version = "1", features = ["derive"] }
 rkyv.workspace = true
 tokio = { version = "1", features = ["sync"] }
-vlie-analysis-nav = { path = "../vlie-analysis-nav" }
-vlie-analysis-jpms = { path = "../vlie-analysis-jpms" }
-vlie-analysis-java-decl = { path = "../vlie-analysis-java-decl" }
-vlie-analysis-java-meta = { path = "../vlie-analysis-java-meta" }
-vlie-analysis-java-hir = { path = "../vlie-analysis-java-hir" }
+vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
+vlie-analysis-compilation = { path = "../vlie-analysis-compilation" }
+vlie-analysis-modules = { path = "../vlie-analysis-modules" }
+vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
+vlie-analysis-documentation = { path = "../vlie-analysis-documentation" }
+vlie-analysis-references = { path = "../vlie-analysis-references" }
+vlie-analysis-declarations-java = { path = "../vlie-analysis-declarations-java" }
+vlie-analysis-annotations-java = { path = "../vlie-analysis-annotations-java" }
+vlie-analysis-documentation-java = { path = "../vlie-analysis-documentation-java" }
+vlie-analysis-types-java = { path = "../vlie-analysis-types-java" }
+vlie-analysis-hir-java = { path = "../vlie-analysis-hir-java" }
 vlie-analysis-kotlin = { path = "../vlie-analysis-kotlin" }
-vlie-cfg = { path = "../vlie-cfg" }
+vlie-cfg-queries = { path = "../vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
@@ -35,13 +43,15 @@ vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-def = { path = "../../frontend/vlie-def" }
-vlie-stubs = { path = "../../frontend/vlie-stubs" }
-vlie-hir = { path = "../../frontend/vlie-hir" }
-vlie-types = { path = "../../frontend/vlie-types" }
-vlie-parser = { path = "../../syntax/vlie-parser" }
-vlie-resolve = { path = "../../frontend/vlie-resolve" }
-vlie-infer = { path = "../../infer/vlie-infer" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-completion = { path = "../../frontend/vlie-name-completion" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rayon = "1"
 tracing = { workspace = true }
 rowan = "0.17"
@@ -52,7 +62,7 @@ smol_str = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 tracing-subscriber = { workspace = true }
-vlie-ext-starlark = { path = "../../ext/vlie-ext-starlark" }
+vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }
 tempfile = "3"
 vlie-gold = { path = "../../../tests/crates/vlie-gold" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

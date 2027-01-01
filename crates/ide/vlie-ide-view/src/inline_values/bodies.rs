@@ -4,8 +4,8 @@
 //! Select executable declarations before lowering any of their bodies.
 
 use rowan::TextRange;
-use vlie_hir::{FunctionLoc, InnerClass, InnerMember, InnerStep};
-use vlie_parser::SyntaxNode;
+use vlie_hir_queries::{FunctionLoc, InnerClass, InnerMember, InnerStep};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
 /// Only descend into local and anonymous classes in a selected body.
@@ -23,7 +23,7 @@ pub fn executable_bodies<'db>(
                 .is_some_and(|r| !r.is_empty() || f.is_empty())
         })
     };
-    let mut out: Vec<FunctionLoc<'db>> = vlie_hir::declared_bodies(db, file, root)
+    let mut out: Vec<FunctionLoc<'db>> = vlie_hir_queries::declared_bodies(db, file, root)
         .into_iter()
         .filter(|(_, node)| wanted(crate::structure::declaration_range(node)))
         .map(|(func, _)| func)
@@ -34,11 +34,11 @@ pub fn executable_bodies<'db>(
     let mut index = 0;
     while let Some(&func) = out.get(index) {
         index += 1;
-        let body = vlie_hir::function_body(db, func);
+        let body = vlie_hir_queries::function_body(db, func);
         let mut visit =
-            |class, methods: &[vlie_hir::AnonMethodInfo], bodies: &vlie_hir::InnerBodies| {
+            |class, methods: &[vlie_hir_queries::AnonMethodInfo], bodies: &vlie_hir_queries::InnerBodies| {
                 let mut members: Vec<InnerMember> = bodies
-                    .sites_at(methods, vlie_hir::body_base_offset(db, func))
+                    .sites_at(methods, vlie_hir_queries::body_base_offset(db, func))
                     .filter(|&(_, range)| wanted(range))
                     .map(|(member, _)| member)
                     .collect();

@@ -18,14 +18,14 @@ fn write_text(path: &Path, text: &str) {
 }
 
 /// The model of the tree at `tree` with its make files read for `os`.
-fn modeled(tree: &Path, feature: u8, os: Os, image: &[&str]) -> vlie_project::ProjectConfig {
+fn modeled(tree: &Path, feature: u8, os: Os, image: &[&str]) -> vlie_sync_dispatch::ProjectConfig {
     let image: Vec<String> = image.iter().map(|m| (*m).to_string()).collect();
     let mut units = units(tree, feature, os, &image);
     read_build_settings(&mut units, tree, feature, os).unwrap();
     model(&units, tree, feature, &tree.join("jdk")).unwrap()
 }
 
-fn args(module: &vlie_project::ModuleConfig) -> Vec<String> {
+fn args(module: &vlie_sync_dispatch::ModuleConfig) -> Vec<String> {
     module.compilations[0]
         .java_compiler_args
         .clone()
@@ -33,7 +33,7 @@ fn args(module: &vlie_project::ModuleConfig) -> Vec<String> {
 }
 
 /// The `--add-*` and `--enable-preview` options after `--patch-module`.
-fn options(module: &vlie_project::ModuleConfig) -> Vec<String> {
+fn options(module: &vlie_sync_dispatch::ModuleConfig) -> Vec<String> {
     args(module).split_off(2)
 }
 

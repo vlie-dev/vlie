@@ -14,7 +14,7 @@ states: [REQ-3427, REQ-8911, REQ-9721]
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `32` (`suspicious-construct-warnings`), `ThemeKind::CompilerRule`                                                                                                      |
 | Implemented codes | `3` (`0 Error`, `3 Warning`: `K32001` `KDivisionByZero`, `K32002` `KEmptyRange`, `K32003` `KTrimMarginBlankPrefix`; `13` theme-32 fixtures, `7` flagged and `6` clean) |
-| Emitting crates   | `vlie-analysis` (`crates/analysis/vlie-analysis-kotlin/src/hir/literal_misuse.rs`), reading the body `vlie-hir` lowers                                                 |
+| Emitting crates   | `vlie-analysis` (`crates/analysis/vlie-analysis-kotlin/src/hir/literal_misuse.rs`), reading the body `vlie-hir-queries` lowers                                                 |
 
 ## Scope
 
