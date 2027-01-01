@@ -1184,6 +1184,9 @@ fn signature_class(superclass: &str, interfaces: &[&str], signature: &str) -> Cl
     }
     let entries: Vec<_> = pool.iter().map(Vec::as_slice).collect();
     let mut bytes = pool_bytes(&entries);
+    // Replace the placeholder class header supplied by pool_bytes.
+    let header = fixture_pool_end(&bytes);
+    bytes.truncate(header);
     bytes.extend([0, 0x21, 0, 2, 0, 4]); // flags, this, super
     bytes.extend(u16::try_from(interface_indices.len()).unwrap().to_be_bytes());
     for index in interface_indices {

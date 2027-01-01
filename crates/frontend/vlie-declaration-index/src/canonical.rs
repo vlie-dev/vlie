@@ -458,7 +458,7 @@ mod tests {
         use vlie_salsa::{ClasspathInput, JarEntry};
 
         let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
+            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
         let mut fixture = TestDb::new();
         let (_, common_file) = fixture.add_kotlin("package p\nclass C(val n: Int, val s: String)");
         let (_, jvm_file) = fixture.add_kotlin("package p\nfun read(c: C): Int = c.n");
