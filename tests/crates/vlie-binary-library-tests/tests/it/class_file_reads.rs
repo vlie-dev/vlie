@@ -4,7 +4,7 @@
 use smol_str::SmolStr;
 use vlie_class_file::{ParseError, parse_class_from_bytes};
 use vlie_class_file::class_parser::{loaded_strings, read_class};
-use vlie_binary_declarations::{ClassKind, ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeRef, Visibility};
+use vlie_binary_declarations::{ClassKind, ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeArg, TypeRef, Visibility};
 
 const LDC: u8 = 0x12;
 const LDC_W: u8 = 0x13;
@@ -1159,4 +1159,300 @@ fn a_parsed_method_always_has_a_return_type_even_for_void() {
     let (params, ret) = method_types("(I)V");
     assert_eq!(params.len(), 1);
     assert_eq!(ret, TypeRef::simple("void"));
+}
+
+/// A class file with its own generic signature and the matching erased
+/// superclass/interface entries.
+fn signature_class(superclass: &str, interfaces: &[&str], signature: &str) -> ClassStub {
+    let utf8 = |s: &str| {
+        let mut entry = vec![1];
+        entry.extend(u16::try_from(s.len()).unwrap().to_be_bytes());
+        entry.extend(s.as_bytes());
+        entry
+    };
+    let mut pool = vec![
+        utf8("Test"), vec![7, 0, 1], utf8(superclass), vec![7, 0, 3],
+        utf8("Signature"), utf8(signature),
+    ];
+    let mut interface_indices = Vec::new();
+    for name in interfaces {
+        let index = u16::try_from(pool.len() + 1).unwrap();
+        let [hi, lo] = index.to_be_bytes();
+        pool.push(utf8(name));
+        pool.push(vec![7, hi, lo]);
+        interface_indices.push(index + 1);
+    }
+    let entries: Vec<_> = pool.iter().map(Vec::as_slice).collect();
+    let mut bytes = pool_bytes(&entries);
+    bytes.extend([0, 0x21, 0, 2, 0, 4]); // flags, this, super
+    bytes.extend(u16::try_from(interface_indices.len()).unwrap().to_be_bytes());
+    for index in interface_indices {
+        bytes.extend(index.to_be_bytes());
+    }
+    bytes.extend([0, 0, 0, 0, 0, 1, 0, 5, 0, 0, 0, 2, 0, 6]);
+    parse_class_from_bytes(&bytes).unwrap()
+}
+
+/// The public reader's method signature when the class declares the given
+/// erased descriptor and generic Signature attribute.
+fn signature_method(descriptor: &str, signature: &str) -> MemberSignature {
+    let mut bytes = class_bytes(61, 0x21, 1, None, &[descriptor, "Signature", signature]);
+    let header = fixture_pool_end(&bytes);
+    bytes.truncate(header + 12); // up to and including methods_count = 1
+    bytes.extend([0, 1, 0, 5, 0, 8, 0, 1, 0, 9, 0, 0, 0, 2, 0, 10, 0, 0]);
+    parse_class_from_bytes(&bytes).unwrap().members.remove(0).signature
+}
+
+/// The public reader's field type from its erased descriptor and, if
+/// present, its Signature attribute.
+fn signature_field(descriptor: &str, signature: Option<&str>) -> TypeRef {
+    let extras = [descriptor, "Signature", signature.unwrap_or("")];
+    let mut bytes = class_bytes(61, 0x21, 1, None, &extras);
+    let header = fixture_pool_end(&bytes);
+    bytes.truncate(header + 8); // through interfaces_count = 0
+    bytes.extend([0, 1, 0, 1, 0, 5, 0, 8]); // one field, public
+    if signature.is_some() {
+        bytes.extend([0, 1, 0, 9, 0, 0, 0, 2, 0, 10]);
+    } else {
+        bytes.extend([0, 0]);
+    }
+    bytes.extend([0, 0, 0, 0]); // methods and class attributes
+    parse_class_from_bytes(&bytes).unwrap().members.remove(0).signature.return_type.unwrap()
+}
+
+
+#[test]
+fn parse_class_signature_with_type_variable_argument_preserves_it() {
+    // Regression test: a class type signature's `<...>` type-argument
+    // list used to be entirely skipped (only the erased base name was
+    // kept) — `Ljava/lang/Class<TT;>;` (the parameter type of Mockito's
+    // `<T> T mock(Class<T> classToMock)`, or `java.sql.Wrapper`'s
+    // `<T> T unwrap(Class<T> iface)`) lost its own `T`, so nothing was
+    // left to bind the call's actual type argument against, and the
+    // resolved return type fell back to `Object`.
+    let result = signature_field("Ljava/lang/Class;", Some("Ljava/lang/Class<TT;>;"));
+    match result {
+        TypeRef::Generic { base, args, .. } => {
+            assert_eq!(base, "java.lang.Class");
+            assert_eq!(args.len(), 1);
+            assert!(matches!(&args[0], TypeArg::Type(t) if t.display_name() == "T"));
+        }
+        other => panic!("expected TypeRef::Generic, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_class_signature_with_wildcard_argument() {
+    let result = signature_field("Ljava/util/List;", Some("Ljava/util/List<*>;"));
+    match result {
+        TypeRef::Generic { args, .. } => {
+            assert_eq!(args.len(), 1);
+            assert!(matches!(&args[0], TypeArg::Wildcard { bound: None }));
+        }
+        other => panic!("expected TypeRef::Generic, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_class_signature_with_nested_class_type_argument() {
+    // A nested class inside a generic signature's type argument
+    // (`Collector$MetricFamilySamples`, io.prometheus.client's real
+    // shape) keeps its binary `$` separator here — `stub_type_ref_to_def_type_ref`
+    // (vlie-declaration-index) is responsible for splitting it into a proper nested
+    // reference so it resolves to the same `TypeId` a dotted source
+    // reference to the same class would.
+    let result = signature_field("Ljava/util/Enumeration;", Some("Ljava/util/Enumeration<Lio/prometheus/client/Collector$MetricFamilySamples;>;"));
+    match result {
+        TypeRef::Generic { base, args, .. } => {
+            assert_eq!(base, "java.util.Enumeration");
+            assert_eq!(args.len(), 1);
+            assert!(matches!(&args[0], TypeArg::Type(t)
+                if t.display_name() == "io.prometheus.client.Collector$MetricFamilySamples"));
+        }
+        other => panic!("expected TypeRef::Generic, got {other:?}"),
+    }
+}
+
+/// An array parameter ends at its element type, so the next array
+/// parameter's `[` is its own dimension, as in jakarta.validation's
+/// `validateConstructorParameters(Constructor<? extends T>, Object[],
+/// Class<?>...)`.
+#[test]
+fn parse_method_signature_with_consecutive_array_params() {
+    let params = signature_method(
+        "([Ljava/lang/Object;[Ljava/lang/Class;[[I)V",
+        "([Ljava/lang/Object;[Ljava/lang/Class<*>;[[I)V",
+    ).param_types;
+    assert_eq!(params.len(), 3);
+    assert_eq!(
+        params[0],
+        TypeRef::array(TypeRef::simple("java.lang.Object"), 1)
+    );
+    assert_eq!(
+        params[1],
+        TypeRef::array(
+            TypeRef::inner(
+                "java.lang.Class".to_string(),
+                vec![TypeArg::Wildcard { bound: None }],
+                None
+            ),
+            1
+        )
+    );
+    assert_eq!(params[2], TypeRef::array(TypeRef::simple("int"), 2));
+}
+
+#[test]
+fn parse_method_signature_with_bounded_type_param_and_type_variable_return() {
+    // Regression test for two compounding bugs, both only ever exercised
+    // by a *non-void*, bounded generic method signature (the only
+    // previous test here used `(II)V`, an unbounded, void-returning
+    // shape that happened to sidestep both):
+    //
+    // 1. The type-parameter name was read with `take_while(|c| *c !=
+    //    ':')`, which also *consumes* the terminating `:` (the first
+    //    element failing the predicate is still pulled from the
+    //    iterator, just not yielded) — every bounded type parameter
+    //    desynced the parser and the rest of the signature failed to
+    //    parse (`InvalidSignature`), falling back to the erasure-only
+    //    descriptor.
+    // 2. The non-`void` return type branch advanced `chars` by one
+    //    *before* calling `parse_type_signature`, eating the return
+    //    type's own leading discriminant character (here `T`, from the
+    //    type-variable reference `TT;`).
+    //
+    // This is exactly Mockito's `<T> T verify(T mock)`, whose signature
+    // is `<T:Ljava/lang/Object;>(TT;)TT;`.
+    let MemberSignature { type_params, param_types, return_type, .. } = signature_method(
+        "(Ljava/lang/Object;)Ljava/lang/Object;",
+        "<T:Ljava/lang/Object;>(TT;)TT;",
+    );
+    assert_eq!(type_params.len(), 1);
+    assert_eq!(type_params[0].name, "T");
+    assert_eq!(type_params[0].bounds.len(), 1);
+    assert_eq!(type_params[0].bounds[0].display_name(), "java.lang.Object");
+    assert_eq!(param_types.len(), 1);
+    assert_eq!(param_types[0].display_name(), "T");
+    assert_eq!(return_type.map(|r| r.display_name()).as_deref(), Some("T"));
+}
+
+#[test]
+fn parse_method_signature_with_two_bounded_type_params() {
+    // Regression test: unlike `parse_class_signature`, whose type-param
+    // loop only parses another bound when the next char is actually `:`
+    // (see `parse_class_signature_multiple_type_params`, which already
+    // covered this for class signatures), `parse_method_signature`'s own
+    // (separately implemented) loop looped again unconditionally once
+    // `chars.peek()` wasn't `>` or end — so after parsing the *first*
+    // type parameter's one class bound, it tried to parse the *second*
+    // type parameter's own name (`R`) as if it were another bound of the
+    // first, which isn't a valid field-type-signature discriminant and
+    // failed the whole method signature with `UnknownTypeChar('R')`. This
+    // silently discarded every type-parameter, parameter, and
+    // return-type detail for any bytecode generic method declaring two or
+    // more of its own type parameters, falling back to the fully erased
+    // descriptor — exactly `java.util.stream.Stream`'s `<A,R> R
+    // collect(Collector<? super T,A,R> collector)`.
+    let sig = "<A:Ljava/lang/Object;R:Ljava/lang/Object;>(Ljava/util/stream/Collector<-TT;TA;TR;>;)TR;";
+    let MemberSignature { type_params, param_types, return_type, .. } =
+        signature_method("(Ljava/util/stream/Collector;)Ljava/lang/Object;", sig);
+    let names: Vec<&str> = type_params.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["A", "R"]);
+    assert_eq!(param_types.len(), 1);
+    match &param_types[0] {
+        TypeRef::Generic { base, args, .. } => {
+            assert_eq!(base, "java.util.stream.Collector");
+            assert_eq!(args.len(), 3);
+            assert!(matches!(&args[0], TypeArg::SuperWildcard { bound: t }
+                if t.display_name() == "T"));
+            assert!(matches!(&args[1], TypeArg::Type(t) if t.display_name() == "A"));
+            assert!(matches!(&args[2], TypeArg::Type(t) if t.display_name() == "R"));
+        }
+        other => panic!("expected TypeRef::Generic, got {other:?}"),
+    }
+    assert_eq!(return_type.map(|r| r.display_name()).as_deref(), Some("R"));
+}
+
+#[test]
+fn parse_class_signature_multiple_type_params() {
+    // `java.util.function.BiFunction<T,U,R>` — three type parameters, each
+    // with a `java.lang.Object` class bound. A previous parser consumed the
+    // `:` name/bound separator with `take_while`, desyncing the stream so it
+    // returned `Err` (and every generic classpath type looked non-generic,
+    // wrongly triggering J09005 `TypeDoesNotTakeParameters`).
+    let sig =
+        "<T:Ljava/lang/Object;U:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;";
+    let ClassStub { type_params, superclass, .. } = signature_class("java/lang/Object", &[], sig);
+    let names: Vec<&str> = type_params.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["T", "U", "R"]);
+    assert!(superclass.is_some());
+}
+
+#[test]
+fn parse_class_signature_bounded_and_interface_bounds() {
+    // `<T:LFoo;:LBar;>` — a class bound plus an interface bound on one param.
+    let ClassStub { type_params, .. } =
+        signature_class("java/lang/Object", &[], "<T:LFoo;:LBar;>Ljava/lang/Object;");
+    assert_eq!(type_params.len(), 1);
+    assert_eq!(type_params[0].name.as_str(), "T");
+    assert_eq!(type_params[0].bounds.len(), 2);
+}
+
+#[test]
+fn parse_class_signature_with_generic_interface() {
+    // `java.util.List<E>` — its superinterface `Collection<E>` carries a type
+    // argument whose `;` must not terminate the enclosing class name early.
+    let sig = "<E:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/Collection<TE;>;";
+    let ClassStub { type_params, interfaces, .. } =
+        signature_class("java/lang/Object", &["java/util/Collection"], sig);
+    assert_eq!(
+        type_params
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect::<Vec<_>>(),
+        ["E"]
+    );
+    assert_eq!(interfaces.len(), 1);
+    // The type argument (`E`, the class's own type variable) is preserved,
+    // not discarded — see `parse_type_signature`'s `TypeRef::Generic` case.
+    assert_eq!(interfaces[0].display_name(), "java.util.Collection<E>");
+}
+
+/// Regression test: the F-bounded builder-pattern shape (Prometheus's
+/// `Summary$Builder extends SimpleCollector$Builder<Summary$Builder,
+/// Summary>` — a subclass with *no* type parameters of its own,
+/// supplying concrete/self-referencing type arguments to its generic
+/// superclass) must preserve the superclass's own type arguments, not
+/// just its erased base name. Without this, every inherited fluent
+/// builder method's return type substituted to nothing and poisoned the
+/// whole call chain.
+#[test]
+fn parse_class_signature_with_f_bounded_builder_superclass() {
+    let sig = "Lio/prometheus/client/SimpleCollector$Builder<Lio/prometheus/client/Summary$Builder;Lio/prometheus/client/Summary;>;";
+    let ClassStub { type_params, superclass, .. } =
+        signature_class("io/prometheus/client/SimpleCollector$Builder", &[], sig);
+    assert!(type_params.is_empty());
+    let superclass = superclass.expect("must have a superclass");
+    assert_eq!(
+        superclass.display_name(),
+        "io.prometheus.client.SimpleCollector$Builder<io.prometheus.client.Summary$Builder, io.prometheus.client.Summary>"
+    );
+}
+
+#[test]
+fn parse_field_signature_returns_type_ref() {
+    let result = signature_field("Ljava/util/List;", Some("Ljava/util/List<Ljava/lang/String;>;"));
+    assert_eq!(result.display_name(), "java.util.List<java.lang.String>");
+}
+
+#[test]
+fn parse_field_array_type_is_a_real_array_type_ref() {
+    let field_type = signature_field("[I", None);
+    match field_type {
+        TypeRef::Array { inner, dims } => {
+            assert_eq!(dims, 1);
+            assert_eq!(inner.display_name(), "int");
+        }
+        other => panic!("expected TypeRef::Array, got {other:?}"),
+    }
 }

@@ -2180,23 +2180,4 @@ mod tests {
 
 
 
-    #[test]
-    fn parse_field_array_type_is_a_real_array_type_ref() {
-        let field_type = field_type(&FieldDescriptor {
-            dimensions: 1,
-            field_type: FieldType::Integer,
-        });
-        match field_type {
-            TypeRef::Array { inner, dims } => {
-                assert_eq!(dims, 1);
-                assert_eq!(inner.display_name(), "int");
-            }
-            other => panic!("expected TypeRef::Array, got {other:?}"),
-        }
-    }
-
 }
-
-
-
-
