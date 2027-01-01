@@ -187,8 +187,8 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     };
     let member = SmolStr::new(vlie_parse_queries::identifier_name(member_tok.text()));
 
-    let arg_count = call.value_args.len();
-    let named = call.value_args.iter().any(value_arg_is_named);
+    let arg_count = call.value_args().len();
+    let named = call.value_args().iter().any(value_arg_is_named);
 
     let Some(class) = receivers::enclosing_classifier(node) else {
         return;
@@ -232,7 +232,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
         target_tid,
         member.as_str(),
         arg_count,
-        call.lambdas,
+        call.trailing_lambdas(),
         named,
     )
     else {

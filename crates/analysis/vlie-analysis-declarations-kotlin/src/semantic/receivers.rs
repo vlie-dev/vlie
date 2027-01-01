@@ -281,9 +281,21 @@ pub fn super_candidates<'db>(
 /// What the call suffixes of a member access pass.
 pub struct CallSuffixes {
     /// The arguments in parentheses.
-    pub value_args: Vec<SyntaxNode>,
+    value_args: Vec<SyntaxNode>,
     /// The number of trailing lambdas.
-    pub(super) lambdas: usize,
+    lambdas: usize,
+}
+
+impl CallSuffixes {
+    /// The arguments in parentheses, in source order.
+    pub fn value_args(&self) -> &[SyntaxNode] {
+        &self.value_args
+    }
+
+    /// The number of trailing lambda arguments.
+    pub fn trailing_lambdas(&self) -> usize {
+        self.lambdas
+    }
 }
 
 /// The arguments of the call of `dot`, `None` when it isn't called. Type
