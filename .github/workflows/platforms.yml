@@ -49,7 +49,7 @@ jobs:
   # nightly run has already assigned these tests to its instrumented subjects.
   linux-ipc:
     name: Local IPC (Linux)
-    if: github.workflow == 'Test: Platforms'
+    if: "github.workflow == 'Test: Platforms'"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -71,7 +71,8 @@ jobs:
       - *toolchain
       # `vlie` runs the `vlied` beside it.
       - run: cargo build --locked -p vlie -p vlied
-      - run: cargo test --locked -p vlied-tests --test it -- --skip output_path_spellings:: --skip path_translation::
+      - run: >-
+          cargo test --locked -p vlied-tests --test it -- --skip output_path_spellings:: --skip path_translation::
       - run: |
           cargo test --locked -p vlie-tests --test it -- daemon:: engine:: lsp_process:: windows_engine::
 
@@ -154,7 +155,7 @@ jobs:
           cargo build --locked -p vlie -p vlied
           cargo test --locked -p vlie-tests --test it -- daemon::upgrade::daemon_upgrade_coexistence --exact
       # The Windows daemon suite and nightly Linux subjects run this case.
-      - if: runner.os == 'macOS' || (runner.os == 'Linux' && github.workflow == 'Test: Platforms')
+      - if: "runner.os == 'macOS' || (runner.os == 'Linux' && github.workflow == 'Test: Platforms')"
         run: cargo test --locked -p vlie-tests --test it -- daemon::mcp::daemon_management_stops_open_mcp --exact
 
   # An editor, an agent and the command line on one daemon. CI runs these on
