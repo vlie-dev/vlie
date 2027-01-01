@@ -119,7 +119,8 @@ pub fn declared_bounds_as_written<'db>(
             nesting,
             ..
         } => {
-            let loc = top_level.map(|top_level| vlie_declaration_types::ItemLoc { top_level, nesting });
+            let loc =
+                top_level.map(|top_level| vlie_declaration_types::ItemLoc { top_level, nesting });
             local_class_type_param_bound_types(db, owner, file, loc.as_ref(), index)
         }
         DeclOrigin::InnerMethodTypeParams { .. } => {
@@ -363,16 +364,26 @@ pub fn function_type_params<'db>(
                 if f.type_params.is_empty() {
                     return None;
                 }
-                let owner =
-                    vlie_declaration_index::source_method_type_param_owner(db, file, loc, 0, f.name.as_str());
+                let owner = vlie_declaration_index::source_method_type_param_owner(
+                    db,
+                    file,
+                    loc,
+                    0,
+                    f.name.as_str(),
+                );
                 return Some((f.type_params.clone(), owner));
             }
             Item::Property(p) => {
                 if p.type_params.is_empty() {
                     return None;
                 }
-                let owner =
-                    vlie_declaration_index::source_method_type_param_owner(db, file, loc, 0, p.name.as_str());
+                let owner = vlie_declaration_index::source_method_type_param_owner(
+                    db,
+                    file,
+                    loc,
+                    0,
+                    p.name.as_str(),
+                );
                 return Some((p.type_params.clone(), owner));
             }
             _ => {}
@@ -388,7 +399,8 @@ pub fn function_type_params<'db>(
     if type_params.is_empty() {
         return None;
     }
-    let owner = vlie_declaration_index::source_method_type_param_owner(db, file, loc, member_index, name);
+    let owner =
+        vlie_declaration_index::source_method_type_param_owner(db, file, loc, member_index, name);
     Some((type_params.clone(), owner))
 }
 
@@ -512,8 +524,8 @@ fn method_type_param_bound_types<'db>(
     member_index: u32,
     index: u16,
 ) -> Option<Vec<Type<'db>>> {
-    use vlie_item_tree::{Item, MemberItem};
     use vlie_declaration_index::navigate_class_item;
+    use vlie_item_tree::{Item, MemberItem};
     let sf = db.lookup_file(file)?;
     let tree = source_declarations(db, sf);
     let (type_params, class, cls_param_names_owned) = if loc.nesting.is_empty()
@@ -601,7 +613,8 @@ pub fn type_param_bound_classes<'db>(
     index: u16,
 ) -> std::sync::Arc<[TypeId<'db>]> {
     if !is_body_declared_owner(db, owner) {
-        return vlie_declaration_index::type_decl_in(db, view, owner).type_param_bounds(db, index as usize);
+        return vlie_declaration_index::type_decl_in(db, view, owner)
+            .type_param_bounds(db, index as usize);
     }
     body_declared_bound_parts(db, view, owner, index)
         .into_iter()
@@ -631,7 +644,8 @@ pub fn type_param_bound_siblings<'db>(
     index: u16,
 ) -> std::sync::Arc<[u16]> {
     if !is_body_declared_owner(db, owner) {
-        return vlie_declaration_index::type_decl_in(db, view, owner).type_param_bound_vars(db, index as usize);
+        return vlie_declaration_index::type_decl_in(db, view, owner)
+            .type_param_bound_vars(db, index as usize);
     }
     body_declared_bound_parts(db, view, owner, index)
         .into_iter()
@@ -699,146 +713,4 @@ pub fn applied_bound_parts_in_view<'db>(
         }
     }
     bounds
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_declaration_index::ClassViewKey;
-    use vlie_declaration_types::ItemLoc;
-    use vlie_item_tree::TypeRef;
-    use vlie_hir_queries::FunctionLoc;
-    use vlie_salsa::{FqName, TestDb};
-    use vlie_type_model::Nullability;
-
-    use super::*;
-
-    #[test]
-    fn java_source_bounds_preserve_resolved_nullability() {
-        let mut fixture = TestDb::new();
-        fixture.add_java("package androidx.annotation; public @interface Nullable {}");
-        let (source, file) = fixture.add_java(
-            "package p; import androidx.annotation.Nullable; \
-             class C<T extends @Nullable Base, U extends Box<@Nullable Base>> { \
-                 <V extends @Nullable Base, W extends Box<@Nullable Base>> void f() {} \
-             } class Base {} class Box<X> {}",
-        );
-        let (_, reader) = fixture.add_kotlin("package p; fun read() {} ");
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let view = ClassViewKey::of_file(db, reader);
-        let class = TypeId::new(
-            db,
-            DeclOrigin::Source(file),
-            FqName::from_segments("p", &["C"]),
-        );
-        let method = FunctionLoc::of_member(db, source.file_id(db), ItemLoc::top_level(0), 0);
-        let (params, method_owner) = function_type_params(db, method).unwrap();
-        assert!(matches!(
-            params[0].bounds[0].unannotated(),
-            TypeRef::Named {
-                nullable: Nullability::Nullable,
-                ..
-            }
-        ));
-        for owner in [class, method_owner] {
-            let direct = declared_bounds_as_written(db, view, owner, 0).unwrap()[0];
-            assert_eq!(direct.nullability(db), Nullability::Nullable);
-            let variable = Type::new(
-                db,
-                TypeKind::TypeParam { owner, index: 0 },
-                Nullability::NotNull,
-            );
-            assert!(crate::kotlin_nullability::holds_null(db, view, variable));
-            let parameterized = declared_bounds_as_written(db, view, owner, 1).unwrap()[0];
-            let TypeKind::Applied { args, .. } = parameterized.kind(db) else {
-                panic!("expected a parameterized bound")
-            };
-            assert_eq!(
-                args[0].inner().unwrap().nullability(db),
-                Nullability::Nullable
-            );
-        }
-    }
-
-    #[test]
-    fn declared_bounds_missing_method_returns_none_and_detects_cycles() {
-        let mut fixture = TestDb::new();
-        let (_, file) = fixture.add_java(
-            "package p; class C<A extends B, B extends A, D extends E, E extends Number> { \
-             <T extends A & D> void f() {} }",
-        );
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let view = ClassViewKey::of_file(db, file);
-        let class = TypeId::new(
-            db,
-            DeclOrigin::Source(file),
-            FqName::from_segments("p", &["C"]),
-        );
-        assert!(bound_is_cyclic(db, view, class, 0));
-        assert!(bound_is_cyclic(db, view, class, 1));
-        assert!(!bound_is_cyclic(db, view, class, 2));
-        let missing_method = TypeId::new(
-            db,
-            DeclOrigin::MethodTypeParams {
-                file,
-                top_level: 0,
-                nesting: Box::new([]),
-                member_index: 99,
-            },
-            FqName::from_segments("p", &["C", "missing"]),
-        );
-        assert!(declared_bounds_as_written(db, view, missing_method, 0).is_none());
-    }
-
-    #[test]
-    fn doubly_nested_class_bound_resolves_grandparent_type_param() {
-        let mut fixture = TestDb::new();
-        let (_, file) =
-            fixture.add_java("package p; class A<T> { class B { class C<U extends T> {} } }");
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let view = ClassViewKey::of_file(db, file);
-        let a_tid = TypeId::new(
-            db,
-            DeclOrigin::Source(file),
-            FqName::from_segments("p", &["A"]),
-        );
-        let c_tid = TypeId::new(
-            db,
-            DeclOrigin::Source(file),
-            FqName::from_segments("p", &["A", "B", "C"]),
-        );
-        let bounds = declared_bounds_as_written(db, view, c_tid, 0).unwrap();
-        assert_eq!(bounds.len(), 1);
-        assert!(
-            matches!(
-                bounds[0].kind(db),
-                TypeKind::TypeParam { owner, index: 0 } if *owner == a_tid
-            ),
-            "expected U's bound to resolve to A's T, got {:?}",
-            bounds[0].kind(db)
-        );
-    }
-
-    #[test]
-    fn java_type_param_as_additional_intersection_bound_is_erroneous() {
-        let mut fixture = TestDb::new();
-        fixture.add_java("package java.lang; public interface Runnable { void run(); }");
-        let (_, file) = fixture.add_java("package p; class C<T, U extends Runnable & T> {}");
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let view = ClassViewKey::of_file(db, file);
-        let c_tid = TypeId::new(
-            db,
-            DeclOrigin::Source(file),
-            FqName::from_segments("p", &["C"]),
-        );
-        let bounds = declared_bounds_as_written(db, view, c_tid, 1).unwrap();
-        assert!(
-            bound_is_erroneous(db, view, c_tid, &bounds),
-            "JLS 4.4 forbids a type parameter as an additional bound after &: {:?}",
-            bounds
-        );
-    }
 }

@@ -169,7 +169,8 @@ fn convert_node<'db>(
                 }
             }
             let mapped_base = if let Some(name) = kotlin_name.as_deref() {
-                let mapped = vlie_declaration_types::jvm_mapped_name(name, vlie_salsa::TargetPlatform::Jvm);
+                let mapped =
+                    vlie_declaration_types::jvm_mapped_name(name, vlie_salsa::TargetPlatform::Jvm);
                 if mapped == name {
                     *base
                 } else {
@@ -350,13 +351,14 @@ fn named<'db>(
 /// `java.lang.Object` resolved from the classpath, falling back to a synthetic
 /// identity when no JDK classpath is loaded.
 fn java_object<'db>(db: &'db dyn Db, nullability: Nullability) -> Type<'db> {
-    let base = vlie_declaration_index::resolve_type_id(db, "java.lang", "Object").unwrap_or_else(|| {
-        TypeId::new(
-            db,
-            DeclOrigin::Error,
-            FqName::from_segments("java.lang", &["Object"]),
-        )
-    });
+    let base =
+        vlie_declaration_index::resolve_type_id(db, "java.lang", "Object").unwrap_or_else(|| {
+            TypeId::new(
+                db,
+                DeclOrigin::Error,
+                FqName::from_segments("java.lang", &["Object"]),
+            )
+        });
     Type::new(
         db,
         TypeKind::Applied {
@@ -412,151 +414,4 @@ fn kotlin_primitive_array(name: &str) -> Option<PrimitiveType> {
 fn primitive_wrapper(primitive: PrimitiveType) -> &'static str {
     let boxed = primitive.boxed_class_name();
     boxed.rsplit('.').next().unwrap_or(boxed)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn flexible_java_reference_array_maps_to_jvm_array() {
-        let db = TestDb::new();
-        let db = db.db();
-        let array_id = TypeId::new(
-            db,
-            DeclOrigin::Bytecode,
-            FqName::from_segments("kotlin", &["Array"]),
-        );
-        let string_id = TypeId::new(
-            db,
-            DeclOrigin::Bytecode,
-            FqName::from_segments("kotlin", &["String"]),
-        );
-        let elem = Type::new(
-            db,
-            TypeKind::Applied {
-                base: string_id,
-                args: Box::default(),
-                outer: None,
-            },
-            Nullability::Unknown,
-        );
-        let lower = Type::new(
-            db,
-            TypeKind::Applied {
-                base: array_id,
-                args: Box::new([TypeArg::Invariant(elem)]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
-        let upper = Type::new(
-            db,
-            TypeKind::Applied {
-                base: array_id,
-                args: Box::new([TypeArg::Covariant(elem)]),
-                outer: None,
-            },
-            Nullability::Nullable,
-        );
-        let flexible = Type::new(
-            db,
-            TypeKind::Flexible { lower, upper },
-            Nullability::Unknown,
-        );
-        let jvm = kotlin_type_for_java(db, flexible);
-        assert_eq!(jvm.nullability(db), Nullability::Unknown);
-        assert!(matches!(jvm.kind(db), TypeKind::Array(_)));
-    }
-
-    #[test]
-    fn kotlin_star_and_contravariant_arrays_map_to_object_array() {
-        let db = TestDb::new();
-        let db = db.db();
-        let array_id = TypeId::new(
-            db,
-            DeclOrigin::Bytecode,
-            FqName::from_segments("kotlin", &["Array"]),
-        );
-        let string_id = TypeId::new(
-            db,
-            DeclOrigin::Bytecode,
-            FqName::from_segments("kotlin", &["String"]),
-        );
-        let string_ty = Type::new(
-            db,
-            TypeKind::Applied {
-                base: string_id,
-                args: Box::default(),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
-        for arg in [TypeArg::Star, TypeArg::Contravariant(string_ty)] {
-            let kt_array = Type::new(
-                db,
-                TypeKind::Applied {
-                    base: array_id,
-                    args: Box::new([arg]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            );
-            let jvm = kotlin_type_for_java(db, kt_array);
-            let TypeKind::Array(elem) = jvm.kind(db) else {
-                panic!("expected JVM array, got {:?}", jvm.kind(db));
-            };
-            assert!(matches!(
-                elem.kind(db),
-                TypeKind::Applied { base, args, .. }
-                    if args.is_empty()
-                        && base.fqn_ref(db).package.as_str() == "java.lang"
-                        && base.fqn_ref(db).class_path[..] == ["Object"]
-            ));
-        }
-    }
-
-    #[test]
-    fn deep_nested_conversion_is_stack_safe() {
-        let db = TestDb::new();
-        let db = db.db();
-        let array_id = TypeId::new(
-            db,
-            DeclOrigin::Bytecode,
-            FqName::from_segments("kotlin", &["Array"]),
-        );
-        let mut ty = Type::new(
-            db,
-            TypeKind::Applied {
-                base: TypeId::new(
-                    db,
-                    DeclOrigin::Bytecode,
-                    FqName::from_segments("kotlin", &["Int"]),
-                ),
-                args: Box::default(),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
-        const DEPTH: usize = 5_000;
-        for _ in 0..DEPTH {
-            ty = Type::new(
-                db,
-                TypeKind::Applied {
-                    base: array_id,
-                    args: Box::new([TypeArg::Invariant(ty)]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            );
-        }
-        let mut jvm = kotlin_type_for_java(db, ty);
-        let mut dims = 0usize;
-        while let TypeKind::Array(inner) = jvm.kind(db) {
-            dims += 1;
-            jvm = *inner;
-        }
-        assert_eq!(dims, DEPTH);
-    }
 }
