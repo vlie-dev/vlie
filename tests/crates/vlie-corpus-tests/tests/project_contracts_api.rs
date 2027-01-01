@@ -1851,34 +1851,37 @@ mod check {
     /// What GNU `time -v` appends to its child's stderr, after a line saying how
     /// the child ended.
     #[cfg(unix)]
-    const GNU_REPORT: &str = "\tCommand being timed: \"vlie check\"
-    \tUser time (seconds): 1.00
-    \tSystem time (seconds): 0.10
-    \tPercent of CPU this job got: 99%
-    \tElapsed (wall clock) time (h:mm:ss or m:ss): 0:01.10
-    \tAverage shared text size (kbytes): 0
-    \tAverage unshared data size (kbytes): 0
-    \tAverage stack size (kbytes): 0
-    \tAverage total size (kbytes): 0
-    \tMaximum resident set size (kbytes): 2048
-    \tAverage resident set size (kbytes): 0
-    \tMajor (requiring I/O) page faults: 0
-    \tMinor (reclaiming a frame) page faults: 300
-    \tVoluntary context switches: 1
-    \tInvoluntary context switches: 0
-    \tSwaps: 0
-    \tFile system inputs: 0
-    \tFile system outputs: 0
-    \tSocket messages sent: 0
-    \tSocket messages received: 0
-    \tSignals delivered: 0
-    \tPage size (bytes): 4096
-    \tExit status: 0
-    ";
+    const GNU_REPORT: &str = concat!(
+        "\tCommand being timed: \"vlie check\"\n",
+        "\tUser time (seconds): 1.00\n",
+        "\tSystem time (seconds): 0.10\n",
+        "\tPercent of CPU this job got: 99%\n",
+        "\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:01.10\n",
+        "\tAverage shared text size (kbytes): 0\n",
+        "\tAverage unshared data size (kbytes): 0\n",
+        "\tAverage stack size (kbytes): 0\n",
+        "\tAverage total size (kbytes): 0\n",
+        "\tMaximum resident set size (kbytes): 2048\n",
+        "\tAverage resident set size (kbytes): 0\n",
+        "\tMajor (requiring I/O) page faults: 0\n",
+        "\tMinor (reclaiming a frame) page faults: 300\n",
+        "\tVoluntary context switches: 1\n",
+        "\tInvoluntary context switches: 0\n",
+        "\tSwaps: 0\n",
+        "\tFile system inputs: 0\n",
+        "\tFile system outputs: 0\n",
+        "\tSocket messages sent: 0\n",
+        "\tSocket messages received: 0\n",
+        "\tSignals delivered: 0\n",
+        "\tPage size (bytes): 4096\n",
+        "\tExit status: 0\n",
+    );
 
     /// A script that writes `ending` and GNU `time`'s report to stderr.
     #[cfg(unix)]
     fn gnu_time_ends(ending: &str) -> String {
+        // The delimiter must start in column one, or the shell consumes the
+        // script's remaining commands, including its intended exit status.
         format!("cat >&2 <<'REPORT'\n{ending}\n{GNU_REPORT}REPORT\n")
     }
 
@@ -1895,6 +1898,7 @@ mod check {
         );
         let report = report_of(dir.path(), &script, false, None);
         assert!(report.crashed);
+        assert_eq!(report.artifact.exit_code, Some(101));
         let panic = report.artifact.panic.unwrap();
         assert!(panic.contains("index out of bounds"), "{panic}");
         assert!(!panic.contains("page faults"), "{panic}");

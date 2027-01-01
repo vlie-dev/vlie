@@ -198,10 +198,10 @@ fn agent_schema_keys_are_pinned() {
         sorted_keys(&value),
         [
             "code",
+            "codeActions",
             "enclosing_scope",
             "expected_tokens",
             "file",
-            "codeActions",
             "message",
             "partial_ast",
             "range",
@@ -260,10 +260,10 @@ fn agent_schema_keys_are_pinned() {
         sorted_keys(&with_mod_val),
         [
             "code",
+            "codeActions",
             "enclosing_scope",
             "expected_tokens",
             "file",
-            "codeActions",
             "message",
             "module",
             "partial_ast",

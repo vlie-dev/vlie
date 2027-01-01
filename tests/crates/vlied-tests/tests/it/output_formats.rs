@@ -217,8 +217,8 @@ fn json_schema_keys_are_pinned() {
         sorted_keys(&base_val),
         [
             "code",
-            "file",
             "codeActions",
+            "file",
             "message",
             "range",
             "relatedInformation",
@@ -257,8 +257,8 @@ fn json_schema_keys_are_pinned() {
         sorted_keys(&full_val),
         [
             "code",
-            "file",
             "codeActions",
+            "file",
             "message",
             "module",
             "range",
