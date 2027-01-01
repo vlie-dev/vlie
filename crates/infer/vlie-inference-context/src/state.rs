@@ -14,8 +14,8 @@ use vlie_hir_queries::{
 use vlie_inference_constraints::Bound;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
-use vlie_type_relations::functional::SamRule;
 use vlie_type_model::{InferVarId, Nullability, Type, TypeKind};
+use vlie_type_relations::functional::SamRule;
 
 use crate::context::{
     CallableRefMeta, InferenceContext, Invocation, KotlinInvocationFact, LambdaReceiver,
@@ -99,7 +99,8 @@ impl<'db> ChangedSignatures<'db> {
     /// `ty`, a type the refactoring gives a declaration, as a body of `ctx`
     /// reads it, `kotlin` saying that a Kotlin declaration writes it.
     fn read(ctx: &InferenceContext<'db>, ty: Type<'db>, kotlin: bool) -> Type<'db> {
-        let read = vlie_type_views::platform_reading::canonicalize_type_in_view(ctx.db, ctx.view, ty);
+        let read =
+            vlie_type_views::platform_reading::canonicalize_type_in_view(ctx.db, ctx.view, ty);
         // Kotlin writes no type of unknown nullability.
         if kotlin && read.nullability(ctx.db) == Nullability::Unknown {
             read.with_top_nullability(ctx.db, Nullability::NotNull)
@@ -243,7 +244,7 @@ pub struct Candidate<'db> {
     pub cls_subst: Option<ClsSubst<'db>>,
     /// How the call's explicit type arguments fit its type parameters; one
     /// that doesn't fit makes it applicable in no phase (JLS 15.12.2.1); see
-    /// `super::java_call::with_explicit_type_args`.
+    /// `vlie_inference_functional::java_poly_arguments::with_explicit_type_args`.
     pub type_arg_fit: TypeArgFit,
     /// The implicit receiver that dispatches a member extension of a generic
     /// class, whose type arguments the candidate's types name.

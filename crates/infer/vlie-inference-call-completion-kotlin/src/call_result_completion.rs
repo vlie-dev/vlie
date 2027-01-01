@@ -881,7 +881,7 @@ pub fn record_lambda_return_postponed_bindings<'db, Walk: vlie_inference_context
     // result of a lambda that returns a lambda, bounds no variable: javac
     // keeps it stuck on the variable until something else resolves the
     // variable (`DeferredAttr`, JLS 18.5.2.2), as
-    // `func::refine_sam_return_type_arg` keeps it out of the slot.
+    // `reference_targets::refine_sam_return_type_arg` keeps it out of the slot.
     if vlie_inference_context::utils::is_java(ctx)
         && matches!(actual_ret.kind(ctx.db), TypeKind::Function { .. })
     {

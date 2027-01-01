@@ -175,7 +175,7 @@ pub fn lookup_field_in_type<'db>(
         }
         _ => {
             // A method is no field: a Kotlin read `al.isEmpty` of a classpath
-            // `isEmpty()` is a getter read, which `java_property::find`
+            // `isEmpty()` is a getter read, which `java_property_lookup::find`
             // decides by kotlinc's rules (REQ-9917).
             let decl = ctx.type_decl(tid);
             return declared_value_member(ctx, &decl, field_name, scope).and_then(|m| {

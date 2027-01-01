@@ -203,7 +203,7 @@ pub fn kotlin_sam_target<'db>(
 /// "Cannot complete normally" is read off that recorded type rather than
 /// recomputed: §14.21 says a non-empty block cannot complete normally iff its
 /// last statement cannot, and inference already types a diverging statement
-/// non-null `Never` — the signal `flow::is_never` reads to decide an `if`/`else`
+/// non-null `Never` — the signal `vlie_inference_context::utils::is_never` reads to decide an `if`/`else`
 /// arm diverges. A block with a tail expression has a value already and never
 /// reaches here.
 pub fn lambda_block_divergent_type<'db>(

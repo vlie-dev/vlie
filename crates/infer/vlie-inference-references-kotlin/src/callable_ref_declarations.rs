@@ -266,7 +266,7 @@ pub enum ConstructorFailure<'db> {
 
 /// Collect accessible constructor references for `class`, attaching `outer`
 /// for inner classes and preserving constructor-owned and class type
-/// parameters via `call::kotlin_constructor_candidates`.
+/// parameters via `vlie_inference_candidate_mapping_kotlin::candidate_preparation::kotlin_constructor_candidates`.
 /// Return the reason a known constructor was rejected for diagnostics.
 pub fn collect_class_constructors_with_outer<'db>(
     ctx: &InferenceContext<'db>,

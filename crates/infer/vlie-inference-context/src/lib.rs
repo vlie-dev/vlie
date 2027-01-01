@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Per-body inference context, worklist steps, statically monomorphized
-//! [`drive::ExprWalk`] trait, PCLA constraint store, and refinements core.
+//! [`expression_walk::ExprWalk`] trait, PCLA constraint store, and refinements core.
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 /// Per-body mutable inference context and fixup.
 pub mod context;
-/// Worklist steps, scheduling helpers, and [`drive::ExprWalk`].
+/// Worklist steps, scheduling helpers, and [`expression_walk::ExprWalk`].
 pub mod expression_walk;
 /// Builder-inference (PCLA) postponed constraint store.
 pub mod pcla;
