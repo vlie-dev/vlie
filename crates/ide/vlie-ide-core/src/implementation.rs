@@ -604,8 +604,3 @@ mod signatures;
 pub use relation::Related;
 use relation::{Compared, Direction, Relation, instance_member, related_members};
 pub use signatures::changed::{ChangedMethod, collide};
-
-#[cfg(test)]
-mod compiled_parameter_tests;
-#[cfg(test)]
-mod signature_tests;

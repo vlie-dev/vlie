@@ -647,6 +647,3 @@ fn add_pieces(hash: &mut Xxh3, pieces: [&[u8]; 2]) {
         hash.update(piece);
     }
 }
-
-#[cfg(test)]
-mod tests;

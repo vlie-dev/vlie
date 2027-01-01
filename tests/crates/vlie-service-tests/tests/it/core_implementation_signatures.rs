@@ -5,7 +5,13 @@
 
 use vlie_salsa::TestDb;
 
-use super::*;
+use rowan::TextSize;
+use rustc_hash::FxHashSet;
+use vlie_core::Language;
+use vlie_hir_queries::DefKind;
+use vlie_salsa::SourceFile;
+use vlie_ide_core::implementation::{implementation, joined_through_subtypes};
+use vlie_ide_core::navigation::{symbol_at, symbol_view};
 
 /// The classes of `java.lang` that the tests name.
 const LANG: &[&str] = &[
@@ -400,7 +406,7 @@ fn an_overload_below_a_raw_supertype_shares_no_references() {
     let (db, files) = workspace(&[(text, Language::Java)]);
     let uses = |nth| -> Vec<usize> {
         let symbol = symbol_at(db.db(), files[0], at(text, nth)).unwrap();
-        let mut found: Vec<_> = crate::find_references(db.db(), &symbol, false)
+        let mut found: Vec<_> = vlie_ide_core::find_references(db.db(), &symbol, false)
             .iter()
             .map(|r| r.range.start())
             .collect();

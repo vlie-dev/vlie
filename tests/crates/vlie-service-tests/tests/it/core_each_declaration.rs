@@ -5,8 +5,10 @@
 
 use vlie_salsa::{Language, TestDb};
 
-use super::super::{DeclarationHash, declaration_hashes, file_declaration_hash};
-use super::*;
+use std::sync::Arc;
+use vlie_item_tree::Name;
+use vlie_ide_core::declarations::{DeclarationHash, declaration_hashes, file_declaration_hash};
+use vlie_ide_core::declarations::each::{FILE_SCOPE, hash_each_with_headers};
 
 const JAVA: &str = "p/A.java";
 const KOTLIN: &str = "p/A.kt";
@@ -265,7 +267,7 @@ fn a_memo_flush_evicts_the_hashes() {
     let (edited, _) = db.add_java("class C {}");
     let mut hashed_again = |flush: bool| {
         if flush {
-            crate::set_memo_capacity(db.db_mut(), vlie_core::MemoBudget::Flush);
+            vlie_ide_core::set_memo_capacity(db.db_mut(), vlie_core::MemoBudget::Flush);
         }
         declaration_hashes(db.db(), first);
         declaration_hashes(db.db(), last);

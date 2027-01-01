@@ -8,7 +8,10 @@ use std::path::Path;
 use vlie_hir_queries::MemberId;
 use vlie_salsa::{Language, TestDb};
 
-use super::*;
+use rowan::TextSize;
+use vlie_hir_queries::DefKind;
+use vlie_ide_core::moniker::{identity, moniker};
+use vlie_ide_core::navigation::type_decl;
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -31,12 +34,12 @@ fn database() -> TestDb {
 fn compiled(jar: &str, (package, class): (&str, &str), name: &str) -> Vec<String> {
     let mut db = database();
     db.seal_workspace();
-    crate::callables::tests::use_archives(
+    vlie_ide_core::test_fixtures::use_archives(
         &mut db,
         ["stdlib-slice.jar", jar].map(|jar| Path::new(FIXTURES).join(jar)),
     );
     let db = db.db();
-    let owner = crate::archive::type_in_archive(db, 1, package, &[class.into()]).unwrap();
+    let owner = vlie_ide_core::archive::type_in_archive(db, 1, package, &[class.into()]).unwrap();
     let view = vlie_declaration_index::ClassViewKey::POOL;
     let mut found: Vec<_> = type_decl(db, view, owner)
         .members_by_name(db, &vlie_item_tree::Name::new(name))
@@ -54,7 +57,7 @@ fn declared(path: &str, text: &str, name: &str) -> Vec<String> {
     let mut db = database();
     let file = db.add_file_at(path, text, Language::Kotlin).0;
     db.seal_workspace();
-    crate::callables::tests::use_archives(&mut db, [Path::new(FIXTURES).join("stdlib-slice.jar")]);
+    vlie_ide_core::test_fixtures::use_archives(&mut db, [Path::new(FIXTURES).join("stdlib-slice.jar")]);
     let name = format!("{name}(");
     let mut found: Vec<_> = text
         .match_indices(&name)

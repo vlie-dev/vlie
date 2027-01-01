@@ -15,32 +15,13 @@ use vlie_declaration_index::TypeAliasLoc;
 use vlie_salsa::{FileId, SourceFile};
 use vlie_type_model::Type;
 
-use super::*;
+use vlie_ide_core::callables::{CallableLookup, CallableTarget, kotlin_callables};
+use vlie_ide_core::test_fixtures::{use_archives, use_fixture_archives};
 
 fn fixture(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures")
         .join(name)
-}
-
-/// Put the slice of the standard library and the archive of top-level
-/// declarations on the classpath of `db`.
-pub fn use_fixture_archives(db: &mut TestDb) {
-    use_archives(
-        db,
-        ["stdlib-slice.jar", "kotlin-callables.jar"].map(fixture),
-    );
-}
-
-/// Put the archives at `paths` on the classpath of `db`.
-pub fn use_archives(db: &mut TestDb, paths: impl IntoIterator<Item = PathBuf>) {
-    let entry = |path: PathBuf| {
-        let hash = vlie_runtime::hash_archive(&path).unwrap();
-        JarEntry::new(path, *hash.as_bytes())
-    };
-    let jars: Vec<JarEntry> = paths.into_iter().map(entry).collect();
-    let classpath = ClasspathInput::new(db.db(), jars.into());
-    db.db_mut().set_classpath(classpath);
 }
 
 /// Give each of `files` the module and the compilation `main` of its

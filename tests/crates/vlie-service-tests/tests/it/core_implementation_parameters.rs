@@ -7,7 +7,11 @@
 
 use vlie_salsa::TestDb;
 
-use super::*;
+use rowan::TextSize;
+use vlie_core::Language;
+use vlie_salsa::SourceFile;
+use vlie_ide_core::implementation::implementation;
+use vlie_ide_core::navigation::symbol_at;
 
 const JAVA: Language = Language::Java;
 const KOTLIN: Language = Language::Kotlin;
@@ -80,7 +84,7 @@ fn related(
         .map(|t| (t.file, t.focus_range.start()))
         .collect();
     let symbol = symbol_at(db.db(), files[file], offset).unwrap();
-    let references: Vec<_> = crate::find_references(db.db(), &symbol, false)
+    let references: Vec<_> = vlie_ide_core::find_references(db.db(), &symbol, false)
         .iter()
         .map(|r| (r.file, r.range.start()))
         .collect();
