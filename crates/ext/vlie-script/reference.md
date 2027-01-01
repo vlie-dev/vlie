@@ -644,7 +644,8 @@ workspace.file("src/p/Shape.java").completions((8, 52))
 
 ### `file.code_actions`
 
-`code_actions(diagnostic: Diagnostic, /) -> list[CodeAction]` (experimental)
+`code_actions(diagnostic: Diagnostic, /) -> list[CodeAction]`
+(experimental)
 
 The `quickfix` code actions of one of the file's diagnostics.
 

@@ -389,7 +389,7 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         ])))
     }
 
-    /// The quickfix code actions of one of the file's diagnostics.
+    /// The `quickfix` code actions of one of the file's diagnostics.
     fn code_actions<'v>(
         this: Me<'v, FileValue>,
         #[starlark(require = pos)] diagnostic: Value<'v>,
@@ -536,7 +536,7 @@ pub(crate) const FILE: Type = Type {
                 doc: "One of this file's diagnostics.",
             }],
             returns: "list[CodeAction]",
-            doc: "The quickfix code actions of one of the file's diagnostics.",
+            doc: "The `quickfix` code actions of one of the file's diagnostics.",
             errors: &["the diagnostic is another file's or is gone"],
             limits: PLAIN,
             stability: Stability::Experimental,
@@ -596,7 +596,7 @@ pub(crate) const COMPLETION: Type = record(
 /// The declaration of `CodeAction`.
 pub(crate) const FIX: Type = record(
     "CodeAction",
-    "One quickfix code action of a diagnostic.",
+    "One `quickfix` code action of a diagnostic.",
     "workspace.file(\"src/p/Shape.java\").code_actions(workspace.file(\"src/p/Shape.java\").diagnostics()[0])[0]",
     &[
         field(

@@ -432,7 +432,7 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
         })
     }
 
-    /// Apply a unique quickfix code action identified by its stable identifier.
+    /// Apply a unique `quickfix` code action identified by its stable identifier.
     fn apply_code_action<'v>(
         this: Me<'v, TransactionValue>,
         #[starlark(require = pos)] code_action_id: &str,
@@ -653,9 +653,9 @@ pub(crate) const TX: Type = Type {
             &[param(
                 "code_action_id",
                 "str",
-                "A unique offered quickfix code action identifier.",
+                "A unique offered `quickfix` code action identifier.",
             )],
-            "Apply a quickfix code action.",
+            "Apply a `quickfix` code action.",
             "tx.apply_code_action('fix-it')",
         ),
         method(
