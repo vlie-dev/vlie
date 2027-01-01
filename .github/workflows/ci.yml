@@ -331,14 +331,20 @@ jobs:
 
           print("## Job durations")
           print(f"Completed runner minutes: {sum(map(seconds, completed)) / 60:.1f}")
-          print("\n| Job | Minutes | Longest step |\n| --- | ---: | --- |")
+          if completed:
+              started = min(datetime.datetime.fromisoformat(j["started_at"]) for j in completed)
+              finished = max(datetime.datetime.fromisoformat(j["completed_at"]) for j in completed)
+              print(f"Elapsed minutes through the completed jobs: {(finished - started).total_seconds() / 60:.1f}")
+          print("\nJobs over the ten-minute target (the shared builds are exempt):")
+          print("\n| Job | Minutes | Longest step | Step minutes |\n| --- | ---: | --- | ---: |")
           for job in sorted(completed, key=seconds, reverse=True):
-              if seconds(job) <= 600:
+              if seconds(job) <= 600 or job["name"].rsplit(" / ", 1)[-1] in {"Debug", "Build instrumented tests"}:
                   continue
               steps = [s for s in job["steps"] if s["started_at"] and s["completed_at"]]
               longest = max(steps, key=seconds, default=None)
               detail = longest["name"] if longest else "—"
-              print(f'| {job["name"]} | {seconds(job) / 60:.1f} | {detail} |')
+              duration = f"{seconds(longest) / 60:.1f}" if longest else "—"
+              print(f'| {job["name"]} | {seconds(job) / 60:.1f} | {detail} | {duration} |')
           PYTHON
       - run: mkdir -p "$RUNNER_TEMP/artifacts"
       - run: mise run ci:report --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
