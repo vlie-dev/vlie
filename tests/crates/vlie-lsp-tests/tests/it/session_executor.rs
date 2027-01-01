@@ -13,7 +13,6 @@ use vlie_lsp_scheduling::execution::{Run, Started, analysis_scheduler};
 use vlie_lsp_scheduling::snapshots::{SnapshotGuard, MAX_OUTSTANDING_SNAPSHOTS};
 use vlie_lsp_session::executor::{Lease, Work, on_snapshot, start_on};
 use vlie_lsp_session::guard::Update;
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_tests::scheduling::{holding, occupied, write_within};
 use vlie_salsa::VlieDatabase;
 
@@ -44,7 +43,7 @@ fn the_analysis_thread_cap_follows_the_jobs() {
 async fn a_queued_run_the_guard_sheds_never_holds_up_a_write() {
     let (runtime, release) = occupied();
     let file = FileId::new(0);
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
     let ran = Arc::new(AtomicBool::new(false));
     let ran_flag = ran.clone();
@@ -80,7 +79,7 @@ async fn a_queued_run_the_guard_sheds_never_holds_up_a_write() {
 /// ids.
 #[tokio::test]
 async fn reload_cancels_the_old_revision() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let (entered, wait) = oneshot::channel();
     let entered = Mutex::new(Some(entered));
     let work = move |snapshot: &VlieDatabase| {
@@ -195,7 +194,7 @@ fn cancelling_an_ordinary_request_releases_its_queued_snapshot() {
 
     let (runtime, release) = occupied();
     let _entered = runtime.enter(Lane::Interactive);
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.workspace.db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
     let run = on_snapshot::<HoverRequest, _, _>(&mut state, 0, |_| 42);
     assert_eq!(state.workspace.db.outstanding_snapshots(), 1);

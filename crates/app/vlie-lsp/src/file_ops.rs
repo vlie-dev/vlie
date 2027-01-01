@@ -555,7 +555,7 @@ mod tests {
     fn file_ops_plan_overlaps_and_language_packages_large_batch() {
         let directory = tempfile::tempdir().unwrap();
         let root = Vfs::canonical_path(directory.path());
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.workspace.source_roots.push(root.clone());
         let mut files = Vec::new();
         let mut expected = Vec::new();
@@ -593,7 +593,7 @@ mod tests {
     /// and a Java file with a class named after it.
     #[test]
     fn a_new_file_starts_with_its_package_and_class() {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.workspace.source_roots = vec![
             PathBuf::from("/w/src/main/java"),
             PathBuf::from("/w/src/main/kotlin"),
@@ -645,7 +645,7 @@ mod tests {
 
         let canonical_root = Vfs::canonical_path(&real_root);
         let aliased_file = link.join("src/main/java/com/acme/Foo.java");
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.workspace.source_roots = vec![canonical_root];
         assert_eq!(
             destination_package(&state, &aliased_file)
@@ -673,7 +673,7 @@ mod tests {
         let link = dir.path().join("alias");
         std::os::unix::fs::symlink(&real_workspace, &link).unwrap();
 
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.workspace.source_roots = vec![
             link.join("src/main/java"),
             Vfs::canonical_path(&real_workspace),
@@ -715,7 +715,7 @@ mod tests {
             PathBuf::from(format!("{toggled}{}", chars.as_str()))
         };
 
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.workspace.source_roots = vec![ordinary_root.clone(), verbatim_ws];
         let verbatim_file = java_root
             .canonicalize()

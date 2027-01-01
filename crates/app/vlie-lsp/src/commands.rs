@@ -259,7 +259,7 @@ mod tests {
 
     #[tokio::test]
     async fn malformed_folder_commands_do_not_select_all_folders() {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.roots.push("/workspace".into());
         for arguments in [
             vec![Value::Null],
@@ -287,7 +287,7 @@ mod tests {
     /// reload to the `RestartRequested` main-loop event.
     #[tokio::test(flavor = "multi_thread")]
     async fn vlie_restart_leaves_the_database_untouched_until_its_event_runs() {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         let file = FileId::new(0);
         apply_vfs_changes(
             &mut state.workspace.db,

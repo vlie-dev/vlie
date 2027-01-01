@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use vlie_vfs::Vfs;
 
 use vlie_lsp::router::Router;
-use vlie_lsp::server::ServerState;
 use vlie_lsp::uri;
 use vlie_lsp::workspace::register;
 use vlie_lsp_tests::wire::Wire;
@@ -24,7 +23,7 @@ async fn review_sync_unknown_watch_kind_does_not_change_the_document() {
     for (path, text) in [(&java, "class A {}"), (&kotlin, "class B")] {
         std::fs::write(path, text).unwrap();
     }
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -93,7 +92,7 @@ async fn file_operations_share_disk_validation() {
     let kt = root.join("K.kt");
     std::fs::write(&a, "class A {}").unwrap();
     std::fs::write(&b, "class B {}").unwrap();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.roots = vec![root.to_path_buf()];
     state.workspace.vfs = Vfs::new().with_max_file_size(32);
     vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, root);

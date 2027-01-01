@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_protocol::edits::to_workspace_edit;
 use vlie_lsp_protocol::position::Encoding;
@@ -21,7 +20,7 @@ fn edit_context_versions_every_compilation_view() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("A.{extension}"));
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.client().filter().set_client(json!({
             "workspace": {"workspaceEdit": {"documentChanges": true}}
         }));
@@ -74,7 +73,7 @@ fn changes_fallback_merges_edits_for_same_uri() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("A.java");
     let text = "class A { int x; int y; }";
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let primary = state.workspace.vfs.intern_file(&path, FileLanguage::Java);
     let view = state.workspace.vfs.add_view(primary);
     apply_vfs_changes(

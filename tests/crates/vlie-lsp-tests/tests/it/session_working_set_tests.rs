@@ -81,7 +81,7 @@ async fn file_in_working_set_isolates_duplicate_module_ids_and_deepest_root() {
         &[":core"],
     );
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     for root in [&root_a, &nested, &root_b] {
         let report = vlie_workspace::bootstrap_workspace(
             &mut state.workspace.db,
@@ -181,7 +181,7 @@ async fn file_in_working_set_preserves_deepest_restricted_root_in_both_folder_or
         } else {
             [&outer, &nested]
         };
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         for root in order {
             let report = vlie_workspace::bootstrap_workspace(
                 &mut state.workspace.db,
@@ -250,7 +250,7 @@ async fn post_bootstrap_files_under_overlapping_restricted_root_respect_deepest_
         } else {
             vec![outer, nested.clone()]
         };
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.roots = roots.clone();
         for root in &roots {
             let report = vlie_workspace::bootstrap_workspace(

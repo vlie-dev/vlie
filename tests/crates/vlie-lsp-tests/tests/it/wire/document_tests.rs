@@ -41,7 +41,7 @@ fn an_extracted_copy_names_its_document_path() {
 /// copy, drops its semantic tokens, though it was never in `open`.
 #[test]
 fn a_closed_library_document_forgets_its_semantic_tokens() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.library_root = PathBuf::from("/cache/vlie/library");
     let library = uri::library("0a1b/java/lang/String.java");
     let copy = uri::from_path(&state.library_root.join("0a1b/java/lang/String.java"));
@@ -59,7 +59,7 @@ fn a_library_document_closes_under_either_spelling() {
     let written = Uri::from("vlie-lib:///0a1b/java/lang/String.java");
     let omitted = Uri::from("vlie-lib:/0a1b/java/lang/String.java");
     for (opened, closed) in [(&written, &omitted), (&omitted, &written)] {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.semantic.store(opened, Vec::new());
         let path = uri::library_path(opened).unwrap();
         state.library.serve(path, 1);
@@ -85,7 +85,7 @@ fn open(state: &mut ServerState, path: &str, text: &str) {
 #[tokio::test]
 async fn document_open_and_close_collect_usages() {
     const KIND: &str = "usage collection";
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state
         .workspace
         .db
@@ -114,7 +114,7 @@ async fn did_open_clears_and_did_close_restores_undecodable_for_identical_text()
     let path = tmp.path().join("BadBytes.java");
     std::fs::write(&path, b"class BadBytes { /* \xFF */ }\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -174,7 +174,7 @@ async fn did_open_on_lazy_file_with_identical_decoded_text_clears_undecodable_an
     let decoded_text = "class LazyBadBytes { /* \u{FFFD} */ }\n";
     let hash = vlie_core::ContentHash::of(decoded_text);
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let (disk_tx, _disk_rx) = vlie_vfs::disk_channel(8);
     let file = state
         .workspace
@@ -232,7 +232,7 @@ async fn did_close_preserves_live_file_when_disk_reload_fails() {
     let path = tmp.path().join("Live.java");
     std::fs::write(&path, "class Live { int stale; }\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -298,7 +298,7 @@ async fn did_close_preserves_live_file_on_permission_error() {
     std::fs::write(&loaded_path, "class Loaded { int stale; }\n").unwrap();
     std::fs::write(&lazy_path, "class Lazy { int disk; }\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -353,7 +353,7 @@ async fn reapply_open_documents_reconciles_workspace_files_for_all_views() {
     let existing_path = tmp.path().join("Existing.java");
     std::fs::write(&existing_path, "class Existing {}\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let missed_path = tmp.path().join("Missed.java");
     let missed_text = "class Missed { int broken = ; }\n";
     open(&mut state, missed_path.to_str().unwrap(), missed_text);
@@ -428,7 +428,7 @@ async fn did_close_too_large_installs_empty_text_and_recovers_when_shrunk() {
     let path = tmp.path().join("Big.java");
     std::fs::write(&path, "class Big { int a; }\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.workspace.vfs = vlie_vfs::Vfs::new().with_max_file_size(64);
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
@@ -482,7 +482,7 @@ async fn closing_a_saved_document_holds_every_view_at_medium() {
     let path = tmp.path().join("Saved.java");
     std::fs::write(&path, "class Saved {}\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -531,7 +531,7 @@ async fn closing_an_unchanged_document_cancels_no_running_job() {
     let text = "class Unchanged {}\n";
     std::fs::write(&path, text).unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -639,7 +639,7 @@ async fn review_sync_reversed_range_rejects_the_whole_notification() {
 
 #[tokio::test]
 async fn review_sync_invalid_batch_leaves_version_and_text_untouched() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let path = Path::new("/w/A.java");
     open(&mut state, "/w/A.java", "class A {}");
     state.did_change(DidChangeTextDocumentParams {
@@ -749,7 +749,7 @@ fn the_coalesced_edit_spans_only_changed_bytes() {
 /// no input and keep the reparse base, but take the notification's version.
 #[tokio::test]
 async fn an_unchanged_or_empty_batch_writes_nothing() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let path = Path::new("/w/A.java");
     open(&mut state, "/w/A.java", "class A {}\n");
     let change = |state: &mut ServerState, version, content_changes| {
@@ -792,7 +792,7 @@ async fn an_unchanged_or_empty_batch_writes_nothing() {
 async fn stale_document_changes_do_not_replace_newer_text() {
     for name in ["A.java", "A.kt"] {
         let path = PathBuf::from("/w").join(name);
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         open(&mut state, path.to_str().unwrap(), "class A {}");
         let change = |state: &mut ServerState, version, changes| {
             state.did_change(DidChangeTextDocumentParams {
@@ -915,7 +915,7 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
     ];
 
     for (path_str, language_id, language, initial_text, edit_line, edit_col, replacement) in cases {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         let path = Path::new(path_str);
         let doc_uri = uri::from_path(path);
         state.did_open(DidOpenTextDocumentParams {
@@ -1077,7 +1077,7 @@ async fn keystroke_without_refresh_support_skips_declaration_hash() {
     ];
     let mut redundant = Vec::new();
     for (path, language, original) in cases {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         // Like `bench lsp`, the client pulls diagnostics but advertises no
         // workspace refresh support.
         state.client.filter().set_client(serde_json::json!({
@@ -1189,7 +1189,7 @@ async fn large_document_keystrokes_preserve_folds() {
         let line = original.lines().count() / 2 + 5;
         let at =
             TextSize::of(&original[..original.match_indices('\n').nth(line - 1).unwrap().0 + 1]);
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state
             .client
             .filter()
@@ -1519,7 +1519,7 @@ async fn did_close_overlay_switch_bumps_internal_change() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("A.java");
     std::fs::write(&path, "class A {}").unwrap();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -1574,7 +1574,7 @@ async fn did_close_one_symlink_alias_preserves_other_open_alias_overlay() {
     std::fs::write(&real, "class A {}").unwrap();
     std::os::unix::fs::symlink(&real, &alias).unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,

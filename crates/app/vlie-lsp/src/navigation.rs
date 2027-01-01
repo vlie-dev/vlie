@@ -425,7 +425,7 @@ mod reference_retry_tests {
 
     #[test]
     fn retry_rejects_locations_absent_from_the_completed_answer() {
-        let state = ServerState::for_test();
+        let state = vlie_lsp_tests::state::closed_state();
         let db = VlieDatabase::new();
         let uris = state.uri_mapper();
         let location = Location {

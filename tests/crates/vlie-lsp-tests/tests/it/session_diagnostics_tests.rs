@@ -347,7 +347,7 @@ fn related_information_maps_locations_through_uri_mapper() {
         std::path::PathBuf::from(format!("{drive}{}", chars.as_str()))
     };
 
-    let mut state = vlie_lsp_session::server::ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.connection_roots = Some(vec![client_root.clone()]);
     state.roots = vec![real];
     let base_id = state

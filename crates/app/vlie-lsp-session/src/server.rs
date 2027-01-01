@@ -833,12 +833,11 @@ pub fn register_core(router: &mut Router<ServerState>) {
     crate::workspace::register(router);
 }
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 impl ServerState {
     /// A server whose client is gone, for tests that drive the state alone.
-    pub fn for_test() -> ServerState {
-        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        ServerState::new(Client::closed(filter))
+    pub(crate) fn for_test() -> ServerState {
+        ServerState::new(vlie_lsp_tests::state::closed_client())
     }
 }
 

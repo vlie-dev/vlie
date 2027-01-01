@@ -5,4 +5,5 @@
 //! test fixtures.
 
 pub mod scheduling;
+pub mod state;
 pub mod wire;

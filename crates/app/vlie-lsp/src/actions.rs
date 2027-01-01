@@ -567,7 +567,7 @@ mod tests {
                 Some(Delivery::Eager),
             ),
         ] {
-            let state = ServerState::for_test();
+            let state = vlie_lsp_tests::state::closed_state();
             state.client.filter().set_client(caps);
             assert_eq!(Delivery::of(&state), expected);
         }
@@ -575,7 +575,7 @@ mod tests {
 
     #[tokio::test]
     async fn direct_action_commands_require_apply_edit_support() {
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state
             .workspace
             .db

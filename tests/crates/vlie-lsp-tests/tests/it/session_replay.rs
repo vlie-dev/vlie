@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::workspace::resync_after_indexing;
 use std::sync::Arc;
 use vlie_vfs::Vfs;
@@ -10,7 +9,7 @@ use vlie_vfs::Vfs;
 async fn review_sync_after_indexing_obeys_disk_admission_for_both_languages() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.workspace.vfs = Vfs::new().with_max_file_size(32);
     let report = vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
@@ -65,7 +64,7 @@ async fn resync_after_indexing_preserves_another_connections_overlay() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("A.kt");
     std::fs::write(&path, "class A").unwrap();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,
@@ -96,7 +95,7 @@ async fn a_duplicate_modified_event_neither_breaches_nor_cancels_a_queued_reques
     let path = workspace.path().join("A.java");
     std::fs::write(&path, "class A {}\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,

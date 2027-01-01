@@ -57,7 +57,7 @@ fn indexed() -> (tempfile::TempDir, ServerState, FileId) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("A.java");
     std::fs::write(&path, SAVED).unwrap();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.roots.push(root.path().to_path_buf());
     let report = vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
