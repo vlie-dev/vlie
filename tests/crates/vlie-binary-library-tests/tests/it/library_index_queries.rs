@@ -683,3 +683,139 @@ fn replacement_index_never_fills_the_merged_cache_for_the_old_archive() {
     assert!(index.location("replacement.Original").is_some());
     assert!(index.location("replacement.Changed").is_none());
 }
+
+#[test]
+fn kotlin_presence_in_a_multi_release_jar_is_keyed_by_release() {
+    let _lease = vlie_library_index::open_stub_cache();
+    let tmp = TempDir::new().unwrap();
+    let base = minimal_class("release/Presence");
+    let mut kotlin = base.clone();
+    kotlin.extend_from_slice(b"Lkotlin/Metadata;");
+    let (path, hash) = jar_of_classes(
+        tmp.path(),
+        &[
+            ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\nMulti-Release: true\n"),
+            ("release/Presence.class", &base),
+            ("META-INF/versions/11/release/Presence.class", &kotlin),
+        ],
+    );
+    let db = VlieDatabase::new();
+    let at_eight = JarEntry::at_release(path.clone(), hash, 8).jar_id(&db);
+    let at_eleven = JarEntry::at_release(path, hash, 11).jar_id(&db);
+    assert!(vlie_library_index::jar_callable_index(&db, at_eight).is_none());
+    vlie_library_index::drain_stub_cache();
+    assert!(vlie_library_index::jar_callable_index(&db, at_eleven).is_some());
+}
+
+/// REQ-3120: the public prefetch and demand query share one class index per
+/// archive and release, even when they start together.
+#[test]
+fn warming_and_demand_share_one_index_per_archive_and_release() {
+    let tmp = TempDir::new().unwrap();
+    let (path, hash) = jar_of_classes(tmp.path(), &[("Test.class", &minimal_class("Test"))]);
+    let entry = JarEntry::new(path.clone(), hash);
+    let released = JarEntry::at_release(path.clone(), hash, 8);
+    let db = VlieDatabase::new();
+    let barrier = std::sync::Barrier::new(2);
+    let before = archive_opens(&path);
+    let demanded = std::thread::scope(|scope| {
+        let warm = scope.spawn(|| {
+            barrier.wait();
+            prefetch_archives(vec![entry.clone()], 1).join();
+        });
+        barrier.wait();
+        let demanded = jar_class_index(&db, entry.jar_id(&db));
+        warm.join().unwrap();
+        demanded
+    });
+    let another_db = VlieDatabase::new();
+    let reused = jar_class_index(&another_db, entry.jar_id(&another_db));
+    assert!(Arc::ptr_eq(&demanded, &reused));
+    assert!(demanded.contains("Test"));
+    assert_eq!(archive_opens(&path) - before, 1, "one build serves prefetch and demand");
+
+    let before = archive_opens(&path);
+    prefetch_archives(vec![released.clone()], 1).join();
+    assert_eq!(archive_opens(&path) - before, 1, "the release is warmed before demand");
+    let demanded_release = jar_class_index(&db, released.jar_id(&db));
+    let reused_release = jar_class_index(&another_db, released.jar_id(&another_db));
+    assert!(Arc::ptr_eq(&demanded_release, &reused_release));
+    assert_eq!(archive_opens(&path) - before, 1);
+    assert!(!Arc::ptr_eq(&demanded, &demanded_release), "a release view is a separate slot");
+}
+
+#[test]
+fn is_jimage_path_detects_modules() {
+    let tmp = TempDir::new().unwrap();
+    let (fixture, _) = jar_of_classes(tmp.path(), &[("META-INF/services/p.Svc", b"p.Impl\n")]);
+    let image = tmp.path().join("java/lib/modules");
+    let jar = tmp.path().join("java/jre/lib/rt.jar");
+    for path in [&image, &jar] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(&fixture, path).unwrap();
+    }
+    assert!(vlie_library_index::archive_service_providers(&image, "p.Svc").is_empty());
+    assert_eq!(vlie_library_index::archive_service_providers(&jar, "p.Svc"), ["p.Impl"]);
+}
+
+#[test]
+fn merged_index_reports_absent_classes_and_packages() {
+    let db = VlieDatabase::new();
+    let tmp = TempDir::new().unwrap();
+    let jar = tmp.path().join("lib.jar");
+    std::fs::write(&jar, make_jar_with("com.example.deep.Thing")).unwrap();
+    let classpath = classpath_of(&db, &[jar]);
+    let archive = jar_class_index(&db, classpath.jars(&db)[0].jar_id(&db));
+    assert!(archive.module_facades().is_none());
+    assert_eq!(archive.builtin_facades().count(), 0);
+    let index = classpath_class_index(&db, classpath);
+    assert_eq!(index.kotlin_facade_candidates("com.example.deep"), ["com.example.deep.Thing"]);
+    assert!(index.may_have_kotlin_facades("com.example.deep"));
+    assert!(!index.may_have_kotlin_facades("com.example"));
+    assert!(!index.may_have_kotlin_facades("org.other"));
+    assert!(index.location("com.example.deep.Nope").is_none());
+    assert!(index.location("org.other.Thing").is_none());
+    assert!(index.has_package("com.example.deep"));
+    assert!(index.has_package("com.example"));
+    assert!(index.has_package("com"));
+    assert!(!index.has_package("com.example.shallow"));
+    assert!(!index.has_package("org"));
+    assert!(index.has_package(""));
+    assert!(!vlie_library_index::MergedClassIndex::default().has_package(""));
+}
+
+#[test]
+fn facade_fallback_uses_qualified_names_indexed_by_package() {
+    let tmp = TempDir::new().unwrap();
+    let mapped_dir = tmp.path().join("mapped");
+    let unmapped_dir = tmp.path().join("unmapped");
+    std::fs::create_dir_all(&mapped_dir).unwrap();
+    std::fs::create_dir_all(&unmapped_dir).unwrap();
+    // An empty module mapping (version 2.4.0, flags zero) is complete and
+    // deliberately declares no file facades in the first archive.
+    let module: Vec<u8> = [3u32, 2, 4, 0, 0].into_iter().flat_map(u32::to_be_bytes).collect();
+    let (mapped, _) = jar_of_classes(&mapped_dir, &[
+        ("p/Shadowed.class", &minimal_class("p/Shadowed")),
+        ("META-INF/first.kotlin_module", &module),
+    ]);
+    let (unmapped, _) = jar_of_classes(&unmapped_dir, &[
+        ("p/Shadowed.class", &minimal_class("p/Shadowed")),
+        ("p/Facade.class", &minimal_class("p/Facade")),
+        ("p/child/Nested.class", &minimal_class("p/child/Nested")),
+        ("other/Unrelated.class", &minimal_class("other/Unrelated")),
+        ("DefaultFacade.class", &minimal_class("DefaultFacade")),
+    ]);
+    let db = VlieDatabase::new();
+    let classpath = classpath_of(&db, &[mapped, unmapped]);
+    let first = jar_class_index(&db, classpath.jars(&db)[0].jar_id(&db));
+    let other = jar_class_index(&db, classpath.jars(&db)[1].jar_id(&db));
+    assert!(first.module_facades().unwrap().is_empty());
+    assert!(other.module_facades().is_none());
+    let index = classpath_class_index(&db, classpath);
+    assert_eq!(index.classes_in_package("p"), ["Facade", "Shadowed"]);
+    assert_eq!(index.copies("p.Shadowed").count(), 2);
+    assert_eq!(index.location("p.Shadowed").unwrap().jar_index, 0);
+    assert_eq!(index.kotlin_facade_candidates("p"), ["p.Facade"]);
+    assert_eq!(index.kotlin_facade_candidates(""), ["DefaultFacade"]);
+    assert!(index.kotlin_facade_candidates("absent").is_empty());
+}

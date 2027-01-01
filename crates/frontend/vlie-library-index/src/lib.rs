@@ -26,7 +26,7 @@
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 //! | A missing first class still exposes an archive replacement before cache admission. | bytecode decoding | REQ-3108 | `queries::tests::replacement_bytes_never_fill_the_stub_cache_for_the_old_archive` |
 //! | Partial module descriptor lists are never admitted to the shared cache. | bytecode decoding | REQ-9779 | `jdk_modules::tests::incomplete_ct_sym_descriptor_list_is_not_cached` |
-//! | A Kotlin metadata presence result is specific to one release view of an archive. | pure data structure or algorithm | REQ-3108 | `queries::tests::kotlin_presence_in_a_multi_release_jar_is_keyed_by_release` |
+//! | A Kotlin metadata presence result is specific to one release view of an archive. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::kotlin_presence_in_a_multi_release_jar_is_keyed_by_release` |
 //! | Failed indexes remain transient while the warning is shared per path and caller context. | error path that no source file can reach | REQ-3108 | `queries::tests::transient_index_failures_share_the_warning_for_one_path` |
 //! | Service descriptor changes select a new class-directory identity, including restored-mtime replacement. | incremental recomputation | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs::directory_service_changes_select_a_new_jar_identity` |
 //! | Vacated workers count against the cap until completion. | concurrency or cancellation | REQ-3121 | `prefetch::tests::replacement_does_not_stack_workers_that_have_vacated_but_not_exited` |

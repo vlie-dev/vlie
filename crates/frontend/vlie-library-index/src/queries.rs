@@ -1969,32 +1969,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn kotlin_presence_in_a_multi_release_jar_is_keyed_by_release() {
-        let _lease = crate::open_stub_cache();
-        let tmp = TempDir::new().unwrap();
-        let base = minimal_class("release/Presence");
-        let mut kotlin = base.clone();
-        kotlin.extend_from_slice(b"Lkotlin/Metadata;");
-        let (path, hash) = jar_of_classes(
-            tmp.path(),
-            &[
-                (
-                    "META-INF/MANIFEST.MF",
-                    b"Manifest-Version: 1.0\nMulti-Release: true\n",
-                ),
-                ("release/Presence.class", &base),
-                ("META-INF/versions/11/release/Presence.class", &kotlin),
-            ],
-        );
-        let db = VlieDatabase::new();
-        let at_eight = JarEntry::at_release(path.clone(), hash, 8).jar_id(&db);
-        let at_eleven = JarEntry::at_release(path, hash, 11).jar_id(&db);
-        assert!(!jar_may_hold_callables(&db, at_eight));
-        crate::cache_writer::flush(None);
-        assert!(jar_may_hold_callables(&db, at_eleven));
-    }
-
-    #[test]
     fn replacement_bytes_never_fill_the_stub_cache_for_the_old_archive() {
         let tmp = TempDir::new().unwrap();
         let class_path = "replacement/CacheIdentity.class";
@@ -2494,63 +2468,6 @@ pub(crate) mod tests {
         );
     }
 
-    fn make_test_jar() -> Vec<u8> {
-        let buf = Cursor::new(Vec::new());
-        let mut zip = zip::ZipWriter::new(buf);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-
-        // Add a minimal class file (just the magic number and version)
-        let class_bytes = b"\xCA\xFE\xBA\xBE\x00\x00\x00\x34";
-        zip.start_file("Test.class", options).unwrap();
-        zip.write_all(class_bytes).unwrap();
-
-        zip.finish().unwrap().into_inner()
-    }
-
-    /// REQ-3120: warming and demand share one slot per archive, whichever
-    /// reaches it first, and a release-specific view keeps a slot of its own.
-    #[test]
-    fn warming_and_demand_share_one_index_per_archive_and_release() {
-        let tmp = TempDir::new().unwrap();
-        let jar_bytes = make_test_jar();
-        let jar_path = tmp.path().join("prefetch-race.jar");
-        std::fs::write(&jar_path, &jar_bytes).unwrap();
-        let hash = *vlie_core::ContentHash::of_archive_bytes(&jar_bytes).as_bytes();
-        let entry = JarEntry::new(jar_path.clone(), hash);
-        let released = JarEntry::at_release(jar_path, hash, 8);
-
-        let db = VlieDatabase::new();
-        let barrier = std::sync::Barrier::new(2);
-        let (warmed, demanded) = std::thread::scope(|scope| {
-            let warm = scope.spawn(|| {
-                barrier.wait();
-                warm_archive_index(&entry.path, entry.hash, entry.release)
-            });
-            barrier.wait();
-            let demanded = jar_class_index(&db, entry.jar_id(&db));
-            (warm.join().unwrap(), demanded)
-        });
-        assert!(Arc::ptr_eq(&warmed, &demanded), "one build serves both");
-        assert!(demanded.contains("Test"));
-
-        let warmed_release = warm_archive_index(&released.path, released.hash, released.release);
-        let demanded_release = jar_class_index(&db, released.jar_id(&db));
-        assert!(Arc::ptr_eq(&warmed_release, &demanded_release));
-        assert!(
-            !Arc::ptr_eq(&warmed, &warmed_release),
-            "a release view is a separate slot"
-        );
-    }
-
-    #[test]
-    fn is_jimage_path_detects_modules() {
-        assert!(is_jimage_path(Path::new("/usr/lib/jvm/java/lib/modules")));
-        assert!(!is_jimage_path(Path::new(
-            "/usr/lib/jvm/java/jre/lib/rt.jar"
-        )));
-    }
-
     #[test]
     fn archive_entry_binary_names_preserve_class_identity() {
         for (archive, entry, name) in [
@@ -2583,73 +2500,6 @@ pub(crate) mod tests {
             assert_eq!(archive_entry_binary_name(Path::new(archive), entry), name);
         }
     }
-
-    /// Verifies that changing `ClasspathInput` (via Salsa setter) triggers
-    /// A jar containing one class named `fqn`, so two jars can be given the
-    /// same class name to exercise classpath shadowing.
-    fn make_jar_with(fqn: &str) -> Vec<u8> {
-        let buf = Cursor::new(Vec::new());
-        let mut zip = zip::ZipWriter::new(buf);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-        zip.start_file(format!("{}.class", fqn.replace('.', "/")), options)
-            .unwrap();
-        zip.write_all(b"\xCA\xFE\xBA\xBE\x00\x00\x00\x34").unwrap();
-        zip.finish().unwrap().into_inner()
-    }
-
-    #[test]
-    fn merged_index_reports_absent_classes_and_packages() {
-        let db = VlieDatabase::new();
-        let tmp = TempDir::new().unwrap();
-        let jar = tmp.path().join("lib.jar");
-        std::fs::write(&jar, make_jar_with("com.example.deep.Thing")).unwrap();
-
-        let index = classpath_class_index(&db, classpath_of(&db, &[jar]));
-        assert!(index.kotlin_facades.is_empty());
-        assert_eq!(
-            index.kotlin_facade_candidates("com.example.deep"),
-            ["com.example.deep.Thing"]
-        );
-        assert!(index.may_have_kotlin_facades("com.example.deep"));
-        assert!(!index.may_have_kotlin_facades("com.example"));
-        assert!(!index.may_have_kotlin_facades("org.other"));
-
-        assert!(index.location("com.example.deep.Nope").is_none());
-        assert!(index.location("org.other.Thing").is_none());
-        // A class in `com.example.deep` makes every ancestor package exist,
-        // because `has_package` asks about the package *or any subpackage*.
-        assert!(index.has_package("com.example.deep"));
-        assert!(index.has_package("com.example"));
-        assert!(index.has_package("com"));
-        assert!(!index.has_package("com.example.shallow"));
-        assert!(!index.has_package("org"));
-        // The empty package asks whether the classpath indexed anything at all.
-        assert!(index.has_package(""));
-        assert!(!MergedClassIndex::default().has_package(""));
-    }
-
-    #[test]
-    fn facade_fallback_uses_qualified_names_indexed_by_package() {
-        let mut index = MergedClassIndex::default();
-        index.unmapped_jars.insert(1);
-        index.insert("p.Shadowed", 0, "p/Shadowed.class");
-        index.insert("p.Shadowed", 1, "p/Shadowed.class");
-        index.insert("p.Facade", 1, "p/Facade.class");
-        index.insert("p.child.Nested", 1, "p/child/Nested.class");
-        index.insert("other.Unrelated", 1, "other/Unrelated.class");
-        index.insert("DefaultFacade", 1, "DefaultFacade.class");
-
-        assert_eq!(
-            index.by_package["p"],
-            ["p.Shadowed", "p.Facade"],
-            "facade lookup needs the qualified keys for just this package's classes"
-        );
-        assert_eq!(index.kotlin_facade_candidates("p"), ["p.Facade"]);
-        assert_eq!(index.kotlin_facade_candidates(""), ["DefaultFacade"]);
-        assert!(index.kotlin_facade_candidates("absent").is_empty());
-    }
-
 }
 
 #[cfg(test)]
