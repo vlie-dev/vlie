@@ -14,3 +14,6 @@ mod source_paths;
 mod test_sources;
 mod workspace_api;
 mod write;
+mod workspace_write_sharing_retry;
+mod workspace_write_git_status;
+mod workspace_write_recovery_contract;

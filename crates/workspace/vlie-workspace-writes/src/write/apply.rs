@@ -31,7 +31,7 @@ fn canonical_of<'a>(prepared: &'a PreparedBatch, path: &'a Path) -> &'a Path {
 /// Step 1: durably copy every file that will be replaced, deleted, or moved
 /// into `<run_dir>/files/`, persist `manifest.json`, and flush the backup
 /// directory tree before any source file is mutated.
-pub(crate) fn stage_backups_and_manifest<H: FaultHook>(
+pub fn stage_backups_and_manifest<H: FaultHook>(
     workspace_root: &Path,
     dir: &Path,
     run_id: &str,

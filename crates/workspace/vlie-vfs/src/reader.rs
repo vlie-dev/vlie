@@ -44,15 +44,21 @@ pub enum DiskRead {
 /// above it, and with UTF-8 under none; any other file decodes as UTF-8,
 /// because kotlinc reads no javac option (REQ-8268, REQ-8270).
 #[derive(Clone, Default)]
-pub(crate) struct SourceEncodings {
+pub struct SourceEncodings {
     roots: Arc<FxHashMap<PathBuf, SourceEncoding>>,
 }
 
 impl SourceEncodings {
+    /// Number of registered path spellings.
+    pub fn len(&self) -> usize { self.roots.len() }
+
+    /// Whether there are any registered encodings.
+    pub fn is_empty(&self) -> bool { self.roots.is_empty() }
+
     /// Registers every root of `roots` with its encoding, a root already
     /// registered taking the new one, copying the map only when a reader
     /// clone still holds the old registrations.
-    pub(crate) fn extend(&mut self, roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>) {
+    pub fn extend(&mut self, roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>) {
         let all = Arc::make_mut(&mut self.roots);
         for (root, encoding) in roots {
             // A path reaches the reader as the walk produced it or
@@ -63,7 +69,7 @@ impl SourceEncodings {
         }
     }
 
-    fn of(&self, path: &Path) -> SourceEncoding {
+    pub fn of(&self, path: &Path) -> SourceEncoding {
         if self.roots.is_empty() || FileLanguage::from_path(path) != FileLanguage::Java {
             return SourceEncoding::utf8();
         }
@@ -165,7 +171,7 @@ impl DiskReader {
 
     /// Whether a path already classified as a file is admitted. Uses its
     /// known type without querying current filesystem metadata.
-    pub(crate) fn admits_file_path(&self, path: &Path) -> bool {
+    pub fn admits_file_path(&self, path: &Path) -> bool {
         self.trusted.holds(path) || !self.exclusion_set.is_excluded_with_type(path, false)
     }
 
@@ -264,7 +270,7 @@ impl DiskReader {
 
 /// Read no more than one byte past the limit, including from a source
 /// that keeps producing bytes after its reported size.
-fn read_limited(reader: impl Read, limit: u64, size_hint: u64) -> std::io::Result<Vec<u8>> {
+pub fn read_limited(reader: impl Read, limit: u64, size_hint: u64) -> std::io::Result<Vec<u8>> {
     let cap = usize::try_from(size_hint.min(limit).min(16 * 1024 * 1024)).unwrap_or(0);
     let mut bytes = Vec::with_capacity(cap);
     reader
@@ -296,43 +302,4 @@ pub fn is_confirmed_absent(kind: std::io::ErrorKind) -> bool {
         kind,
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn review_source_reads_are_bounded_by_actual_bytes() {
-        let mut bytes = std::io::Cursor::new([b'a'; 128]);
-        assert_eq!(read_limited(&mut bytes, 8, 128).unwrap(), [b'a'; 9]);
-        assert_eq!(bytes.position(), 9);
-        assert_eq!(read_limited(std::io::empty(), 0, 0).unwrap().len(), 0);
-    }
-
-    /// REQ-8254: roots registered in one batch each decode with their own
-    /// encoding, the deepest root wins, and a root registered again takes
-    /// its new encoding without a second entry.
-    #[test]
-    fn a_batch_of_source_roots_registers_each_once() {
-        let latin = SourceEncoding::javac(Some("ISO-8859-1"));
-        let ascii = SourceEncoding::javac(Some("US-ASCII"));
-        let mut encodings = SourceEncodings::default();
-        encodings.extend([
-            (PathBuf::from("/r/a"), latin.clone()),
-            (PathBuf::from("/r/a/deep"), ascii.clone()),
-            (PathBuf::from("/r/b"), SourceEncoding::utf8()),
-        ]);
-        assert_eq!(encodings.of(Path::new("/r/a/A.java")), latin);
-        assert_eq!(encodings.of(Path::new("/r/a/deep/D.java")), ascii);
-        assert_eq!(
-            encodings.of(Path::new("/r/c/C.java")),
-            SourceEncoding::utf8()
-        );
-        let before = encodings.roots.len();
-
-        encodings.extend([(PathBuf::from("/r/b"), latin.clone())]);
-        assert_eq!(encodings.of(Path::new("/r/b/B.java")), latin);
-        assert_eq!(encodings.roots.len(), before);
-    }
 }

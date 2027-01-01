@@ -11,3 +11,8 @@ mod git_scope;
 mod ref_overlay;
 mod sibling_attach;
 mod snapshot_identity;
+mod sibling_working_set_attach;
+mod sibling_snapshot_recovery;
+mod sibling_fast_attach_identity;
+mod sibling_snapshot_publication_limits;
+mod git_scope_command_recovery;

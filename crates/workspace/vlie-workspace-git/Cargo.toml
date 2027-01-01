@@ -11,6 +11,9 @@ description = "Git worktree delta, Git source scopes, read-only ref overlays, an
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 filetime = "0.2"
 gix-index = { version = "0.59", default-features = false, features = ["sha1"] }

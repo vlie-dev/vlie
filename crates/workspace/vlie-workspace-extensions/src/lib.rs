@@ -4,11 +4,9 @@
 //! Composite Starlark/WebAssembly extension host wiring, rule file
 //! discovery, and script discovery.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod extension_hosts;
-mod extensions;
+/// Workspace extension discovery and input loading.
+pub mod extensions;
 mod rules;
 mod scripts;
 

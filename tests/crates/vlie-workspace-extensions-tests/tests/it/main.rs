@@ -12,3 +12,4 @@ mod script_discovery;
 mod wasm_extensions;
 
 use vlie_test_support as _;
+mod extension_config_file_inputs;

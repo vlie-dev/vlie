@@ -33,7 +33,7 @@ vlie-test-support = { path = "../vlie-test-support" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
-vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
+vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git", features = ["test-utils"] }
 zip = { workspace = true }
 
 [[test]]

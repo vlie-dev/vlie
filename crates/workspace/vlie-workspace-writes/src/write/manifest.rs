@@ -77,7 +77,7 @@ fn ensure_gitignore(tx_root: &Path) -> io::Result<()> {
 /// One file operation recorded in a transaction manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum ManifestEntry {
+pub enum ManifestEntry {
     /// An existing file replaced in place.
     Replace {
         /// Target file path on disk.
@@ -138,7 +138,7 @@ pub(crate) enum ManifestEntry {
 
 /// On-disk manifest stored at `.vlie/transactions/<run>/manifest.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Manifest {
+pub struct Manifest {
     /// Unique identifier for this transaction run.
     pub run_id: String,
     /// All operations in this run.
@@ -166,7 +166,7 @@ pub(crate) fn backup_path(run_dir: &Path, backup_name: &str) -> PathBuf {
 }
 
 /// Generate a collision-free run directory name.
-pub(crate) fn generate_run_id() -> String {
+pub fn generate_run_id() -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
@@ -200,7 +200,7 @@ pub(crate) fn list_runs(workspace_root: &Path) -> io::Result<Vec<String>> {
 
 /// Ensure `.vlie/transactions/`, its `.gitignore` containing `*`, and
 /// `<run>/files/` exist.
-pub(crate) fn init_run_dir(workspace_root: &Path, run_id: &str) -> io::Result<PathBuf> {
+pub fn init_run_dir(workspace_root: &Path, run_id: &str) -> io::Result<PathBuf> {
     let tx_root = transactions_root(workspace_root);
     check_recovery_path(workspace_root, &tx_root)?;
     filesystem::create_directories(&tx_root)?;
@@ -233,7 +233,7 @@ pub(crate) fn write_backup_bytes<H: FaultHook>(
 /// Persist `manifest` atomically into `<run_dir>/manifest.json` and flush the
 /// entire backup directory hierarchy (`<run>/files`, `<run>`,
 /// `.vlie/transactions`, `.vlie`) before any source file is mutated.
-pub(crate) fn write_manifest_and_flush_tree<H: FaultHook>(
+pub fn write_manifest_and_flush_tree<H: FaultHook>(
     workspace_root: &Path,
     dir: &Path,
     manifest: &Manifest,
@@ -259,7 +259,7 @@ pub(crate) fn write_manifest_and_flush_tree<H: FaultHook>(
 }
 
 /// Read `<run_dir>/manifest.json`.
-pub(crate) fn read_manifest(dir: &Path) -> io::Result<Manifest> {
+pub fn read_manifest(dir: &Path) -> io::Result<Manifest> {
     let path = dir.join(MANIFEST_FILE);
     let mut bytes = Vec::new();
     filesystem::open_workspace_read(&path)?.read_to_end(&mut bytes)?;

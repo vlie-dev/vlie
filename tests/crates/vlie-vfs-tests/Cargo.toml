@@ -24,5 +24,5 @@ tracing-subscriber = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-test-support = { path = "../vlie-test-support" }
-vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs", features = ["test-utils"] }
 walkdir = "2"

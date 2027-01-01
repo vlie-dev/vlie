@@ -4,10 +4,8 @@
 //! Git worktree delta, Git source scopes, read-only ref overlays, and
 //! sibling worktree attach (gix-index).
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod attach;
+/// Worktree attachment and snapshot publication.
+pub mod attach;
 mod delta;
 mod git_scope;
 mod ref_overlay;

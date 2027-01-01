@@ -10,9 +10,9 @@ use std::ffi::OsString;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-#[cfg(any(windows, test))]
+#[cfg(any(windows, feature = "test-utils"))]
 use std::thread;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, feature = "test-utils"))]
 use std::time::{Duration, Instant};
 
 use vlie_core::ContentHash;
@@ -28,11 +28,11 @@ pub(crate) const SHARING_VIOLATION_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const SHARING_VIOLATION_POLL: Duration = Duration::from_millis(25);
 
 /// Windows `ERROR_SHARING_VIOLATION` raw OS error code (32).
-#[cfg(any(windows, test))]
-const ERROR_SHARING_VIOLATION: i32 = 32;
+#[cfg(any(windows, feature = "test-utils"))]
+pub const ERROR_SHARING_VIOLATION: i32 = 32;
 
 /// Compute the sibling temporary path `.<name>.vlie-tmp` for `target`.
-pub(crate) fn sibling_temp_path(target: &Path) -> io::Result<PathBuf> {
+pub fn sibling_temp_path(target: &Path) -> io::Result<PathBuf> {
     let file_name = target.file_name().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -109,13 +109,13 @@ pub(crate) fn symlink_target(path: &Path) -> io::Result<Option<PathBuf>> {
 
 /// Open a brand-new sibling temporary file with `create_new(true)` so an
 /// existing file at `temp_path` is never overwritten.
-pub(crate) fn open_exclusive_temp(temp_path: &Path) -> io::Result<File> {
+pub fn open_exclusive_temp(temp_path: &Path) -> io::Result<File> {
     filesystem::create_new(temp_path)
 }
 
 /// Write `bytes` to an already-opened temporary file with `permissions` and
 /// flush it to disk.
-pub(crate) fn write_and_sync_temp(
+pub fn write_and_sync_temp(
     file: &mut File,
     bytes: &[u8],
     permissions: &Permissions,
@@ -127,7 +127,7 @@ pub(crate) fn write_and_sync_temp(
 }
 
 /// Open a brand-new target file with `create_new(true)` semantics (`REQ-0677`).
-pub(crate) fn open_create_new(path: &Path) -> io::Result<File> {
+pub fn open_create_new(path: &Path) -> io::Result<File> {
     filesystem::create_new(path)
 }
 
@@ -140,7 +140,7 @@ pub(crate) fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
 
 /// Atomically replace `to` with `from` using authorized workspace parents.
 /// Windows sharing violations retain the existing bounded retry policy.
-pub(crate) fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
+pub fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         retry_on_sharing_violation(
@@ -156,7 +156,7 @@ pub(crate) fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
 /// Atomically move `from` to a destination `to` that must not already exist
 /// (`REQ-0677`), using authorized workspace parents when confined. Returns
 /// [`io::ErrorKind::AlreadyExists`] if `to` exists.
-pub(crate) fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
+pub fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         retry_on_sharing_violation(
@@ -170,8 +170,8 @@ pub(crate) fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Retry `op` while it fails with `ERROR_SHARING_VIOLATION`, up to `timeout`.
-#[cfg(any(windows, test))]
-pub(crate) fn retry_on_sharing_violation<F>(
+#[cfg(any(windows, feature = "test-utils"))]
+pub fn retry_on_sharing_violation<F>(
     mut op: F,
     timeout: Duration,
     poll: Duration,
@@ -239,59 +239,4 @@ pub(crate) fn restore_copy(backup: &Path, target: &Path) -> io::Result<()> {
         return Err(err);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sharing_violation_retries_until_success() {
-        let mut attempts = 0;
-        let result = retry_on_sharing_violation(
-            || {
-                attempts += 1;
-                if attempts < 3 {
-                    Err(io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION))
-                } else {
-                    Ok(())
-                }
-            },
-            Duration::from_millis(200),
-            Duration::from_millis(5),
-        );
-        assert!(result.is_ok());
-        assert_eq!(attempts, 3);
-    }
-
-    #[test]
-    fn sharing_violation_stops_after_timeout() {
-        let mut attempts = 0;
-        let result = retry_on_sharing_violation(
-            || {
-                attempts += 1;
-                Err(io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION))
-            },
-            Duration::from_millis(30),
-            Duration::from_millis(5),
-        );
-        let err = result.unwrap_err();
-        assert_eq!(err.raw_os_error(), Some(ERROR_SHARING_VIOLATION));
-        assert!(attempts >= 2, "expected retries, got {attempts}");
-    }
-
-    #[test]
-    fn non_sharing_error_returns_immediately() {
-        let mut attempts = 0;
-        let result = retry_on_sharing_violation(
-            || {
-                attempts += 1;
-                Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
-            },
-            Duration::from_millis(200),
-            Duration::from_millis(5),
-        );
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(attempts, 1);
-    }
 }

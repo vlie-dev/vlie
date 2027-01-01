@@ -42,7 +42,7 @@ vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
-vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
+vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes", features = ["test-utils"] }
 vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
 walkdir = "2"
 zip = { workspace = true }

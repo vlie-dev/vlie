@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::path::Path;
+use std::process::Command;
+use vlie_workspace_git::{GitScope, GitChangeScope, GitFallback};
 
 struct Repo {
     root: tempfile::TempDir,
@@ -72,7 +74,7 @@ fn raw_head_and_git_failure() {
         reader.changed_since("missing-ref"),
         Err(GitFallback::GitFailed(_))
     ));
-    reader.executable = repo.root.path().join("missing-git");
+    reader.test_set_executable(repo.root.path().join("missing-git"));
     assert!(matches!(
         reader.changes(GitChangeScope::WorkingTree),
         Err(GitFallback::MissingGit)
@@ -134,7 +136,7 @@ fn batch_failure_preserves_git_error_when_input_pipe_closes() {
     )
     .unwrap();
     let mut reader = repo.reader();
-    reader.executable = executable;
+    reader.test_set_executable(executable);
     let oid = "0123456789012345678901234567890123456789";
     assert!(matches!(
         reader.head_blobs(std::iter::repeat_n(oid, 100_000)),

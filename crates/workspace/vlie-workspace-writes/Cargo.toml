@@ -11,6 +11,9 @@ description = "Atomic workspace write transactions, recovery, and dirty-path che
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }

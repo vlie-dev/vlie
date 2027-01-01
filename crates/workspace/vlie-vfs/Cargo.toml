@@ -11,6 +11,9 @@ description = "Canonical file interning, editor overlays, encoding decode, TextL
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-core = { path = "../../base/vlie-core" }
 vlie-runtime = { path = "../../base/vlie-runtime" }

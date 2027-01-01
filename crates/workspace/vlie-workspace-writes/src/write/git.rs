@@ -82,7 +82,7 @@ pub fn git_dirty_files_with_trust_dir(
 
 /// Parse the NUL-delimited output of `git status --porcelain=v1 -z -uall` into
 /// absolute paths rooted at `worktree_top`.
-pub(crate) fn parse_porcelain_z(worktree_top: &Path, stdout: &[u8]) -> FxHashSet<PathBuf> {
+pub fn parse_porcelain_z(worktree_top: &Path, stdout: &[u8]) -> FxHashSet<PathBuf> {
     let mut dirty = FxHashSet::default();
     let mut records = stdout.split(|&b| b == 0);
     while let Some(record) = records.next() {
@@ -119,42 +119,6 @@ fn insert_path(dirty: &mut FxHashSet<PathBuf>, worktree_top: &Path, rel_bytes: &
 
 /// Normalize a candidate path against `worktree_top` for membership checks in
 /// `GitDirtyStatus::TrustedRepo::dirty`.
-pub(crate) fn normalize_for_dirty_check(path: &Path) -> PathBuf {
+pub fn normalize_for_dirty_check(path: &Path) -> PathBuf {
     Vfs::canonical_path(path)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_porcelain_z_modified_untracked_and_renamed() {
-        let top = Path::new("/repo");
-        let raw = b" M src/A.java\0?? src/New.kt\0R  src/NewName.java\0src/OldName.java\0";
-        let dirty = parse_porcelain_z(top, raw);
-        assert!(dirty.contains(&join_path(top, Path::new("src/A.java"))));
-        assert!(dirty.contains(&join_path(top, Path::new("src/New.kt"))));
-        assert!(dirty.contains(&join_path(top, Path::new("src/NewName.java"))));
-        assert!(dirty.contains(&join_path(top, Path::new("src/OldName.java"))));
-        assert_eq!(dirty.len(), 4);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn normalize_for_dirty_check_resolves_deleted_nested_dirs_through_symlink() {
-        let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real");
-        std::fs::create_dir(&real).unwrap();
-        let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-
-        let expected = real
-            .canonicalize()
-            .unwrap()
-            .join("src")
-            .join("deleted_pkg")
-            .join("Foo.java");
-        let actual = normalize_for_dirty_check(&link.join("src/deleted_pkg/Foo.java"));
-        assert_eq!(actual, expected);
-    }
 }

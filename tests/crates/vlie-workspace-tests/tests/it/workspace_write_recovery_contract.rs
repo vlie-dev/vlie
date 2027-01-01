@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and fault-injection tests for [`crate::write`].
+//! Transaction fault injection and recovery.
 
 use std::fs;
 use std::io;
@@ -11,17 +11,17 @@ use std::thread;
 
 use vlie_core::ContentHash;
 
-use super::apply::stage_backups_and_manifest;
-use super::fs_ops::{
+use vlie_workspace_writes::write::apply::stage_backups_and_manifest;
+use vlie_workspace_writes::write::fs_ops::{
     atomic_move_new, atomic_rename, open_create_new, open_exclusive_temp, sibling_temp_path,
     write_and_sync_temp,
 };
-use super::manifest::{
+use vlie_workspace_writes::write::manifest::{
     Manifest, ManifestEntry, generate_run_id, init_run_dir, read_manifest,
     write_manifest_and_flush_tree,
 };
-use super::preflight::preflight_checks;
-use super::{
+use vlie_workspace_writes::write::preflight::preflight_checks;
+use vlie_workspace_writes::write::{
     FaultHook, FileCreate, FileDelete, FileMove, FileReplacement, NoFault, WriteBatch, WriteError,
     WriteOptions, WriteOutcome, discard, list_unfinished_runs, restore, write_batch,
     write_batch_with_hook,

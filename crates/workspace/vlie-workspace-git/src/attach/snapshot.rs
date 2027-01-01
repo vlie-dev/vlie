@@ -32,40 +32,40 @@ use vlie_workspace::interner::{
 /// Its relative path lives at the matching index in `SiblingBase::relative_paths`
 /// so sibling attaches with an identical file set share the entire path table
 /// via `Arc::clone`.
-pub(super) struct SiblingFile {
-    pub(super) file_id: FileId,
-    pub(super) language: FileLanguage,
-    pub(super) encoding: SourceEncoding,
-    pub(super) hash: ContentHash,
-    pub(super) undecodable: Option<Arc<Undecodable>>,
-    pub(super) disk_mtime: Option<SystemTime>,
-    pub(super) interned: Arc<InternedFile>,
-    pub(super) version: Option<TargetVersions>,
-    pub(super) module: Option<smol_str::SmolStr>,
-    pub(super) compilation: Option<vlie_salsa::CompilationId>,
-    pub(super) classpath_incomplete: bool,
-    pub(super) trusted: bool,
+pub struct SiblingFile {
+    pub file_id: FileId,
+    pub language: FileLanguage,
+    pub encoding: SourceEncoding,
+    pub hash: ContentHash,
+    pub undecodable: Option<Arc<Undecodable>>,
+    pub disk_mtime: Option<SystemTime>,
+    pub interned: Arc<InternedFile>,
+    pub version: Option<TargetVersions>,
+    pub module: Option<smol_str::SmolStr>,
+    pub compilation: Option<vlie_salsa::CompilationId>,
+    pub classpath_incomplete: bool,
+    pub trusted: bool,
 }
 
 /// Compact root-level scan metadata (zero per-file path copies) captured from a
 /// simple workspace scan so a sibling with identical build model and no added
 /// or deleted files skips full discovery.
 #[derive(Clone)]
-pub(super) struct ScanTemplate {
-    pub(super) source_root_rels: Vec<PathBuf>,
-    pub(super) encoding_rels: Vec<(PathBuf, SourceEncoding)>,
-    pub(super) default_versions: TargetVersions,
-    pub(super) module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
-    pub(super) synced: bool,
-    pub(super) layout_header: SourceLayout,
+pub struct ScanTemplate {
+    pub source_root_rels: Vec<PathBuf>,
+    pub encoding_rels: Vec<(PathBuf, SourceEncoding)>,
+    pub default_versions: TargetVersions,
+    pub module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub synced: bool,
+    pub layout_header: SourceLayout,
 }
 
-pub(super) struct FileMetaSnapshot {
-    path_versions: BTreeMap<PathBuf, TargetVersions>,
-    path_modules: BTreeMap<PathBuf, smol_str::SmolStr>,
-    path_compilations: BTreeMap<PathBuf, vlie_salsa::CompilationId>,
-    classpath_incomplete: FxHashSet<PathBuf>,
-    trusted: FxHashSet<PathBuf>,
+pub struct FileMetaSnapshot {
+    pub path_versions: BTreeMap<PathBuf, TargetVersions>,
+    pub path_modules: BTreeMap<PathBuf, smol_str::SmolStr>,
+    pub path_compilations: BTreeMap<PathBuf, vlie_salsa::CompilationId>,
+    pub classpath_incomplete: FxHashSet<PathBuf>,
+    pub trusted: FxHashSet<PathBuf>,
 }
 
 impl FileMetaSnapshot {
@@ -80,16 +80,16 @@ impl FileMetaSnapshot {
     }
 }
 
-pub(super) struct SiblingBaseBuild<'a> {
-    pub(super) root: PathBuf,
-    pub(super) model_fingerprint: u64,
-    pub(super) vfs: &'a Vfs,
-    pub(super) files_indexed: &'a [FileId],
-    pub(super) interned_by_id: &'a FxHashMap<FileId, Arc<InternedFile>>,
-    pub(super) meta: &'a FileMetaSnapshot,
-    pub(super) copy_keepers_rel: FxHashSet<PathBuf>,
-    pub(super) generated_roots_rel: Vec<PathBuf>,
-    pub(super) scan_template: Option<ScanTemplate>,
+pub struct SiblingBaseBuild<'a> {
+    pub root: PathBuf,
+    pub model_fingerprint: u64,
+    pub vfs: &'a Vfs,
+    pub files_indexed: &'a [FileId],
+    pub interned_by_id: &'a FxHashMap<FileId, Arc<InternedFile>>,
+    pub meta: &'a FileMetaSnapshot,
+    pub copy_keepers_rel: FxHashSet<PathBuf>,
+    pub generated_roots_rel: Vec<PathBuf>,
+    pub scan_template: Option<ScanTemplate>,
 }
 
 pub(super) struct SeededDiscoveryArgs<'a> {
@@ -218,7 +218,7 @@ pub(super) fn capture_scan_template(root: &Path, scan: &WorkspaceScan) -> Option
     })
 }
 
-pub(super) fn build_sibling_base(args: SiblingBaseBuild<'_>) -> Option<Arc<SiblingBase>> {
+pub fn build_sibling_base(args: SiblingBaseBuild<'_>) -> Option<Arc<SiblingBase>> {
     let SiblingBaseBuild {
         root,
         model_fingerprint,
@@ -287,7 +287,7 @@ pub(super) fn publish_sibling_base(base: SiblingBase) -> Option<Arc<SiblingBase>
     publish_sibling_base_with_max(base, SnapshotIdentityNamespace::MAX_FILE_COUNT)
 }
 
-fn publish_sibling_base_with_max(
+pub fn publish_sibling_base_with_max(
     mut base: SiblingBase,
     max_file_count: usize,
 ) -> Option<Arc<SiblingBase>> {
@@ -315,7 +315,7 @@ fn publish_sibling_base_with_max(
 /// fit; if heavy deletions or multi-root collisions push live IDs past the
 /// density bound while `files.len() <= max_file_count`, compact exported IDs
 /// to `0..files.len()` without mutating the live VFS and re-validate.
-fn normalize_snapshot_file_ids_with_max(
+pub fn normalize_snapshot_file_ids_with_max(
     files: &mut [SiblingFile],
     max_file_count: usize,
 ) -> Result<SnapshotIdentityNamespace, SnapshotIdentityError> {
@@ -549,130 +549,4 @@ pub(super) fn relativize_encodings(
             Some((rel, encoding.clone()))
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use vlie_salsa::VlieDatabase;
-
-    use super::*;
-    use vlie_workspace::interner::TenantId;
-
-    #[test]
-    fn publish_rejects_unrepresentable_file_count_and_compacts_build_and_refresh() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let survivor_path = root.join("Survivor.java");
-        fs::write(&survivor_path, "class Survivor {}\n").unwrap();
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let many_ids: Vec<FileId> = (0..2001).map(FileId::new).collect();
-        let ns = SnapshotIdentityNamespace::validate(2001, many_ids).unwrap();
-        vfs.reserve_snapshot_namespace(&ns);
-        let live_id =
-            vfs.intern_file_with_id(&survivor_path, FileLanguage::Java, Some(FileId::new(2000)));
-        assert_eq!(live_id, FileId::new(2000));
-        vfs.load_file(live_id).unwrap();
-
-        let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&root));
-        let entry = interner.intern(
-            partition,
-            vfs.content_hash(live_id),
-            vlie_core::Language::Java,
-            vfs.disk_content(live_id).unwrap(),
-        );
-        let mut interned_by_id = FxHashMap::default();
-        interned_by_id.insert(live_id, Arc::clone(&entry));
-
-        // 1. `build_sibling_base` compacts extreme sparse survivors without
-        //    mutating the live VFS.
-        let meta = FileMetaSnapshot {
-            path_versions: BTreeMap::new(),
-            path_modules: BTreeMap::new(),
-            path_compilations: BTreeMap::new(),
-            classpath_incomplete: FxHashSet::default(),
-            trusted: FxHashSet::default(),
-        };
-        let built = build_sibling_base(SiblingBaseBuild {
-            root: root.clone(),
-            model_fingerprint: 0,
-            vfs: &vfs,
-            files_indexed: &[live_id],
-            interned_by_id: &interned_by_id,
-            meta: &meta,
-            copy_keepers_rel: FxHashSet::default(),
-            generated_roots_rel: Vec::new(),
-            scan_template: None,
-        })
-        .expect("compacted build snapshot must publish");
-        assert_eq!(vfs.lookup(&survivor_path), Some(FileId::new(2000)));
-        assert!(built.validate_identities().is_ok());
-        assert_eq!(built.files[0].file_id, FileId::new(0));
-
-        // 2. `refresh_sibling_base` compacts the same sparse survivor without
-        //    mutating the live VFS.
-        let (refreshed, _retention) = refresh_sibling_base(
-            &mut db,
-            &vfs,
-            RefreshSiblingBaseArgs {
-                root: &root,
-                model_fingerprint: 0,
-                files_indexed: &[live_id],
-                copy_keepers: &BTreeSet::new(),
-                generated_roots_rel: Vec::new(),
-                interner: &interner,
-                partition,
-            },
-        );
-        let refreshed = refreshed.expect("compacted refresh snapshot must publish");
-        assert_eq!(vfs.lookup(&survivor_path), Some(FileId::new(2000)));
-        assert!(refreshed.validate_identities().is_ok());
-        assert_eq!(refreshed.files[0].file_id, FileId::new(0));
-
-        // 3. Unrepresentable count (`files.len() > max_file_count`) is
-        //    explicitly rejected and omitted instead of publishing an invalid
-        //    snapshot.
-        let mut oversized_files = Vec::new();
-        let mut oversized_paths = Vec::new();
-        for idx in 0..3 {
-            oversized_paths.push(PathBuf::from(format!("F{idx}.java")));
-            oversized_files.push(SiblingFile {
-                file_id: FileId::new(idx as u32),
-                language: FileLanguage::Java,
-                encoding: SourceEncoding::default(),
-                hash: vfs.content_hash(live_id),
-                undecodable: None,
-                disk_mtime: None,
-                interned: Arc::clone(&entry),
-                version: None,
-                module: None,
-                compilation: None,
-                classpath_incomplete: false,
-                trusted: false,
-            });
-        }
-        assert_eq!(
-            normalize_snapshot_file_ids_with_max(&mut oversized_files, 2),
-            Err(SnapshotIdentityError::FileCountOutOfRange {
-                file_count: 3,
-                max: 2,
-            })
-        );
-        let unpublishable = SiblingBase {
-            root,
-            model_fingerprint: 0,
-            relative_paths: Arc::from(oversized_paths),
-            files: oversized_files,
-            hashes: FxHashSet::default(),
-            copy_keepers_rel: FxHashSet::default(),
-            generated_roots_rel: Vec::new(),
-            scan_template: None,
-        };
-        assert!(publish_sibling_base_with_max(unpublishable, 2).is_none());
-    }
 }

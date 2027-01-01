@@ -13,14 +13,17 @@
 //! atomically, rolls back on any failure, and provides [`restore`] and
 //! [`discard`] recovery entry points.
 
-mod apply;
-mod fs_ops;
-mod git;
-mod manifest;
-mod preflight;
+/// Transaction apply operations.
+pub mod apply;
+/// Transaction fs ops operations.
+pub mod fs_ops;
+/// Transaction git operations.
+pub mod git;
+/// Transaction manifest operations.
+pub mod manifest;
+/// Transaction preflight operations.
+pub mod preflight;
 mod recovery;
-#[cfg(test)]
-mod tests;
 
 use std::fmt;
 use std::io;
@@ -406,7 +409,7 @@ fn format_paths(paths: &[PathBuf]) -> String {
 }
 
 /// Fault-injection and durability-observation hook used by unit tests.
-pub(crate) trait FaultHook {
+pub trait FaultHook {
     fn on_backup_synced(&mut self, _path: &Path) {}
     fn on_dir_flush(&mut self, _dir: &Path) {}
     fn on_mutation_start(&mut self, _path: &Path) {}
@@ -436,7 +439,7 @@ pub(crate) trait FaultHook {
     }
 }
 
-struct NoFault;
+pub struct NoFault;
 impl FaultHook for NoFault {}
 
 struct StopBeforeCleanup;
@@ -572,7 +575,7 @@ pub fn discard(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
     discard_unlocked(workspace_root, run_id)
 }
 
-pub(crate) fn write_batch_with_hook<H: FaultHook>(
+pub fn write_batch_with_hook<H: FaultHook>(
     workspace_root: &Path,
     batch: &WriteBatch,
     options: &WriteOptions,

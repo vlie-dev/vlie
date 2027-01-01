@@ -12,8 +12,6 @@ use vlie_project_model::{discover_git_dirs, is_workspace_trusted};
 
 use crate::delta::is_build_delta_path;
 
-#[cfg(test)]
-mod tests;
 
 /// Why a Git scope cannot safely select files.
 #[derive(Debug, thiserror::Error)]
@@ -131,6 +129,10 @@ pub struct GitScope {
 }
 
 impl GitScope {
+    /// Substitute the Git executable for deterministic command failure tests.
+    #[cfg(feature = "test-utils")]
+    pub fn test_set_executable(&mut self, executable: PathBuf) { self.executable = executable; }
+
     /// Open a workspace's Git scope using per-user workspace trust.
     ///
     /// # Errors
@@ -139,7 +141,7 @@ impl GitScope {
         Self::open(root, is_workspace_trusted)
     }
 
-    fn open(root: &Path, trusted: impl Fn(&Path) -> bool) -> Result<Self, GitFallback> {
+    pub fn open(root: &Path, trusted: impl Fn(&Path) -> bool) -> Result<Self, GitFallback> {
         let dirs = discover_git_dirs(root).ok_or(GitFallback::NotWorkTree)?;
         let root = root.canonicalize().map_err(|_| GitFallback::NotWorkTree)?;
         if !trusted(&root) || root != dirs.top && !trusted(&dirs.top) {
@@ -157,7 +159,7 @@ impl GitScope {
         &self.root
     }
 
-    fn command(&self) -> Command {
+    pub fn command(&self) -> Command {
         let mut command = Command::new(&self.executable);
         command
             .current_dir(&self.root)
@@ -430,7 +432,7 @@ impl GitScope {
         Ok((entries, non_source_changed))
     }
 
-    fn head_blobs<'a>(
+    pub fn head_blobs<'a>(
         &self,
         ids: impl Iterator<Item = &'a str>,
     ) -> Result<Vec<Vec<u8>>, GitFallback> {
