@@ -16,23 +16,6 @@ fn uses_only_tagged_notes() {
 }
 
 #[test]
-fn breaking_commit_goes_under_breaking_heading() {
-    let log = "feat(cli)!: drop the old flag\0Refs: #5\x1efix(cli): keep going\0\x1e";
-    let drafted = draft(log, "").unwrap();
-    assert!(drafted.starts_with("### Breaking\n\n- Drop the old flag (#5)"));
-    assert!(drafted.contains("### Fixed\n\n- Keep going"));
-    assert!(!drafted.contains("**Breaking:**"));
-}
-
-#[test]
-fn handwritten_breaking_section_is_kept_apart() {
-    let existing = "### Fixed\n\n- Old fix.\n\n### Breaking\n\n- Old break.";
-    let drafted = draft("fix(cli): new fix\0\x1e", existing).unwrap();
-    assert!(drafted.contains("### Breaking\n\n- Old break."));
-    assert!(drafted.contains("### Fixed\n\n- Old fix.\n- New fix"));
-}
-
-#[test]
 fn verification_links_run_and_commands() {
     let text = verification(
         "v0.0.2",
@@ -122,52 +105,4 @@ fn a_lock_file_without_a_workspace_crate_is_refused() {
     assert!(lock_carries(&format!("{local}{registry}"), &v).unwrap());
     assert!(!lock_carries(&local.replace("1.0.0", "1.0.0-alpha"), &v).unwrap());
     assert!(lock_carries(registry, &v).is_err());
-}
-
-#[test]
-fn rejects_invalid_and_noncanonical_frontmatter() {
-    for (text, error) in [
-        ("# No frontmatter\n", "no YAML frontmatter"),
-        ("---\nname: a\n---\n\nBody.\n", "no vlie-skill-version"),
-        (
-            "---\nname: a\ndescription: [unterminated\nvlie-skill-version: 0.0.1\n---\n",
-            "malformed YAML",
-        ),
-        (
-            "---\nname: a\ndescription: \"unterminated\nvlie-skill-version: 0.0.1\n---\n",
-            "malformed YAML",
-        ),
-        (
-            "---\nname: a\nvlie-skill-version: 0.0.1\nvlie-skill-version: 0.0.1\n---\n",
-            "duplicate vlie-skill-version",
-        ),
-        (
-            "---\nname: a\n\"vlie-skill-version\": 0.0.1\n---\n",
-            "unquoted vlie-skill-version",
-        ),
-        (
-            "---\nname: a\n'vlie-skill-version': 0.0.1\n---\n",
-            "unquoted vlie-skill-version",
-        ),
-        (
-            "---\nname: a\nvlie-skill-version: >-\n  0.0.1\n---\n",
-            "single-line vlie-skill-version",
-        ),
-        (
-            "---\nname: a\nvlie-skill-version:\n  0.0.1\n---\n",
-            "single-line vlie-skill-version",
-        ),
-    ] {
-        let result = skill::update(Path::new("skills/a/SKILL.md"), text, "0.0.2-pre-alpha");
-        assert!(result.unwrap_err().to_string().contains(error), "{text}");
-    }
-}
-
-#[test]
-fn only_an_entry_that_names_the_same_issue_replaces_a_commit() {
-    let log = "fix(cli): new fix\0Refs: #12\x1e";
-    let other = draft(log, "### Fixed\n\n- Old fix (#123).").unwrap();
-    assert!(other.contains("- New fix (#12)"), "{other}");
-    let same = draft(log, "### Fixed\n\n- Old fix (#12).").unwrap();
-    assert!(!same.contains("New fix"), "{same}");
 }

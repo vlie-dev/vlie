@@ -331,7 +331,9 @@ let users verify the published files.
 - verification: static
 - tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
   crates/tools/vlie-xtask-release/src/release/sbom/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release/sbom_public.rs,
   crates/tools/vlie-xtask-release/src/release/notes/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release.rs,
   editors/vscode/test/release-workflow.test.ts,
   crates/tools/vlie-xtask-release/src/release/installer_smoke.rs,
   tests/crates/vlie-xtask-tests/tests/it/installers.rs,

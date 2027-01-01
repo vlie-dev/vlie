@@ -142,25 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tagged_number_is_not_released_again() {
-        let version = parse("0.0.2-pre-alpha").unwrap();
-        for (tags, free) in [
-            ("v0.0.2\n", false),
-            ("v0.0.2-pre-alpha\n", false),
-            // Tags outside the release policy hold the number as well.
-            ("v0.0.2-rc.1\n", false),
-            ("v0.0.2+build.7\n", false),
-            ("v0.0.1\nunrelated\n", true),
-        ] {
-            let result = check_reuse(&version, &tagged(tags));
-            assert_eq!(result.is_ok(), free, "{tags:?}");
-            if let Err(error) = result {
-                assert!(error.to_string().contains("reuses numeric version"));
-            }
-        }
-    }
-
-    #[test]
     fn only_the_matching_completed_milestone_is_accepted() {
         let milestone = |title: &str, state: &str, open_issues: u64| Milestone {
             title: title.to_owned(),

@@ -13,69 +13,6 @@ fn empty_filter() -> FilterArgs {
 }
 
 #[test]
-fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
-    let expected_counts = [
-        (None, false, false, 30),
-        (None, true, false, 15),
-        (None, false, true, 9),
-        (None, true, true, 4),
-        (Some(Language::Java), false, false, 10),
-        (Some(Language::Java), true, false, 5),
-        (Some(Language::Java), false, true, 3),
-        (Some(Language::Java), true, true, 1),
-        (Some(Language::Kotlin), false, false, 10),
-        (Some(Language::Kotlin), true, false, 5),
-        (Some(Language::Kotlin), false, true, 3),
-        (Some(Language::Kotlin), true, true, 1),
-        (Some(Language::Mixed), false, false, 10),
-        (Some(Language::Mixed), true, false, 5),
-        (Some(Language::Mixed), false, true, 3),
-        (Some(Language::Mixed), true, true, 2),
-    ];
-    for (language, half, bolt, count) in expected_counts {
-        let filter = FilterArgs {
-            bolt,
-            half,
-            language,
-            project: None,
-        };
-        assert_eq!(
-            selected(&filter)?.len(),
-            count,
-            "language={language:?} half={half} bolt={bolt}"
-        );
-    }
-
-    let mut half_bolt = empty_filter();
-    half_bolt.half = true;
-    half_bolt.bolt = true;
-    assert_eq!(
-        selected(&half_bolt)?,
-        vec!["vavr", "kotlin-result", "jackson-module-kotlin", "moshi"]
-    );
-
-    for (language, half, bolt, project) in [
-        (None, false, false, "not-a-project"),
-        (None, false, true, "hikaricp"),
-        (Some(Language::Kotlin), false, false, "jsoup"),
-        (None, true, false, "jsoup"),
-    ] {
-        let filter = FilterArgs {
-            bolt,
-            half,
-            language,
-            project: Some(project.to_owned()),
-        };
-        let err = selected(&filter).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains(&format!("{project} isn't a training project"))
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn trainer_env_returns_only_training_overrides() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let binary = dir.path().join("vlied");

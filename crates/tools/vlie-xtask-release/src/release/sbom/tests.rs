@@ -95,35 +95,6 @@ fn lock_checksums_attach_to_registry_crates() {
     );
 }
 #[test]
-fn vsix_combines_server_and_production_npm_packages() {
-    let lock = json!({"packages":{
-        "":{"name":"vlie"},
-        "node_modules/vscode-languageclient":{"version":"12.0.0","license":"MIT","integrity":"sha512-AAAA"},
-        "node_modules/@types/node":{"version":"9.9.9","dev":true},
-        "node_modules/vscode-languageclient/node_modules/@scope/pkg":{"version":"1.2.3","integrity":"sha512-AAAA"}
-    }});
-    let bom = vsix(&fixture(), &lock, "0.0.7", "linux-x64-glibc").unwrap();
-    let refs: Vec<_> = array(&bom["components"])
-        .unwrap()
-        .iter()
-        .map(|c| c["bom-ref"].as_str().unwrap())
-        .collect();
-    for r in [
-        "pkg:generic/vlie@0.0.7",
-        "pkg:cargo/serde@1.0.1",
-        "pkg:npm/vscode-languageclient@12.0.0",
-        "pkg:npm/%40scope/pkg@1.2.3",
-    ] {
-        assert!(refs.contains(&r));
-    }
-    assert!(!refs.contains(&"pkg:npm/%40types/node@9.9.9"));
-    assert_eq!(
-        bom["metadata"]["component"]["name"],
-        "vlie-vscode-linux-x64-glibc"
-    );
-    assert!(refs.is_sorted());
-}
-#[test]
 fn linked_set_drops_packages_outside_resolution() {
     let (meta, resolve) = metadata();
     let linked = linked(&[("vlie", "1.0.0"), ("vlied", "1.0.0")]);
@@ -168,25 +139,6 @@ fn an_inventory_that_misses_a_linked_crate_fails() {
 fn a_registry_crate_without_a_checksum_fails() {
     let error = lock_checksums(&mut fixture(), "").unwrap_err().to_string();
     assert!(error.contains("pkg:cargo/serde@1.0.1"), "{error}");
-}
-#[test]
-fn a_production_npm_package_without_an_integrity_digest_fails() {
-    for integrity in [json!(null), json!("sha1-AAAA")] {
-        let lock = json!({"packages":{
-            "node_modules/semver":{"version":"7.0.0","integrity":integrity}
-        }});
-        let error = vsix(&fixture(), &lock, "0.0.7", "linux-x64")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("semver"), "{error}");
-    }
-}
-#[test]
-fn a_vsix_takes_only_the_server_inventory_of_its_own_version() {
-    let error = vsix(&fixture(), &json!({"packages":{}}), "0.0.8", "linux-x64")
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("0.0.7"), "{error}");
 }
 #[test]
 fn cargo_output_is_utf8() {

@@ -367,20 +367,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_version_comes_from_the_workspace_manifest() {
-        let dir = tempfile::tempdir().unwrap();
-        let manifest = dir.path().join("Cargo.toml");
-        fs::write(
-            &manifest,
-            "[workspace.package]\nversion = \"0.1.0-alpha\"\n",
-        )
-        .unwrap();
-        assert_eq!(
-            workspace_version(dir.path()).unwrap().to_string(),
-            "0.1.0-alpha"
-        );
-        fs::write(&manifest, "[workspace]\n").unwrap();
-        assert!(workspace_version(dir.path()).is_err());
-    }
 }

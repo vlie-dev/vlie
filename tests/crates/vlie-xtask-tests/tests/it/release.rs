@@ -3,6 +3,9 @@
 
 //! Release command integration tests using temporary Git repositories.
 
+mod sbom_public;
+mod tools_public;
+
 use super::xtask;
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -513,4 +516,235 @@ fn release_metadata_fields() {
             assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), expected);
         }
     }
+}
+
+/// Run release preparation over actual commits after a tagged fixture release.
+fn notes_for_commits(existing: &str, commits: &[(&str, &str)]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q"]).unwrap();
+    write(root, "Cargo.toml", "[workspace]\nmembers = []\n").unwrap();
+    write(root, "CHANGELOG.md", &format!("## [Unreleased]\n\n{existing}\n")).unwrap();
+    git(root, &["add", "."]).unwrap();
+    git(root, &["commit", "-qm", "chore(fixture): initial"]).unwrap();
+    git(root, &["tag", "v0.0.1"]).unwrap();
+    for &(subject, body) in commits.iter().rev() {
+        git(root, &["commit", "--allow-empty", "-qm", subject, "-m", body]).unwrap();
+    }
+    let result = prepare(root, &[]).unwrap();
+    assert!(result.status.success(), "{result:?}");
+    String::from_utf8(result.stdout)
+        .unwrap()
+        .split_once("\n\n")
+        .unwrap()
+        .1
+        .trim_end()
+        .to_owned()
+}
+
+#[test]
+fn breaking_commit_goes_under_breaking_heading() {
+    let drafted = notes_for_commits(
+        "",
+        &[
+            ("feat(cli)!: drop the old flag", "Refs: #5"),
+            ("fix(cli): keep going", ""),
+        ],
+    );
+    assert!(drafted.starts_with("### Breaking\n\n- Drop the old flag (#5)"));
+    assert!(drafted.contains("### Fixed\n\n- Keep going"));
+    assert!(!drafted.contains("**Breaking:**"));
+}
+
+#[test]
+fn handwritten_breaking_section_is_kept_apart() {
+    let existing = "### Fixed\n\n- Old fix.\n\n### Breaking\n\n- Old break.";
+    let drafted = notes_for_commits(existing, &[("fix(cli): new fix", "")]);
+    assert!(drafted.contains("### Breaking\n\n- Old break."));
+    assert!(drafted.contains("### Fixed\n\n- Old fix.\n- New fix"));
+}
+
+#[test]
+fn only_an_entry_that_names_the_same_issue_replaces_a_commit() {
+    let commits = [("fix(cli): new fix", "Refs: #12")];
+    let other = notes_for_commits("### Fixed\n\n- Old fix (#123).", &commits);
+    assert!(other.contains("- New fix (#12)"), "{other}");
+    let same = notes_for_commits("### Fixed\n\n- Old fix (#12).", &commits);
+    assert!(!same.contains("New fix"), "{same}");
+}
+
+#[test]
+fn rejects_invalid_and_noncanonical_frontmatter() {
+    for (text, error) in [
+        ("# No frontmatter\n", "no YAML frontmatter"),
+        ("---\nname: a\n---\n\nBody.\n", "no vlie-skill-version"),
+        (
+            "---\nname: a\ndescription: [unterminated\nvlie-skill-version: 0.0.1\n---\n",
+            "malformed YAML",
+        ),
+        (
+            "---\nname: a\ndescription: \"unterminated\nvlie-skill-version: 0.0.1\n---\n",
+            "malformed YAML",
+        ),
+        (
+            "---\nname: a\nvlie-skill-version: 0.0.1\nvlie-skill-version: 0.0.1\n---\n",
+            "duplicate vlie-skill-version",
+        ),
+        (
+            "---\nname: a\n\"vlie-skill-version\": 0.0.1\n---\n",
+            "unquoted vlie-skill-version",
+        ),
+        (
+            "---\nname: a\n'vlie-skill-version': 0.0.1\n---\n",
+            "unquoted vlie-skill-version",
+        ),
+        (
+            "---\nname: a\nvlie-skill-version: >-\n  0.0.1\n---\n",
+            "single-line vlie-skill-version",
+        ),
+        (
+            "---\nname: a\nvlie-skill-version:\n  0.0.1\n---\n",
+            "single-line vlie-skill-version",
+        ),
+    ] {
+        let dir = release_repo(true).unwrap();
+        let manifest = fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        write(
+            dir.path(),
+            "Cargo.toml",
+            &manifest.replace("0.0.1", "0.0.2-pre-alpha"),
+        )
+        .unwrap();
+        write(dir.path(), "skills/a/SKILL.md", text).unwrap();
+        let result = Command::new(xtask())
+            .args(["release", "check-prepare"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{text}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(error), "{text}: {result:?}");
+    }
+}
+
+#[test]
+fn a_tagged_number_is_not_released_again() {
+    for (tags, free) in [
+        (&["v0.0.2"][..], false),
+        (&["v0.0.2-pre-alpha"][..], false),
+        // Tags outside the release policy hold the number as well.
+        (&["v0.0.2-rc.1"][..], false),
+        (&["v0.0.2+build.7"][..], false),
+        (&["v0.0.1", "unrelated"][..], true),
+    ] {
+        let root = repo(tags, &[]).unwrap();
+        let result = prepare(root.path(), &["--version", "0.0.2-pre-alpha"]).unwrap();
+        assert_eq!(result.status.success(), free, "{tags:?}: {result:?}");
+        if !free {
+            assert!(String::from_utf8_lossy(&result.stderr).contains("reuses numeric version"));
+        }
+    }
+}
+
+#[test]
+fn the_version_comes_from_the_workspace_manifest() {
+    let root = repo(
+        &[],
+        &[("Cargo.toml", "[workspace]\n[workspace.package]\nversion = \"0.1.0-alpha\"\n")],
+    )
+    .unwrap();
+    let check = || {
+        Command::new(xtask())
+            .args(["release", "check-tag", "--event", "workflow_dispatch", "--ref-name", "main"])
+            .current_dir(root.path())
+            .env("MEASURE", "false")
+            .env("PGO", "false")
+            .env("BOLT", "false")
+            .env_remove("GITHUB_OUTPUT")
+            .output()
+            .unwrap()
+    };
+    let result = check();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).lines().any(|line| line == "version=0.1.0-alpha"));
+    write(root.path(), "Cargo.toml", "[workspace]\n").unwrap();
+    let result = check();
+    assert!(!result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("has no workspace version"));
+}
+
+/// Exercise only the public catalog listing; no training or measurement.
+fn training_projects(
+    language: Option<&str>,
+    half: bool,
+    bolt: bool,
+    project: Option<&str>,
+) -> Result<Output> {
+    let mut command = Command::new(xtask());
+    command.args(["pgo-train", "list"]);
+    if let Some(language) = language {
+        command.args(["--language", language]);
+    }
+    if half {
+        command.arg("--half");
+    }
+    if bolt {
+        command.arg("--bolt");
+    }
+    if let Some(project) = project {
+        command.args(["--project", project]);
+    }
+    Ok(command.output()?)
+}
+
+#[test]
+fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
+    let expected_counts = [
+        (None, false, false, 30),
+        (None, true, false, 15),
+        (None, false, true, 9),
+        (None, true, true, 4),
+        (Some("java"), false, false, 10),
+        (Some("java"), true, false, 5),
+        (Some("java"), false, true, 3),
+        (Some("java"), true, true, 1),
+        (Some("kotlin"), false, false, 10),
+        (Some("kotlin"), true, false, 5),
+        (Some("kotlin"), false, true, 3),
+        (Some("kotlin"), true, true, 1),
+        (Some("mixed"), false, false, 10),
+        (Some("mixed"), true, false, 5),
+        (Some("mixed"), false, true, 3),
+        (Some("mixed"), true, true, 2),
+    ];
+    for (language, half, bolt, count) in expected_counts {
+        let output = training_projects(language, half, bolt, None)?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout)?.lines().count(),
+            count,
+            "language={language:?} half={half} bolt={bolt}"
+        );
+    }
+
+    let output = training_projects(None, true, true, None)?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout)?.lines().collect::<Vec<_>>(),
+        vec!["vavr", "kotlin-result", "jackson-module-kotlin", "moshi"]
+    );
+
+    for (language, half, bolt, project) in [
+        (None, false, false, "not-a-project"),
+        (None, false, true, "hikaricp"),
+        (Some("kotlin"), false, false, "jsoup"),
+        (None, true, false, "jsoup"),
+    ] {
+        let output = training_projects(language, half, bolt, Some(project))?;
+        assert!(!output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("{project} isn't a training project"))
+        );
+    }
+    Ok(())
 }
