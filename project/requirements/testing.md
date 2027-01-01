@@ -1079,7 +1079,7 @@ states how coverage is reported.
   crates/tools/vlie-xtask/src/ci/coverage/render.rs,
   crates/tools/vlie-xtask/src/ci/coverage/reuse.rs,
   crates/tools/vlie-xtask/src/ci/coverage/source.rs,
-  crates/tools/vlie-xtask-core/src/report/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/it/report_api.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
   tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs]
 

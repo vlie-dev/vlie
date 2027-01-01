@@ -227,7 +227,7 @@ scheduling, not its cost.
   tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   crates/tools/vlie-bench-harness/src/record.rs,
   tests/crates/vlie-bench-harness-tests/tests/record_api.rs,
-  crates/tools/vlie-xtask-core/src/report/tests.rs]
+  tests/crates/vlie-xtask-tests/tests/it/report_api.rs]
 
 A benchmark comparison MUST flag a timing or memory figure as a
 regression exactly when its minimum exceeds the base's minimum by more
@@ -243,7 +243,7 @@ larger of the three is the smallest difference the runs can support.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-xtask-core/src/report/tests.rs]
+- tests: [tests/crates/vlie-xtask-tests/tests/it/report_api.rs]
 
 The conformance work MUST NOT raise, on any probe project, the warm
 whole-run minimum or the peak resident set by more than 10% over the
