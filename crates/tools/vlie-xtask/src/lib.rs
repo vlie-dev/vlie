@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Development automation for CI, nightly workflows, and command dispatch.
+//! Cargo xtask command dispatcher for development automation without linking analysis
+//! crates.
 
 use std::process::{ExitCode, ExitStatus};
 

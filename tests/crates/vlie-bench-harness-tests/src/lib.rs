@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Protocol and description fixtures shared by the benchmark test crates.
+//! Public benchmark harness facts, answer judging, protocol client, process lifecycle, and
+//! comparison contract tests.
 
 /// Loopback LSP client and framing helpers shared by unit tests across bench crates.
 pub mod lsp {

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Public foundational data, language, and pure algorithm tests.
+
 use std::ffi::OsString;
 #[cfg(windows)]
 use std::path::PathBuf;
