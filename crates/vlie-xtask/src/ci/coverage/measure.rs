@@ -82,17 +82,12 @@ fn clean(root: &Path) -> Result<()> {
 }
 
 /// The counted files of the packages, as the last runs covered them.
-fn report<'a>(
-    root: &Path,
-    packages: impl Iterator<Item = &'a str> + Clone,
-    counted: &Counted,
-    scratch: &Path,
-) -> Result<Files> {
+fn report(root: &Path, packages: &[&str], counted: &Counted, scratch: &Path) -> Result<Files> {
     for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
         let mut command = llvm_cov(root);
         command.args(["report", "--locked", format, "--output-path"]);
         command.arg(scratch.join(file));
-        for package in packages.clone() {
+        for package in packages {
             command.args(["--package", package]);
         }
         succeed(command, "cargo llvm-cov report")?;
@@ -220,12 +215,7 @@ fn unit(
         }
         let has_tests = counted.has_tests(&info.prefix());
         let (tests, seconds) = verified_times(&junit, krate, has_tests)?;
-        let mut files = report(
-            root,
-            std::iter::once(krate.as_str()),
-            counted,
-            scratch.path(),
-        )?;
+        let mut files = report(root, &[krate.as_str()], counted, scratch.path())?;
         files.retain(|path, _| crate_of(plan, path) == Some(krate.as_str()));
         let integration = integration_tests(root, krate, &info.integration_targets)?;
         let part = Part {
@@ -290,8 +280,8 @@ fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, out: &Path) -> R
         command.args(["--test", "diagnostics"]);
     }
     succeed(command, "cargo llvm-cov test")?;
-    let packages = plan.crates.keys().map(String::as_str);
-    let mut files = report(root, packages, counted, scratch.path())?;
+    let packages: Vec<_> = plan.crates.keys().map(String::as_str).collect();
+    let mut files = report(root, &packages, counted, scratch.path())?;
     files.retain(|path, _| {
         crate_of(plan, path)
             .and_then(|krate| plan.crates.get(krate))
