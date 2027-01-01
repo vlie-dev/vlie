@@ -208,6 +208,13 @@ fn kinds(db: &vlie_salsa::TestDb, file: SourceFile) -> Vec<DiagnosticKind> {
         .collect()
 }
 
+const HIDDEN: &str = "package a.internal;\npublic class Hidden {}\n";
+const KIT_MODULE: &str = "module kit { exports kit; }\n";
+const KIT: &str = "package kit;\npublic class Kit {}\n";
+/// Uses a main package no descriptor needs to export to it and a module only
+/// the test descriptor requires.
+const TEST_SOURCE: &str = "package a;\nimport a.internal.Hidden;\nimport kit.Kit;\nclass T {}\n";
+
 /// REQ-2856: a main package only the test descriptor exports isn't visible to
 /// an import in another module, and is to a test source of the module itself,
 /// which also reads the module its own descriptor alone requires.

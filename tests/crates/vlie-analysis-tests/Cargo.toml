@@ -55,6 +55,7 @@ vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" 
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
