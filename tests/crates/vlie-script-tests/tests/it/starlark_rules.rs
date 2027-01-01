@@ -12,7 +12,7 @@ fn rule_file_evaluates_without_manifest_or_build_step() {
 RULE_ID = "team.no-println"
 
 def check_name(name):
-return name == "println"
+    return name == "println"
 
 METADATA = struct(id = RULE_ID, severity = "warning")
 "#;
