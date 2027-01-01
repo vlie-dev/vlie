@@ -170,7 +170,9 @@ fn validate_relative_path(path: &str) -> Result<(), SkillsError> {
     let bundle = SkillBundle {
         version: "1.0.0",
         files: vec![EmbeddedSkillFile {
-            path,
+            // Embedded bundles retain static file paths. The generated
+            // cases are bounded to this test process.
+            path: Box::leak(path.to_owned().into_boxed_str()),
             contents: "reference",
         }],
     };
