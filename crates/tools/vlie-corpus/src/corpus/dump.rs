@@ -41,13 +41,15 @@ pub(crate) fn dump(out: &Path) -> Result<()> {
         listing.push('\n');
     }
 
-    println!(
+    let _ = writeln!(
+        std::io::stdout(),
         "Parsing {} Java file(s) with javac {java_release} (parse only)...",
         files.len()
     );
     let stdout = run_tool(&listing)?;
     let rejected = parse_rejections(&stdout)?;
-    println!(
+    let _ = writeln!(
+        std::io::stdout(),
         "javac rejects {} of {} file(s).",
         rejected.len(),
         files.len()
@@ -57,7 +59,7 @@ pub(crate) fn dump(out: &Path) -> Result<()> {
     let mut json = serde_json::to_string_pretty(&manifest).context("failed to serialize")?;
     json.push('\n');
     std::fs::write(out, json).with_context(|| format!("failed to write {}", out.display()))?;
-    println!("Wrote {}", out.display());
+    let _ = writeln!(std::io::stdout(), "Wrote {}", out.display());
     Ok(())
 }
 

@@ -11,7 +11,7 @@
 //! the files in the cache, and the revision record is written last.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -34,15 +34,17 @@ pub(crate) fn download(lang: &str) -> Result<()> {
             ..
         } = source;
         if is_current(&cache, source) {
-            println!("{repo} is already at {git_ref} ({commit})");
+            let _ = writeln!(std::io::stdout(), "{repo} is already at {git_ref} ({commit})");
             continue;
         }
-        println!(
+        let _ = writeln!(
+            std::io::stdout(),
             "Fetching {} of {repo} at {git_ref} ({commit})...",
             source.paths.join(", ")
         );
         let installed = install_with_retries(&cache, source)?;
-        println!(
+        let _ = writeln!(
+            std::io::stdout(),
             "Installed {installed} .{} files of {repo}",
             source.extension
         );
@@ -59,7 +61,10 @@ fn install_with_retries(cache: &Path, source: &UpstreamSource) -> Result<usize> 
     loop {
         match install(cache, source, &repository) {
             Err(error) if attempt < FETCH_ATTEMPTS => {
-                eprintln!("Warning: attempt {attempt} of {FETCH_ATTEMPTS} failed: {error:#}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "Warning: attempt {attempt} of {FETCH_ATTEMPTS} failed: {error:#}"
+                );
                 std::thread::sleep(std::time::Duration::from_secs(10 * u64::from(attempt)));
                 attempt += 1;
             }

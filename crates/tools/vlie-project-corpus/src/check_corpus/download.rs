@@ -22,6 +22,7 @@
 
 use anyhow::{Context, Result, bail};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -144,7 +145,8 @@ fn ensure_snapshot(dir: &Path, repository: &str, commit: &str, model: Model) -> 
                 Snapshot::Stale(Some(found)) => found,
                 _ => "an unrecorded revision",
             };
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "{} holds {held} instead of a checkout of {commit}; replacing it",
                 dir.display()
             );
@@ -152,7 +154,7 @@ fn ensure_snapshot(dir: &Path, repository: &str, commit: &str, model: Model) -> 
         }
     }
 
-    println!("Fetching {commit} of {repository}...");
+    let _ = writeln!(std::io::stdout(), "Fetching {commit} of {repository}...");
     fs::create_dir_all(dir)?;
     git(dir, &["init", "--quiet"])?;
     git(dir, &["remote", "add", "origin", repository])?;
@@ -191,7 +193,7 @@ fn ensure_snapshot(dir: &Path, repository: &str, commit: &str, model: Model) -> 
 
     // Last, so only a finished checkout claims the commit.
     fs::write(dir.join(REVISION_FILE), format!("{commit}\n"))?;
-    println!("Checked out {repository} at {commit}");
+    let _ = writeln!(std::io::stdout(), "Checked out {repository} at {commit}");
     Ok(())
 }
 

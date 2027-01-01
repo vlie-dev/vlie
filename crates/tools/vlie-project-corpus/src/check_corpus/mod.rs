@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -221,7 +222,11 @@ fn prepare(
         let dir = match downloaded {
             Ok(dir) => dir,
             Err(error) => {
-                eprintln!("Warning: {} wasn't downloaded: {error:#}", project.name);
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "Warning: {} wasn't downloaded: {error:#}",
+                    project.name
+                );
                 prepared.unmodeled.push(project.name);
                 prepared
                     .undownloaded
@@ -350,7 +355,11 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let root = workspace_root();
     if args.list {
         for project in &selected {
-            println!("{}", download::cache_dir(&root, project).display());
+            let _ = writeln!(
+                std::io::stdout(),
+                "{}",
+                download::cache_dir(&root, project).display()
+            );
         }
         return Ok(0);
     }
@@ -379,7 +388,8 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
                 unmodeled.join(", ")
             );
         }
-        println!(
+        let _ = writeln!(
+            std::io::stdout(),
             "Prepared {} project(s) with a model at each pinned commit.",
             prepared.len()
         );
@@ -408,7 +418,10 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let cores = available_cores();
     let jobs = job_count(args.jobs, cores, total_memory_bytes(), previous.as_ref());
     if let Some(requested) = args.jobs.filter(|&n| n > cores) {
-        eprintln!("Clamping --jobs {requested} to {cores} available cores");
+        let _ = writeln!(
+            std::io::stderr(),
+            "Clamping --jobs {requested} to {cores} available cores"
+        );
     }
     // Every project reads the same two binaries, so they are hashed once.
     let binaries = (!args.no_cache && !args.verify_determinism && !args.record_types)
@@ -417,7 +430,10 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let total = prepared.len();
     let concurrent = jobs.min(total).max(1);
     let workers = engine_jobs(cores, concurrent);
-    eprintln!("Checking {total} project(s), {concurrent} at a time, {workers} worker(s) each...");
+    let _ = writeln!(
+        std::io::stderr(),
+        "Checking {total} project(s), {concurrent} at a time, {workers} worker(s) each..."
+    );
 
     let done = AtomicUsize::new(0);
     let in_flight = AtomicUsize::new(0);
@@ -447,7 +463,8 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "{}",
                     progress_line(
                         n,
@@ -497,8 +514,8 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
             },
         },
     );
-    print!("{stdout}");
-    eprint!("{stderr}");
+    let _ = write!(std::io::stdout(), "{stdout}");
+    let _ = write!(std::io::stderr(), "{stderr}");
     record_preparation(&mut artifacts, &times);
     let run = artifact::RunArtifact {
         commit,
@@ -509,10 +526,14 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
         projects: artifacts,
     };
     match run.write(&root, previous.as_ref()) {
-        Ok(path) => println!("\nRun artifact: {}", path.display()),
+        Ok(path) => {
+            let _ = writeln!(std::io::stdout(), "\nRun artifact: {}", path.display());
+        }
         // A failed artifact write must not fail the gate: it is measurement,
         // not the verdict.
-        Err(e) => eprintln!("could not write the run artifact: {e}"),
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "could not write the run artifact: {e}");
+        }
     }
 
     Ok(status)
@@ -626,9 +647,9 @@ fn detach() -> Result<()> {
         .spawn()
         .context("spawning the detached run")?;
 
-    println!("check-corpus running detached as pid {}.", child.id());
-    println!("  log:  {}", log.display());
-    println!("  wait: tail -f {}", log.display());
+    let _ = writeln!(std::io::stdout(), "check-corpus running detached as pid {}.", child.id());
+    let _ = writeln!(std::io::stdout(), "  log:  {}", log.display());
+    let _ = writeln!(std::io::stdout(), "  wait: tail -f {}", log.display());
     Ok(())
 }
 

@@ -6,6 +6,7 @@
 
 mod run;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,7 +30,7 @@ fn vlie_build(root: &Path, profile: &str) -> (Command, PathBuf) {
 /// Builds `vlie` and `vlied` with the selected profile in the workspace
 /// and returns the path of `vlie`.
 pub(super) fn build_vlie_binary(root: &Path, profile: &str) -> Result<PathBuf> {
-    println!("Building vlie ({profile})...");
+    let _ = writeln!(std::io::stdout(), "Building vlie ({profile})...");
     let (mut command, binary) = vlie_build(root, profile);
     let status = command.status().context("failed to invoke cargo build")?;
     if !status.success() {

@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -172,8 +173,8 @@ pub fn run(args: &ReportArgs) -> Result<ExitCode> {
         "summary.md",
         render(&commits, &rows, run_url, args.summary_limit),
     )?;
-    println!("{}", summary_line(&rows));
-    println!("Wrote the report beside {}", json.display());
+    let _ = writeln!(std::io::stdout(), "{}", summary_line(&rows));
+    let _ = writeln!(std::io::stdout(), "Wrote the report beside {}", json.display());
 
     Ok(ExitCode::from(exit_status(&rows)))
 }
@@ -216,7 +217,8 @@ fn expected_projects(names: &[String]) -> Result<Vec<&'static Project>> {
 fn read_runs(dir: &Path) -> Result<Vec<RunArtifact>> {
     let mut runs = Vec::new();
     if !dir.exists() {
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "{} doesn't exist, so no project has a result",
             dir.display()
         );
@@ -233,7 +235,13 @@ fn read_runs(dir: &Path) -> Result<Vec<RunArtifact>> {
         let raw = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         match serde_json::from_slice::<RunArtifact>(&raw) {
             Ok(run) => runs.push(run),
-            Err(e) => eprintln!("skipped {}: not a run artifact: {e}", path.display()),
+            Err(e) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "skipped {}: not a run artifact: {e}",
+                    path.display()
+                );
+            }
         }
     }
     Ok(runs)

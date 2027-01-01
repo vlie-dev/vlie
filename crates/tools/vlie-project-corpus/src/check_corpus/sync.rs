@@ -17,6 +17,7 @@
 //! with whatever classpath is available (JDK/Kotlin-stdlib only, same as
 //! today).
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::projects::Project;
@@ -75,11 +76,16 @@ pub(crate) fn ensure_synced(
     match vlie_sync_dispatch::load_project_config(repo_dir) {
         Ok(None) => synced(&plain),
         Err(e) => {
-            println!("{}'s model doesn't load ({e}); syncing again", project.name);
+            let _ = writeln!(
+                std::io::stdout(),
+                "{}'s model doesn't load ({e}); syncing again",
+                project.name
+            );
             synced(&from_scratch)
         }
         Ok(Some(_)) if !synced_by(repo_dir, &project_stamp(project)) => {
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "{} was synced by an older sync; syncing again",
                 project.name
             );
@@ -90,7 +96,8 @@ pub(crate) fn ensure_synced(
             if missing.is_empty() {
                 return Ok(refresh_if_stale(project, repo_dir));
             }
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "{}'s model names {} archive(s) that no longer exist, such as {}; syncing again",
                 project.name,
                 missing.len(),
@@ -157,7 +164,8 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
         | ModelSyncOutcome::FirstSynced { .. }
         | ModelSyncOutcome::Skipped(_) => None,
         ModelSyncOutcome::Synced { modules } => {
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "{}'s build files changed since its sync; synced {modules} module(s) again",
                 project.name
             );
@@ -165,7 +173,8 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
         }
         ModelSyncOutcome::SyncFailed { error, .. }
         | ModelSyncOutcome::FailedSyncCached { error, .. } => {
-            eprintln!(
+            let _ = writeln!(
+                std::io::stderr(),
                 "Warning: {}'s build files changed since its sync and syncing again failed, \
                  so it is checked against the last model: {error}",
                 project.name
@@ -179,7 +188,7 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
 /// `vlie sync` writes it too: a build run with its seconds, a build phase,
 /// or a partial-sync warning.
 fn log_line(line: &str) {
-    eprintln!("{line}");
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// How the console describes a project with a usable model.
@@ -212,7 +221,8 @@ fn sync_and_stamp(
     match vlie_sync_dispatch::sync(repo_dir, options) {
         Ok(config) => {
             if let Err(e) = std::fs::write(stamp_path(repo_dir), project_stamp(project)) {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "Warning: couldn't stamp {}'s model, so it will sync again next time: {e}",
                     project.name
                 );
@@ -227,7 +237,8 @@ fn sync_and_stamp(
                 .iter()
                 .map(|m| m.dependencies.len() + m.dependency_refs.len())
                 .sum();
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "{} {}: {} module(s), {} dependency entr(y/ies)",
                 project.name,
                 model_status(&config),
@@ -237,7 +248,11 @@ fn sync_and_stamp(
             Ok(())
         }
         Err(e) => {
-            eprintln!("Warning: vlie sync failed for {}: {e}", project.name);
+            let _ = writeln!(
+                std::io::stderr(),
+                "Warning: vlie sync failed for {}: {e}",
+                project.name
+            );
             Err(e)
         }
     }

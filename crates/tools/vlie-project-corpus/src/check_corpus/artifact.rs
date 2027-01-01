@@ -353,7 +353,8 @@ impl RunArtifact {
             Ok(raw) => raw,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
             Err(error) => {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "Warning: ignoring the last run in {}: {error}",
                     path.display()
                 );
@@ -363,7 +364,8 @@ impl RunArtifact {
         let mut run: Self = match serde_json::from_slice(&raw) {
             Ok(run) => run,
             Err(error) => {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "Warning: ignoring the last run in {}: {error}",
                     path.display()
                 );

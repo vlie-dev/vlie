@@ -12,6 +12,7 @@ mod jdk;
 mod make;
 mod settings;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -55,7 +56,8 @@ pub(crate) fn ensure_model(tree: &Path, feature: u8) -> Result<()> {
     read_build_settings(&mut units, &tree, feature, Os::host())?;
     let config = model(&units, &tree, feature, &jdk.home)?;
     vlie_sync_dispatch::write_project_config(&tree, &config)?;
-    println!(
+    let _ = writeln!(
+        std::io::stdout(),
         "Modeled {}: {} unit(s) on {}",
         tree.display(),
         units.len(),

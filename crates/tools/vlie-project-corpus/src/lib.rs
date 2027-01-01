@@ -3,15 +3,6 @@
 
 //! Real-world project corpus checks and the project catalog used by benchmarks.
 
-#![expect(
-    clippy::print_stdout,
-    reason = "project-corpus commands write their reports to stdout"
-)]
-#![expect(
-    clippy::print_stderr,
-    reason = "project-corpus commands write progress and warnings to stderr"
-)]
-
 #[cfg(test)]
 use vlie_test_support as _;
 

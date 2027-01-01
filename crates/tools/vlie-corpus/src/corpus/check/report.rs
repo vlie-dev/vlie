@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -184,7 +185,10 @@ impl Allowlist {
     /// Warn about every entry [`Self::stale_entries`] reports for this scan (`REQ-3710`).
     pub(crate) fn warn_stale(&self, seen_paths: &FxHashSet<String>, scope: &str) {
         for key in self.stale_entries(seen_paths, scope) {
-            eprintln!("warning: stale allowlist entry has no matching project: {key}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: stale allowlist entry has no matching project: {key}"
+            );
         }
     }
 
@@ -416,7 +420,7 @@ pub(crate) fn write_json_report(path: &Path, report: &CorpusReport) -> Result<()
     }
     let json = serde_json::to_string_pretty(report).context("failed to serialize corpus report")?;
     fs::write(path, json).with_context(|| format!("failed to write {}", path.display()))?;
-    println!("\nWrote detailed report to {}", path.display());
+    let _ = writeln!(std::io::stdout(), "\nWrote detailed report to {}", path.display());
     Ok(())
 }
 

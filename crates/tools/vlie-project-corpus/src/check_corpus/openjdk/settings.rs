@@ -4,7 +4,7 @@
 //! What a tree's make files add to each module's compilation: the javac
 //! options its build passes and the sources it leaves out.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -58,7 +58,10 @@ impl BuildSettings {
         let expanded = |word: &String| {
             let known = !word.replace(make::TOPDIR, "").contains('$');
             if !known {
-                println!("{module}: skipping `{word}`, which only make can expand");
+                let _ = writeln!(
+                    std::io::stdout(),
+                    "{module}: skipping `{word}`, which only make can expand"
+                );
             }
             known
         };

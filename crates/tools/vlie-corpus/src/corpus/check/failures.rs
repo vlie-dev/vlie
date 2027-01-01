@@ -5,6 +5,7 @@
 //! fails a check, so the difference can be investigated without a re-run
 //! (`REQ-8938`).
 
+use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -80,7 +81,7 @@ pub(super) fn save_all(
             reconstructed.get(&report.name).map(String::as_str),
             &failures,
         ) {
-            eprintln!("warning: {error:#}");
+            let _ = writeln!(std::io::stderr(), "warning: {error:#}");
         }
     }
 }

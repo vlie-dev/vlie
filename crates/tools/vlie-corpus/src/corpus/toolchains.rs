@@ -13,6 +13,7 @@
 //! merged, never replaced: an entry is added only for a version no existing
 //! entry provides with a JDK that exists, and the original is kept beside it.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -49,7 +50,7 @@ pub(crate) fn run() -> Result<()> {
     let mut jdks = Vec::with_capacity(JDK_MAJORS.len());
     for &major in JDK_MAJORS {
         let vendor = first_installed(major, |tool| {
-            println!("Installing {tool} through mise...");
+            let _ = writeln!(std::io::stdout(), "Installing {tool} through mise...");
             Command::new("mise")
                 .args(["install", tool])
                 .status()
@@ -74,7 +75,7 @@ pub(crate) fn run() -> Result<()> {
     }
 
     let gradle_tool = first_installed_gradle(|tool| {
-        println!("Installing {tool} through mise...");
+        let _ = writeln!(std::io::stdout(), "Installing {tool} through mise...");
         Command::new("mise")
             .args(["install", tool])
             .status()
@@ -84,7 +85,7 @@ pub(crate) fn run() -> Result<()> {
         format!("mise installed Gradle 8 from none of {GRADLE_8_TOOLS:?}; is mise installed?")
     })?;
     let gradle_home = mise_where(gradle_tool)?;
-    println!("Installed {gradle_tool} at {}", gradle_home.display());
+    let _ = writeln!(std::io::stdout(), "Installed {gradle_tool} at {}", gradle_home.display());
 
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     let path = Path::new(&home).join(".m2").join("toolchains.xml");
@@ -96,7 +97,8 @@ pub(crate) fn run() -> Result<()> {
     let merged = merge(existing.as_deref(), &jdks, |p| p.join("bin").is_dir())
         .with_context(|| format!("merging into {}", path.display()))?;
     for stale in &merged.stale {
-        println!(
+        let _ = writeln!(
+            std::io::stdout(),
             "{} names a Java {} at {}, which doesn't exist; the new entry comes first",
             path.display(),
             stale.0,
@@ -104,7 +106,8 @@ pub(crate) fn run() -> Result<()> {
         );
     }
     if merged.added.is_empty() {
-        println!(
+        let _ = writeln!(
+            std::io::stdout(),
             "{} already names a JDK for every version: {JDK_MAJORS:?}",
             path.display()
         );
@@ -121,10 +124,11 @@ pub(crate) fn run() -> Result<()> {
         let backup = path.with_extension(format!("xml.{stamp}.bak"));
         std::fs::copy(&path, &backup)
             .with_context(|| format!("keeping the original as {}", backup.display()))?;
-        println!("Kept the original as {}", backup.display());
+        let _ = writeln!(std::io::stdout(), "Kept the original as {}", backup.display());
     }
     std::fs::write(&path, merged.text).with_context(|| format!("writing {}", path.display()))?;
-    println!(
+    let _ = writeln!(
+        std::io::stdout(),
         "Added Java {:?} to {}",
         merged.added.iter().map(|j| j.major).collect::<Vec<_>>(),
         path.display()

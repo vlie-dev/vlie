@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::io::Write as _;
 use std::panic::{UnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -62,7 +63,7 @@ fn check_in(
     remove_earlier_report(json_out)?;
     let (cache_base, scan_dir) = check_paths(cache_base, path)?;
     if let Some(warning) = unpinned_warning(&cache_base, &scan_dir)? {
-        eprintln!("warning: {warning}");
+        let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
 
     // Only the whole-cache scan substitutes language roots. An explicit
@@ -88,7 +89,8 @@ fn check_in(
         anyhow::bail!("no source files found under {}", scan_dir.display());
     }
 
-    println!(
+    let _ = writeln!(
+        std::io::stdout(),
         "Running corpus check on {} source file(s) under {}...",
         paths.len(),
         scan_dir.display()
@@ -111,7 +113,7 @@ fn check_in(
                 let result = check_project(project, allowlist, javac, Some(failures_dir));
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(100) || n == total {
-                    eprintln!("  [{n}/{total}]");
+                    let _ = writeln!(std::io::stderr(), "  [{n}/{total}]");
                 }
                 result
             })
@@ -134,7 +136,7 @@ fn check_in(
         projects,
     };
 
-    print!("{}", render_report(&report)?);
+    let _ = write!(std::io::stdout(), "{}", render_report(&report)?);
     write_json_report(json_out, &report)?;
 
     ensure_no_failures(&report.totals)?;
@@ -150,7 +152,7 @@ fn whole_cache_files(cache_base: &Path, javac: &JavacVerdicts) -> Result<Vec<Pat
     }
     let mut paths = collect_files(&cache_base.join("java"), &["java"])?;
     if let Some(warning) = javac.coverage_warning(paths.len()) {
-        eprintln!("warning: {warning}");
+        let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
     paths.extend(collect_files(&cache_base.join("kotlin"), &["kt"])?);
     Ok(paths)
