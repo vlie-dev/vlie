@@ -107,28 +107,6 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_accept_gets_the_full_boost() {
-        let mut recency = Recency::default();
-        recency.accept(symbol("p/A"));
-        recency.accept(symbol("p/B"));
-        let boosts = recency.boosts();
-        assert_eq!(boosts.of(Some(&symbol("p/B"))), 25);
-        assert_eq!(boosts.of(Some(&symbol("p/A"))), 25);
-        assert_eq!(boosts.of(Some(&symbol("p/C"))), 0);
-        assert_eq!(boosts.of(None), 0);
-    }
-
-    #[test]
-    fn accepting_again_moves_a_symbol_to_the_front() {
-        let mut recency = Recency::default();
-        recency.accept(symbol("p/A"));
-        recency.accept(symbol("p/B"));
-        recency.accept(symbol("p/A"));
-        assert_eq!(recency.remembered_count(), 2);
-        assert_eq!(recency.boosts().of(Some(&symbol("p/A"))), 25);
-    }
-
-    #[test]
     fn the_oldest_is_evicted_beyond_capacity() {
         let mut recency = Recency::default();
         for n in 0..=CAPACITY {

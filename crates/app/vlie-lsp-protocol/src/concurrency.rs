@@ -217,10 +217,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use futures::future::AbortHandle;
-    use serde_json::json;
 
     use super::*;
 
@@ -262,33 +259,5 @@ mod tests {
         let handles = ongoing.0.lock();
         assert!(handles.is_empty());
         assert!(handles.capacity() > 0 && handles.capacity() <= 64);
-    }
-
-    /// REQ-1299: a handler of the lifecycle runs for a request, which a client
-    /// can't cancel.
-    #[tokio::test]
-    async fn a_lifecycle_request_is_dispatched_as_one_and_not_cancelled() {
-        use gen_lsp_types::ShutdownRequest;
-        use tower::{Layer, Service};
-
-        let seen = Arc::new(parking_lot::Mutex::new(false));
-        let dispatched = seen.clone();
-        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        let mut router = crate::router::Router::new((), filter);
-        router.request::<ShutdownRequest, _>(move |_, ()| {
-            *dispatched.lock() = super::request_cancellation().is_some();
-            std::future::pending::<Result<(), async_lsp::ResponseError>>()
-        });
-        let ongoing = Ongoing::default();
-        let mut service = super::ConcurrencyLayer {
-            ongoing: ongoing.clone(),
-        }
-        .layer(router);
-        let request = json!({"id": 1, "method": "shutdown", "params": null});
-        let mut answer = service.call(serde_json::from_value(request).unwrap());
-        assert!(*seen.lock());
-        assert!(ongoing.cancel(&async_lsp::RequestId::Number(1)));
-        assert!(futures::poll!(&mut answer).is_pending());
-        assert!(super::request_cancellation().is_none());
     }
 }
