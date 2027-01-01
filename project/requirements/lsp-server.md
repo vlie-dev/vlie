@@ -402,7 +402,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   crates/app/vlie-lsp-session/src/server.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs,
   tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
 
@@ -434,7 +434,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
 
@@ -713,7 +713,7 @@ LSP 3.18 sections:
 - tests:
   [tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
-  crates/app/vlie-lsp-session/src/workspace/settings.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
 
@@ -957,7 +957,7 @@ LSP 3.18 sections:
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/poison_tests.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs]
 
 When the handler of a notification or of a server-internal event panics,
 the LSP server MUST keep running and report the panic through
@@ -1189,7 +1189,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/delivery/documents.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs]
@@ -1231,7 +1231,7 @@ LSP 3.18 sections:
 - tests: [crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery/documents.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
 
@@ -1795,7 +1795,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-sync-inputs-tests/tests/build_inputs.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs]
 
@@ -1814,7 +1814,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/workspace/settings.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
@@ -1833,7 +1833,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/workspace/settings.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
@@ -1909,7 +1909,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/workspace.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
@@ -1947,7 +1947,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
   crates/app/vlie-lsp-session/src/disk_sync/rescan.rs,
   crates/app/vlie-lsp-session/src/session/actor.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
@@ -2986,7 +2986,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - elaborates: REQ-8483
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-session/src/workspace/settings.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
 
 The editor settings `vlie.inlayHints.types`,
@@ -3175,7 +3175,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   crates/workspace/vlie-vfs/src/watcher.rs]
 
 When the `.vlie.toml` file that the LSP server reads changes on disk,

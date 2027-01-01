@@ -33,8 +33,6 @@ use crate::script::{
 };
 use crate::{CheckError, Sources};
 
-#[cfg(test)]
-mod tests;
 
 /// The state an attempt of a run reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

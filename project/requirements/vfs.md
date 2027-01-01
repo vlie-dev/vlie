@@ -21,7 +21,7 @@ revised: 2026-12-31
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   crates/app/vlie-lsp-session/src/disk_sync/rescan.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
@@ -74,7 +74,7 @@ without debouncing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/workspace.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
@@ -434,7 +434,7 @@ deleted ones.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-8254]
-- tests: [crates/app/vlie-lsp-session/src/workspace.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   crates/workspace/vlie-vfs/src/reader.rs,

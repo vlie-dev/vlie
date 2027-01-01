@@ -330,7 +330,7 @@ fn incremental_bazel_deleted_target_and_failed_extraction() {
             usize::from(!empty)
         );
         let hashes = collect_build_file_hashes(fixture.root.path(), None);
-        let full = crate::extract_full(
+        let full = extract_full(
             &fixture.path("bazel"),
             fixture.root.path(),
             &fixture.options,

@@ -208,7 +208,7 @@ engine hosted by `vlied`.
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
-  crates/app/vlie-lsp-session/src/idle/mapped_pages.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_mapped_pages.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The language server SHOULD use under 2 GB of resident memory, and a
@@ -369,7 +369,7 @@ duplicate import resolution or cyclic optional features.
   crates/app/vlied/src/daemon/host.rs,
   tests/crates/vlied-tests/tests/it/transport_listening.rs,
   crates/app/vlied/src/daemon/reclaim.rs,
-  crates/app/vlie-lsp-session/src/host_link.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_host_relief.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
@@ -398,11 +398,11 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_script.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
-  crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,

@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::path::{Path, PathBuf};
+use rowan::TextRange;
+use vlie_vfs::Vfs;
+use vlie_workspace_writes::write::{WriteError, WriteOptions};
+use vlie_ide_edit::transaction::{RefactoringTransaction, admit};
+use vlied_engine::refactor::*;
 use vlie_core::{ContentHash, Language};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::FileLanguage;
@@ -27,6 +32,7 @@ fn add_disk_file(
 
 #[test]
 fn parses_cursor_and_explicit_ranges_with_hyphens_and_drive_letters() {
+    let _cache = crate::engine_test_cache();
     assert_eq!(
         parse_range_spec("src/my-pkg/My-File.java:4:10").unwrap(),
         RangeSpec {
@@ -64,6 +70,7 @@ fn parses_cursor_and_explicit_ranges_with_hyphens_and_drive_letters() {
 
 #[test]
 fn rejects_malformed_and_inverted_ranges() {
+    let _cache = crate::engine_test_cache();
     for bad in [
         "Main.java",
         "Main.java:1",
@@ -80,6 +87,7 @@ fn rejects_malformed_and_inverted_ranges() {
 
 #[test]
 fn refactor_ranges_include_cr_and_a_trailing_empty_line() {
+    let _cache = crate::engine_test_cache();
     let text = "α\r😀x\r\n";
     let spec = parse_range_spec("A.kt:2:2-3:1").unwrap();
     let range = resolve_text_range(text, &spec, "A.kt:2:2-3:1").unwrap();
@@ -97,6 +105,7 @@ fn refactor_ranges_include_cr_and_a_trailing_empty_line() {
 
 #[test]
 fn resolves_unicode_columns_and_line_end_positions() {
+    let _cache = crate::engine_test_cache();
     let text = "val s = \"αβ\"\nval x = 1 + 2\n";
     let spec = parse_range_spec("A.kt:2:9-2:14").unwrap();
     let range = resolve_text_range(text, &spec, "A.kt:2:9-2:14").unwrap();
@@ -114,6 +123,7 @@ fn resolves_unicode_columns_and_line_end_positions() {
 
 #[test]
 fn exit_three_guidance_retains_options_of_each_offered_provider() {
+    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let source = "class A { Object f() { return new Object() {}; } }";
@@ -204,6 +214,7 @@ fn exit_three_guidance_retains_options_of_each_offered_provider() {
 
 #[test]
 fn formats_commands_with_shell_quoting_and_context_flags() {
+    let _cache = crate::engine_test_cache();
     let root = PathBuf::from("/tmp/my workspace");
     let cfg = PathBuf::from("/tmp/my config/vlie.toml");
     let req = RefactorRequest {
@@ -226,6 +237,7 @@ fn formats_commands_with_shell_quoting_and_context_flags() {
 
 #[test]
 fn preview_renders_moves_alongside_edits() {
+    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Old.java");
     let text = "class Old {}\n";
@@ -244,6 +256,7 @@ fn preview_renders_moves_alongside_edits() {
 
 #[test]
 fn apply_refuses_stale_disk_and_admit_rejects_generated_files() {
+    let _cache = crate::engine_test_cache();
     let dirty = WriteOptions {
         allow_dirty: true,
         ..WriteOptions::default()
@@ -287,6 +300,7 @@ fn apply_refuses_stale_disk_and_admit_rejects_generated_files() {
 
 #[test]
 fn apply_handles_create_delete_move_and_rolls_back_on_failure() {
+    let _cache = crate::engine_test_cache();
     let dirty = WriteOptions {
         allow_dirty: true,
         ..WriteOptions::default()

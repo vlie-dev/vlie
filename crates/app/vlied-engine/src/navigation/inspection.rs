@@ -133,14 +133,7 @@ pub(super) fn symbols(
     )
     .into_iter()
     .peekable();
-    let mut listing = Listing {
-        limit: limit.map_or(usize::MAX, NonZeroUsize::get),
-        rows: Vec::new(),
-        omitted: 0,
-        files: BTreeSet::new(),
-        #[cfg(test)]
-        omitted_file_lookups: 0,
-    };
+    let mut listing = Listing::new(limit.map_or(usize::MAX, NonZeroUsize::get));
     // A file several compilations compile is found once in each, and one
     // library declaration under more than one entry.
     let mut sources = BTreeSet::new();
@@ -205,38 +198,59 @@ pub(super) fn symbols(
             }
         }
     }
+    let omitted = listing.omitted();
     Answer {
         rows: listing.rows.into_iter().map(Row::Declaration).collect(),
-        omitted: Omitted {
-            results: listing.omitted,
-            files: listing.files.len(),
-        },
+        omitted,
         ..Answer::default()
     }
 }
 
 /// The declarations a search shows and what it leaves out.
-struct Listing {
+pub struct Listing {
     limit: usize,
     rows: Vec<Declaration>,
     omitted: usize,
     /// The files and library classes of the omitted ones.
     files: BTreeSet<String>,
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     omitted_file_lookups: usize,
 }
 
 impl Listing {
+    /// Start a listing with the maximum displayed row count.
+    pub fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            rows: Vec::new(),
+            omitted: 0,
+            files: BTreeSet::new(),
+            #[cfg(feature = "test-utils")]
+            omitted_file_lookups: 0,
+        }
+    }
+
+    /// The omitted declarations and distinct owning files.
+    pub fn omitted(&self) -> Omitted {
+        Omitted { results: self.omitted, files: self.files.len() }
+    }
+
+    /// Number of omitted-file membership lookups.
+    #[cfg(feature = "test-utils")]
+    pub fn test_omitted_file_lookups(&self) -> usize {
+        self.omitted_file_lookups
+    }
+
     fn is_full(&self) -> bool {
         self.rows.len() >= self.limit
     }
 
-    fn omit_many(&mut self, file: &str, count: usize) {
+    pub fn omit_many(&mut self, file: &str, count: usize) {
         if count == 0 {
             return;
         }
         self.omitted += count;
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         {
             self.omitted_file_lookups += 1;
         }
@@ -435,28 +449,4 @@ pub(super) fn type_at(workspace: &Workspace<'_>, target: &str) -> Answer {
             ty: vlie_ide_declaration_rendering::api_types::type_text(&ty, kotlin),
         })
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn omitted_overloads_count_each_class_once_per_group() {
-        let mut listing = Listing {
-            limit: 1,
-            rows: Vec::new(),
-            omitted: 0,
-            files: BTreeSet::new(),
-            omitted_file_lookups: 0,
-        };
-        listing.omit_many("A.java", 1);
-        listing.omit_many("library.Overloads", 128);
-        listing.omit_many("library.Overloads", 64);
-        listing.omit_many("library.Empty", 0);
-        listing.omit_many("library.Other", 2);
-        assert_eq!(listing.omitted, 195);
-        assert_eq!(listing.files.len(), 3);
-        assert_eq!(listing.omitted_file_lookups, 4);
-    }
 }

@@ -4,7 +4,7 @@
 //! Scripts over a loaded workspace, for `vlie run`, `vlie eval` and the MCP
 //! server's `vlie_eval` (SPC-0330).
 
-mod analysis;
+pub mod analysis;
 pub mod gate;
 pub mod live;
 pub mod staged_turns;
@@ -203,6 +203,18 @@ pub struct ScriptWorkspace {
     layout: vlie_workspace::SourceLayout,
     /// Fills the classpath's cache while a script runs. Dropping it stops.
     _prefetch: Option<vlie_library_index::Prefetch>,
+}
+
+impl ScriptWorkspace {
+    /// The workspace's current read revision.
+    pub fn revision(&self) -> Revision {
+        self.live.revision()
+    }
+
+    /// Command configuration for analysis of this workspace.
+    pub fn check_settings(&self) -> &CheckSettings {
+        &self.check
+    }
 }
 
 /// What a check of the workspace runs with, whatever its state.

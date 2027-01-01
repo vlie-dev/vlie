@@ -35,9 +35,9 @@ restarts.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
-  crates/app/vlied-engine/src/overlay/staged.rs,
+  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_script.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
@@ -1927,7 +1927,7 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,

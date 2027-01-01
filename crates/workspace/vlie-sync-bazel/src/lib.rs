@@ -7,17 +7,12 @@
 //! Kotlin, and Android JVM target compilation metadata into
 //! `.vlie/project.json` (REQ-9519, REQ-9520, REQ-9521, REQ-9522).
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod actions;
-mod bep;
-mod incremental;
-mod javac;
-mod model;
+pub mod actions;
+pub mod bep;
+pub mod incremental;
+pub mod javac;
+pub mod model;
 mod sources;
-#[cfg(test)]
-mod tests;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -68,9 +63,11 @@ enum AspectRepoMode {
 
 /// Information queried once from `bazel info release execution_root`.
 #[derive(Debug, PartialEq, Eq)]
-struct BazelInfo {
-    execution_root: PathBuf,
-    major_version: Option<u32>,
+pub struct BazelInfo {
+    /// Root of Bazel's execution paths.
+    pub execution_root: PathBuf,
+    /// Major version of the invoked Bazel, when known.
+    pub major_version: Option<u32>,
 }
 
 /// Extract the project model of the Bazel workspace at `root`.
@@ -89,7 +86,7 @@ pub fn extract(
 ) -> Result<Extracted, SyncError> {
     validate_target_patterns(&options.settings.bazel.targets)?;
     let bazel = find_bazel(root, options)?;
-    extract_snapshot(&bazel, root, options, hashes)
+    extract_with_binary(&bazel, root, options, hashes)
 }
 
 fn validate_target_patterns(patterns: &[String]) -> Result<(), SyncError> {
@@ -104,7 +101,8 @@ fn validate_target_patterns(patterns: &[String]) -> Result<(), SyncError> {
     Ok(())
 }
 
-pub(crate) fn aspect_source(load_rules_java: bool) -> String {
+/// Render the bundled aspect for the selected JavaInfo loading convention.
+pub fn aspect_source(load_rules_java: bool) -> String {
     if load_rules_java {
         format!("{RULES_JAVA_LOAD}{BUNDLED_ASPECT_BODY}")
     } else {
@@ -112,17 +110,8 @@ pub(crate) fn aspect_source(load_rules_java: bool) -> String {
     }
 }
 
-#[cfg(test)]
-fn extract_with_bazel(
-    bazel: &Path,
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<Extracted, SyncError> {
-    let hashes = vlie_sync_inputs::hashes::collect_build_file_hashes(root, None);
-    extract_snapshot(bazel, root, options, &hashes)
-}
-
-fn extract_snapshot(
+/// Extract incrementally with the caller-selected Bazel launcher.
+pub fn extract_with_binary(
     bazel: &Path,
     root: &Path,
     options: &SyncOptions,
@@ -131,7 +120,8 @@ fn extract_snapshot(
     extract_targets(bazel, root, options, hashes, incremental::Mode::Incremental)
 }
 
-fn extract_full(
+/// Extract a fresh model without reusing incremental target metadata.
+pub fn extract_full(
     bazel: &Path,
     root: &Path,
     options: &SyncOptions,

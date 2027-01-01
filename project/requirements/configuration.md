@@ -227,7 +227,7 @@ displayed at its resolved severity.
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
   tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,
-  crates/app/vlied-engine/src/script/analysis.rs]
+  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs]
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
 and `[format.kotlin]` language tables with `indent_style`,

@@ -5,7 +5,7 @@
 //! name the folder or its configuration by other paths.
 
 use super::*;
-use crate::{CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_engine::{CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure};
 
 fn check(
     session: &mut WorkspaceSession,
@@ -29,7 +29,8 @@ fn check(
 
 #[test]
 fn command_configuration_reads_run_on_the_caller() {
-    use crate::workspace_session::editor::take_command_config_reads;
+    let _cache = crate::engine_test_cache();
+    use vlied_engine::workspace_session::editor::take_command_config_reads;
 
     let (_dir, root, _) = folder();
     let editor = Editor::open(&[&root]);

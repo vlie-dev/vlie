@@ -12,12 +12,34 @@ use std::time::Duration;
 use rustc_hash::FxHashSet;
 use serde_json::json;
 
-use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
+use vlie_sync_bazel::{actions, aspect_source, bep, extract_full, javac, model};
+use vlie_sync_core::Extracted;
 use vlie_sync_core::config::{ClasspathItem, CompilationConfig, ProjectConfig};
 use vlie_sync_core::model_file::load_project_config;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::sync_alone;
 use vlie_sync_inputs::hashes::collect_build_file_hashes;
+
+/// Extract from an explicitly selected fixture launcher with current hashes.
+fn extract_with_bazel(
+    bazel: &Path,
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<Extracted, SyncError> {
+    let hashes = collect_build_file_hashes(root, None);
+    vlie_sync_bazel::extract_with_binary(bazel, root, options, &hashes)
+}
+
+/// Accept the staged model and publish its generated sources.
+fn build_project_config(
+    workspace_root: &Path,
+    execution_root: &Path,
+    targets: Vec<model::AspectTarget>,
+    failed_targets: &FxHashSet<String>,
+) -> Result<ProjectConfig, SyncError> {
+    model::prepare_project_config(workspace_root, execution_root, targets, failed_targets)?
+        .commit(workspace_root)
+}
 
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
@@ -759,13 +781,13 @@ fn total_failure_network_failure_and_timeout_report_matching_errors() {
 fn bundled_aspect_contains_required_definitions() {
     assert!(aspect_source(true).starts_with("load(\"@rules_java//java/common:java_info.bzl\""));
     assert!(!aspect_source(false).contains("@rules_java"));
-    assert!(BUNDLED_ASPECT_BODY.contains("vlie_java_aspect = aspect("));
-    assert!(BUNDLED_ASPECT_BODY.contains("vlie_java_scoped_aspect = aspect("));
-    assert!(BUNDLED_ASPECT_BODY.contains("attr_aspects = []"));
-    assert!(BUNDLED_ASPECT_BODY.contains("runtime_toolchain_type"));
-    assert!(BUNDLED_ASPECT_BODY.contains("boot_classpath"));
-    assert!(BUNDLED_ASPECT_BODY.contains("ctx.tokenize"));
-    assert!(BUNDLED_ASPECT_BODY.contains("transitive_compile_time_jars"));
+    assert!(aspect_source(false).contains("vlie_java_aspect = aspect("));
+    assert!(aspect_source(false).contains("vlie_java_scoped_aspect = aspect("));
+    assert!(aspect_source(false).contains("attr_aspects = []"));
+    assert!(aspect_source(false).contains("runtime_toolchain_type"));
+    assert!(aspect_source(false).contains("boot_classpath"));
+    assert!(aspect_source(false).contains("ctx.tokenize"));
+    assert!(aspect_source(false).contains("transitive_compile_time_jars"));
 }
 
 /// REQ-9519: Bzlmod workspaces retry once with `--override_repository` when
@@ -835,11 +857,11 @@ exit 0
 
 #[test]
 fn javac_empty_output_dir_names_the_execution_root() {
-    let args = super::javac::tokenize_javac_options(&["-d first -d ''".into()], false);
-    let parsed = super::javac::parse_javac_options(&args);
+    let args = javac::tokenize_javac_options(&["-d first -d ''".into()], false);
+    let parsed = javac::parse_javac_options(&args);
     assert_eq!(parsed.output_dir.as_deref(), Some(""));
-    let operand = super::javac::tokenize_javac_options(&["-encoding -d not-a-dir".into()], false);
-    assert_eq!(super::javac::parse_javac_options(&operand).output_dir, None);
+    let operand = javac::tokenize_javac_options(&["-encoding -d not-a-dir".into()], false);
+    assert_eq!(javac::parse_javac_options(&operand).output_dir, None);
     let execution_root = Path::new("/exec/root");
     assert_eq!(
         model::resolve_execroot_path(execution_root, parsed.output_dir.as_deref().unwrap()),
@@ -897,7 +919,7 @@ fn model_builder_handles_javac_options_bootclasspath_external_srcs_and_atomic_st
     .unwrap();
 
     let cfg =
-        model::build_project_config(ws.path(), exec.path(), vec![target], &FxHashSet::default())
+        build_project_config(ws.path(), exec.path(), vec![target], &FxHashSet::default())
             .unwrap();
     let module = &cfg.modules[0];
     let compiler = module.compiler.as_ref().unwrap();
@@ -947,7 +969,7 @@ fn model_builder_handles_javac_options_bootclasspath_external_srcs_and_atomic_st
     }))
     .unwrap();
     let err =
-        model::build_project_config(ws.path(), exec.path(), vec![broken], &FxHashSet::default())
+        build_project_config(ws.path(), exec.path(), vec![broken], &FxHashSet::default())
             .unwrap_err();
     assert!(matches!(err, SyncError::ParseError(_)), "{err:?}");
     assert!(
@@ -1044,7 +1066,7 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
         .map(|raw| serde_json::from_str(raw).unwrap())
         .collect();
 
-    let cfg = model::build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
+    let cfg = build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
         .unwrap();
     assert!(cfg.is_complete());
     assert!(cfg.incomplete_compilations().is_empty());
@@ -1090,7 +1112,7 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
         .iter()
         .map(|raw| serde_json::from_str(raw).unwrap())
         .collect();
-    let cfg = model::build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
+    let cfg = build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
         .unwrap();
     assert!(!cfg.is_complete());
     let app = cfg.modules.iter().find(|m| m.id == "//app:app").unwrap();
@@ -1482,10 +1504,10 @@ fn configured_kotlin_actions_create_mixed_compilations() {
             ]}
         ]
     });
-    let actions = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
-    target.actions = actions.actions_for(&target);
+    let actions = actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    target.apply_actions(actions.actions_for(&target));
     let config =
-        model::build_project_config(root, &exec, vec![target, friend], &FxHashSet::default())
+        build_project_config(root, &exec, vec![target, friend], &FxHashSet::default())
             .unwrap();
     let module = &config.modules[0];
     assert_eq!(module.compilations.len(), 2);
@@ -1594,7 +1616,7 @@ fn kotlin_actions_prefer_target_configuration_and_validate_plugins() {
             ]}
         ]
     });
-    let parsed = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    let parsed = actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
     let target = |label: &str| {
         serde_json::from_value::<model::AspectTarget>(json!({"label": label})).unwrap()
     };
@@ -1612,7 +1634,7 @@ fn kotlin_actions_prefer_target_configuration_and_validate_plugins() {
         "targets":[{"id":1,"label":"//app:bad"}],
         "actions":[{"targetId":1,"mnemonic":"KotlinCompile","arguments":["--plugins_payload","invalid"]}]
     });
-    let parsed = super::actions::parse_actions(&serde_json::to_vec(&invalid).unwrap()).unwrap();
+    let parsed = actions::parse_actions(&serde_json::to_vec(&invalid).unwrap()).unwrap();
     assert!(matches!(
         parsed
             .actions_for(&target("//app:bad"))
@@ -1822,7 +1844,7 @@ esac
         );
         assert!(!query.contains("deps(//...)"), "{query}");
         let hashes = collect_build_file_hashes(root, None);
-        let full = super::extract_full(&fake, root, &options, &hashes)
+        let full = extract_full(&fake, root, &options, &hashes)
             .unwrap()
             .config;
         assert_eq!(
@@ -1856,8 +1878,9 @@ esac
 }
 
 #[cfg(unix)]
-#[path = "incremental_tests.rs"]
 mod incremental_tests;
+mod actions_tests;
+mod impact_tests;
 
 /// Android application providers can merge away compilation metadata.
 /// The resolved actions supply that data, including Kotlin worker inputs.
@@ -2207,7 +2230,7 @@ fn android_target_without_javac_action_is_incomplete() {
                 "--sources", "M.kt", "--generated_java_srcjar", "Kapt.srcjar"]},
         ]
     });
-    let graph = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    let graph = actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
     for (label, sources) in [
         ("//:mixed", json!([{"path": "M.java"}, {"path": "M.kt"}])),
         ("//:kapt", json!([{"path": "M.kt"}])),
@@ -2217,9 +2240,9 @@ fn android_target_without_javac_action_is_incomplete() {
         )
         .unwrap();
         target.apply_actions(graph.actions_for(&target));
-        assert!(target.actions_incomplete, "{label}");
+        assert!(target.actions_incomplete(), "{label}");
         let config =
-            model::build_project_config(root, root, vec![target], &FxHashSet::default()).unwrap();
+            build_project_config(root, root, vec![target], &FxHashSet::default()).unwrap();
         let compilation = &config.modules[0].compilations[0];
         assert!(compilation.classpath_incomplete, "{label}");
         assert!(compilation.generated_sources_incomplete, "{label}");
@@ -2255,10 +2278,10 @@ fn kapt_jars_map_to_compilation_or_archive() {
                 "--kapt_generated_class_jar", "classes.jar"]},
         ]
     });
-    let graph = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    let graph = actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
     library.apply_actions(graph.actions_for(&library));
     let config =
-        model::build_project_config(root, root, vec![library, consumer], &FxHashSet::default())
+        build_project_config(root, root, vec![library, consumer], &FxHashSet::default())
             .unwrap();
     let classpath = &config.modules[1].compilations[0].classpath;
     assert_eq!(classpath.len(), 2);

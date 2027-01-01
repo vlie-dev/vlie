@@ -25,9 +25,9 @@ pub mod editor;
 mod script;
 pub use script::{EditorRun, RunSource, run_script_with_editor};
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static HOOK_CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static HOOK_CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Lookup callback finding a warm sibling base snapshot in `partition` whose
@@ -274,7 +274,7 @@ impl WorkspaceSession {
         supplied: &[(PathBuf, Arc<str>)],
     ) -> Vec<(PathBuf, Arc<str>)> {
         let canonical = |path: &Path| {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             HOOK_CANONICALIZATIONS.with(|count| count.set(count.get() + 1));
             Vfs::canonical_path(path)
         };
@@ -696,6 +696,24 @@ impl WorkspaceSession {
         self.loaded.is_some()
     }
 
+    /// The cancellation signal of the current watcher.
+    #[cfg(feature = "test-utils")]
+    pub fn test_watcher_cancellation(&self) -> Option<Arc<AtomicBool>> {
+        self.watcher.as_ref().map(|watcher| watcher.cancelled.clone())
+    }
+
+    /// Force the disk-change fallback without a watcher.
+    #[cfg(feature = "test-utils")]
+    pub fn test_remove_watcher(&mut self) {
+        self.watcher = None;
+    }
+
+    /// Whether there are still stamps from a prior archive scan.
+    #[cfg(feature = "test-utils")]
+    pub fn test_archive_stamps_empty(&self) -> bool {
+        self.archive_stamps.is_empty()
+    }
+
     /// Current loaded workspace, if the session has one.
     pub fn loaded(&self) -> Option<&Loaded> {
         self.loaded.as_ref()
@@ -770,6 +788,3 @@ impl Drop for WorkspaceSession {
         self.hibernate();
     }
 }
-
-#[cfg(test)]
-mod tests;

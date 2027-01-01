@@ -25,7 +25,7 @@ use {
     vlie_ide_symbol_queries::navigation::{Destination, declaration_for_target, symbol_at},
 };
 
-mod inspection;
+pub mod inspection;
 
 pub use inspection::Declaration;
 
@@ -283,7 +283,7 @@ fn answer(db: &VlieDatabase, root: &Path, request: &Request) -> Answer {
 }
 
 /// Cut the sorted `locations` to `limit`, counting what goes.
-fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
+pub fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
     let shown = limit.map_or(locations.len(), |limit| limit.get().min(locations.len()));
     let left = &locations[shown..];
     let omitted = Omitted {
@@ -349,7 +349,7 @@ impl<'a> Workspace<'a> {
             .map_err(|error| self.failure(error))
     }
 
-    fn position(
+    pub fn position(
         &self,
         path: String,
         text: &str,
@@ -401,13 +401,13 @@ impl<'a> Workspace<'a> {
     }
 }
 
-fn shown_path<'a>(path: &'a str, root: &str) -> &'a str {
+pub fn shown_path<'a>(path: &'a str, root: &str) -> &'a str {
     path.strip_prefix(root.trim_end_matches('/'))
         .and_then(|below| below.strip_prefix('/'))
         .unwrap_or(path)
 }
 
-fn map_target_path(target: &str, map: impl FnOnce(&str) -> String) -> String {
+pub fn map_target_path(target: &str, map: impl FnOnce(&str) -> String) -> String {
     target_path(target).map_or_else(
         || target.to_owned(),
         |(path, suffix)| format!("{}{suffix}", map(path)),
@@ -574,76 +574,4 @@ fn position(
         column: column as usize + 1,
         target,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn location_limit_preserves_prefix_and_counts_distinct_omitted_paths() {
-        let all: Vec<_> = (0..128)
-            .map(|index| Location {
-                path: format!("source{:03}.java", index / 8),
-                line: index + 1,
-                column: 1,
-                target: format!("target{index}"),
-            })
-            .collect();
-        for (limit, shown, omitted_files) in [
-            (None, 128, 0),
-            (NonZeroUsize::new(200), 128, 0),
-            (NonZeroUsize::new(128), 128, 0),
-            (NonZeroUsize::new(1), 1, 16),
-            (NonZeroUsize::new(8), 8, 15),
-            (NonZeroUsize::new(127), 127, 1),
-        ] {
-            let mut locations = all.clone();
-            assert_eq!(
-                omit(&mut locations, limit),
-                Omitted {
-                    results: all.len() - shown,
-                    files: omitted_files,
-                }
-            );
-            assert_eq!(locations, all[..shown]);
-        }
-        assert_eq!(
-            omit(&mut Vec::new(), NonZeroUsize::new(1)),
-            Omitted::default()
-        );
-    }
-
-    #[test]
-    fn scalar_locations_recognize_cr_crlf_and_lf() {
-        let text = "α\r😀b\r\nç\nx";
-        let mut indices = FxHashMap::default();
-        for (needle, line, column) in [("😀", 2, 1), ("b", 2, 2), ("ç", 3, 1), ("x", 4, 1)] {
-            let offset = rowan::TextSize::from(text.find(needle).unwrap() as u32);
-            let location = position(
-                &mut indices,
-                "source.kt".into(),
-                text,
-                offset,
-                "target".into(),
-            )
-            .unwrap();
-            assert_eq!((location.line, location.column), (line, column), "{needle}");
-        }
-        assert_eq!(indices.len(), 1);
-    }
-
-    #[test]
-    fn verbatim_windows_logical_paths_are_relative() {
-        let root = r"\\?\C:/work/project";
-        let path = r"\\?\C:/work/project/src/A.java";
-        assert_eq!(shown_path(path, root), "src/A.java");
-        assert_eq!(
-            map_target_path(&format!("{path}:1:2"), |path| shown_path(path, root)
-                .to_owned()),
-            "src/A.java:1:2"
-        );
-        let sibling = r"\\?\C:/work/project-other/A.java";
-        assert_eq!(shown_path(sibling, root), sibling);
-    }
 }

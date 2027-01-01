@@ -115,17 +115,17 @@ pub enum RefactorError {
 
 /// A 1-based line and Unicode scalar column position.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Position {
-    line: usize,
-    column: usize,
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
 }
 
 /// Parsed `<path>:<line>:<col>[-<line>:<col>]` range specification.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct RangeSpec {
-    path: PathBuf,
-    start: Position,
-    end: Option<Position>,
+pub struct RangeSpec {
+    pub path: PathBuf,
+    pub start: Position,
+    pub end: Option<Position>,
 }
 
 /// Resolve the workspace root for `range` and optional `--root` flag so the
@@ -182,7 +182,7 @@ fn resolve_root_from(
     if let Some(enclosing) = vlie_sync_dispatch::enclosing_workspace(parent) {
         return Ok(enclosing);
     }
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     PREVIEW_ROOT_LOOKUPS.with(|steps| steps.set(steps.get() + 1));
     let canonical_cwd = Vfs::canonical_path(cwd);
     if canonical.starts_with(&canonical_cwd) {
@@ -378,7 +378,7 @@ fn shell_quote(value: &str) -> String {
     }
 }
 
-fn format_refactor_command(
+pub fn format_refactor_command(
     action_id: &str,
     request: &RefactorRequest<'_>,
     accepts: impl Fn(&str) -> bool,
@@ -462,7 +462,7 @@ fn parse_positive_usize(raw: &str) -> Option<usize> {
     (value >= 1).then_some(value)
 }
 
-fn parse_range_spec(input: &str) -> Result<RangeSpec, RefactorError> {
+pub fn parse_range_spec(input: &str) -> Result<RangeSpec, RefactorError> {
     let invalid = |reason: &str| RefactorError::InvalidRange {
         input: input.to_owned(),
         reason: reason.to_owned(),
@@ -525,7 +525,7 @@ fn position_offset(index: &LineIndex, text: &str, pos: Position) -> Option<TextS
     index.scalar_offset(text, line, column).map(TextSize::from)
 }
 
-fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRange, RefactorError> {
+pub fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRange, RefactorError> {
     let index = LineIndex::new(text);
     let start =
         position_offset(&index, text, spec.start).ok_or_else(|| RefactorError::InvalidRange {
@@ -550,9 +550,9 @@ fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRan
     Ok(TextRange::new(start, end))
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static PREVIEW_ROOT_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static PREVIEW_ROOT_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn display_label(path: &Path, cwd: &Path, canonical_cwd: &Path) -> String {
@@ -563,13 +563,13 @@ fn display_label(path: &Path, cwd: &Path, canonical_cwd: &Path) -> String {
     vlie_core::logical_path(shown).to_string()
 }
 
-fn render_preview(
+pub fn render_preview(
     db: &dyn Db,
     tx: &RefactoringTransaction,
     cwd: &Path,
 ) -> Result<String, RefactorError> {
     let mut out = String::new();
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     PREVIEW_ROOT_LOOKUPS.with(|steps| steps.set(steps.get() + 1));
     let canonical_cwd = Vfs::canonical_path(cwd);
     for file_edit in &tx.file_edits {
@@ -634,7 +634,7 @@ fn refuse_symlink(path: &Path) -> Result<(), RefactorError> {
 }
 
 /// Write `tx` as `vlie rename --apply` does.
-fn write_to_disk(
+pub fn write_to_disk(
     db: &dyn Db,
     reader: &DiskReader,
     project_root: &Path,
@@ -645,6 +645,3 @@ fn write_to_disk(
     write_batch(project_root, &batch, options)?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

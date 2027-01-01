@@ -184,7 +184,7 @@ top-level class.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs,
-  crates/app/vlied-engine/src/refactor/tests.rs]
+  tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs]
 
 A refactoring MUST be able to return its edits as a preview without
 applying them.

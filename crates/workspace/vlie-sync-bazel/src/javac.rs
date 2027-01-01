@@ -5,15 +5,15 @@
 
 /// Parsed Java version levels and extra metadata extracted from `javac_options`.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct ParsedJavacOptions {
-    pub(super) release: Option<u8>,
-    pub(super) source: Option<u8>,
-    pub(super) target: Option<u8>,
-    pub(super) output_dir: Option<String>,
-    pub(super) processors: Vec<String>,
-    pub(super) has_processor_path: bool,
-    pub(super) has_boot_class_path: bool,
-    pub(super) has_system: bool,
+pub struct ParsedJavacOptions {
+    pub release: Option<u8>,
+    pub source: Option<u8>,
+    pub target: Option<u8>,
+    pub output_dir: Option<String>,
+    pub processors: Vec<String>,
+    pub has_processor_path: bool,
+    pub has_boot_class_path: bool,
+    pub has_system: bool,
 }
 
 fn parse_java_level(raw: &str) -> Option<u8> {
@@ -23,7 +23,7 @@ fn parse_java_level(raw: &str) -> Option<u8> {
 
 /// Tokenize Bazel's shell-escaped `javac_options` strings when the aspect did
 /// not already tokenize them with `ctx.tokenize`.
-pub(super) fn tokenize_javac_options(raw: &[String], already_tokenized: bool) -> Vec<String> {
+pub fn tokenize_javac_options(raw: &[String], already_tokenized: bool) -> Vec<String> {
     if already_tokenized {
         return raw.to_vec();
     }
@@ -101,7 +101,7 @@ fn tokenize_shell_words(input: &str, out: &mut Vec<String>) {
     }
 }
 
-pub(super) fn parse_javac_options(opts: &[String]) -> ParsedJavacOptions {
+pub fn parse_javac_options(opts: &[String]) -> ParsedJavacOptions {
     let mut parsed = ParsedJavacOptions::default();
     let mut i = 0;
     while i < opts.len() {

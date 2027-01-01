@@ -215,7 +215,7 @@ NOT run `vlie sync` automatically after a build file changes.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/workspace/vlie-sync-bazel/src/incremental_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/incremental_tests.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
@@ -815,7 +815,7 @@ fall back gracefully when no convention matches.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-bazel/src/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
@@ -1105,9 +1105,9 @@ element.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-bazel/src/incremental.rs,
-  crates/workspace/vlie-sync-bazel/src/incremental_tests.rs,
-  crates/workspace/vlie-sync-bazel/src/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/impact_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/incremental_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs,
@@ -1136,7 +1136,7 @@ be established reliably.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-bazel/src/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
@@ -1159,7 +1159,7 @@ code, and compiler flags that the build itself compiles with.
 - verification: behavioural
 - tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
-  crates/workspace/vlie-sync-bazel/src/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs]
@@ -1177,8 +1177,8 @@ model size bounded to the targets being worked on.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-bazel/src/actions.rs,
-  crates/workspace/vlie-sync-bazel/src/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/actions_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs]

@@ -200,14 +200,14 @@ requests.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   crates/app/vlied-engine/src/workspace_session.rs,
-  crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
-  crates/app/vlie-lsp-session/src/session/tests/refresh.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_command_refresh.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including

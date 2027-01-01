@@ -32,7 +32,7 @@ pub(super) struct AspectFile {
 
 /// Per-target JSON emitted by `vlie_aspect.bzl`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct AspectTarget {
+pub struct AspectTarget {
     /// Canonical workspace label, e.g. `//services/auth:auth_lib`.
     pub(super) label: String,
     /// Package path relative to the workspace root, empty for the root package.
@@ -104,6 +104,11 @@ pub(super) struct AspectTarget {
 }
 
 impl AspectTarget {
+    /// Whether action discovery omitted compiler inputs.
+    pub fn actions_incomplete(&self) -> bool {
+        self.actions_incomplete
+    }
+
     /// Whether this is an Android rule, whose providers can merge away
     /// compilation metadata.
     pub(super) fn is_android(&self) -> bool {
@@ -111,7 +116,7 @@ impl AspectTarget {
     }
 
     /// Adopt the resolved compiler actions of a Kotlin or Android target.
-    pub(super) fn apply_actions(&mut self, actions: TargetActions) {
+    pub fn apply_actions(&mut self, actions: TargetActions) {
         if !(self.is_kotlin || self.is_android() || actions.kotlin.is_some()) {
             return;
         }
@@ -135,7 +140,7 @@ impl AspectTarget {
 
 /// Convert a Bazel-reported path (execroot-relative or absolute) into an
 /// absolute path on disk.
-pub(super) fn resolve_execroot_path(execution_root: &Path, raw: &str) -> PathBuf {
+pub fn resolve_execroot_path(execution_root: &Path, raw: &str) -> PathBuf {
     let candidate = Path::new(raw);
     if candidate.is_absolute() {
         candidate.to_path_buf()
@@ -636,7 +641,7 @@ fn action_target(
 }
 
 /// A model and its generated sources, awaiting acceptance by the extractor.
-pub(super) struct PreparedProject {
+pub struct PreparedProject {
     /// Resolved configuration for the acceptance decision.
     pub(super) config: ProjectConfig,
     staging: StagingDirGuard,
@@ -645,25 +650,14 @@ pub(super) struct PreparedProject {
 
 impl PreparedProject {
     /// Publish generated sources only for the model that will be returned.
-    pub(super) fn commit(self, workspace_root: &Path) -> Result<ProjectConfig, SyncError> {
+    pub fn commit(self, workspace_root: &Path) -> Result<ProjectConfig, SyncError> {
         self.staging.commit(workspace_root, self.materialized_any)?;
         Ok(self.config)
     }
 }
 
-#[cfg(test)]
-pub(super) fn build_project_config(
-    workspace_root: &Path,
-    execution_root: &Path,
-    targets: Vec<AspectTarget>,
-    failed_targets: &FxHashSet<String>,
-) -> Result<ProjectConfig, SyncError> {
-    prepare_project_config(workspace_root, execution_root, targets, failed_targets)?
-        .commit(workspace_root)
-}
-
 /// Construct Vlie's project model and stage its generated sources.
-pub(super) fn prepare_project_config(
+pub fn prepare_project_config(
     workspace_root: &Path,
     execution_root: &Path,
     mut targets: Vec<AspectTarget>,
@@ -675,7 +669,7 @@ pub(super) fn prepare_project_config(
     targets.sort_by(|a, b| {
         let missing = |t: &AspectTarget| {
             (
-                t.actions_incomplete,
+                t.actions_incomplete(),
                 t.is_kotlin && t.actions.kotlin.is_none(),
             )
         };
@@ -784,7 +778,7 @@ pub(super) fn prepare_project_config(
 
             // Without a compiler action, neither the classpath nor what the
             // compilation generates is known.
-            let actions_incomplete = variant.actions_incomplete
+            let actions_incomplete = variant.actions_incomplete()
                 || (variant.is_kotlin && target.actions.kotlin.is_none());
             let generated_sources_incomplete = actions_incomplete
                 || sources.generated_incomplete

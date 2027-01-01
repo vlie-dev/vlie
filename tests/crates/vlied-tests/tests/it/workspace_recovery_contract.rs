@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::path::PathBuf;
+use std::sync::{Arc, atomic::Ordering};
+use vlied_engine::{workspace_session::*, Sources};
 
 #[test]
 fn a_failed_cold_load_retires_the_previous_watch() {
+    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(root.join("A.java"), "class A {}").unwrap();
@@ -15,7 +18,7 @@ fn a_failed_cold_load_retires_the_previous_watch() {
             .unwrap()
             .warm
     );
-    let cancelled = Arc::clone(&session.watcher.as_ref().unwrap().cancelled);
+    let cancelled = session.test_watcher_cancellation().unwrap();
     assert!(!cancelled.load(Ordering::Acquire));
 
     let config = root.join(".vlie.toml");
@@ -27,9 +30,9 @@ fn a_failed_cold_load_retires_the_previous_watch() {
     );
     assert!(!session.is_loaded());
     assert!(!session.is_hibernated());
-    assert!(session.watcher.is_none());
+    assert!(session.test_watcher_cancellation().is_none());
     assert!(cancelled.load(Ordering::Acquire));
-    assert!(session.archive_stamps.is_empty());
+    assert!(session.test_archive_stamps_empty());
 
     std::fs::write(&config, "").unwrap();
     assert!(
@@ -38,16 +41,17 @@ fn a_failed_cold_load_retires_the_previous_watch() {
             .unwrap()
             .warm
     );
-    let replacement = &session.watcher.as_ref().unwrap().cancelled;
+    let replacement = &session.test_watcher_cancellation().unwrap();
     assert!(!Arc::ptr_eq(&cancelled, replacement));
     assert!(!replacement.load(Ordering::Acquire));
     session.hibernate();
     assert!(session.is_hibernated());
-    assert!(session.watcher.is_none());
+    assert!(session.test_watcher_cancellation().is_none());
 }
 
 #[test]
 fn a_disk_fallback_does_not_outlive_an_editor_attached_call() {
+    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
@@ -60,11 +64,11 @@ fn a_disk_fallback_does_not_outlive_an_editor_attached_call() {
             .unwrap()
             .warm
     );
-    let cancelled = Arc::clone(&session.watcher.as_ref().unwrap().cancelled);
+    let cancelled = session.test_watcher_cancellation().unwrap();
     assert!(session.is_loaded());
     session.set_editor(None);
     assert!(!session.is_loaded());
-    assert!(session.watcher.is_none());
+    assert!(session.test_watcher_cancellation().is_none());
     assert!(cancelled.load(Ordering::Acquire));
 
     // A following disk-only call can load and retain its own workspace again.
@@ -86,6 +90,7 @@ fn a_disk_fallback_does_not_outlive_an_editor_attached_call() {
 
 #[test]
 fn hook_prior_buffer_selection_canonicalizes_each_path_once() {
+    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let supplied: Vec<(PathBuf, Arc<str>)> = (0..64)
@@ -112,6 +117,7 @@ fn hook_prior_buffer_selection_canonicalizes_each_path_once() {
 
 #[test]
 fn warm_workspace_detects_disk_changes_without_watcher() {
+    let _cache = crate::engine_test_cache();
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let java = root.join("A.java");
@@ -120,15 +126,15 @@ fn warm_workspace_detects_disk_changes_without_watcher() {
     let check = |session: &mut WorkspaceSession| {
         session
             .check(
-                crate::CheckRequest {
+                vlied_engine::CheckRequest {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: crate::CheckScope::WorkingSet,
+                    scope: vlied_engine::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: crate::CheckReporting {
+                    reporting: vlied_engine::CheckReporting {
                         strict: false,
-                        measure: crate::Measure::default(),
+                        measure: vlied_engine::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },
@@ -137,7 +143,7 @@ fn warm_workspace_detects_disk_changes_without_watcher() {
             .unwrap()
     };
     assert!(!check(&mut session).timings.warm);
-    session.watcher = None;
+    session.test_remove_watcher();
     let modified = java.metadata().unwrap().modified().unwrap();
     std::fs::write(&java, "class A { \n").unwrap();
     std::fs::File::options()
@@ -159,6 +165,7 @@ fn warm_workspace_detects_disk_changes_without_watcher() {
 
 #[test]
 fn warm_workspace_reloads_changed_extension_source_and_manifest() {
+    let _cache = crate::engine_test_cache();
     // Isolate the per-user trust list from the developer and other tests.
     const CHILD_CONFIG: &str = "VLIE_TEST_EXTENSION_RELOAD_CONFIG";
     let Some(config_home) = std::env::var_os(CHILD_CONFIG) else {
@@ -167,7 +174,7 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
             .args([
                 "--exact",
                 concat!(
-                    "workspace_session::tests::",
+                    "workspace_recovery_contract::",
                     "warm_workspace_reloads_changed_extension_source_and_manifest"
                 ),
                 "--color",
@@ -204,15 +211,15 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
     let check = |session: &mut WorkspaceSession| {
         session
             .check(
-                crate::CheckRequest {
+                vlied_engine::CheckRequest {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: crate::CheckScope::WorkingSet,
+                    scope: vlied_engine::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: crate::CheckReporting {
+                    reporting: vlied_engine::CheckReporting {
                         strict: false,
-                        measure: crate::Measure::default(),
+                        measure: vlied_engine::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },
@@ -221,10 +228,7 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
             .unwrap()
     };
     let extension_hash = |session: &WorkspaceSession| {
-        session
-            .loaded
-            .as_ref()
-            .unwrap()
+        session.loaded().unwrap()
             .db
             .active_extensions()
             .extensions

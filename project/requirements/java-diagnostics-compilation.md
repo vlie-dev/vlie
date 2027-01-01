@@ -1051,7 +1051,7 @@ a build whose javac reported nothing.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
-  crates/app/vlie-lsp-session/src/workspace/settings.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync MUST take its capture policy apart from the model it imports:

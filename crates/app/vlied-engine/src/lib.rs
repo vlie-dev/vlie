@@ -8,9 +8,6 @@
 //! batch and watch checks, quickfix code actions, formatting, refactoring, navigation,
 //! Starlark scripts, and atomic transactions.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod check;
 pub mod check_fix;
 pub mod cst_dump;

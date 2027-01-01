@@ -323,9 +323,9 @@ impl Prepared {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static REVISION_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static REVISION_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Index a publication by the connection and canonical path that own each
@@ -345,7 +345,7 @@ impl<'a> BufferIndex<'a> {
     }
 
     fn get(&self, buffer: &OpenBuffer) -> Option<&'a OpenBuffer> {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         REVISION_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
         self.buffers
             .get(&(buffer.owner, buffer.path.as_path()))
@@ -355,7 +355,7 @@ impl<'a> BufferIndex<'a> {
 
 /// The first touched buffer that is not present at the same revision in both
 /// the snapshot and the latest editor publication.
-fn changed_buffer<'a>(
+pub fn changed_buffer<'a>(
     pinned: &[&'a OpenBuffer],
     current: &[&'a OpenBuffer],
 ) -> Option<&'a OpenBuffer> {
@@ -376,80 +376,8 @@ fn changed_buffer<'a>(
         .find(|buffer| pinned_index.get(buffer).is_none())
 }
 
-#[cfg(test)]
-pub fn assert_buffer_revision_work(buffer: &OpenBuffer) {
-    let pinned: Vec<_> = (0..128)
-        .map(|id| {
-            let mut candidate = buffer.clone();
-            candidate.path = buffer.path.with_file_name(format!("F{id}.java"));
-            candidate
-        })
-        .collect();
-    let mut current = pinned.clone();
-    let pinned_refs: Vec<_> = pinned.iter().collect();
-    REVISION_LOOKUPS.with(|lookups| lookups.set(0));
-    assert!(changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>()).is_none());
-    assert_eq!(
-        REVISION_LOOKUPS.with(std::cell::Cell::get),
-        pinned.len() * 2
-    );
-    current[5].version += 1;
-    assert_eq!(
-        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
-            .unwrap()
-            .path,
-        pinned[5].path
-    );
-    current[5] = pinned[5].clone();
-    current[19].text = "changed".into();
-    assert_eq!(
-        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
-            .unwrap()
-            .path,
-        pinned[19].path
-    );
-    current[19] = pinned[19].clone();
-    current.remove(22);
-    assert_eq!(
-        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
-            .unwrap()
-            .path,
-        pinned[22].path
-    );
-    current.insert(22, pinned[22].clone());
-    let mut other_connection = pinned[0].clone();
-    other_connection.owner += 1;
-    current.push(other_connection);
-    assert_eq!(
-        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
-            .unwrap()
-            .owner,
-        pinned[0].owner + 1
-    );
-    let applied: Vec<_> = pinned
-        .iter()
-        .map(|buffer| (buffer.clone(), "applied".to_owned()))
-        .collect();
-    let mut published = pinned.clone();
-    for buffer in &mut published {
-        buffer.version += 1;
-        buffer.text = "applied".into();
-    }
-    published[3].version -= 1;
-    published[4].text = "user change".into();
-    published[5].owner += 1;
-    REVISION_LOOKUPS.with(|lookups| lookups.set(0));
-    let inverse = inverse_edits(&applied.iter().collect::<Vec<_>>(), &published);
-    assert_eq!(REVISION_LOOKUPS.with(std::cell::Cell::get), pinned.len());
-    assert_eq!(inverse.len(), pinned.len() - 3);
-    for (buffer, text) in inverse {
-        assert_eq!(text, pinned[0].text.as_ref());
-        assert!(![&pinned[3].path, &pinned[4].path, &pinned[5].path].contains(&&buffer.path));
-    }
-}
-
 /// Match each applied document to its latest published version and text.
-fn inverse_edits(changed: &[&(OpenBuffer, String)], current: &[OpenBuffer]) -> SessionEdits {
+pub fn inverse_edits(changed: &[&(OpenBuffer, String)], current: &[OpenBuffer]) -> SessionEdits {
     let index = BufferIndex::new(current.iter());
     changed
         .iter()

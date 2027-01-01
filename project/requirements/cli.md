@@ -104,9 +104,9 @@ how long and for whom each result may be cached.
   tests/crates/vlie-tests/tests/it/script_surfaces.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
-  crates/app/vlied-engine/src/overlay.rs,
+  tests/crates/vlied-tests/tests/it/overlay_validation_contract.rs,
   tests/crates/vlied-tests/tests/it/overlay_engine.rs,
-  crates/app/vlied-engine/src/overlay/staged.rs,
+  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlied-tests/tests/it/editor_script/gate.rs]
 
@@ -261,7 +261,7 @@ declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
-  crates/app/vlied-engine/src/navigation.rs,
+  tests/crates/vlied-tests/tests/it/navigation_locations_contract.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
@@ -366,7 +366,7 @@ deterministic file-position order preserves reproducible output.
   tests/crates/vlie-tests/tests/it/exit_codes.rs,
   tests/crates/vlie-tests/tests/it/usage_public.rs,
   crates/app/vlied/src/main.rs,
-  crates/app/vlied-engine/src/refactor/tests.rs,
+  tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
@@ -391,8 +391,8 @@ the caller can refine its target.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
-  crates/app/vlied-engine/src/navigation.rs,
-  crates/app/vlied-engine/src/navigation/inspection.rs,
+  tests/crates/vlied-tests/tests/it/navigation_locations_contract.rs,
+  tests/crates/vlied-tests/tests/it/navigation_listing_contract.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs,
   tests/crates/vlied-tests/tests/it/output_limit_property.rs,
   tests/crates/vlied-tests/tests/it/output_limit.rs,
@@ -1187,8 +1187,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
   tests/crates/vlie-script-tests/tests/it/semantic.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
-  crates/app/vlied-engine/src/script/transaction.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlied-tests/tests/it/script_transaction_contract.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_script.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs,
@@ -1196,8 +1196,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/workspace/vlie-workspace-writes/src/write/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
-  crates/app/vlied-engine/src/refactor/tests.rs,
-  crates/app/vlied-engine/src/script/analysis.rs,
+  tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs,
+  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
   tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
@@ -1219,7 +1219,7 @@ changes under `--check` and `--diff`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/workspace_session/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
@@ -1341,11 +1341,11 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  crates/app/vlied-engine/src/overlay/staged.rs,
+  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
-  crates/app/vlie-lsp-session/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   crates/app/vlied/src/rename_cli.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs]
 
 The CLI MUST find its configuration by searching the workspace root,
@@ -1686,7 +1686,7 @@ terminated by a newline.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/app/vlie-lsp-session/src/workspace/settings.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   crates/app/vlied/src/main.rs]
 
 `vlie lsp --settings-schema` MUST print the LSP server's editor settings

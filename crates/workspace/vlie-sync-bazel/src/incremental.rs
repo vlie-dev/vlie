@@ -27,7 +27,7 @@ pub(super) enum Mode {
 
 /// Identity of the inputs a resolved target cache describes.
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Snapshot {
+pub struct Snapshot {
     version: String,
     root: PathBuf,
     execution_root: PathBuf,
@@ -65,7 +65,7 @@ impl Delta {
 
 impl Snapshot {
     /// Identify the current extraction inputs.
-    pub(super) fn new(
+    pub fn new(
         root: &Path,
         options: &SyncOptions,
         info: &BazelInfo,
@@ -107,11 +107,7 @@ impl Snapshot {
         let Some(scope) = scope_expression(patterns) else {
             return Ok(None);
         };
-        let query = ImpactQuery {
-            bazel,
-            root,
-            options,
-        };
+        let query = ImpactQuery::new(bazel, root, options);
         let Some(packages) = query.packages(&changed_files)? else {
             return Ok(None);
         };
@@ -189,7 +185,7 @@ impl Snapshot {
         Some(cache)
     }
 
-    fn changed_files<'a>(&'a self, old: &Self) -> Option<Vec<&'a str>> {
+    pub fn changed_files<'a>(&'a self, old: &Self) -> Option<Vec<&'a str>> {
         // Missing files can change package boundaries or remove load edges.
         if old
             .hashes
@@ -242,7 +238,8 @@ fn valid_word(word: &str) -> bool {
     !word.contains(['"', '\\']) && vlie_config::sync::validate_bazel_target_pattern(word).is_ok()
 }
 
-fn scope_expression(patterns: &[&str]) -> Option<String> {
+/// Translate the target patterns into a local-repository query scope.
+pub fn scope_expression(patterns: &[&str]) -> Option<String> {
     let mut expression = String::new();
     for pattern in patterns {
         let (operator, word) = if let Some(excluded) = pattern.strip_prefix('-') {
@@ -282,13 +279,19 @@ fn impact_expression(packages: &BTreeSet<String>) -> Option<String> {
     Some(format!("rdeps(//..., set({}))", seeds.join(" ")))
 }
 
-struct ImpactQuery<'a> {
+/// Executes impact queries using a caller-selected Bazel launcher.
+pub struct ImpactQuery<'a> {
     bazel: &'a Path,
     root: &'a Path,
     options: &'a SyncOptions,
 }
 
-impl ImpactQuery<'_> {
+impl<'a> ImpactQuery<'a> {
+    /// Bind the query runner to the workspace and its sync options.
+    pub fn new(bazel: &'a Path, root: &'a Path, options: &'a SyncOptions) -> Self {
+        Self { bazel, root, options }
+    }
+
     fn packages(&self, changed_files: &[&str]) -> Result<Option<BTreeSet<String>>, SyncError> {
         if changed_files.is_empty() {
             return Ok(Some(BTreeSet::new()));
@@ -422,7 +425,8 @@ impl ImpactQuery<'_> {
         Ok(true)
     }
 
-    fn run(&self, expression: &str) -> Result<Option<Vec<String>>, SyncError> {
+    /// Resolve labels for a query, using a temporary file for long expressions.
+    pub fn run(&self, expression: &str) -> Result<Option<Vec<String>>, SyncError> {
         let mut command = Command::new(self.bazel);
         command.current_dir(self.root).arg("query");
         let query_file_guard = if expression.len() > 16 * 1024 {
@@ -480,86 +484,5 @@ impl ImpactQuery<'_> {
         labels.sort();
         labels.dedup();
         Ok(Some(labels))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn incremental_bazel_scope_expression_and_external_paths() {
-        assert_eq!(
-            scope_expression(&["//app/...", "-//app/test/...", "lib:lib"]).as_deref(),
-            Some("((\"//app/...\" except \"//app/test/...\") union \"//lib:lib\")")
-        );
-        assert_eq!(scope_expression(&[":root"]).as_deref(), Some("\"//:root\""));
-        assert!(scope_expression(&["@external//pkg:lib"]).is_none());
-        assert!(scope_expression(&["-//app/..."]).is_none());
-        let options = SyncOptions::new(PathBuf::from("workspace"));
-        let info = BazelInfo {
-            execution_root: PathBuf::from("exec"),
-            major_version: Some(8),
-        };
-        for path in [
-            "C:/outside/BUILD",
-            "/outside/defs.bzl",
-            "lib/with space/BUILD",
-            "lib/\"defs.bzl",
-        ] {
-            let old = Snapshot::new(
-                Path::new("workspace"),
-                &options,
-                &info,
-                &BTreeMap::from([(path.to_owned(), "old".to_owned())]),
-            );
-            let new = Snapshot::new(
-                Path::new("workspace"),
-                &options,
-                &info,
-                &BTreeMap::from([(path.to_owned(), "new".to_owned())]),
-            );
-            assert!(new.changed_files(&old).is_none(), "{path}");
-        }
-    }
-    #[cfg(unix)]
-    #[test]
-    fn impact_query_retains_long_expression_file_until_command_exits() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let bazel = root.join("bazel");
-        let expression = format!("set({})", "//app:app ".repeat(1700));
-        fs::write(root.join("expected"), &expression).unwrap();
-        vlie_test_support::write_executable(
-            &bazel,
-            r#"#!/bin/sh
-set -eu
-test "$1" = query
-case "$2" in
-  --query_file=*)
-    query_file=${2#--query_file=}
-    cmp "$query_file" expected
-    printf '%s' "$query_file" > query-path
-    ;;
-  //app:app) ;;
-  *) exit 1 ;;
-esac
-printf '//app:app\n'
-"#,
-        )
-        .unwrap();
-        let options = SyncOptions::new(root.to_path_buf())
-            .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-        let query = ImpactQuery {
-            bazel: &bazel,
-            root,
-            options: &options,
-        };
-        let expected = vec!["//app:app".to_owned()];
-        assert_eq!(query.run("//app:app").unwrap().as_ref(), Some(&expected));
-        assert!(!root.join("query-path").exists());
-        assert_eq!(query.run(&expression).unwrap().as_ref(), Some(&expected));
-        let query_file = PathBuf::from(fs::read_to_string(root.join("query-path")).unwrap());
-        assert!(!query_file.exists());
     }
 }

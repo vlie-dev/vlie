@@ -16,12 +16,12 @@ const TARGET_INFO_SUFFIX: &str = ".vlie-target.json";
 
 /// Summary extracted from a Bazel BEP JSON file.
 #[derive(Debug, Default)]
-pub(super) struct BepSummary {
+pub struct BepSummary {
     /// Absolute paths of `.vlie-target.json` files produced by the build, in
     /// discovery order with duplicates removed.
-    pub(super) target_files: Vec<PathBuf>,
+    pub target_files: Vec<PathBuf>,
     /// Target labels whose `targetCompleted` event reported `success: false`.
-    pub(super) failed_targets: Vec<String>,
+    pub failed_targets: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -70,7 +70,7 @@ struct BepFile {
 
 /// Stream-parse a Bazel `--build_event_json_file` (NDJSON) line by line so
 /// large monorepo BEP files are never buffered whole in memory.
-pub(super) fn parse_bep_reader(
+pub fn parse_bep_reader(
     mut reader: impl std::io::BufRead,
     execution_root: &Path,
 ) -> Result<BepSummary, SyncError> {

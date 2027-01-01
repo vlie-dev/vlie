@@ -26,7 +26,7 @@ use crate::{FileDiagnostic, RelatedLocation, output, relativize, render_merged_f
 
 /// Why a script transaction could not be prepared.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum PrepareError {
+pub enum PrepareError {
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -51,8 +51,9 @@ pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareErro
 }
 
 mod editor;
-#[cfg(test)]
-pub use editor::assert_buffer_revision_work;
+pub use editor::{changed_buffer, inverse_edits};
+#[cfg(feature = "test-utils")]
+pub use editor::REVISION_LOOKUPS;
 
 /// Owned connection records from the analysis revision.
 #[derive(Clone)]
@@ -68,7 +69,23 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub(super) fn new(
+    /// The prepared native-file write batch.
+    pub fn batch(&self) -> &WriteBatch {
+        &self.batch
+    }
+
+    /// Current transaction report.
+    pub fn report(&self) -> &TransactionReport {
+        &self.report
+    }
+
+    /// Construct a specified initial report for a writer failure fixture.
+    #[cfg(feature = "test-utils")]
+    pub fn test_from_report(report: TransactionReport) -> Self {
+        Self { batch: WriteBatch::default(), report, editor: None }
+    }
+
+    pub fn new(
         db: &VlieDatabase,
         vfs: &Vfs,
         root: &Path,
@@ -167,7 +184,7 @@ impl Prepared {
         self.report
     }
 
-    pub(super) fn finish(
+    pub fn finish(
         mut self,
         root: &Path,
         mode: EvalMode,
@@ -196,7 +213,7 @@ impl Prepared {
         self.report
     }
 
-    fn record_write(&mut self, result: Result<WriteOutcome, WriteError>) {
+    pub fn record_write(&mut self, result: Result<WriteOutcome, WriteError>) {
         match result {
             Ok(_) => self.report.status = "committed",
             Err(error) => {
@@ -305,17 +322,17 @@ pub fn finish_staged(
     )));
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static INTRODUCED_GROUP_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static INTRODUCED_GROUP_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Group findings by file in first-seen order to preserve view precedence.
-fn group_introduced(introduced: &[(FileId, Diagnostic)]) -> Vec<(FileId, Vec<&Diagnostic>)> {
+pub fn group_introduced(introduced: &[(FileId, Diagnostic)]) -> Vec<(FileId, Vec<&Diagnostic>)> {
     let mut by_file: Vec<(FileId, Vec<&Diagnostic>)> = Vec::new();
     let mut indices = FxHashMap::default();
     for (file_id, diagnostic) in introduced {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         INTRODUCED_GROUP_STEPS.with(|steps| steps.set(steps.get() + 1));
         let index = *indices.entry(*file_id).or_insert_with(|| {
             let index = by_file.len();
@@ -385,135 +402,4 @@ pub fn render_introduced_diagnostics(
     }
     let merged = render_merged_files(db, vfs, reported);
     output::json_objects(&merged)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_core::Language;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn introduced_diagnostics_group_each_finding_once_in_first_seen_order() {
-        let diagnostic = Diagnostic::new(
-            vlie_diagnostics::DiagnosticKind::UnresolvedName,
-            rowan::TextRange::new(0.into(), 1.into()),
-        );
-        let introduced: Vec<_> = (0..256)
-            .rev()
-            .chain(0..256)
-            .map(|file| (FileId::new(file), diagnostic.clone()))
-            .collect();
-        INTRODUCED_GROUP_STEPS.with(|steps| steps.set(0));
-        let grouped = group_introduced(&introduced);
-        assert_eq!(grouped.len(), 256);
-        for (index, (file, findings)) in grouped.iter().enumerate() {
-            assert_eq!(*file, FileId::new(255 - index as u32));
-            assert_eq!(findings.len(), 2);
-            assert!(std::ptr::eq(findings[0], &introduced[index].1));
-            assert!(std::ptr::eq(findings[1], &introduced[511 - index].1));
-        }
-        assert_eq!(
-            INTRODUCED_GROUP_STEPS.with(std::cell::Cell::get),
-            introduced.len()
-        );
-    }
-
-    #[test]
-    fn transaction_conflict_after_snapshot_leaves_all_files_untouched() {
-        let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
-        let a = root.join("A.java");
-        let b = root.join("B.kt");
-        std::fs::write(&a, "class A {}\n").unwrap();
-        std::fs::write(&b, "class B\n").unwrap();
-        let mut db = TestDb::new();
-        let (_, java) = db.add_file_at(a.to_str().unwrap(), "class A {}\n", Language::Java);
-        let (_, kotlin) = db.add_file_at(b.to_str().unwrap(), "class B\n", Language::Kotlin);
-        db.seal_workspace();
-        let mut tx = RefactoringTransaction::new("rename");
-        tx.edit(
-            db.db(),
-            java,
-            rowan::TextRange::new(6.into(), 7.into()),
-            "C",
-        )
-        .unwrap();
-        tx.edit(
-            db.db(),
-            kotlin,
-            rowan::TextRange::new(6.into(), 7.into()),
-            "D",
-        )
-        .unwrap();
-        let tx = tx.validate(db.db()).unwrap();
-        let mut prepared = Prepared::new(db.db(), &Vfs::new(), &root, &tx).unwrap();
-        std::fs::write(&b, "class B { val x = 1 }\n").unwrap();
-        let options = WriteOptions {
-            allow_dirty: true,
-            ..WriteOptions::default()
-        };
-        let result =
-            vlie_workspace_writes::write::write_batch(&root, &prepared.batch, &options, |_| {
-                Ok(Vec::new())
-            });
-        prepared.record_write(result);
-        assert_eq!(prepared.report.status, "conflict");
-        assert_eq!(std::fs::read_to_string(a).unwrap(), "class A {}\n");
-        assert_eq!(
-            std::fs::read_to_string(b).unwrap(),
-            "class B { val x = 1 }\n"
-        );
-    }
-
-    #[test]
-    fn a_destination_that_appears_after_the_snapshot_is_a_conflict() {
-        let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
-        let a = root.join("A.java");
-        std::fs::write(&a, "class A {}\n").unwrap();
-        let mut db = TestDb::new();
-        let (_, java) = db.add_file_at(a.to_str().unwrap(), "class A {}\n", Language::Java);
-        db.seal_workspace();
-        let mut tx = RefactoringTransaction::new("rename");
-        tx.move_file(java, "B.java");
-        let tx = tx.validate(db.db()).unwrap();
-        std::fs::write(root.join("B.java"), "class B {}\n").unwrap();
-        let prepared = Prepared::new(db.db(), &Vfs::new(), &root, &tx).unwrap();
-        let report = prepared.finish(&root, EvalMode::Commit, true, &AtomicBool::new(false));
-        assert_eq!(report.status, "conflict");
-        assert!(report.error.unwrap().contains("B.java"));
-        assert_eq!(std::fs::read_to_string(a).unwrap(), "class A {}\n");
-        let target = std::fs::read_to_string(root.join("B.java")).unwrap();
-        assert_eq!(target, "class B {}\n");
-    }
-
-    #[test]
-    fn transaction_reports_successful_rollback_distinctly() {
-        let mut prepared = Prepared {
-            batch: WriteBatch::default(),
-            editor: None,
-            report: TransactionReport {
-                status: "dry_run",
-                files_changed: 2,
-                diff: String::new(),
-                error: None,
-                diagnostics_delta: None,
-            },
-        };
-        prepared.record_write(Err(WriteError::RolledBack {
-            source: Box::new(WriteError::Io {
-                path: PathBuf::from("B.kt"),
-                source: std::io::Error::other("injected write failure"),
-            }),
-        }));
-        assert_eq!(prepared.report.status, "rolled_back");
-        assert!(
-            prepared
-                .report
-                .error
-                .unwrap()
-                .contains("injected write failure")
-        );
-    }
 }
