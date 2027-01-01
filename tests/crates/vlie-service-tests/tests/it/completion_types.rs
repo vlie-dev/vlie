@@ -6,7 +6,7 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_salsa::TestDb;
+use vlie_salsa::{SourceFile, TestDb};
 
 use super::completion_public::{end_of, labels};
 use vlie_service_tests::test_jar::classpath_of;

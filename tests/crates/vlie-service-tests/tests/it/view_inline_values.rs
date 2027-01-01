@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
 use vlie_ide_view::inline_values::inline_values;
 use vlie_salsa::{SourceFile, TestDb};
 

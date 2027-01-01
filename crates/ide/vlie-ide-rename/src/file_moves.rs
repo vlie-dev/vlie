@@ -280,6 +280,9 @@ fn file_stem(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
 }
 
 #[cfg(test)]
+mod joined_tests;
+
+#[cfg(test)]
 mod physical_tests {
     use rowan::TextSize;
     use vlie_salsa::TestDb;
