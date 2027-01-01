@@ -6,7 +6,7 @@ use std::path::Path;
 use vlie_core::{AliasImports, IndentStyle, Language, StaticImports};
 use vlie_project_model::config::{ConfigError, InvalidSetting, parse};
 use vlie_project_model::format::{
-    FormatConfigs, FormatOverrides, FormatSection, FormatSettings, normalize_path,
+    FormatConfigs, FormatOverrides, FormatSection, FormatSettings, editorconfig_overrides, normalize_path,
 };
 
 fn section(toml: &str) -> FormatSection {
