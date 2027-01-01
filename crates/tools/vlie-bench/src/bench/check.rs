@@ -15,7 +15,7 @@
 //! analyzer.
 //!
 //! Memory is split by holder (REQ-3914): the peak resident set from the
-//! reporter in [`vlie_project_corpus::rusage`], the memory Salsa's memos hold once analysis
+//! reporter in [`vlie_real_project_corpus::rusage`], the memory Salsa's memos hold once analysis
 //! ends as `vlie check` reports it under `VLIE_MEMORY=1`, and the stub
 //! cache's size on disk. At `--jobs 1` every run also records the phase
 //! report of `VLIE_PHASES=1`, the only worker count where phase times compare
@@ -163,9 +163,9 @@ fn measure(
             probe::clear_stub_cache()?;
         }
         // Under a peak-RSS reporter when this machine has one — see
-        // [`vlie_project_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
+        // [`vlie_real_project_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
         // work here, and why the reporter is optional.
-        let mut command = vlie_project_corpus::rusage::command_reporting_peak_rss(binary);
+        let mut command = vlie_real_project_corpus::rusage::command_reporting_peak_rss(binary);
         command
             .args(["check", "--all", "--project"])
             .arg(&project.dir)

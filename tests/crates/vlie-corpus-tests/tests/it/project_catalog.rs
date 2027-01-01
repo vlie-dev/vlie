@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_project_corpus::projects::{Language, Model, all};
+use vlie_real_project_corpus::projects::{Language, Model, all};
 
 /// Expected active Java projects, with the catalog's documented exclusion.
 const JAVA_PROJECTS: usize = 99;

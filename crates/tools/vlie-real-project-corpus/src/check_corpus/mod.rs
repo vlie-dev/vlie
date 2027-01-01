@@ -5,7 +5,7 @@
 //! subcommand against a small, fixed set of downloaded real-world Java/Kotlin
 //! projects and compares the result to a committed baseline.
 //!
-//! Unlike `crates/tools/vlie-corpus/src/corpus/` (the lexer/parser conformance
+//! Unlike `crates/tools/vlie-source-conformance-corpus/src/corpus/` (the lexer/parser conformance
 //! corpus, which calls stage APIs in-process over individual files), this is
 //! a true end-to-end integration check: it builds the `vlie` binary and
 //! shells out to `vlie check --all --no-sync --format json --limit 0 --project <dir>`, as a user who

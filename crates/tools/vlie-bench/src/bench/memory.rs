@@ -379,7 +379,7 @@ fn batch(binary: &Path, figures: &mut Vec<Figure>) -> Result<()> {
     let workspace = tempfile::tempdir()?;
     generate(workspace.path()).context("generating the batch reference workspace")?;
     let cache = tempfile::tempdir()?;
-    let output = vlie_project_corpus::rusage::command_reporting_peak_rss(binary)
+    let output = vlie_real_project_corpus::rusage::command_reporting_peak_rss(binary)
         .args([
             "check",
             "--all",

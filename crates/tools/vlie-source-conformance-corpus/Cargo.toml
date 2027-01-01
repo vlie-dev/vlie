@@ -1,12 +1,12 @@
 [package]
-name = "vlie-corpus"
+name = "vlie-source-conformance-corpus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Downloads the upstream corpora and checks Vlie against them"
+description = "Pinned upstream source files, lexer/parser/HIR conformance, and compiler verdict comparison."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
@@ -30,7 +30,7 @@ vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
-vlie-project-corpus = { path = "../vlie-project-corpus" }
+vlie-real-project-corpus = { path = "../vlie-real-project-corpus" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

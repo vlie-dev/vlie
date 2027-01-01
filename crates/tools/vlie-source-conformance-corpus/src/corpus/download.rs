@@ -15,7 +15,7 @@ use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use vlie_project_corpus::checkout::git;
+use vlie_real_project_corpus::checkout::git;
 
 use super::check_common::collect_files;
 use super::{UpstreamSource, cache_dir, upstream_sources};

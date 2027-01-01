@@ -9,7 +9,7 @@
 /// Cargo compiled into `CARGO_BIN_EXE_vlie-corpus` doesn't exist, so the
 /// path nextest names at run time comes first.
 pub fn vlie_corpus_bin() -> String {
-    vlie_test_support::workspace_bin("vlie-corpus", "vlie-corpus")
+    vlie_test_support::workspace_bin("vlie-source-conformance-corpus", "vlie-corpus")
         .to_string_lossy()
         .into_owned()
 }

@@ -47,7 +47,7 @@ fn main() {
         .parent()
         .and_then(Path::parent)
         .and_then(Path::parent)
-        .expect("vlie-project-corpus lives at crates/tools/vlie-project-corpus");
+        .expect("vlie-real-project-corpus lives at crates/tools/vlie-real-project-corpus");
 
     let mut files = Vec::new();
     for source in SYNC_SOURCES {

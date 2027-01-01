@@ -363,7 +363,7 @@ jobs:
           path: |
             tests/.cache/check-corpus/hikaricp
             ~/.m2/repository
-          key: hikaricp-corpus-v1-${{ hashFiles('crates/tools/vlie-project-corpus/src/check_corpus/projects/java.rs', 'mise.lock') }}
+          key: hikaricp-corpus-v1-${{ hashFiles('crates/tools/vlie-real-project-corpus/src/check_corpus/projects/java.rs', 'mise.lock') }}
       - name: Install Maven
         if: steps.hikaricp-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-mise

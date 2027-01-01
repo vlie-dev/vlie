@@ -3,8 +3,8 @@
 
 //! Parsing Kotlin compiler `testData` diagnostic files.
 //!
-//! Both the parser conformance corpus (`vlie-corpus`) and the conformance
-//! oracle (`vlie-oracle`) read `compiler/testData` files from the Kotlin repository.
+//! Both the parser conformance corpus (`vlie-source-conformance-corpus`) and the
+//! conformance oracle (`vlie-oracle`) read `compiler/testData` files from the Kotlin repository.
 //! Keeping the marker stripper, section splitter, and directive parser in one
 //! place keeps both tools aligned on how multi-file, multi-module, and mixed
 //! Java+Kotlin compiler tests are extracted (REQ-9713, ADR-0861).

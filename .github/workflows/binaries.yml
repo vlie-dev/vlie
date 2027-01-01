@@ -214,12 +214,14 @@ jobs:
         env:
           TOOLS: ${{ inputs.tools }}
         run: |
+          packages=(vlie vlied)
           programs=(vlie vlied)
           # The benchmarks, the corpora, and the oracle run on Linux.
           if [ "$TOOLS" = true ] && [ "$RUNNER_OS" = Linux ]; then
+            packages+=(vlie-bench vlie-source-conformance-corpus vlie-oracle)
             programs+=(vlie-bench vlie-corpus vlie-oracle)
           fi
-          cargo build --release --locked "${programs[@]/#/--package=}"
+          cargo build --release --locked "${packages[@]/#/--package=}"
           suffix=
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           mkdir -p "$RUNNER_TEMP/binaries"

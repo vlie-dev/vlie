@@ -117,7 +117,7 @@ fn each_pass_runs_its_own_steps_and_both_share_the_preparation() {
     let training = [
         "pgo:",
         "llvm-tools",
-        "-p vlie-corpus",
+        "-p vlie-source-conformance-corpus",
         "profile-generate",
         "install-bolt",
         "java maven gradle",

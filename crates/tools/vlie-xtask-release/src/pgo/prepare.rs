@@ -71,7 +71,14 @@ pub(super) fn run(args: &PrepareArgs) -> Result<()> {
         let mut command = args.corpus.as_ref().map_or_else(
             || {
                 let mut cargo = Command::new("cargo");
-                cargo.args(["run", "--locked", "--release", "-p", "vlie-corpus", "--"]);
+                cargo.args([
+                    "run",
+                    "--locked",
+                    "--release",
+                    "-p",
+                    "vlie-source-conformance-corpus",
+                    "--",
+                ]);
                 cargo
             },
             Command::new,

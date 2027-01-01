@@ -242,7 +242,7 @@ fn the_training_projects_are_ten_of_each_kind_and_bolt_takes_three() -> Result<(
 
 #[test]
 fn every_training_project_is_in_the_corpus() -> Result<()> {
-    let dir = repo_root()?.join("crates/tools/vlie-project-corpus/src/check_corpus/projects");
+    let dir = repo_root()?.join("crates/tools/vlie-real-project-corpus/src/check_corpus/projects");
     let mut known = String::new();
     for entry in fs::read_dir(&dir)? {
         let path = entry?.path();

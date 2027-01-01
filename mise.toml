@@ -33,7 +33,7 @@ sublime = "editors/sublime"
 xtask = "{{ get_env(name='VLIE_XTASK', default='cargo --locked xtask') }}"
 # The programs of the corpora, the oracle, and the benchmarks, the same way: a
 # job of the nightly run names those that `binaries.yml` built.
-corpus = "{{ get_env(name='VLIE_CORPUS', default='cargo run --locked --release -p vlie-corpus --') }}"
+corpus = "{{ get_env(name='VLIE_CORPUS', default='cargo run --locked --release -p vlie-source-conformance-corpus --') }}"
 oracle = "{{ get_env(name='VLIE_ORACLE', default='cargo run --locked --release -p vlie-oracle --') }}"
 bench = "{{ get_env(name='VLIE_BENCH', default='cargo run --locked --release -p vlie-bench --') }}"
 # The nightly Rust of the fuzz targets, whose sanitizers need it.
@@ -382,18 +382,18 @@ description = "Download each check-corpus project at its pinned commit and run v
 
 [tasks.check-corpus]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run --locked -p vlie-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
+run = 'cargo run --locked -p vlie-source-conformance-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
 description = "Run vlie check against real-world project snapshots and compare to baselines"
 
 [tasks.check-corpus-update-baseline]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run --locked -p vlie-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
+run = 'cargo run --locked -p vlie-source-conformance-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
 description = "Regenerate check-corpus baselines from the current vlie check output"
 
 [tasks.corpus-oracle]
 usage = 'arg "[project]" help="One check-corpus project by name; every Java corpus project, smallest first, when omitted"'
 run = [
-  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
+  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle -p vlie-source-conformance-corpus",
   'dirs=$(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}) || exit 1; status=0; for dir in $dirs; do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
 ]
 description = "Compare javac 27 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"

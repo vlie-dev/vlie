@@ -202,8 +202,8 @@ fn main() -> Result<ExitCode> {
             worktree::run(&args)?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Corpus(f) => forward("vlie-corpus", "corpus", f),
-        Command::CheckCorpus(f) => forward("vlie-corpus", "check-corpus", f),
+        Command::Corpus(f) => forward("vlie-source-conformance-corpus", "corpus", f),
+        Command::CheckCorpus(f) => forward("vlie-source-conformance-corpus", "check-corpus", f),
         Command::Bench(f) => forward("vlie-bench", "bench", f),
         Command::Oracle(f) => forward("vlie-oracle", "oracle", f),
         Command::Verdict(f) => forward("vlie-oracle", "verdict", f),

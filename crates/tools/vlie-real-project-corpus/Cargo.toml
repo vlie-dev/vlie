@@ -1,12 +1,12 @@
 [package]
-name = "vlie-project-corpus"
+name = "vlie-real-project-corpus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Pinned real-world project checkout, preparation, diagnostic checking, and reporting"
+description = "Pinned real-world project checkout, model preparation, diagnostic baselines, and corpus reporting."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

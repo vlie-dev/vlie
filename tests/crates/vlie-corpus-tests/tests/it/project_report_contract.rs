@@ -5,8 +5,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use serde_json::{Value, json};
-use vlie_project_corpus::check_corpus::{ReportArgs, run_report};
-use vlie_project_corpus::projects;
+use vlie_real_project_corpus::check_corpus::{ReportArgs, run_report};
+use vlie_real_project_corpus::projects;
 
 fn report_args(artifacts: &Path, out: &Path, names: &[&str]) -> ReportArgs {
     ReportArgs {

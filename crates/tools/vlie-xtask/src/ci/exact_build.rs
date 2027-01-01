@@ -299,7 +299,7 @@ fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
     ]);
     if tests {
         // The determinism job starts vlie-corpus even without a test archive.
-        packages.insert("vlie-corpus".to_owned());
+        packages.insert("vlie-source-conformance-corpus".to_owned());
         let graph = WorkspaceGraph::load(root)?;
         for krate in &graph.all_packages {
             packages.extend(graph.test_programs(krate)?.into_values().map(str::to_owned));
@@ -713,9 +713,9 @@ mod tests {
                 "-p",
                 "vlie",
                 "-p",
-                "vlie-corpus",
-                "-p",
                 "vlie-oracle",
+                "-p",
+                "vlie-source-conformance-corpus",
                 "-p",
                 "vlie-xtask",
                 "-p",

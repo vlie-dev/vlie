@@ -190,7 +190,7 @@ jobs:
 
       - name: Build the corpus tool
         if: inputs.pgo || inputs.bolt && matrix.bolt
-        run: cargo build --locked --release -p vlie-corpus --bin vlie-corpus --target "$TARGET"
+        run: cargo build --locked --release -p vlie-source-conformance-corpus --bin vlie-corpus --target "$TARGET"
 
       # BOLT alone needs only its own projects. The Intel Mac runner is over twice
       # as slow, so it trains on every other project.

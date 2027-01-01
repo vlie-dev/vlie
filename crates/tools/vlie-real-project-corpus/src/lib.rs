@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Real-world project corpus checks and the project catalog used by benchmarks.
+//! Pinned real-world project checkout, model preparation, diagnostic baselines, and corpus reporting.
 
 #[cfg(test)]
 use vlie_test_support as _;

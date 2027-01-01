@@ -15,12 +15,12 @@ pub(crate) use vlie_bench_harness::record::{
 
 /// The corpus catalog owns project language classification.
 pub(crate) fn language_for(name: &str) -> Option<ProbeLanguage> {
-    vlie_project_corpus::projects::all()
+    vlie_real_project_corpus::projects::all()
         .find(|project| project.name == name)
         .map(|project| match project.language {
-            vlie_project_corpus::projects::Language::Java => ProbeLanguage::Java,
-            vlie_project_corpus::projects::Language::Kotlin => ProbeLanguage::Kotlin,
-            vlie_project_corpus::projects::Language::Mixed => ProbeLanguage::Mixed,
+            vlie_real_project_corpus::projects::Language::Java => ProbeLanguage::Java,
+            vlie_real_project_corpus::projects::Language::Kotlin => ProbeLanguage::Kotlin,
+            vlie_real_project_corpus::projects::Language::Mixed => ProbeLanguage::Mixed,
         })
 }
 
@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(selected.len(), PROBES.len());
         for (project, probe) in selected.iter().zip(PROBES) {
             assert!(
-                vlie_project_corpus::projects::all().any(|entry| entry.name == probe.name),
+                vlie_real_project_corpus::projects::all().any(|entry| entry.name == probe.name),
                 "{} is missing from the corpus catalog",
                 probe.name
             );
