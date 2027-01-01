@@ -9,7 +9,7 @@ mod ranges;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write as _;
+use std::io::{Seek as _, Write as _};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::LazyLock;
@@ -507,34 +507,73 @@ fn files_now(root: &Path) -> Result<Sources> {
     Ok(sources)
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .stderr(Stdio::inherit())
-        .output()
-        .context("running git")?;
-    if !output.status.success() {
-        bail!("git {} failed: {}", args.join(" "), output.status);
-    }
-    let text = String::from_utf8(output.stdout).context("git printed non-UTF-8 text")?;
-    Ok(universal_newlines(&text))
-}
-
+/// Reads the selected Git blobs in one batch. The requests contain only the
+/// object IDs from `ls-tree`, and a temporary input file lets Git write a
+/// large batch without blocking on the input pipe.
 fn files_at(root: &Path, revision: &str) -> Result<Sources> {
-    let mut args = vec!["ls-tree", "-r", "--name-only", revision];
+    let mut args = vec!["ls-tree", "-r", "-z", revision];
     args.extend(LSP_ROOTS);
     args.push(LEGACY_LSP);
     for owner in RANGES {
         args.extend([owner.path, owner.legacy]);
     }
-    let listed = git(root, &args)?;
-    listed
-        .lines()
-        .filter(|path| path.ends_with(".rs"))
-        .map(|path| {
-            let source = git(root, &["show", &format!("{revision}:{path}")])?;
-            Ok((path.to_owned(), source))
-        })
-        .collect()
+    let listing = vlie_xtask_core::workspace::git(root, args)?;
+    let mut requests = tempfile::tempfile().context("creating a Git blob request")?;
+    let mut paths = Vec::new();
+    for entry in listing.split(|&byte| byte == 0).filter(|entry| !entry.is_empty()) {
+        let tab = entry.iter().position(|&byte| byte == b'\t').context("invalid Git tree entry")?;
+        let path = std::str::from_utf8(&entry[tab + 1..]).context("non-UTF-8 Git source path")?;
+        if !path.ends_with(".rs") {
+            continue;
+        }
+        let metadata = std::str::from_utf8(&entry[..tab]).context("invalid Git tree metadata")?;
+        let mut fields = metadata.split_ascii_whitespace();
+        let _mode = fields.next().context("Git tree entry has no mode")?;
+        ensure_blob(fields.next(), path)?;
+        let object = fields.next().context("Git tree entry has no object ID")?;
+        writeln!(requests, "{object}")?;
+        paths.push((path.to_owned(), object.to_owned()));
+    }
+    requests.rewind()?;
+    let output = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(requests)
+        .stderr(Stdio::inherit())
+        .output()
+        .context("reading editor protocol Git blobs")?;
+    if !output.status.success() {
+        bail!("git cat-file --batch failed: {}", output.status);
+    }
+    let mut bytes = output.stdout.as_slice();
+    let mut sources = Sources::new();
+    for (path, object) in paths {
+        let end = bytes.iter().position(|&byte| byte == b'\n').with_context(|| format!("missing Git blob header for {path}"))?;
+        let header = std::str::from_utf8(&bytes[..end]).context("invalid Git blob header")?;
+        bytes = &bytes[end + 1..];
+        let mut fields = header.split_ascii_whitespace();
+        if fields.next() != Some(object.as_str()) {
+            bail!("Git returned the wrong blob for {path}");
+        }
+        ensure_blob(fields.next(), &path)?;
+        let size: usize = fields.next().context("Git blob has no size")?.parse().context("invalid Git blob size")?;
+        let body = bytes.get(..size).with_context(|| format!("truncated Git blob for {path}"))?;
+        if bytes.get(size) != Some(&b'\n') {
+            bail!("unterminated Git blob for {path}");
+        }
+        let source = std::str::from_utf8(body).with_context(|| format!("non-UTF-8 Git source {path}"))?;
+        sources.insert(path, universal_newlines(source));
+        bytes = &bytes[size + 1..];
+    }
+    if !bytes.is_empty() {
+        bail!("Git returned unexpected extra editor protocol blobs");
+    }
+    Ok(sources)
+}
+
+fn ensure_blob(kind: Option<&str>, path: &str) -> Result<()> {
+    if kind != Some("blob") {
+        bail!("Git source {path} is not a blob");
+    }
+    Ok(())
 }
