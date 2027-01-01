@@ -66,7 +66,7 @@ fn a_worker_that_returns_exits_with_its_code() {
 #[test]
 fn watch_exits_2_when_either_output_stream_fails() {
     let _cache = crate::engine_test_cache();
-    let _serial = vlied_watch::watch::TEST_INTERRUPT_LOCK.lock();
+    let _serial = crate::TEST_INTERRUPT_LOCK.lock();
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 

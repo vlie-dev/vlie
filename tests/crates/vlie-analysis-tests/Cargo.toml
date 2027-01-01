@@ -28,7 +28,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["sync"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", features = ["test-utils"] }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-analysis-declarations-java = { path = "../../../crates/analysis/vlie-analysis-declarations-java", features = ["test-utils"] }
 vlie-analysis-hir-java = { path = "../../../crates/analysis/vlie-analysis-hir-java", features = ["test-utils"] }
 vlie-analysis-compilation = { path = "../../../crates/analysis/vlie-analysis-compilation", features = ["test-utils"] }

@@ -15,7 +15,6 @@ test-tools = ["jdk"]
 workspace = true
 
 [features]
-test-utils = []
 reference-test-probes = ["vlie-analysis-references/reference-test-probes"]
 
 [dependencies]

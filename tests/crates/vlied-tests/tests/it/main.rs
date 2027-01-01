@@ -7,6 +7,9 @@
 
 use vlie_test_support as _;
 
+/// Serialize tests that install the process-wide interrupt handler.
+static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 mod agent_output;
 mod baseline_output;
 mod body_edit;

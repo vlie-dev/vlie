@@ -30,9 +30,9 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 
 [dev-dependencies]
 vlie-lsp-delivery = { path = "../../../crates/app/vlie-lsp-delivery" }
-vlied-navigation = { path = "../../../crates/app/vlied-navigation", features = ["test-utils"] }
+vlied-navigation = { path = "../../../crates/app/vlied-navigation" }
 vlied-script-commands = { path = "../../../crates/app/vlied-script-commands", features = ["test-utils"] }
-vlied-watch = { path = "../../../crates/app/vlied-watch", features = ["test-utils"] }
+vlied-watch = { path = "../../../crates/app/vlied-watch" }
 vlied-edit-commands = { path = "../../../crates/app/vlied-edit-commands", features = ["test-utils"] }
 vlied-check = { path = "../../../crates/app/vlied-check", features = ["test-utils"] }
 vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }

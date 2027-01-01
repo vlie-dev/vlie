@@ -57,12 +57,6 @@ pub struct CanonicalRoot(PathBuf);
 pub type WorkspaceRegistry = FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>;
 
 impl CanonicalRoot {
-    /// Construct a previously resolved root even when it no longer exists.
-    #[cfg(feature = "test-utils")]
-    pub fn test_from_canonical(path: PathBuf) -> Self {
-        Self(path)
-    }
-
     /// Resolve a root, including symlink aliases, before indexing it.
     pub fn new(path: &Path) -> std::io::Result<Self> {
         path.canonicalize().map(Self)
@@ -963,12 +957,6 @@ impl WorkspaceSlot {
     /// The per-root admission gate used before scheduling work.
     pub fn admission(&self) -> &Arc<tokio::sync::Mutex<()>> {
         &self.admission
-    }
-
-    /// Hold the actual retained session lock to simulate concurrent work.
-    #[cfg(feature = "test-utils")]
-    pub fn test_session(&self) -> &Mutex<WorkspaceSession> {
-        &self.session
     }
 
     /// The watcher identity, for simulating a stale removal event.

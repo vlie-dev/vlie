@@ -213,8 +213,6 @@ pub struct Listing {
     omitted: usize,
     /// The files and library classes of the omitted ones.
     files: BTreeSet<String>,
-    #[cfg(feature = "test-utils")]
-    omitted_file_lookups: usize,
 }
 
 impl Listing {
@@ -225,20 +223,12 @@ impl Listing {
             rows: Vec::new(),
             omitted: 0,
             files: BTreeSet::new(),
-            #[cfg(feature = "test-utils")]
-            omitted_file_lookups: 0,
         }
     }
 
     /// The omitted declarations and distinct owning files.
     pub fn omitted(&self) -> Omitted {
         Omitted { results: self.omitted, files: self.files.len() }
-    }
-
-    /// Number of omitted-file membership lookups.
-    #[cfg(feature = "test-utils")]
-    pub fn test_omitted_file_lookups(&self) -> usize {
-        self.omitted_file_lookups
     }
 
     fn is_full(&self) -> bool {
@@ -250,10 +240,7 @@ impl Listing {
             return;
         }
         self.omitted += count;
-        #[cfg(feature = "test-utils")]
-        {
-            self.omitted_file_lookups += 1;
-        }
+        tracing::trace!(target: "vlied_navigation::omitted_file_lookup", "checking omitted owning file");
         if !self.files.contains(file) {
             self.files.insert(file.to_owned());
         }

@@ -38,34 +38,6 @@ pub struct CheckAnalysis {
     pub(super) turns: Option<Arc<dyn StagedTurns>>,
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static DIAGNOSTICS_START: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// The scoped observer of a script entering diagnostic analysis.
-#[cfg(feature = "test-utils")]
-pub struct DiagnosticsStartObserver {
-    previous: Option<std::sync::mpsc::Sender<()>>,
-    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
-}
-
-#[cfg(feature = "test-utils")]
-impl Drop for DiagnosticsStartObserver {
-    fn drop(&mut self) {
-        DIAGNOSTICS_START.with(|start| *start.borrow_mut() = self.previous.take());
-    }
-}
-
-/// Observe the first diagnostic analysis entered by a fixture on this thread.
-#[cfg(feature = "test-utils")]
-pub fn test_observe_diagnostics_start(sender: std::sync::mpsc::Sender<()>) -> DiagnosticsStartObserver {
-    DiagnosticsStartObserver {
-        previous: DIAGNOSTICS_START.with(|start| start.replace(Some(sender))),
-        _thread: std::marker::PhantomData,
-    }
-}
-
 impl CheckAnalysis {
     /// File table of this snapshot.
     pub fn vfs(&self) -> &Vfs {
@@ -115,12 +87,7 @@ impl CheckAnalysis {
         db: &VlieDatabase,
         units: &[vlie_salsa::SourceFile],
     ) -> vlie_analysis::BatchResult {
-        #[cfg(feature = "test-utils")]
-        DIAGNOSTICS_START.with(|start| {
-            if let Some(sender) = start.borrow_mut().take() {
-                let _ = sender.send(());
-            }
-        });
+        tracing::trace!(target: "vlied_script_commands::diagnostics", "entered diagnostic analysis");
         // A sweep over many files isn't interactive work. It takes the batch
         // workers that are free and waits for none, because this thread goes
         // through the files as well.

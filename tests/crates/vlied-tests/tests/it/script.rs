@@ -100,14 +100,29 @@ fn a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable() {
     let cancelled = AtomicBool::new(false);
     let endless = "def run():\n    for _ in range(1000000000): workspace.diagnostics()\nrun()";
     let (entered, wait_entered) = std::sync::mpsc::channel();
-    let _observe = vlied_script_commands::script::analysis::test_observe_diagnostics_start(entered);
+    use tracing_subscriber::layer::Context;
+    use tracing_subscriber::prelude::*;
+
+    struct DiagnosticEntry(parking_lot::Mutex<Option<std::sync::mpsc::Sender<()>>>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for DiagnosticEntry {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() == "vlied_script_commands::diagnostics" {
+                if let Some(entered) = self.0.lock().take() {
+                    let _ = entered.send(());
+                }
+            }
+        }
+    }
+
+    let subscriber = tracing_subscriber::registry()
+        .with(DiagnosticEntry(parking_lot::Mutex::new(Some(entered))));
     let output = std::thread::scope(|scope| {
         let cancel = &cancelled;
         scope.spawn(move || {
             wait_entered.recv_timeout(Duration::from_secs(60)).unwrap();
             cancel.store(true, Ordering::Release);
         });
-        run(&loaded, endless, &cancelled)
+        tracing::subscriber::with_default(subscriber, || run(&loaded, endless, &cancelled))
     });
     assert_eq!(output.result, Err(ScriptError::Cancelled));
     let next = run(

@@ -86,7 +86,18 @@ fn shared_pass_uses_exactly_the_session_jobs() {
 fn shared_pass_interrupt_does_not_run_another_session() {
     use std::sync::mpsc;
     use std::time::Duration;
+    use tracing_subscriber::layer::Context;
+    use tracing_subscriber::prelude::*;
     use vlie_salsa::{CallCancellation, Db as _, VlieDatabase};
+
+    struct JoinEvents(mpsc::Sender<()>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for JoinEvents {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() == "vlie_analysis::driver::pool::join" {
+                let _ = self.0.send(());
+            }
+        }
+    }
 
     let scheduler = Scheduler::new(2, 1).unwrap();
     let other_workers = scheduler.threads() - 2;
@@ -125,7 +136,9 @@ fn shared_pass_interrupt_does_not_run_another_session() {
             let db = TestDb::new();
             let coordinator = std::thread::current().id();
             *coordinator_for_pass.lock() = Some(coordinator);
-            vlie_analysis::driver::pool::test_observe_join(move || joining.send(()).unwrap());
+            let _subscriber = tracing::subscriber::set_default(
+                tracing_subscriber::registry().with(JoinEvents(joining)),
+            );
             let result = fan_out(
                 db.db(),
                 Jobs::pool(2),

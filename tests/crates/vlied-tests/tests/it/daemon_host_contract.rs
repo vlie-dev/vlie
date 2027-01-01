@@ -57,9 +57,13 @@ async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
         let (release, wait_release) = std::sync::mpsc::channel::<()>();
         let busy_slot = slot.clone();
         let running = std::thread::spawn(move || {
-            let _workspace = busy_slot.test_session().lock();
-            entered.send(()).unwrap();
-            let _ = wait_release.recv();
+            busy_slot
+                .run(&vlie_salsa::CallCancellation::default(), |_| {
+                    entered.send(()).unwrap();
+                    let _ = wait_release.recv();
+                })
+                .unwrap()
+                .unwrap();
         });
         wait_entered.recv_timeout(Duration::from_secs(60)).unwrap();
         let maintenance = host.control(request);
@@ -383,11 +387,8 @@ fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entri
 
     let sessions = host.sessions();
     assert_eq!(sessions.len(), 2);
-    let sibling_canonical = sibling_dir
-        .canonicalize()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let sibling_key = CanonicalRoot::new(&sibling_dir).unwrap();
+    let sibling_canonical = sibling_key.path().to_string_lossy().into_owned();
     let sibling_info = sessions
         .iter()
         .find(|s| s.root == sibling_canonical)
@@ -425,7 +426,7 @@ fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entri
         !host
             .test_registry()
             .lock()
-            .contains_key(&CanonicalRoot::test_from_canonical(PathBuf::from(&sibling_canonical)))
+            .contains_key(&sibling_key)
     );
     let remaining = host.sessions();
     assert_eq!(remaining.len(), 1);
@@ -438,14 +439,15 @@ fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
     let host = DaemonHost::of_this_process(None).unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
-    let previous = host.workspace(CanonicalRoot::new(first.path()).unwrap());
-    let roots = [previous.root().to_path_buf(), second.path().canonicalize().unwrap()];
+    let keys = [CanonicalRoot::new(first.path()).unwrap(), CanonicalRoot::new(second.path()).unwrap()];
+    let previous = host.workspace(keys[0].clone());
+    let roots = [keys[0].path().to_path_buf(), keys[1].path().to_path_buf()];
     let lookups = std::cell::RefCell::new(Vec::new());
     let (map, slots) =
         host.test_attachment_slots(&roots, |root| {
             let mut registry = host.test_registry().try_lock().expect("the registry is free");
             if root == roots[1] {
-                registry.remove(&CanonicalRoot::test_from_canonical(roots[0].clone()));
+                registry.remove(&keys[0]);
             }
             drop(registry);
             lookups.borrow_mut().push(root.to_path_buf());
@@ -453,8 +455,8 @@ fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
         });
     assert_eq!(*lookups.borrow(), [roots[1].clone(), roots[0].clone()]);
     assert_eq!(map.len(), 2);
-    for (root, slot) in roots.iter().zip(&slots) {
-        assert!(Arc::ptr_eq(&map[&CanonicalRoot::test_from_canonical(root.clone())], slot));
+    for (key, slot) in keys.iter().zip(&slots) {
+        assert!(Arc::ptr_eq(&map[key], slot));
     }
     assert!(!Arc::ptr_eq(&slots[0], &previous));
     drop(map);
@@ -504,14 +506,15 @@ fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
     let recreated = tempfile::tempdir().unwrap();
     let retained_slot = host.workspace(CanonicalRoot::new(retained.path()).unwrap());
     let removed_slot = host.workspace(CanonicalRoot::new(removed.path()).unwrap());
-    let stale_slot = host.workspace(CanonicalRoot::new(recreated.path()).unwrap());
+    let stale_key = CanonicalRoot::new(recreated.path()).unwrap();
+    let stale_slot = host.workspace(stale_key.clone());
     let replacement = host.test_replacement(&stale_slot);
     host.test_prune_missing_roots_with(|path| {
         let mut registry = host.test_registry().try_lock().expect("the registry is free");
         if path == stale_slot.root() {
             // The path has acquired a new slot since the snapshot. An
             // earlier observation must not remove its new session.
-            registry.insert(CanonicalRoot::test_from_canonical(path.to_path_buf()), replacement.clone());
+            registry.insert(stale_key.clone(), replacement.clone());
             return false;
         }
         path != removed_slot.root()
@@ -560,7 +563,17 @@ fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
 
     // Hold the session lock across root removal so inspection and reclaim
     // must skip teardown rather than blocking.
-    let held = slot.test_session().lock();
+    let (entered, wait_entered) = std::sync::mpsc::channel();
+    let (release, wait_release) = std::sync::mpsc::channel::<()>();
+    let running = std::thread::spawn(move || {
+        slot.run(&vlie_salsa::CallCancellation::default(), |_| {
+            entered.send(()).unwrap();
+            let _ = wait_release.recv();
+        })
+        .unwrap()
+        .unwrap();
+    });
+    wait_entered.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
     std::fs::remove_dir_all(&root_dir).unwrap();
 
     let sessions = host.sessions();
@@ -568,8 +581,9 @@ fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
     assert_eq!(sessions.len(), 1);
     assert!(sessions[0].busy);
 
-    // Releasing the lock allows the next pass to tear down and reclaim.
-    drop(held);
+    // Completing the admitted work allows the next pass to tear down and reclaim.
+    release.send(()).unwrap();
+    running.join().unwrap();
     let deadline = Instant::now() + std::time::Duration::from_secs(60);
     while Instant::now() < deadline {
         host.prune_missing_roots();

@@ -11,13 +11,9 @@ description = "Watch-mode diagnostic updates, source change batches, and interru
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlied-check = { path = "../vlied-check" }
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
-parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }

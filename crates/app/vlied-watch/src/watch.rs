@@ -7,10 +7,6 @@
 pub mod interrupt;
 mod session;
 
-/// Serializes unit tests that install the process-wide interrupt handler.
-#[cfg(feature = "test-utils")]
-pub static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-
 use std::path::{Path, PathBuf};
 
 use vlie::cli::OutputFormat;

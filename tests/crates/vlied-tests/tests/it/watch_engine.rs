@@ -11,14 +11,13 @@ use vlied_check::WatchScope;
 use vlied_watch::watch::{WatchError, WatchOptions, emit_watch_output, run_check_watch};
 
 // A process may install only one watch interrupt handler at a time.
-static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// `emit_watch_output` and `run_check_watch` surface unwritable `--output`
 /// paths as `WatchError::Output` (failing on the initial pass before
 /// entering the watch loop).
 #[test]
 fn watch_output_returns_output_error_when_path_is_unwritable() {
-    let _serial = TEST_INTERRUPT_LOCK.lock();
+    let _serial = crate::TEST_INTERRUPT_LOCK.lock();
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let bad_path = tmp.path().join("missing-dir/watch.compact");
@@ -113,7 +112,7 @@ impl std::io::Write for FailingWriter {
 /// delivered, rather than watch on and deliver nothing.
 #[test]
 fn watch_warns_of_a_missing_archive_and_stops_when_output_fails() {
-    let _serial = TEST_INTERRUPT_LOCK.lock();
+    let _serial = crate::TEST_INTERRUPT_LOCK.lock();
     let (tmp, missing) = project_missing_an_archive();
     let mut stderr = Vec::new();
     let result = run_check_watch(

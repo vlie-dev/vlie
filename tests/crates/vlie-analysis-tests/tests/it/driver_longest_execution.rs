@@ -6,7 +6,7 @@ use std::sync::Arc;
 use parking_lot::{Condvar, Mutex};
 
 use smol_str::SmolStr;
-use vlie_salsa::TestDb;
+use vlie_salsa::{Db as _, TestDb};
 
 use vlie_analysis::driver::unit::{PANIC_SUMMARY, run_unit, run_unit_with};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
