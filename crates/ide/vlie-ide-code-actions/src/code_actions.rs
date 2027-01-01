@@ -59,7 +59,7 @@ static PROVIDERS: &[&dyn CodeActionProvider] = &[
     &crate::replace_text::ReplaceText,
     &crate::imports::expand::ExpandOnDemandImport,
     &crate::imports::expand::ExpandStaticImport,
-    &vlie_ide_extract_local::refactor::ExtractLocal,
+    &vlie_ide_extract::refactor::ExtractLocal,
     &vlie_ide_parameter_edits::change_signature::RemoveParameter,
     &vlie_ide_parameter_edits::change_signature::MoveParameter,
     &vlie_ide_change_signature::refactor_signature::ChangeSignature,

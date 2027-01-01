@@ -211,7 +211,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-ide-parameter-edits", 53),
     // Layer 54.
     ("vlie-ide-change-signature", 54),
-    ("vlie-ide-extract-local", 54),
+    ("vlie-ide-extract", 54),
     // Layer 55.
     ("vlie-ide-code-actions", 55),
     // Layer 57.
@@ -734,125 +734,6 @@ fn workspace_bridge_sits_above_both_inputs() {
     }
 }
 
-/// Exact per-crate count of legacy inline `#[test]` / `#[tokio::test]`
-/// attributes in shipped crates (`src/` and `crates/**/src/`). Any new
-/// inline test in any shipped crate — including root `vlie` — fails the
-/// guard, and migrating tests out requires lowering or removing the entry.
-const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
-    ("vlie", 60),
-    ("vlie-agent-setup", 16),
-    ("vlie-analysis", 40),
-    ("vlie-analysis-compilation", 12),
-    ("vlie-analysis-declarations-java", 2),
-    ("vlie-analysis-declarations-kotlin", 4),
-    ("vlie-analysis-hir-context", 5),
-    ("vlie-analysis-hir-java", 13),
-    ("vlie-analysis-hir-kotlin", 4),
-    ("vlie-analysis-inheritance-java", 1),
-    ("vlie-analysis-inheritance-kotlin", 3),
-    ("vlie-analysis-modules", 9),
-    ("vlie-analysis-references", 1),
-    ("vlie-analysis-symbols", 2),
-    ("vlie-ast-java", 17),
-    ("vlie-ast-kotlin", 14),
-    ("vlie-bench", 96),
-    ("vlie-bench-harness", 59),
-    ("vlie-bench-interactive", 37),
-    ("vlie-bench-servers", 104),
-    ("vlie-binary-archives", 19),
-    ("vlie-cfg-model", 11),
-    ("vlie-cfg-queries", 5),
-    ("vlie-class-file", 23),
-    ("vlie-core", 9),
-    ("vlie-declaration-index", 21),
-    ("vlie-declaration-visibility", 2),
-    ("vlie-declarations-kotlin", 9),
-    ("vlie-diagnostics", 6),
-    ("vlie-documentation-comment", 13),
-    ("vlie-extension-abi", 8),
-    ("vlie-extension-declarations", 20),
-    ("vlie-extension-starlark", 4),
-    ("vlie-extension-wasm", 19),
-    ("vlie-formatter", 8),
-    ("vlie-hir-lower-java", 9),
-    ("vlie-hir-lower-kotlin", 20),
-    ("vlie-hir-model", 16),
-    ("vlie-hir-queries", 7),
-    ("vlie-ide-change-signature", 35),
-    ("vlie-ide-completion", 34),
-    ("vlie-ide-declaration-rendering", 24),
-    ("vlie-ide-decorations", 1),
-    ("vlie-ide-diagnostic-reports", 1),
-    ("vlie-ide-edit", 6),
-    ("vlie-ide-extract-local", 1),
-    ("vlie-ide-invalidation", 9),
-    ("vlie-ide-navigation-targets", 1),
-    ("vlie-ide-parameter-edits", 1),
-    ("vlie-ide-code-actions", 47),
-    ("vlie-ide-rename", 5),
-    ("vlie-ide-symbol-queries", 5),
-    ("vlie-ide-symbol-search", 6),
-    ("vlie-inference-bodies", 8),
-    ("vlie-inference-constraints-kotlin", 10),
-    ("vlie-inference-context", 3),
-    ("vlie-inference-flow-facts", 3),
-    ("vlie-ipc", 18),
-    ("vlie-item-tree", 13),
-    ("vlie-lexing", 13),
-    ("vlie-library-index", 73),
-    ("vlie-lsp", 33),
-    ("vlie-lsp-protocol", 22),
-    ("vlie-lsp-scheduling", 2),
-    ("vlie-lsp-session", 187),
-    ("vlie-mcp", 22),
-    ("vlie-metadata-kotlin", 46),
-    ("vlie-name-resolution", 11),
-    ("vlie-oracle", 146),
-    ("vlie-parse-queries", 1),
-    ("vlie-parser-java", 4),
-    ("vlie-parser-kotlin", 5),
-    ("vlie-project-model", 27),
-    ("vlie-real-project-corpus", 108),
-    ("vlie-release-check", 1),
-    ("vlie-runtime", 26),
-    ("vlie-salsa", 4),
-    ("vlie-script", 15),
-    ("vlie-source-conformance-corpus", 85),
-    ("vlie-source-index", 22),
-    ("vlie-store", 34),
-    ("vlie-sync-bazel", 29),
-    ("vlie-sync-core", 69),
-    ("vlie-sync-dispatch", 6),
-    ("vlie-sync-gradle", 58),
-    ("vlie-sync-inputs", 6),
-    ("vlie-sync-maven", 68),
-    ("vlie-syntax", 19),
-    ("vlie-syntax-check-java", 2),
-    ("vlie-syntax-check-kotlin", 2),
-    ("vlie-syntax-kind", 1),
-    ("vlie-type-hierarchy", 1),
-    ("vlie-type-model", 2),
-    ("vlie-type-overrides", 2),
-    ("vlie-vfs", 29),
-    ("vlie-workspace", 46),
-    ("vlie-workspace-extensions", 7),
-    ("vlie-workspace-git", 11),
-    ("vlie-workspace-writes", 19),
-    ("vlie-xtask", 94),
-    ("vlie-xtask-core", 16),
-    ("vlie-xtask-editor-checks", 30),
-    ("vlie-xtask-guide", 14),
-    ("vlie-xtask-release", 99),
-    ("vlie-xtask-test-stores", 12),
-    ("vlie-xtask-verify", 90),
-    ("vlied", 89),
-    ("vlied-engine", 83),
-    ("vlied-format", 4),
-    ("vlied-logging", 18),
-    ("vlied-output", 20),
-    ("vlied-transport", 18),
-];
-
 /// Counts non-comment `#[test]` and `#[tokio::test]` attributes under `src_dir`.
 fn count_inline_tests(src_dir: &Path) -> usize {
     let mut total = 0usize;
@@ -912,82 +793,25 @@ fn is_test_attr(trimmed: &str) -> bool {
     false
 }
 
-/// No crate under `crates/` or the root package carries a `tests/` directory,
-/// and no shipped crate (including root `vlie`) may add a single new inline
-/// `#[test]` / `#[tokio::test]` beyond its exact recorded count in
-/// `INLINE_TEST_COUNTS`.
+/// Every shipped test is held by a companion crate.
 #[test]
 fn no_tests_directories_under_crates_or_root_it() {
     let root = workspace_root();
-    assert!(
-        !root.join("tests/it").exists(),
-        "root `tests/it/` must not exist; integration tests live under `tests/crates/`"
-    );
-    let expected: BTreeMap<&str, usize> = INLINE_TEST_COUNTS.iter().copied().collect();
+    assert!(!root.join("tests/it").exists(), "root integration tests belong under tests/crates");
     let mut stray = Vec::new();
-    let mut added_tests = Vec::new();
-    let mut shrunk_tests = Vec::new();
-    let mut observed: BTreeMap<String, usize> = BTreeMap::new();
-
     for dir in sources::all_package_dirs() {
         let is_root = dir == root;
-        let is_shipped = is_root || dir.starts_with(root.join("crates"));
-        if !is_shipped {
-            continue;
-        }
+        if !is_root && !dir.starts_with(root.join("crates")) { continue; }
         if !is_root && dir.join("tests").exists() {
-            stray.push(dir.strip_prefix(root).unwrap_or(&dir).display().to_string());
+            stray.push(format!("{} owns a tests directory", dir.display()));
         }
-        let manifest = dir.join("Cargo.toml");
         let src = dir.join("src");
-        if manifest.is_file() && src.is_dir() {
+        if src.is_dir() {
             let count = count_inline_tests(&src);
-            if count == 0 {
-                continue;
-            }
-            let table: toml::Table = sources::read(&manifest).parse().expect("crate Cargo.toml");
-            let name = table["package"]["name"]
-                .as_str()
-                .expect("package name")
-                .to_owned();
-            match expected.get(name.as_str()).copied() {
-                None => added_tests.push(format!("{name}: 0 -> {count} (unlisted shipped crate)")),
-                Some(limit) if count > limit => {
-                    added_tests.push(format!("{name}: {limit} -> {count} (+{})", count - limit));
-                }
-                Some(limit) if count < limit => {
-                    shrunk_tests.push(format!(
-                        "{name}: {limit} -> {count} (update INLINE_TEST_COUNTS)"
-                    ));
-                }
-                Some(_) => {}
-            }
-            observed.insert(name, count);
+            if count > 0 { stray.push(format!("{} has {count} inline tests", src.display())); }
         }
     }
-    for (&name, &limit) in &expected {
-        if !observed.contains_key(name) {
-            shrunk_tests.push(format!(
-                "{name}: {limit} -> 0 (remove from INLINE_TEST_COUNTS)"
-            ));
-        }
-    }
-
-    assert!(
-        stray.is_empty(),
-        "crates under `crates/` must not own a `tests/` directory (move to `tests/crates/`):\n    {}",
-        stray.join("\n    ")
-    );
-    assert!(
-        added_tests.is_empty(),
-        "shipped crates added new inline tests (place new tests under `tests/crates/`):\n    {}",
-        added_tests.join("\n    ")
-    );
-    assert!(
-        shrunk_tests.is_empty(),
-        "INLINE_TEST_COUNTS is out of date after migrating inline tests out:\n    {}",
-        shrunk_tests.join("\n    ")
-    );
+    assert!(stray.is_empty(), "all test code belongs under tests/crates:\n{}", stray.join("\n"));
 }
 
 /// The part of a source file above its test module. Tests write fixtures and

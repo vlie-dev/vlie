@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Extract Local refactoring and expression selection.
+//! Extraction refactorings and expression selection.
 
 pub mod refactor {
     pub mod extract;

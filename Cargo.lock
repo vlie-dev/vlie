@@ -6193,7 +6193,7 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-ide-change-signature",
  "vlie-ide-edit",
- "vlie-ide-extract-local",
+ "vlie-ide-extract",
  "vlie-ide-parameter-edits",
  "vlie-ide-rename",
  "vlie-ide-symbol-queries",
@@ -6366,7 +6366,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vlie-ide-extract-local"
+name = "vlie-ide-extract"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
@@ -6680,7 +6680,7 @@ dependencies = [
  "vlie-ide-decorations",
  "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
- "vlie-ide-extract-local",
+ "vlie-ide-extract",
  "vlie-ide-invalidation",
  "vlie-ide-navigation-targets",
  "vlie-ide-parameter-edits",

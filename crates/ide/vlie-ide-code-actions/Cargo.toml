@@ -20,7 +20,7 @@ vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-rename = { path = "../vlie-ide-rename" }
 vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }
 vlie-ide-change-signature = { path = "../vlie-ide-change-signature" }
-vlie-ide-extract-local = { path = "../vlie-ide-extract-local" }
+vlie-ide-extract = { path = "../vlie-ide-extract" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core" }

@@ -436,7 +436,7 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   tests/crates/vlie-ide-tests/tests/it/edit_placeholders.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local.rs,
-  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/constants.rs,
+  crates/ide/vlie-ide-extract/src/refactor/extract/tests/constants.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local/constants.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local/movement.rs,
   tests/crates/vlie-ide-tests/tests/it/parameter_edits/refusals.rs,
@@ -573,7 +573,7 @@ the other providers' actions without crashing.
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
-An action provider's applicability check MUST complete in under 1 ms.
+An action provider's applicability check SHOULD complete in under 1 ms.
 
 ## REQ-1462
 

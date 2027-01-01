@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Local latency, memory, and server comparison CLI and CI budget gates (SPC-0830)."
+description = "Local benchmark workloads, memory and work checks, and server comparison commands (SPC-0830)."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

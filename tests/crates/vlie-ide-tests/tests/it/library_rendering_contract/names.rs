@@ -6,7 +6,6 @@
 
 use super::*;
 use smol_str::SmolStr;
-use vlie_salsa::Db as _;
 use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
 
 /// The classes `names` of an archive, rendered as `language` around the first.

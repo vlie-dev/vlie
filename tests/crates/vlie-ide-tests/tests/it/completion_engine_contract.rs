@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::TestDb;
+use vlie_salsa::{Db as _, TestDb};
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;

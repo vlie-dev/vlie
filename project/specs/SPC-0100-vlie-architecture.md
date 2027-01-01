@@ -439,7 +439,7 @@ together (`default-members`).
 | `vlie-ide-decorations`           | Inlay hints, inline values, code lenses, and document colors.                                                                                              |
 | `vlie-ide-diagnostic-reports`    | Diagnostic report merging, severity floors, compilation selection, and report caching.                                                                     |
 | `vlie-ide-edit`                  | Editing primitives: transactions (SPC-0350), formatting, on-type indentation, imports, member stubs, overrides, and fix-provider contracts.                |
-| `vlie-ide-extract-local`         | Extract Local refactoring and expression selection.                                                                                                        |
+| `vlie-ide-extract`         | Extraction refactorings and expression selection.                                                                                                        |
 | `vlie-ide-invalidation`          | Declaration fingerprints, dependency closures, affected-file selection, and portable index representation.                                                 |
 | `vlie-ide-navigation-targets`    | Cross-document definition, declaration and hierarchy targets, call hierarchy, document links, and target parsing.                                          |
 | `vlie-ide-parameter-edits`       | Parameter removal, reordering, and default parameter edits.                                                                                                |
@@ -485,7 +485,7 @@ together (`default-members`).
 
 | Crate                            | Purpose                                                                                                                |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `vlie-bench`                     | Local latency, memory, and server comparison CLI and CI budget gates (SPC-0830).                                       |
+| `vlie-bench`                     | Local benchmark workloads, memory and work checks, and server comparison commands (SPC-0830).                                       |
 | `vlie-bench-harness`             | Shared LSP client, javac facts oracle, server installer, and benchmark recording harness.                              |
 | `vlie-bench-interactive`         | Interactive LSP latency, memory, and soak budgets.                                                                     |
 | `vlie-bench-servers`             | Multi-server comparison scenarios and drivers.                                                                         |

@@ -52,6 +52,7 @@ const REQUIRED: &[&str] = &[
     "vlie-parse-queries",
     "vlie-sync-dispatch",
     "vlie-name-resolution",
+    "vlie-declaration-resolution",
     "vlie-source-index",
     "vlie-salsa",
     "vlie-script",

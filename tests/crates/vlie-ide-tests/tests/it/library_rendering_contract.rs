@@ -371,7 +371,9 @@ fn a_rendered_kotlin_stub_quotes_names_and_declares_entries() {
     let doc = document(render_kotlin(&class, &[]), Language::Kotlin);
     assert!(doc.text.contains("package `in`.co\n"), "{}", doc.text);
     assert!(doc.text.contains("enum class `object` {"), "{}", doc.text);
-    assert_eq!(Parsed::of(&doc).package(), "in.co");
+    let parsed = Parsed::of(&doc);
+    let package = parsed.tree().package.as_ref().expect("rendered package");
+    assert_eq!(package.segments().iter().map(|name| name.as_str()).collect::<Vec<_>>(), ["in", "co"]);
     let fqn = FqName::new("in.co".into(), Box::new(["object".into()]));
     for (index, written) in [(0, "RED"), (1, "`when`"), (2, "mix")] {
         let (_, focus) = locate(&Parsed::of(&doc), &fqn, Some(&class.members[index]))

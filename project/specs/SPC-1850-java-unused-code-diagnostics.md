@@ -14,7 +14,7 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                    |
 | Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                               |
-| Emitting crates               | `vlie-analysis-annotations-java` (`unused_imports.rs`) for `J50001`; `vlie-cfg-model` (`liveness.rs`) and `vlie-cfg-queries` (`unused_locals.rs`) for `J50002` and `J50003`; `quickfix` code action and source-action consumers in `vlie-ide-extract-local` (`fixes.rs`) |
+| Emitting crates               | `vlie-analysis-annotations-java` (`unused_imports.rs`) for `J50001`; `vlie-cfg-model` (`liveness.rs`) and `vlie-cfg-queries` (`unused_locals.rs`) for `J50002` and `J50003`; `quickfix` code action and source-action consumers in `vlie-ide-extract` (`fixes.rs`) |
 
 ## Scope
 

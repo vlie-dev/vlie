@@ -6,7 +6,7 @@ use vlie_core::Language;
 use vlie_ide_edit::code_action_api::{CodeActionData, CodeActionProvider, compute_refactoring_with_options};
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
-use vlie_ide_extract_local::refactor::ExtractLocal;
+use vlie_ide_extract::refactor::ExtractLocal;
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
 const PROVIDERS: &[&dyn CodeActionProvider] = &[&ExtractLocal];

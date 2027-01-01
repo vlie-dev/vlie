@@ -1,12 +1,12 @@
 [package]
-name = "vlie-ide-extract-local"
+name = "vlie-ide-extract"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Extract Local refactoring and expression selection."
+description = "Extraction refactorings and expression selection."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

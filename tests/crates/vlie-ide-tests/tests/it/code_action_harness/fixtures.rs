@@ -160,19 +160,19 @@ val size = Box().size(2, \"a\")
         trigger: Trigger::Cursor("middle: "),
     },
     Fixture {
-        provider: type_name::<vlie_ide_extract_local::refactor::ExtractLocal>,
+        provider: type_name::<vlie_ide_extract::refactor::ExtractLocal>,
         name: "Extract.java",
         source: "class Extract { int f() { int x = 12; return 12 + 30; } }",
         trigger: Trigger::Cursor("12;"),
     },
     Fixture {
-        provider: type_name::<vlie_ide_extract_local::refactor::ExtractLocal>,
+        provider: type_name::<vlie_ide_extract::refactor::ExtractLocal>,
         name: "Extract.kt",
         source: "fun f(): Int { return 12 + 30 }",
         trigger: Trigger::Cursor("12 + 30"),
     },
     Fixture {
-        provider: type_name::<vlie_ide_extract_local::refactor::ExtractLocal>,
+        provider: type_name::<vlie_ide_extract::refactor::ExtractLocal>,
         name: "Extract.kts",
         source: "fun f(): Int { return 12 + 30 }",
         trigger: Trigger::Cursor("12 + 30"),
