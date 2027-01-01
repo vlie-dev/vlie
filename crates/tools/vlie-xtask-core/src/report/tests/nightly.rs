@@ -119,49 +119,6 @@ fn a_missing_shard_of_the_oracle_is_reported() {
     assert!(listed(&report).contains(&(Status::Fail, shard.to_owned())));
 }
 
-/// A night is published whatever these parts found, so its report has to fail
-/// for each of them, and to leave the snapshot that the package holds.
-#[test]
-fn a_failed_part_fails_the_report_and_leaves_the_snapshot() {
-    let artifacts = Artifacts::new().with(
-        "lsp-ubuntu-24.04-keystroke",
-        "a.json",
-        &record("keystroke", true, &latency(&[0.01])),
-    );
-    for part in [
-        "corpora",
-        "first-use",
-        "kotlin-probes",
-        "lsp-budgets",
-        "memory",
-        "oracle",
-    ] {
-        for result in ["failure", "cancelled"] {
-            let mut jobs = skipped_night(Some("true"));
-            jobs[part] = result.into();
-            let (error, written) = artifacts.write(Pipeline::Nightly, &needs(&jobs));
-            assert!(error.is_some(), "{part}");
-            let finding = json!({
-                "severity": "fail", "section": "jobs", "message": format!("{part} ended with {result}")
-            });
-            let findings = written.report["findings"].as_array().unwrap();
-            assert!(findings.contains(&finding), "{findings:?}");
-            assert!(
-                written
-                    .summary
-                    .starts_with("# Nightly report\n\n**Failed**")
-            );
-            let kinds: Vec<_> = written
-                .snapshot
-                .records
-                .iter()
-                .map(|record| &record.kind)
-                .collect();
-            assert_eq!(kinds, ["keystroke"]);
-        }
-    }
-}
-
 /// A measurement that ended early keeps what it has: the snapshot lacks the
 /// rest, and the report fails for it.
 #[test]

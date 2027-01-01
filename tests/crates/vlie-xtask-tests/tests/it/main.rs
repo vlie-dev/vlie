@@ -27,6 +27,7 @@ mod stub_checks;
 mod support;
 mod test_jobs_workflow;
 mod workflow_rules;
+mod report_api;
 mod checksums_api;
 mod slots_api;
 mod workspace_api;

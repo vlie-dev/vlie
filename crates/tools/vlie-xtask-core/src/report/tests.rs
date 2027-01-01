@@ -43,38 +43,6 @@ impl Artifacts {
         build(pipeline, a_run(), self.0.path(), &needs(jobs), previous)
     }
 
-    /// The error of a whole run of the command, and the files it wrote.
-    fn write(&self, pipeline: Pipeline, needs: &str) -> (Option<String>, Written) {
-        let out = tempfile::tempdir().unwrap();
-        let args = ReportArgs {
-            artifacts: self.0.path().to_owned(),
-            needs: needs.to_owned(),
-            previous: None,
-            out: out.path().join("a/report"),
-            run: RunArgs {
-                run_id: Some("7".to_owned()),
-                repository: Some("o/r".to_owned()),
-                server_url: Some("https://github.com".to_owned()),
-                event: Some(String::new()),
-                commit: None,
-            },
-        };
-        let error = run(pipeline, &args).err().map(|error| error.to_string());
-        let read = |name: &str| fs::read_to_string(args.out.join(name)).unwrap();
-        let written = Written {
-            report: serde_json::from_str(&read("report.json")).unwrap(),
-            summary: read("summary.md"),
-            snapshot: serde_json::from_str(&read("perf-snapshot.json")).unwrap(),
-        };
-        (error, written)
-    }
-}
-
-/// The files of a report.
-struct Written {
-    report: Value,
-    summary: String,
-    snapshot: Snapshot,
 }
 
 /// The `needs` context of jobs with these results. `gate` has the decision of
@@ -360,24 +328,6 @@ fn the_snapshot_reads_back_as_it_was_written() {
     );
     assert_eq!(snapshot.schema_version, 1);
     assert_eq!(snapshot.pipeline, Pipeline::Ci);
-}
-
-/// Whoever packages or uploads the snapshot finds one after every run.
-#[test]
-fn a_run_without_figures_has_an_empty_snapshot() {
-    let artifacts = Artifacts::new();
-    for (pipeline, name) in [
-        (Pipeline::Ci, "ci"),
-        (Pipeline::Nightly, "nightly"),
-        (Pipeline::Prepare, "prepare"),
-        (Pipeline::Release, "release"),
-    ] {
-        let (_, written) = artifacts.write(pipeline, "{}");
-        let snapshot = serde_json::to_value(&written.snapshot).unwrap();
-        assert_eq!(snapshot["schema_version"], 1);
-        assert_eq!(snapshot["pipeline"], name);
-        assert_eq!(snapshot["records"], json!([]));
-    }
 }
 
 /// The limit of 50 ms is exclusive, so its message says that 50 ms is over it.
@@ -728,55 +678,6 @@ fn a_name_from_the_data_stays_in_its_cell() {
     );
     assert!(summary.contains("- **lsp-budgets**: a\\|b # c &lt;img>, p95 hover"));
     assert!(!summary.contains("\n# c"));
-}
-
-#[test]
-fn a_failure_fails_the_command_after_it_wrote_the_files() {
-    let artifacts = Artifacts::new().with(
-        "lsp-a",
-        "a.json",
-        &record("lsp-gate", true, &latency(&[0.06])),
-    );
-    let (error, written) = artifacts.write(Pipeline::Ci, &needs(&json!({"binaries": "skipped"})));
-    assert_eq!(error.as_deref(), Some("failures in the report: 1"));
-    let report = &written.report;
-    assert_eq!(report["schema_version"], 1);
-    assert_eq!(report["status"], "fail");
-    assert_eq!(
-        report["run"]["url"],
-        "https://github.com/o/r/actions/runs/7"
-    );
-    assert_eq!(report["run"]["event"], Value::Null);
-    let head = "# CI report\n\n**Failed**: failures: 1";
-    assert!(written.summary.starts_with(head));
-    assert_eq!(written.snapshot.records.len(), 1);
-}
-
-/// Neither the jobs nor the artifacts have to be readable for a report.
-#[test]
-fn a_run_that_can_not_be_read_has_a_report_that_says_so() {
-    let first = |written: &Written| {
-        let message = written.report["findings"][0]["message"].as_str().unwrap();
-        message.to_owned()
-    };
-    let (error, written) = Artifacts::new().write(Pipeline::Ci, "{");
-    assert_eq!(error.as_deref(), Some("failures in the report: 1"));
-    let message = first(&written);
-    assert!(
-        message.starts_with("the results of the needed jobs are malformed: "),
-        "{message}"
-    );
-
-    let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("artifacts");
-    fs::write(&file, "").unwrap();
-    let (report, _) = build(Pipeline::Ci, a_run(), &file, "{}", None);
-    let findings = listed(&report);
-    assert_eq!(findings[0].0, Status::Fail);
-    assert!(
-        findings[0].1.starts_with("the artifacts can't be read: "),
-        "{findings:?}"
-    );
 }
 
 /// A coverage job that passed must have left reports with figures, in every
