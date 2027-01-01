@@ -1037,7 +1037,7 @@ a build whose javac reported nothing.
 - elaborates: [REQ-6930]
 - tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
   crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,

@@ -204,9 +204,6 @@ fn extract_on_binary(
 mod capture_tests;
 
 #[cfg(test)]
-mod compiler_tests;
-
-#[cfg(test)]
 mod generation_integration_tests;
 
 #[cfg(test)]

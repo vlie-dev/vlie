@@ -3,9 +3,10 @@
 
 //! Gradle compiler tests.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use super::*;
+use super::{sync_gradle, sync_gradle_full};
+use vlie_sync_core::{ProjectConfig, SyncOptions};
 use vlie_test_support::lacks;
 use vlie_sync_core::config::ModuleConfig;
 
@@ -293,7 +294,7 @@ fn sync_processor_project(
         options.capture = Some(kit.expect("the capture plugin didn't build"));
     }
     options = options.with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    let config = crate::sync_gradle_full(&root, &options).unwrap();
+    let config = sync_gradle_full(&root, &options).unwrap();
     (tmp, root, config)
 }
 

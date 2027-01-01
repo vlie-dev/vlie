@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod compiler_tests;
 mod kmp_exports;
+mod invocation_contract;
 mod kotlin_model;
 mod kotlin_settings;
 
@@ -9,9 +11,31 @@ use std::path::Path;
 use vlie_sync_core::{ProjectConfig, SyncError, SyncOptions};
 use vlie_sync_core::refinement::ExtractionScope;
 
+/// Keep public sync tests isolated from the host's Gradle home, using the
+/// same prepared store and per-fixture worker and JVM bounds as the unit
+/// harness. The real sync consumes these through its environment port.
+fn isolated_options(root: &Path, options: &SyncOptions) -> SyncOptions {
+    let home = root.join(".gradle-home");
+    vlie_test_support::seed_gradle_user_home(&home).expect("seed test Gradle user home from store");
+    std::fs::create_dir_all(&home).unwrap();
+    let properties = home.join("gradle.properties");
+    let mut text = std::fs::read_to_string(&properties).unwrap_or_default();
+    let bounds = "\norg.gradle.workers.max=1\norg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1\n";
+    if !text.ends_with(bounds) {
+        text.push_str(bounds);
+        std::fs::write(properties, text).unwrap();
+    }
+    let environment = options.sync_environment().iter().filter(|(name, _)| {
+        !name.to_string_lossy().eq_ignore_ascii_case("GRADLE_USER_HOME")
+            && !name.to_string_lossy().eq_ignore_ascii_case("GRADLE_RO_DEP_CACHE")
+    }).map(|(name, value)| (name.clone(), value.clone())).chain([
+        ("GRADLE_USER_HOME".into(), home.into_os_string()),
+    ]).collect();
+    options.clone().with_environment(environment)
+}
+
 fn sync_gradle(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
-    let options = options
-        .clone()
+    let options = isolated_options(root, options)
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     vlie_sync_core::sync_alone(root, &options, || {
         vlie_sync_gradle::extract(root, &options, ExtractionScope::Root)
@@ -29,10 +53,8 @@ mod resolution_tests;
 #[cfg(unix)]
 mod failure_tests;
 
-#[cfg(unix)]
 struct GradleOnlyBackend;
 
-#[cfg(unix)]
 impl vlie_sync_core::SyncBackend for GradleOnlyBackend {
     fn extract(
         &self,
@@ -49,11 +71,10 @@ impl vlie_sync_core::SyncBackend for GradleOnlyBackend {
     }
 }
 
-#[cfg(unix)]
 fn sync_gradle_full(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
     vlie_sync_core::sync_locked(
         root,
-        options,
+        &isolated_options(root, options),
         Some(vlie_project_model::BuildSystem::Gradle),
         &GradleOnlyBackend,
     )

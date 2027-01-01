@@ -1681,7 +1681,7 @@ non-sealed, and a local class that extends a sealed class.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/model_tests.rs,
@@ -1746,7 +1746,7 @@ the project; the file stays in the workspace for navigation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
@@ -2510,7 +2510,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   crates/workspace/vlie-sync-maven/src/toolchain.rs,
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs]

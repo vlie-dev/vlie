@@ -170,6 +170,7 @@ a separate grant managed by the editor client.
 - revised: 2026-12-09
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-gradle/src/invocation_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/invocation_contract.rs,
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
   crates/workspace/vlie-sync-gradle/src/wrapper_tests.rs]
 
@@ -811,7 +812,7 @@ fall back gracefully when no convention matches.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-bazel/src/tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
-  crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/model_tests.rs,
