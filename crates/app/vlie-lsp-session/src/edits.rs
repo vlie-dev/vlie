@@ -28,7 +28,7 @@ use vlie_salsa::VlieDatabase;
 use crate::convert::Converter;
 use crate::position::Encoding;
 use crate::uri;
-use crate::uri_mapper::UriMapper;
+use vlie_lsp_protocol::uri_mapper::UriMapper;
 
 /// What the client takes in a workspace edit, and how to name its files,
 /// carried with a request onto another thread.

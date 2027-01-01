@@ -11,7 +11,6 @@ use async_lsp::ResponseError;
 use vlie_lsp_protocol::cancellation::{is_cancellation, is_propagated};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 
-use crate::gates::TurnCause;
 
 /// A run of some work already handed to an analysis thread with its
 /// snapshot, to await.
@@ -21,9 +20,6 @@ pub type Started<T> = Pin<Box<dyn Future<Output = Run<T>> + Send>>;
 pub enum Run<T> {
     Done(T),
     Cancelled,
-    /// A script's write turn cancelled the run of a [`crate::revisions::Reruns::NEVER`]
-    /// request.
-    Gated(TurnCause),
     /// Salsa's `PropagatedPanic` while no write waited on the revision: a
     /// query the run needs panicked, on another thread or in an earlier
     /// execution of its cycle head in this revision, and every run on the

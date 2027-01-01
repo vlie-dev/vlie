@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
-use vlie_lsp_session::session::{Isolation, SessionEndpoint, TextSource, WorkspaceActor};
+use vlie_lsp_session::session::{Isolation, SessionEndpoint, WorkspaceActor};
+use vlie_lsp_protocol::text_source::TextSource;
 use vlie_runtime::scheduler::Scheduler;
 use vlie_salsa::CallCancellation;
 

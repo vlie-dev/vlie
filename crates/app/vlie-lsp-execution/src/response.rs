@@ -28,11 +28,6 @@ pub fn answer<T>(
             format_args!("{method} {PROPAGATED}"),
         )),
         Err(Run::Failed(error)) => Err(error),
-        Err(Run::Gated(cause)) => {
-            let mut error = cancelled;
-            error.message = format!("a script's {} cancelled {method}", cause.describe());
-            Err(error)
-        }
         Err(Run::Cancelled | Run::Done(_)) => Err(cancelled),
     }
 }

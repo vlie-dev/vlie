@@ -30,7 +30,7 @@ use crate::render::render;
 use vlie_script_execution::run::{READ_ONLY_REFUSAL, Run, Stop};
 use vlie_script_execution::DiagnosticsDelta;
 use vlie_script_api::PackagedScripts;
-use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot, StagedTurns};
+use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot};
 use crate::top_level::{ARGS, MAIN, TopLevel};
 use vlie_script_execution::watch::watched;
 use crate::workspace::{self, WorkspaceValue};
@@ -260,10 +260,8 @@ pub fn try_run<E>(
     for _ in 0..2 {
         match attempt(invocation, cancelled, snapshots()?, false) {
             Attempt::Done(output) => return Ok(output),
-            // A staging run conflicts with a change, but not with another
-            // call's write turn, which left every input as it was. Only a run
-            // with no workspace ends for want of one.
-            Attempt::Changed { by_turn: false }
+            // A staged transaction cannot continue after a workspace change.
+            Attempt::Changed
                 if invocation
                     .script
                     .evaluation
@@ -274,7 +272,7 @@ pub fn try_run<E>(
                     result: Err(ScriptError::Conflict),
                 });
             }
-            Attempt::NeedsWorkspace | Attempt::Changed { .. } => {}
+            Attempt::NeedsWorkspace | Attempt::Changed => {}
         }
     }
     Ok(RunOutput {
@@ -367,7 +365,7 @@ pub fn run_without_workspace(
     };
     match attempt(invocation, cancelled, snapshot, true) {
         Attempt::Done(output) => Some(output),
-        Attempt::NeedsWorkspace | Attempt::Changed { .. } => None,
+        Attempt::NeedsWorkspace | Attempt::Changed => None,
     }
 }
 
@@ -405,11 +403,8 @@ impl Analysis for NoAnalysis {
 
 enum Attempt {
     Done(RunOutput),
-    /// A write cancelled the run, one that was another call's turn and left
-    /// every input as it was when `by_turn`.
-    Changed {
-        by_turn: bool,
-    },
+    /// An actual workspace revision change cancelled the run.
+    Changed,
     NeedsWorkspace,
 }
 
@@ -470,14 +465,10 @@ fn attempt(
     })
     .and_then(|result| result);
     let stop = run.stop_reason();
-    let by_turn = run
-        .analysis()
-        .staged_turns()
-        .is_some_and(StagedTurns::cancelled_by_turn);
     drop(run);
     let result = match stop {
         None => result,
-        Some(Stop::Changed) => return Attempt::Changed { by_turn },
+        Some(Stop::Changed) => return Attempt::Changed,
         Some(Stop::NeedsWorkspace) => return Attempt::NeedsWorkspace,
         Some(Stop::Panicked) => {
             std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))

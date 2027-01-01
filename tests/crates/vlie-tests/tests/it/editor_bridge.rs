@@ -510,7 +510,7 @@ fn an_undecodable_configuration_is_not_kept() {
         frames.push(&from_server(&mut bridge, &request, &mut connection).unwrap());
         let id = &next(&mut frames)["id"];
         let response = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#);
-        assert_eq!(sent_by_editor(&mut bridge, &[&response]).outgoing.len(), 1);
+        assert_eq!(sent_by_editor(&mut bridge, &[&response]).outgoing().len(), 1);
         assert_eq!(bridge.configuration_cached(), kept, "{result}");
     }
 }

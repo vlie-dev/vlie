@@ -43,7 +43,7 @@ fn missing_platform_notice_is_delivered_once_until_the_fault_clears() {
     db.set_classpath(cp);
     db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
     assert!(descriptorless_configuration(&db).is_empty());
-    let reports = vlie_lsp_session::diagnostics::compilation_reports(&db, Rendering::default());
+    let reports = vlie_lsp_delivery::descriptors::compilation_reports(&db, Rendering::default());
     assert!(
         reports
             .iter()

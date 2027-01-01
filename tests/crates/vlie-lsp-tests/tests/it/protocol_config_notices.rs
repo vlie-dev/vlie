@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::{Path, PathBuf};
-use vlie_lsp_protocol::format_configs::{Notice, NoticeRegistry};
+use vlie_lsp_editor_state::format_configs::{Notice, NoticeRegistry};
 
 #[test]
 fn daemon_notice_registry_rejects_late_observations() {

@@ -227,7 +227,7 @@ pub struct CheckSettings {
     pub formats: vlie_sync_dispatch::FormatConfigs,
     pub jobs: vlie_analysis::Jobs,
     pub is_base: bool,
-    pub editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
+    pub editor: Option<Arc<vlie_lsp_session::session::SessionEndpoint>>,
     pub unsaved_paths: Arc<[PathBuf]>,
 }
 
@@ -427,7 +427,7 @@ impl ScriptWorkspace {
 
     /// Attach the editor endpoint to an independently loaded revision so
     /// commits still route edits for its open buffers through the connection.
-    pub fn with_editor(mut self, editor: Arc<vlie_lsp::session::SessionEndpoint>) -> Self {
+    pub fn with_editor(mut self, editor: Arc<vlie_lsp_session::session::SessionEndpoint>) -> Self {
         self.check.editor = Some(editor);
         self
     }

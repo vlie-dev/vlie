@@ -13,10 +13,10 @@ use serde_json::{Value, json};
 use vlie_salsa::{CallCancellation, Db as _, FileId};
 use vlie_workspace::{TemporarySource, with_temporary_sources};
 
-use vlie_lsp_scheduling::gates::TurnCause;
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::session::{GateWorkspace, SessionError};
+use vlie_lsp_session::session::GateWorkspace;
+use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_lsp_session::session::{Lender, SessionEndpoint};
 use vlie_lsp_tests::wire::Wire;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
@@ -109,7 +109,7 @@ async fn a_gate_of_an_older_revision_gets_no_turn() {
     state.before_db_mutation(Update::Document);
     let refused = state.gate_turn(revision, |_| panic!("the gate ran"));
     assert!(matches!(refused, Err(SessionError::RevisionChanged)));
-    assert_eq!(state.workspace.gates.count(), 0);
+    assert_eq!(state.workspace.db_mutations, revision + 1);
 }
 
 /// A gate whose analysis panics leaves the writer usable and the texts as
@@ -126,20 +126,23 @@ async fn a_gate_that_panics_restores_the_workspace() {
     assert!(state.gate_turn(revision, |_| ()).is_ok());
 }
 
-/// Gates leave the marks of workspace snapshots unmodified. Actual source
-/// changes still cause revision cancellation.
+/// A draft does not advance the editor revision; a real document write does.
 #[tokio::test]
-async fn a_gate_does_not_mark_a_snapshot_cancelled() {
-    let (_root, mut state, _) = indexed();
-    let first = state.workspace.gates.mark();
+async fn a_gate_keeps_the_revision_and_a_real_write_advances_it() {
+    let (_root, mut state, file) = indexed();
     for _ in 0..2 {
-        state.gate_turn(state.workspace.db_mutations, |_| ()).unwrap();
-        assert_eq!(first.cause(), None);
-        state.before_db_mutation(Update::Document);
-        assert!(matches!(SessionError::revision_cancellation(&first), SessionError::RevisionChanged));
-        let current = state.workspace.gates.mark();
-        state.gate_turn(state.workspace.db_mutations, |_| ()).unwrap();
-        assert_eq!(current.cause(), None);
+        let revision = state.workspace.db_mutations;
+        let before = state.snapshot_version();
+        let snapshot = state.snapshot();
+        state.gate_turn(revision, |workspace| propose(workspace, |_, _| ())).unwrap();
+        snapshot.unwind_if_revision_cancelled();
+        assert_eq!(state.snapshot_version(), before);
+        drop(snapshot);
+        let saved = text(&state.workspace.db, file);
+        let edited: Arc<str> = format!("{saved} ").into();
+        state.set_text(file, &edited, salsa::Durability::LOW);
+        assert_eq!(state.workspace.db_mutations, revision + 1);
+        assert!(matches!(state.command_wave(revision), Err(SessionError::RevisionChanged)));
     }
 }
 
@@ -150,12 +153,11 @@ async fn a_gate_right_after_a_wave_keeps_the_wave_live() {
     let (_root, mut state, file) = indexed();
     let revision = state.workspace.db_mutations;
     state.gate_turn(revision, |_| ()).unwrap();
-    let (snapshot, mark) = state.command_wave(revision).unwrap();
+    let snapshot = state.command_wave(revision).unwrap();
     let proposed = state.gate_turn(revision, |workspace| propose(workspace, |db, _| text(db, file))).unwrap();
     assert_eq!(proposed, PROPOSED);
     snapshot.unwind_if_revision_cancelled();
     assert_eq!(text(&snapshot, file), SAVED);
-    assert_eq!(mark.cause(), None);
 }
 
 macro_rules! request {
@@ -194,16 +196,22 @@ fn folder() -> (tempfile::TempDir, String, Value) {
 /// returns the saved text exactly once without a rerun.
 #[tokio::test(flavor = "multi_thread")]
 async fn requests_beside_a_gate_complete_once() {
-    requests_beside_a_draft(TurnCause::Gate).await;
+    requests_beside_a_draft(DraftKind::Gate).await;
 }
 
 /// The same isolation applies to a staged read of another script.
 #[tokio::test(flavor = "multi_thread")]
 async fn requests_beside_a_staged_read_complete_once() {
-    requests_beside_a_draft(TurnCause::StagedRead).await;
+    requests_beside_a_draft(DraftKind::StagedRead).await;
 }
 
-async fn requests_beside_a_draft(cause: TurnCause) {
+#[derive(Clone, Copy)]
+enum DraftKind {
+    Gate,
+    StagedRead,
+}
+
+async fn requests_beside_a_draft(cause: DraftKind) {
     let (_root, _, initialize) = folder();
     let runs = Arc::new(AtomicUsize::new(0));
     let release = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
@@ -232,8 +240,8 @@ async fn requests_beside_a_draft(cause: TurnCause) {
                 let revision = state.workspace.db_mutations;
                 let analyze = |workspace: GateWorkspace<'_>| propose(workspace, |_, _| ());
                 let turn = match cause {
-                    TurnCause::Gate => state.gate_turn(revision, analyze),
-                    TurnCause::StagedRead => state.staged_read_turn(revision, analyze),
+                    DraftKind::Gate => state.gate_turn(revision, analyze),
+                    DraftKind::StagedRead => state.staged_read_turn(revision, analyze),
                 };
                 std::future::ready(Ok(json!(turn.is_ok())))
             });

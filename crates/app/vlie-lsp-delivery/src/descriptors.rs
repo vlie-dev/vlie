@@ -11,10 +11,10 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::LineIndex;
 use vlie_salsa::{AvailabilityLevel, VlieDatabase};
 
-use crate::position::PositionCodec;
-use crate::working_set::ModuleWorkingSets;
+use vlie_lsp_protocol::position::PositionCodec;
+use vlie_lsp_editor_state::working_set::ModuleWorkingSets;
 
-use super::{FileReport, Rendering, convert, result_id};
+use vlie_lsp_protocol::diagnostics::{FileReport, Rendering, convert, result_id};
 
 /// The diagnostics of each build module's compilation as a whole, by the
 /// build descriptor that shows them, each at the descriptor's start
@@ -211,7 +211,7 @@ impl Descriptors {
             if let Some((_, found)) = self.0.remove(&key) {
                 report.append(found.items, found.sources);
             }
-        } else if let Some(path) = crate::uri::to_path(uri) {
+        } else if let Some(path) = vlie_lsp_protocol::uri::to_path(uri) {
             self.merge_into(&path, report);
         }
     }

@@ -5166,6 +5166,7 @@ dependencies = [
  "vlie-workspace",
  "vlie-workspace-git",
  "vlied",
+ "vlied-check",
  "walkdir",
 ]
 
@@ -5279,6 +5280,7 @@ dependencies = [
  "vlie-sync-dispatch",
  "vlie-test-support",
  "vlied",
+ "vlied-check",
  "walkdir",
 ]
 
@@ -5452,7 +5454,6 @@ dependencies = [
  "smol_str",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-test-support",
 ]
 
 [[package]]
@@ -5474,7 +5475,6 @@ dependencies = [
  "thiserror",
  "toml",
  "vlie-core",
- "vlie-test-support",
 ]
 
 [[package]]
@@ -7903,9 +7903,12 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "async-lsp",
  "gen-lsp-types",
+ "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "serde",
+ "serde_json",
  "tokio",
+ "tracing",
  "vlie-analysis",
  "vlie-core",
  "vlie-declaration-index",
@@ -7917,9 +7920,26 @@ dependencies = [
  "vlie-lsp-execution",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
+ "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-vfs",
+]
+
+[[package]]
+name = "vlie-lsp-disk-changes"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "rustc-hash 2.1.4",
+ "tokio",
+ "vlie-core",
+ "vlie-lsp-protocol",
+ "vlie-lsp-usage-collection",
+ "vlie-salsa",
+ "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace",
 ]
 
 [[package]]
@@ -7928,18 +7948,26 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "async-lsp",
  "gen-lsp-types",
+ "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
+ "salsa",
  "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
  "vlie-core",
+ "vlie-diagnostics",
  "vlie-ide-declaration-rendering",
+ "vlie-ide-source-generation",
  "vlie-ide-symbol-queries",
  "vlie-lsp-protocol",
  "vlie-parse-queries",
+ "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-sync-inputs",
  "vlie-vfs",
+ "vlie-workspace",
  "xxhash-rust",
 ]
 
@@ -7953,6 +7981,22 @@ dependencies = [
  "tokio",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
+ "vlie-runtime",
+ "vlie-salsa",
+]
+
+[[package]]
+name = "vlie-lsp-memory"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "tokio",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-ide-workspace-indexes",
+ "vlie-lsp-protocol",
+ "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
 ]
@@ -7981,21 +8025,18 @@ dependencies = [
  "vlie-config",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-ide-code-actions",
  "vlie-ide-completion",
  "vlie-ide-declaration-rendering",
  "vlie-ide-decorations",
  "vlie-ide-diagnostic-reports",
- "vlie-ide-edit",
  "vlie-ide-semantic-tokens",
  "vlie-ide-symbol-queries",
  "vlie-ipc",
  "vlie-parse-queries",
+ "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
- "vlie-sync-dispatch",
- "vlie-vfs",
- "vlie-workspace",
+ "vlie-sync-core",
  "xxhash-rust",
 ]
 
@@ -8007,6 +8048,7 @@ dependencies = [
  "gen-lsp-types",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
+ "thiserror",
  "tokio",
  "tower",
  "vlie-analysis",
@@ -8051,37 +8093,35 @@ dependencies = [
  "vlie-analysis",
  "vlie-config",
  "vlie-core",
- "vlie-declaration-index",
  "vlie-diagnostics",
  "vlie-ide-code-actions",
- "vlie-ide-declaration-rendering",
  "vlie-ide-diagnostic-reports",
- "vlie-ide-invalidation",
+ "vlie-ide-edit",
  "vlie-ide-symbol-queries",
- "vlie-ide-workspace-indexes",
  "vlie-ipc",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp-build-state",
  "vlie-lsp-delivery",
+ "vlie-lsp-disk-changes",
  "vlie-lsp-editor-state",
  "vlie-lsp-execution",
+ "vlie-lsp-memory",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
  "vlie-lsp-usage-collection",
  "vlie-lsp-watch",
+ "vlie-lsp-workspace-indexing",
  "vlie-parse-queries",
  "vlie-release-check",
  "vlie-runtime",
  "vlie-salsa",
- "vlie-store",
  "vlie-sync-dispatch",
  "vlie-vfs",
  "vlie-workspace",
  "vlie-workspace-extensions",
  "vlie-workspace-git",
  "vlie-workspace-writes",
- "xxhash-rust",
 ]
 
 [[package]]
@@ -8131,13 +8171,16 @@ dependencies = [
  "vlie-lsp",
  "vlie-lsp-build-state",
  "vlie-lsp-delivery",
+ "vlie-lsp-disk-changes",
  "vlie-lsp-editor-state",
  "vlie-lsp-execution",
+ "vlie-lsp-memory",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
  "vlie-lsp-session",
  "vlie-lsp-usage-collection",
  "vlie-lsp-watch",
+ "vlie-lsp-workspace-indexing",
  "vlie-parse-queries",
  "vlie-release-check",
  "vlie-runtime",
@@ -8160,6 +8203,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "salsa",
+ "tracing",
  "vlie-core",
  "vlie-ide-invalidation",
  "vlie-ide-symbol-queries",
@@ -8167,7 +8211,6 @@ dependencies = [
  "vlie-item-tree",
  "vlie-lsp-execution",
  "vlie-lsp-scheduling",
- "vlie-runtime",
  "vlie-salsa",
  "vlie-store",
  "vlie-vfs",
@@ -8178,12 +8221,17 @@ dependencies = [
 name = "vlie-lsp-watch"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "gen-lsp-types",
+ "parking_lot 0.13.0",
  "serde_json",
+ "tokio",
+ "tracing",
  "vlie-core",
  "vlie-lsp-protocol",
+ "vlie-runtime",
  "vlie-sync-dispatch",
- "vlie-test-support",
  "vlie-vfs",
+ "vlie-workspace",
  "vlie-workspace-extensions",
 ]
 
@@ -8199,6 +8247,20 @@ dependencies = [
  "vlie-sync-dispatch",
  "vlie-test-support",
  "vlie-vfs",
+]
+
+[[package]]
+name = "vlie-lsp-workspace-indexing"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-ide-workspace-indexes",
+ "vlie-item-tree",
+ "vlie-lsp-delivery",
+ "vlie-lsp-protocol",
+ "vlie-salsa",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-git",
 ]
 
 [[package]]
@@ -8496,6 +8558,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "tracing",
+ "tracing-subscriber",
  "vlie-config",
  "vlie-core",
  "vlie-diagnostics",
@@ -9089,7 +9153,8 @@ dependencies = [
  "vlie-vfs",
  "vlie-workspace",
  "vlied",
- "vlied-engine",
+ "vlied-check",
+ "vlied-script-commands",
  "zip",
 ]
 
@@ -9148,6 +9213,8 @@ dependencies = [
  "vlie-workspace",
  "vlie-workspace-writes",
  "vlied",
+ "vlied-edit-commands",
+ "vlied-script-commands",
  "waitpid-any",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -9774,24 +9841,24 @@ dependencies = [
  "tracing",
  "vlie",
  "vlie-analysis",
- "vlie-config",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-diagnostics",
- "vlie-formatter",
- "vlie-hir-queries",
  "vlie-ide-edit",
  "vlie-ide-navigation-targets",
  "vlie-ide-rename",
  "vlie-ide-symbol-queries",
  "vlie-ide-symbol-search",
  "vlie-ide-workspace-indexes",
- "vlie-inference-bodies",
  "vlie-ipc",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp",
+ "vlie-lsp-memory",
+ "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
+ "vlie-lsp-session",
+ "vlie-lsp-workspace-indexing",
  "vlie-mcp",
  "vlie-parse-queries",
  "vlie-release-check",
@@ -9805,77 +9872,130 @@ dependencies = [
  "vlie-workspace",
  "vlie-workspace-git",
  "vlie-workspace-writes",
+ "vlied-check",
+ "vlied-edit-commands",
  "vlied-engine",
  "vlied-format",
  "vlied-logging",
+ "vlied-navigation",
  "vlied-output",
+ "vlied-script-commands",
  "vlied-transport",
+ "vlied-watch",
  "windows-sys 0.61.2",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlied-check"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "vlie",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-ide-diagnostic-reports",
+ "vlie-ide-invalidation",
+ "vlie-ide-workspace-indexes",
+ "vlie-inference-bodies",
+ "vlie-ipc",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-store",
+ "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-extensions",
+ "vlie-workspace-git",
+ "vlied-output",
+]
+
+[[package]]
+name = "vlied-edit-commands"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "globset",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "vlie",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-formatter",
+ "vlie-ide-code-actions",
+ "vlie-ide-diagnostic-reports",
+ "vlie-ide-edit",
+ "vlie-ipc",
+ "vlie-lsp",
+ "vlie-lsp-protocol",
+ "vlie-lsp-session",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace-writes",
+ "vlied-check",
+ "vlied-format",
+ "vlied-output",
 ]
 
 [[package]]
 name = "vlied-engine"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "globset",
- "libc",
  "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
- "rustix",
  "salsa",
- "serde",
- "serde_json",
- "tempfile",
  "thiserror",
- "tokio",
- "toml",
  "tracing",
  "vlie",
  "vlie-analysis",
- "vlie-config",
  "vlie-core",
- "vlie-declaration-index",
  "vlie-diagnostics",
- "vlie-formatter",
- "vlie-hir-queries",
  "vlie-ide-code-actions",
- "vlie-ide-declaration-rendering",
- "vlie-ide-diagnostic-reports",
- "vlie-ide-edit",
- "vlie-ide-invalidation",
- "vlie-ide-navigation-targets",
  "vlie-ide-rename",
  "vlie-ide-symbol-queries",
  "vlie-ide-symbol-search",
- "vlie-ide-workspace-indexes",
- "vlie-inference-bodies",
- "vlie-ipc",
- "vlie-item-tree",
  "vlie-library-index",
- "vlie-lsp",
- "vlie-lsp-editor-state",
+ "vlie-lsp-memory",
+ "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
- "vlie-parse-queries",
+ "vlie-lsp-session",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-script",
- "vlie-store",
  "vlie-sync-dispatch",
- "vlie-syntax-kind",
- "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "vlie-workspace-extensions",
  "vlie-workspace-git",
  "vlie-workspace-writes",
+ "vlied-check",
+ "vlied-edit-commands",
  "vlied-format",
+ "vlied-navigation",
  "vlied-output",
- "vlied-tests",
- "windows-sys 0.61.2",
- "xxhash-rust",
- "zip",
+ "vlied-script-commands",
 ]
 
 [[package]]
@@ -9923,6 +10043,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlied-navigation"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "serde",
+ "tracing",
+ "vlie",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-hir-queries",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-navigation-targets",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-symbol-search",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-vfs",
+]
+
+[[package]]
 name = "vlied-output"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -9941,21 +10082,57 @@ dependencies = [
  "vlie-config",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-formatter",
- "vlie-ide-code-actions",
  "vlie-ide-diagnostic-reports",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp-protocol",
  "vlie-parse-queries",
  "vlie-runtime",
- "vlie-salsa",
  "vlie-store",
  "vlie-sync-dispatch",
  "vlie-syntax-kind",
  "vlie-workspace",
  "vlie-workspace-extensions",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlied-script-commands"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "vlie",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-code-actions",
+ "vlie-ide-diagnostic-reports",
+ "vlie-ide-edit",
+ "vlie-ide-invalidation",
+ "vlie-library-index",
+ "vlie-lsp-editor-state",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-lsp-session",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-script",
+ "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-extensions",
+ "vlie-workspace-writes",
+ "vlied-check",
+ "vlied-edit-commands",
+ "vlied-format",
+ "vlied-output",
+ "vlied-watch",
 ]
 
 [[package]]
@@ -9998,6 +10175,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp",
+ "vlie-lsp-delivery",
  "vlie-lsp-editor-state",
  "vlie-lsp-protocol",
  "vlie-lsp-session",
@@ -10016,11 +10194,16 @@ dependencies = [
  "vlie-workspace-git",
  "vlie-workspace-writes",
  "vlied",
+ "vlied-check",
+ "vlied-edit-commands",
  "vlied-engine",
  "vlied-format",
  "vlied-logging",
+ "vlied-navigation",
  "vlied-output",
+ "vlied-script-commands",
  "vlied-transport",
+ "vlied-watch",
  "windows-sys 0.61.2",
  "xxhash-rust",
  "zip",
@@ -10041,6 +10224,30 @@ dependencies = [
  "vlie-lsp-protocol",
  "vlie-sync-dispatch",
  "vlied-output",
+]
+
+[[package]]
+name = "vlied-watch"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "libc",
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "thiserror",
+ "tracing",
+ "vlie",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-diagnostic-reports",
+ "vlie-library-index",
+ "vlie-salsa",
+ "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlied-check",
+ "vlied-output",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

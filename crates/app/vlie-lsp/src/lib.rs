@@ -124,6 +124,7 @@
 //! | Indexing progress percentages clamp even for large counts. | a pure data structure or algorithm | REQ-8808 | `tests/crates/vlie-lsp-tests/tests/it/session_indexing_percentage.rs::indexing_percentage_handles_large_counts_and_clamps` |
 //! | Reloading baseline files in one directory marks one database change. | incremental recomputation | REQ-1269 | `tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs::reloading_directory_baselines_batches_the_database_change` |
 
+pub mod resolve;
 pub mod actions;
 pub mod assist;
 pub mod colors;
@@ -147,8 +148,8 @@ pub mod structure;
 pub mod text_search;
 
 pub use vlie_lsp_protocol::{
-    ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, edits,
-    lifecycle, logging, partial, position, protocol, recency, resolve, router, transport, uri,
+    ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics,
+    lifecycle, logging, partial, position, protocol, recency, router, transport, uri,
 };
 use vlie_lsp_scheduling::priority;
 use vlie_lsp_session::sync;

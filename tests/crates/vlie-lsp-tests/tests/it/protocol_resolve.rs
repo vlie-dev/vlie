@@ -4,7 +4,7 @@
 use gen_lsp_types::Uri;
 use vlie_core::ContentHash;
 use vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData};
-use vlie_lsp_protocol::resolve::{ResolveData, ResolveItem};
+use vlie_lsp::resolve::{ResolveData, ResolveItem};
 
 fn payload() -> ResolveData {
     ResolveData::new(

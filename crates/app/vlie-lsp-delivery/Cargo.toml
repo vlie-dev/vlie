@@ -15,6 +15,8 @@ workspace = true
 test-utils = []
 
 [dependencies]
+tracing = { workspace = true }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 async-lsp = { version = "0.2.4", default-features = false }
 gen-lsp-types = "0.11.0"
 parking_lot = { workspace = true }

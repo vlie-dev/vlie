@@ -512,9 +512,9 @@ pub fn run_command(
                 session.set_probe(session_probe);
             }
             session.set_text_source(if disk {
-                vlie_lsp::session::TextSource::Disk
+                vlie_lsp_protocol::text_source::TextSource::Disk
             } else {
-                vlie_lsp::session::TextSource::Overlay
+                vlie_lsp_protocol::text_source::TextSource::Overlay
             });
             session.set_baseline_override(baseline.map(std::sync::Arc::new));
             let prior_buffers = if agent_hook {
@@ -595,7 +595,7 @@ pub fn run_command(
                         }) {
                             Ok(outcome) => outcome,
                             Err(e) => {
-                                return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr);
+                                return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr);
                             }
                         }
                     }
@@ -605,7 +605,7 @@ pub fn run_command(
                         }) {
                             Ok(outcome) => outcome,
                             Err(e) => {
-                                return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr);
+                                return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr);
                             }
                         }
                     }
@@ -613,7 +613,7 @@ pub fn run_command(
                         report(format_args!("warning: {warning}"));
                     }) {
                         Ok(outcome) => outcome,
-                        Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
+                        Err(e) => return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr),
                     },
                 };
                 (outcome, None)
@@ -1149,9 +1149,9 @@ pub fn run_command(
             let root = directory.join(project_dir);
             let file = file.map(|file| directory.join(file));
             session.set_text_source(if disk {
-                vlie_lsp::session::TextSource::Disk
+                vlie_lsp_protocol::text_source::TextSource::Disk
             } else {
-                vlie_lsp::session::TextSource::Overlay
+                vlie_lsp_protocol::text_source::TextSource::Overlay
             });
             match session.query(&root, operation, file.as_deref(), offset) {
                 Ok(vlied::QueryResult {

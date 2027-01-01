@@ -20,7 +20,7 @@
 //! indexing drops the buffer because the scan reads after those changes.
 
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use vlie_sync_dispatch::BuildInputs;
 use vlie_vfs::{RawFileEvent, Vfs};

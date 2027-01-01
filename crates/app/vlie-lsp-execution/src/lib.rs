@@ -14,7 +14,7 @@ pub mod deferred;
 pub mod disk;
 pub mod response;
 
-pub use resuming::{Latest, Resume, Resuming, SnapshotAccess, SnapshotRequest, Snapshots, grant};
+pub use resuming::{Resume, Resuming, SnapshotAccess, SnapshotRequest, Snapshots, grant};
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;

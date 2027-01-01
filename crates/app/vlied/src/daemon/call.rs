@@ -15,7 +15,7 @@ use vlie::daemon::{
     Call, Control, ControlReply, INPUT_WINDOW, Method, Outcome, RequestId, input_credit,
 };
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
-use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_lsp_protocol::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::path_map::SessionPaths;
 
 use super::host::DaemonHost;

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_lsp::session::{SessionEndpoint, SessionError};
-use vlie_lsp_scheduling::gates::GateMark;
+use vlie_lsp_session::session::SessionEndpoint;
+use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_salsa::{CallCancellation, VlieDatabase};
 use vlie_script::{OverlayError, StagedChange, StagedSnapshot, StagedTurns};
 use vlie_vfs::Vfs;
@@ -81,8 +81,6 @@ pub struct EditorTurns {
     pub layout: Arc<SourceLayout>,
     /// The revision the run reads.
     pub revision: u64,
-    /// Tells whether another turn cancelled the run's snapshot.
-    pub mark: Mutex<GateMark>,
     pub created: CreatedFiles,
 }
 
@@ -100,13 +98,13 @@ impl StagedTurns for EditorTurns {
         let (turn_root, changes, revision) = (root.clone(), changes.to_vec(), self.revision);
         let stopped = Arc::clone(&cancellation);
         let created = Arc::clone(&self.created);
-        let (turn, ()) = self
+        let (turn, _) = self
             .editor
             .lend(
                 root,
                 &cancellation,
                 move |state, lender| {
-                    let turn = state.staged_read_turn(revision, |workspace| {
+                    state.staged_read_turn(revision, |workspace| {
                         let gated = Gated {
                             db: workspace.db,
                             vfs: workspace.vfs,
@@ -117,20 +115,12 @@ impl StagedTurns for EditorTurns {
                         })
                         .map(|()| workspace.db.clone())
                         .map_err(map_overlay_error)
-                    });
-                    turn.map(|base| (base, state.gate_mark()))
+                    })
                 },
                 |lent| read(&snapshot(&self.settings, Arc::clone(&self.layout), lent)),
             )
-            .map(|(turn, borrowed)| (turn, borrowed.unwrap_or_default()))
             .map_err(session_error)?;
-        let (base, mark) = turn.map_err(session_error)?;
-        *self.mark.lock() = mark;
-        base
-    }
-
-    fn cancelled_by_turn(&self) -> bool {
-        self.mark.lock().cause().is_some()
+        turn.map_err(session_error)?
     }
 }
 

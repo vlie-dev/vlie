@@ -32,7 +32,7 @@ pub struct EditorSettings {
     pub capture_build_diagnostics: bool,
     /// `vlie.syncEnvironmentFile` and `vlie.syncLoginShell`: where a project
     /// sync takes more of its environment from.
-    pub sync_environment: vlie_sync_dispatch::EnvironmentImport,
+    pub sync_environment: vlie_sync_core::EnvironmentImport,
 }
 
 impl Default for EditorSettings {
@@ -61,7 +61,7 @@ impl EditorSettings {
             },
             format_on_save: FORMAT_ON_SAVE.flag(sections),
             capture_build_diagnostics: CAPTURE_BUILD_DIAGNOSTICS.flag(sections),
-            sync_environment: vlie_sync_dispatch::EnvironmentImport {
+            sync_environment: vlie_sync_core::EnvironmentImport {
                 file: SYNC_ENVIRONMENT_FILE.text(sections).map(Into::into),
                 login_shell: SYNC_LOGIN_SHELL.flag(sections),
             },

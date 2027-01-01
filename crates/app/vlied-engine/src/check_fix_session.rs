@@ -54,7 +54,7 @@ impl WorkspaceSession {
 
         // Modifying checks always read and write saved disk files; record disk
         // provenance for any unsaved editor buffers in this workspace.
-        let editor_disk_sources: Vec<(PathBuf, vlie_lsp::session::TextSource)> =
+        let editor_disk_sources: Vec<(PathBuf, vlie_lsp_protocol::text_source::TextSource)> =
             if let Some(editor) = &self.editor {
                 let root = Vfs::canonical_path(project_dir);
                 editor
@@ -64,7 +64,7 @@ impl WorkspaceSession {
                     .map(|path| {
                         (
                             relativize(&path, &root),
-                            vlie_lsp::session::TextSource::Disk,
+                            vlie_lsp_protocol::text_source::TextSource::Disk,
                         )
                     })
                     .collect()

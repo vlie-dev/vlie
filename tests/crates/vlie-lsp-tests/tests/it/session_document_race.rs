@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use gen_lsp_types::DidOpenTextDocumentParams;
 use salsa::Durability;
-use vlie_lsp_session::{uri, server::ServerState};
+use vlie_lsp_session::uri;
 
 /// If the diagnostic cache is empty when a `didChange` starts, a concurrent
 /// workspace pull worker can insert a report of the old text before

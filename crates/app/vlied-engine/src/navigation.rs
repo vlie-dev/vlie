@@ -19,7 +19,7 @@ impl crate::WorkspaceSession {
         warning: &mut dyn FnMut(&str),
     ) -> Result<Answer, crate::QueryError> {
         use crate::QueryError;
-        use crate::workspace_session::editor::{Restarts, snapshot_result};
+        use crate::workspace_session::editor::snapshot_result;
         if let Some(editor) = &self.editor {
             // The search for a configuration goes upward from the path the
             // caller names the root by.
@@ -30,10 +30,10 @@ impl crate::WorkspaceSession {
                 Some(path) => vlie_sync_dispatch::load(path)?,
                 None => vlie_sync_dispatch::load_from(config_dir)?,
             };
-            let mut restarts = Restarts::default();
             let result = loop {
-                let result = snapshot_result(Some(&stop), |reads| {
-                    use vlie_lsp::session::{Isolation, TextSource};
+                let result = snapshot_result(Some(&stop), || {
+                    use vlie_lsp_session::session::Isolation;
+                    use vlie_lsp_protocol::text_source::TextSource;
                     let refresh = editor
                         .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
                         .read();
@@ -45,7 +45,7 @@ impl crate::WorkspaceSession {
                         let snapshot =
                             state.command_snapshot(TextSource::Disk, None, Isolation::Shared)?;
                         if !snapshot.single_root {
-                            return Err(vlie_lsp::session::SessionError::OtherFolders.into());
+                            return Err(vlie_lsp_scheduling::session_error::SessionError::OtherFolders.into());
                         }
                         Ok::<_, QueryError>((snapshot, report))
                     })??;
@@ -53,7 +53,6 @@ impl crate::WorkspaceSession {
                     for message in &snapshot.0.warnings {
                         warning(message);
                     }
-                    reads.snapshot(snapshot.0.gate.clone());
                     snapshot.0.db.set_call(Some(stop.clone()));
                     let mut answer = stop.scoped(|| answer(&snapshot.0.db, &root, request));
                     answer.disk_sources = snapshot
@@ -66,7 +65,7 @@ impl crate::WorkspaceSession {
                     Ok::<_, QueryError>(answer)
                 });
                 match result {
-                    Err(QueryError::Editor(error)) if restarts.allow(&error) => {}
+                    Err(QueryError::Editor(error)) if error.can_retry() => {}
                     result => break result,
                 }
             };

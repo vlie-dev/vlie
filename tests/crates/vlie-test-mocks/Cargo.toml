@@ -23,8 +23,6 @@ ide = ["dep:vlie-ide-declaration-rendering"]
 mcp = ["dep:vlie-mcp", "dep:serde_json"]
 
 [dependencies]
-vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
-vlied-check = { path = "../../../crates/app/vlied-check" }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", optional = true }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
@@ -41,6 +39,8 @@ vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 
 [dev-dependencies]
+vlied-check = { path = "../../../crates/app/vlied-check" }
+vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
 serde_json = { workspace = true }
 tempfile = "3"
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
@@ -53,5 +53,4 @@ vlie-test-support = { path = "../vlie-test-support" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlied = { path = "../../../crates/app/vlied" }
-vlied-engine = { path = "../../../crates/app/vlied-engine" }
 zip = { workspace = true }

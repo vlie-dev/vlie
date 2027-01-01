@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use vlie::daemon::{CHUNK, Outcome, RequestId};
 use vlie_ipc::StreamKind;
-use vlie_lsp::logging::Scope;
+use vlie_lsp_protocol::logging::Scope;
 
 use super::call::{Body, Running, outcome_status};
 use vlied_logging::trace::RequestTrace;
@@ -161,7 +161,7 @@ fn run(
     let (log_notice, no_release_check) = notices;
     let (scheduler, runtime) = execution;
     let entered = scope.context().enter();
-    let mut stderr = vlie_lsp::logging::Stderr;
+    let mut stderr = vlie_lsp_protocol::logging::Stderr;
     // The environment is the client's own too, so its mistakes are for it to
     // hear of.
     vlied_logging::stack_warning();

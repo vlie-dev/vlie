@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_ide_edit::transaction::RefactoringTransaction;
-use vlie_lsp_protocol::edits::to_workspace_edit;
+use vlie_lsp_session::edits::to_workspace_edit;
 use vlie_lsp_protocol::position::Encoding;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_protocol::uri_mapper::OpenDocument;

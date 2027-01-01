@@ -46,7 +46,7 @@ use vlie_lsp_delivery::window::{Progress, ProgressReady, Window};
 use crate::workspace::EditorSettings;
 pub use vlie_lsp_protocol::scan_hold::ScanHold;
 pub use vlie_lsp_protocol::uri_mapper::{OpenDocument, UriMapper};
-pub use vlie_lsp_protocol::working_set::{ModuleWorkingSets, WorkingSets};
+use vlie_lsp_editor_state::working_set::WorkingSets;
 
 pub mod indexing;
 pub mod membership;
@@ -97,9 +97,6 @@ pub struct WorkspaceData {
     /// `PriorityLayer` permit can tell whether any write, which would have
     /// cancelled it had it been running, landed while it waited (REQ-1300).
     pub db_mutations: u64,
-    /// The semantic gates that took a turn. A gate leaves every input as it
-    /// was, so it counts in neither number above.
-    pub gates: vlie_lsp_scheduling::gates::GateTurns,
     /// The background jobs' generations (ADR-0457).
     pub jobs: vlie_lsp_scheduling::jobs::Jobs,
     /// The snapshots handed to analysis threads, which a write past 16 live
@@ -179,7 +176,6 @@ impl Default for WorkspaceData {
             )),
             internal_changes: 0,
             db_mutations: 0,
-            gates: vlie_lsp_scheduling::gates::GateTurns::default(),
             jobs: vlie_lsp_scheduling::jobs::Jobs::default(),
             snapshots: vlie_lsp_scheduling::snapshots::SnapshotGuard::default(),
             rebuilds: Default::default(),
@@ -321,7 +317,7 @@ pub struct ServerState {
     /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
     /// on demand: formatting answers before indexing ends and for files
     /// outside the first folder.
-    pub format_configs: vlie_lsp_protocol::format_configs::WorkspaceFormats,
+    pub format_configs: vlie_lsp_editor_state::format_configs::WorkspaceFormats,
     /// Set by the `shutdown` request, after which no warming or idle
     /// reclamation starts.
     pub shutting_down: bool,
@@ -355,7 +351,7 @@ impl ServerState {
         let window = Window::default();
         let log = crate::logging::attach(client.clone(), window.shared_trace());
         let format_configs =
-            vlie_lsp_protocol::format_configs::WorkspaceFormats::new(client.clone());
+            vlie_lsp_editor_state::format_configs::WorkspaceFormats::new(client.clone());
         static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         ServerState {
             workspace: WorkspaceData::default(),
@@ -564,6 +560,7 @@ impl ServerState {
                 self.client.filter().negotiated().text_document_content,
                 self.library_root.clone(),
             ),
+            Vfs::canonical_path,
         )
     }
 
@@ -636,8 +633,10 @@ impl ServerState {
         }
         // Every feature above `Lexical` is advertised here or registered at
         // its level, as the client's dynamic registration decides (ADR-0432).
+        let kinds: Vec<_> = self.fixes.offered_kinds().into_iter()
+            .map(vlie_ide_edit::code_action_api::CodeActionKind::as_str).collect();
         self.registrations
-            .initialize(self.fixes, self.client.filter(), &mut capabilities);
+            .initialize(&kinds, self.client.filter(), &mut capabilities);
 
         Ok(InitializeResult {
             capabilities,

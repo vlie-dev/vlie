@@ -10,7 +10,8 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use vlie_lsp_session::session::{Isolation, SessionEndpoint, SessionError, TextSource};
+use vlie_lsp_session::session::{Isolation, SessionEndpoint};
+use vlie_lsp_protocol::text_source::TextSource;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlied_script_commands::script::{OpenError, ScriptCall};
 use vlied_engine::workspace_session::{EditorRun, RunSource, WorkspaceSession, run_script_with_editor};

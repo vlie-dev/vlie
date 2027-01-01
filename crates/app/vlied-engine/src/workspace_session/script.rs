@@ -15,7 +15,9 @@ use std::time::Instant;
 use parking_lot::Mutex;
 
 use vlie_analysis::DriverError;
-use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError, TextSource};
+use vlie_lsp_session::session::{CommandSnapshot, Isolation, SessionEndpoint};
+use vlie_lsp_scheduling::session_error::SessionError;
+use vlie_lsp_protocol::text_source::TextSource;
 use vlie_salsa::VlieDatabase;
 use vlie_script::{RunOutput, ScriptError, StagedTurns};
 use vlie_vfs::Vfs;
@@ -299,8 +301,7 @@ pub fn run_script_with_editor(
             on_start(source);
             let vfs = Arc::new(snapshot.vfs);
             let layout = Arc::new(snapshot.layout);
-            // A shared snapshot is of the editor's own database, which only
-            // its writer can give the staged texts.
+            // The editor validates each staged read against its current revision.
             let turns =
                 (staging_mode(call.script).is_some() && snapshot.private.is_none()).then(|| {
                     Arc::new(EditorTurns {
@@ -308,7 +309,6 @@ pub fn run_script_with_editor(
                         editor: Arc::clone(editor),
                         layout: Arc::clone(&layout),
                         revision: snapshot.revision,
-                        mark: Mutex::new(snapshot.gate.clone()),
                         created: CreatedFiles::default(),
                     }) as Arc<dyn StagedTurns>
                 });
@@ -484,7 +484,7 @@ fn editor_snapshot(
     let root = Vfs::canonical_path(folder);
     loop {
         let snapshot = vlie_script::cancellable(cancelled, |stop| {
-            snapshot_result(Some(stop), |_| {
+            snapshot_result(Some(stop), || {
                 // Neither turn refreshes or copies a workspace the script
                 // can't read.
                 let refresh = editor

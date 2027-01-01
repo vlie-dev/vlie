@@ -15,6 +15,12 @@ workspace = true
 test-utils = []
 
 [dependencies]
+parking_lot = { workspace = true }
+tracing = { workspace = true }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-sync-inputs = { path = "../../workspace/vlie-sync-inputs" }
+vlie-project-model = { path = "../../workspace/vlie-project-model" }
+vlie-ide-source-generation = { path = "../../ide/vlie-ide-source-generation" }
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
 gen-lsp-types = "0.11.0"
 salsa = "0.28"

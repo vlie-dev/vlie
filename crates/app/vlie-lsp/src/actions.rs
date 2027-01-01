@@ -38,7 +38,7 @@ use {
 
 use crate::bridge::Client;
 use crate::diagnostics::FileReport;
-use crate::edits::EditContext;
+use vlie_lsp_session::edits::EditContext;
 use crate::executor::{available, on_document};
 use crate::formatting::FormatRequest;
 use crate::refactor_options::REFACTOR_WITH_OPTIONS;
@@ -46,7 +46,7 @@ use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
 
-pub use vlie_lsp_protocol::registration_features::{EXPLAIN_KIND, actions_options as options};
+pub use vlie_lsp_protocol::registration_features::EXPLAIN_KIND;
 
 /// What the actions of `kind` do, as the explanation command shows it.
 fn explanation(kind: CodeActionKind) -> &'static str {
@@ -288,8 +288,8 @@ fn workspace_edit(
 ) -> Result<WorkspaceEdit, ResponseError> {
     let transaction = fixes
         .compute_code_action(db, file, fix, options)
-        .map_err(crate::edits::transaction_error)?;
-    crate::edits::to_workspace_edit(db, &transaction, cx)
+        .map_err(vlie_lsp_session::edits::transaction_error)?;
+    vlie_lsp_session::edits::to_workspace_edit(db, &transaction, cx)
 }
 
 /// Select only server diagnostics in the range (REQ-1467). Count occurrences

@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use vlie::daemon::{OverlayAnswer, OverlayQuery};
 use vlie_ipc::Message;
-use vlie_lsp::session::{SessionEndpoint, WorkspaceActor};
+use vlie_lsp_session::session::{SessionEndpoint, WorkspaceActor};
 use vlied::daemon::editors::*;
 
 #[test]

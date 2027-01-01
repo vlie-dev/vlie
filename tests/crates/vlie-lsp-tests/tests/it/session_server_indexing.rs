@@ -3,7 +3,7 @@
 
 use gen_lsp_types::{
     DidOpenTextDocumentParams,
-    TextDocumentIdentifier, TextDocumentItem,
+    TextDocumentItem,
 };
 
 use vlie_lsp_workspace_indexing::{Classpath, Scan};
@@ -15,7 +15,7 @@ use vlie_lsp_session::{uri, router::Router};
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_workspace_indexing::{Scanned, ClasspathResult};
 use vlie_lsp_delivery::window::Progress;
-use vlie_salsa::{AvailabilityLevel, Db as _};
+use vlie_salsa::AvailabilityLevel;
 use vlie_vfs::Vfs;
 
 fn open(state: &mut ServerState, path: &Path, text: &str) {

@@ -105,11 +105,6 @@ pub trait StagedTurns: Send + Sync {
         read: &mut dyn FnMut(&StagedSnapshot),
     ) -> Result<VlieDatabase, OverlayError>;
 
-    /// Whether another call's write turn cancelled the run's snapshot, which
-    /// left every input as it was.
-    fn cancelled_by_turn(&self) -> bool {
-        false
-    }
 }
 
 /// A staging operation the embedding analysis could not complete.

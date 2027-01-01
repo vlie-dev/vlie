@@ -371,11 +371,7 @@ impl Run {
         // owned results, so an unwind leaves no half-updated state behind.
         std::panic::catch_unwind(AssertUnwindSafe(|| cancellation.scoped(work))).map_err(
             |payload| {
-                let outdated = self.is_outdated()
-                    || self
-                        .analysis
-                        .staged_turns()
-                        .is_some_and(StagedTurns::cancelled_by_turn);
+                let outdated = self.is_outdated();
                 if let Some(cancelled) = payload.downcast_ref::<Cancelled>() {
                     match cancelled {
                         Cancelled::Local if !outdated => Stop::Cancelled,
@@ -455,11 +451,7 @@ impl Run {
         match error {
             OverlayError::Changed => self.stop(Stop::Changed),
             OverlayError::Cancelled => {
-                let outdated = self.is_outdated()
-                    || self
-                        .analysis
-                        .staged_turns()
-                        .is_some_and(StagedTurns::cancelled_by_turn);
+                let outdated = self.is_outdated();
                 self.stop(if outdated {
                     Stop::Changed
                 } else {
@@ -473,9 +465,7 @@ impl Run {
         stopped()
     }
 
-    /// Runs `query` on the staged state in one write turn of the database that
-    /// owns the workspace. The run gives its snapshot up for the turn and
-    /// reads the one the turn gives back.
+    /// Runs `query` on an isolated draft of a validated workspace revision.
     fn in_turn<R>(
         &self,
         turns: &dyn StagedTurns,

@@ -141,7 +141,7 @@ pub fn answer(db: &VlieDatabase, root: &Path, request: &Request) -> Answer {
         db,
         directory: root,
         root: &logical_root,
-        positions: RefCell::new(FxHashMap::default()),
+        positions: RefCell::new(LocationIndex::default()),
     };
     match &request.query {
         Query::Navigate { operation, target } => match workspace.resolve(target) {
@@ -198,7 +198,7 @@ struct Workspace<'a> {
     /// The logical path of its root.
     root: &'a str,
     /// Line indices for documents encountered in this database revision.
-    positions: RefCell<FxHashMap<String, LineIndex>>,
+    positions: RefCell<LocationIndex>,
 }
 
 impl<'a> Workspace<'a> {
@@ -252,7 +252,7 @@ impl<'a> Workspace<'a> {
         offset: rowan::TextSize,
         target: String,
     ) -> Option<Location> {
-        position(&mut self.positions.borrow_mut(), path, text, offset, target)
+        self.positions.borrow_mut().position(path, text, offset, target)
     }
 
     fn failure(&self, error: TargetError<'a>) -> Answer {
@@ -453,21 +453,33 @@ fn position_of(workspace: &Workspace<'_>, nav: Destination, target: String) -> O
     }
 }
 
-fn position(
-    indices: &mut FxHashMap<String, LineIndex>,
-    path: String,
-    text: &str,
-    offset: rowan::TextSize,
-    target: String,
-) -> Option<Location> {
-    let index = indices
-        .entry(path.clone())
-        .or_insert_with(|| LineIndex::new(text));
-    let (line, column) = index.scalar_line_col(text, offset.into())?;
-    Some(Location {
-        path,
-        line: line as usize + 1,
-        column: column as usize + 1,
-        target,
-    })
+/// Caches line indices for source and library documents in one navigation answer.
+#[derive(Default)]
+pub struct LocationIndex {
+    indices: FxHashMap<String, LineIndex>,
+}
+
+impl LocationIndex {
+    /// Maps a byte offset to one-based line and Unicode scalar column.
+    pub fn position(
+        &mut self,
+        path: String,
+        text: &str,
+        offset: rowan::TextSize,
+        target: String,
+    ) -> Option<Location> {
+        let index = self.indices
+            .entry(path.clone())
+            .or_insert_with(|| {
+                tracing::trace!(target: "vlied_navigation::location_index", "built line index");
+                LineIndex::new(text)
+            });
+        let (line, column) = index.scalar_line_col(text, offset.into())?;
+        Some(Location {
+            path,
+            line: line as usize + 1,
+            column: column as usize + 1,
+            target,
+        })
+    }
 }

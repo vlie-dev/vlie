@@ -10,10 +10,10 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_ide_edit::formatting::ImportLayout;
-use vlie_sync_dispatch::{FormatConfigs, FormatSection};
+use vlie_ide_source_generation::formatting::ImportLayout;
+use vlie_project_model::{FormatConfigs, FormatSection};
 
-use crate::bridge::Client;
+use vlie_lsp_protocol::bridge::Client;
 
 /// Shared per-file formatting settings and daemon-table notices for one LSP
 /// session, including workspace-root settings and background edit requests.
@@ -102,12 +102,12 @@ impl WorkspaceFormats {
             let message = format!(
                 "{}: {}",
                 path.display(),
-                vlie_sync_dispatch::config::WORKSPACE_DAEMON_WARNING
+                vlie_project_model::config::WORKSPACE_DAEMON_WARNING
             );
             if self.client.filter().negotiated().show_message {
-                crate::window_log::show_warning(&self.client, message);
+                vlie_lsp_protocol::window_log::show_warning(&self.client, message);
             } else {
-                crate::window_log::log_warning(&self.client, message);
+                vlie_lsp_protocol::window_log::log_warning(&self.client, message);
             }
         }
     }
@@ -121,7 +121,7 @@ impl WorkspaceFormats {
     pub fn section_for(
         &self,
         path: &Path,
-    ) -> Result<Arc<FormatSection>, vlie_sync_dispatch::ConfigError> {
+    ) -> Result<Arc<FormatSection>, vlie_project_model::ConfigError> {
         self.clear_missing();
         self.configs
             .section_for_observing(path, |config, ignored, order| {

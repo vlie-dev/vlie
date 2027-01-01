@@ -5,11 +5,11 @@
 //! workspace revision (SPC-0350). The proposed texts belong to independent
 //! Salsa storage and never invalidate a snapshot of the editor's workspace.
 
-use vlie_lsp_scheduling::gates::GateMark;
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
-use super::SessionError;
+use super::session_error_of_unwind;
+use vlie_lsp_scheduling::session_error::SessionError;
 use crate::server::ServerState;
 
 /// The immutable workspace revision that a semantic gate or staged read uses
@@ -44,10 +44,7 @@ impl ServerState {
         self.admit_draft(revision, gate)
     }
 
-    /// The mark of a snapshot taken in this turn of the writer.
-    pub fn gate_mark(&self) -> GateMark {
-        self.workspace.gates.mark()
-    }
+
 
     /// Lend the workspace revision to `read` for this turn, as
     /// [`gate_turn`](Self::gate_turn) does, for a script's read of the edits
@@ -81,6 +78,6 @@ impl ServerState {
                 layout: &workspace.layout,
             })
         }))
-        .map_err(|panic| SessionError::of_unwind(panic.as_ref()))
+        .map_err(|panic| session_error_of_unwind(panic.as_ref()))
     }
 }

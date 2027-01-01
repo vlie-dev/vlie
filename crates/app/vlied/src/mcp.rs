@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use vlie_lsp::session::TextSource;
+use vlie_lsp_protocol::text_source::TextSource;
 use vlie_mcp::{Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome};
 use vlie_runtime::evaluation::EvalMode;
 use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script, ScriptError};
@@ -433,7 +433,7 @@ pub fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
     let host = ScriptHost::new(
         |script, options, cancelled| answer(daemon_process, script, options, cancelled),
         |text| {
-            drop(vlie_lsp::logging::Stderr.write_all(text.as_bytes()));
+            drop(vlie_lsp_protocol::logging::Stderr.write_all(text.as_bytes()));
         },
     );
     let serve = || {

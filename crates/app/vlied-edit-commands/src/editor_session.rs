@@ -17,7 +17,7 @@ use vlie::daemon::{
     to_payload,
 };
 use vlie_ipc::{Channel, Endpoint, Message};
-use vlie_lsp::session::WorkspaceActor;
+use vlie_lsp_session::session::WorkspaceActor;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::UnsavedBuffer;
 

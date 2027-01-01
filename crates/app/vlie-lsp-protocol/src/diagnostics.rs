@@ -9,11 +9,8 @@
 //! is a hash of its items, so an unchanged report is recognized whatever
 //! revision produced it (REQ-9855).
 
-mod descriptors;
 mod message;
 
-pub use descriptors::descriptor_reports_in;
-pub use descriptors::{Descriptors, compilation_reports, descriptor_reports};
 pub use message::{code_span, markdown_message};
 
 use gen_lsp_types::{
@@ -56,7 +53,7 @@ pub struct FileReport {
 
 impl FileReport {
     /// Add `items`, whose diagnostics are `sources`, after the report's own.
-    fn append(&mut self, items: Vec<LspDiagnostic>, sources: Vec<Diagnostic>) {
+    pub fn append(&mut self, items: Vec<LspDiagnostic>, sources: Vec<Diagnostic>) {
         if items.is_empty() {
             return;
         }

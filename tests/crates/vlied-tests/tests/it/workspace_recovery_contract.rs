@@ -57,7 +57,7 @@ fn a_disk_fallback_does_not_outlive_an_editor_attached_call() {
     let root = directory.path();
     std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
     let mut session = WorkspaceSession::retained();
-    let editor = vlie_lsp::session::SessionEndpoint::new(|_, _, _| Ok(()));
+    let editor = vlie_lsp_session::session::SessionEndpoint::new(|_, _, _| Ok(()));
     session.set_editor(Some(editor));
     assert!(
         !session

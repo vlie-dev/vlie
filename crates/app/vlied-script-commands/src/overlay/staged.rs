@@ -528,7 +528,7 @@ pub fn check_staged_overlays(
             .map(|(path, _)| {
                 (
                     output::path_to_json_string(&crate::relativize(path, project_root)),
-                    vlie_lsp::session::TextSource::Overlay.name().to_owned(),
+                    vlie_lsp_protocol::text_source::TextSource::Overlay.name().to_owned(),
                 )
             })
             .collect();

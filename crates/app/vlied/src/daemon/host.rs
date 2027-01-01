@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use vlie::daemon::{Call, Control, ControlReply, Outcome, SessionInfo, SessionKind, Status};
 use vlie_lsp_memory::host_link::HostLink;
-use vlie_lsp::session::FoldersRefused;
+use vlie_lsp_session::session::FoldersRefused;
 use vlie_runtime::scheduler::Lane;
 use vlie_workspace::{ContentInterner, InternerPartition, RepoGroupId, TenantId};
 use vlie_workspace_git::SiblingBase;
@@ -74,7 +74,7 @@ impl CanonicalRoot {
 }
 
 /// A language server's root snapshot, owned by its server state.
-pub type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
+pub type LspRoots = Arc<vlie_lsp_session::session::SessionEndpoint>;
 
 /// A trusted automatic sync that can invoke build tools needs a process
 /// group of its own for cancellation.
@@ -97,7 +97,7 @@ pub fn needs_build(root: &Path) -> bool {
 fn writer_of(
     editor: &LspRoots,
     slots: &[Arc<WorkspaceSlot>],
-) -> Result<Option<Arc<vlie_lsp::session::WorkspaceActor>>, ()> {
+) -> Result<Option<Arc<vlie_lsp_session::session::WorkspaceActor>>, ()> {
     let mut writers = editor.attached_actor().into_iter().chain(
         slots
             .iter()
@@ -416,7 +416,7 @@ impl DaemonHost {
         let lsp = self.lsp.clone();
         let tracked = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let tracked_cb = Arc::clone(&tracked);
-        let endpoint = vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
+        let endpoint = vlie_lsp_session::session::SessionEndpoint::new(move |editor, added, removed| {
             let (slots, actor, pruned_groups) = {
                 // Held until every slot lists the editor and the editor has
                 // its writer, so no other attachment sees half of one.
@@ -475,7 +475,7 @@ impl DaemonHost {
                             }
                         }),
                     };
-                    vlie_lsp::session::WorkspaceActor::hosted_with_sharing(
+                    vlie_lsp_session::session::WorkspaceActor::hosted_with_sharing(
                         Self::track_link(&lsp),
                         sharing,
                     )
@@ -912,7 +912,7 @@ pub struct WorkspaceSlot {
     metrics: Mutex<SessionMetrics>,
     editor_metrics: Mutex<EditorMetrics>,
     /// The editors that serve this root, all with one writer.
-    editors: Mutex<Vec<Weak<vlie_lsp::session::SessionEndpoint>>>,
+    editors: Mutex<Vec<Weak<vlie_lsp_session::session::SessionEndpoint>>>,
     /// Wait for the previous call on this root before taking a lane permit.
     pub(super) admission: Arc<tokio::sync::Mutex<()>>,
 }

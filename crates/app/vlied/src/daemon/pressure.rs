@@ -163,7 +163,7 @@ pub mod macos {
             );
             if source.is_null() {
                 tracing::warn!(
-                    target: vlie_lsp::logging::DAEMON_TARGET,
+                    target: vlie_lsp_protocol::logging::DAEMON_TARGET,
                     "memory pressure can't be watched"
                 );
                 return;

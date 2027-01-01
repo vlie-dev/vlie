@@ -11,9 +11,7 @@ pub mod concurrency;
 pub mod convert;
 pub mod diagnostics;
 pub mod document_edits;
-pub mod edits;
 pub mod file_ops_guard;
-pub mod format_configs;
 pub mod library_uris;
 pub mod lifecycle;
 pub mod logging;
@@ -23,7 +21,6 @@ pub mod protocol;
 pub mod recency;
 pub mod registration;
 pub mod registration_features;
-pub mod resolve;
 pub mod router;
 pub mod scan_hold;
 pub mod semantic_cache;
@@ -34,7 +31,6 @@ pub mod transport;
 pub mod uri;
 pub mod uri_mapper;
 pub mod window_log;
-pub mod working_set;
 
 /// The text a panic carried, for a log line or an error message.
 pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {

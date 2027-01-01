@@ -3,12 +3,11 @@
 
 //! Client URI mapping and open-document metadata detached from server state.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashMap;
 use vlie_core::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_vfs::Vfs;
 
 use crate::library_uris::LibraryUris;
 use crate::uri;
@@ -31,20 +30,24 @@ pub struct UriMapper {
     roots: Vec<(PathBuf, PathBuf)>,
     /// How library documents are named (ADR-0448).
     library: LibraryUris,
+    /// Resolve a physical path through the editor-owned filesystem port.
+    canonicalize: Option<fn(&Path) -> PathBuf>,
 }
 
 impl UriMapper {
     /// Builds a mapper from open-file spellings, canonical/client root pairs,
-    /// and library URI configuration.
+    /// library URI configuration, and the filesystem path resolver.
     pub fn new(
         open: FxHashMap<FileId, PathBuf>,
         roots: Vec<(PathBuf, PathBuf)>,
         library: LibraryUris,
+        canonicalize: fn(&Path) -> PathBuf,
     ) -> Self {
         Self {
             open,
             roots,
             library,
+            canonicalize: Some(canonicalize),
         }
     }
 
@@ -85,11 +88,13 @@ impl UriMapper {
         if let Some(mapped) = map(canonical) {
             return mapped;
         }
-        let resolved = Vfs::canonical_path(canonical);
-        if resolved != canonical
-            && let Some(mapped) = map(&resolved)
-        {
-            return mapped;
+        if let Some(resolve) = self.canonicalize {
+            let resolved = resolve(canonical);
+            if resolved != canonical
+                && let Some(mapped) = map(&resolved)
+            {
+                return mapped;
+            }
         }
         uri::from_path(canonical)
     }

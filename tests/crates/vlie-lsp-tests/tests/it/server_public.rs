@@ -384,7 +384,7 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
     tx.creates
         .push((absent_logical.to_string(), "class Created {}\n".to_owned()));
     let cx = edit_context(&state);
-    let edit = vlie_lsp_protocol::edits::to_workspace_edit(&state.workspace.db, &tx, &cx).unwrap();
+    let edit = vlie_lsp_session::edits::to_workspace_edit(&state.workspace.db, &tx, &cx).unwrap();
     let expected_uri = uri::from_path(&client_inner.join("src").join("Created.java"));
     let changes = edit.document_changes.expect("documentChanges");
     assert_eq!(changes.len(), 2);
@@ -507,4 +507,32 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
         "dropping ServerState must retire the library cache store"
     );
     assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
+}
+
+#[test]
+fn uri_mapper_resolves_physical_aliases_through_the_filesystem_port() {
+    use std::path::{Path, PathBuf};
+    use vlie_lsp_protocol::library_uris::LibraryUris;
+    use vlie_lsp_protocol::uri_mapper::UriMapper;
+
+    fn resolve(path: &Path) -> PathBuf {
+        assert_eq!(path, Path::new("/alias/A.java"));
+        PathBuf::from("/canonical/A.java")
+    }
+
+    let mapper = UriMapper::new(
+        Default::default(),
+        vec![(PathBuf::from("/canonical"), PathBuf::from("/client"))],
+        LibraryUris::default(),
+        resolve,
+    );
+    assert_eq!(
+        mapper.path_uri(Path::new("/alias/A.java")),
+        vlie_lsp_protocol::uri::from_path(Path::new("/client/A.java")),
+    );
+    // A path already inside the canonical folder never needs the port.
+    assert_eq!(
+        mapper.path_uri(Path::new("/canonical/B.java")),
+        vlie_lsp_protocol::uri::from_path(Path::new("/client/B.java")),
+    );
 }

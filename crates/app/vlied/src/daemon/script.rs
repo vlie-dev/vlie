@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 use vlie::cli::{Cli, Commands, TransactionMode};
 use vlie::daemon::{Call, Outcome};
 use vlie_ipc::StreamKind;
-use vlie_lsp::logging::Scope;
+use vlie_lsp_protocol::logging::Scope;
 use vlie_runtime::scheduler::Lane;
 
 use super::call::{Body, Running, outcome_status};
@@ -164,7 +164,7 @@ pub(super) fn start(
         let outcome = match explored {
             Ok(Ok(Ok((script, arguments, transform)))) => {
                 trace.begin_phase("slot_wait", Some("script"), None);
-                tracing::debug!(target: vlie_lsp::logging::DAEMON_TARGET, "semantic script waiting for batch admission");
+                tracing::debug!(target: vlie_lsp_protocol::logging::DAEMON_TARGET, "semantic script waiting for batch admission");
                 let permit = tokio::select! {
                     permit = scheduler.batch().acquire_owned() => permit.ok(),
                     () = wait_cancelled(&cancelled) => None,
@@ -178,7 +178,7 @@ pub(super) fn start(
                             let _permit = permit;
                             work_trace.end_phase("ok");
                             work_trace.begin_phase("work", Some("script"), None);
-                            tracing::debug!(target: vlie_lsp::logging::DAEMON_TARGET, "semantic script admitted");
+                            tracing::debug!(target: vlie_lsp_protocol::logging::DAEMON_TARGET, "semantic script admitted");
                             let _scope = command_scope.context().enter();
                             let _stdout = crate::streams::set_stdout(writer);
                             if script_cancelled.load(Ordering::Acquire) {

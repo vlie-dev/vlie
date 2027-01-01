@@ -70,7 +70,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let transaction =
                     vlie_ide_rename::rename(db, file, text.offset(at.position), &new_name)
                         .map_err(|e| refused(&e))?;
-                crate::edits::to_workspace_edit(db, &transaction, &cx).map(Some)
+                vlie_lsp_session::edits::to_workspace_edit(db, &transaction, &cx).map(Some)
             },
         );
         async move { answer.await? }

@@ -42,7 +42,7 @@ pub struct Options<'a> {
     pub stderr_terminal: bool,
     pub evaluation: EvaluationOptions,
     pub transform: Option<&'a TransformOptions>,
-    pub editor: Option<&'a Arc<vlie_lsp::session::SessionEndpoint>>,
+    pub editor: Option<&'a Arc<vlie_lsp_session::session::SessionEndpoint>>,
 }
 
 /// Runs the script `name` names, a packaged one or a file.
@@ -250,7 +250,7 @@ pub fn evaluate_workspace(
         match vlied::run_script_with_editor(
             editor,
             root,
-            vlie_lsp::session::TextSource::Overlay,
+            vlie_lsp_protocol::text_source::TextSource::Overlay,
             call,
             &mut warn,
             &mut |_| {},

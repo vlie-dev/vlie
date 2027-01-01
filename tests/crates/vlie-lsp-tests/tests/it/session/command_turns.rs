@@ -8,7 +8,8 @@ use std::sync::Arc;
 use salsa::Durability;
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_editor_state::overlays;
-use vlie_lsp_session::session::{Isolation, SessionError, TextSource};
+use vlie_lsp_session::session::{Isolation, TextSource};
+use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_salsa::{VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
@@ -44,7 +45,7 @@ async fn a_command_wave_keeps_the_revision_background_work_is_of() {
     let mut state = vlie_lsp_tests::state::closed_state();
     let revision = state.workspace.db_mutations;
     let background = state.snapshot_version();
-    let (snapshot, _) = state.command_wave(revision).unwrap();
+    let snapshot = state.command_wave(revision).unwrap();
     assert_eq!(state.workspace.db_mutations, revision);
     assert_eq!(state.snapshot_version(), background);
     // A live snapshot still holds the next wave up.

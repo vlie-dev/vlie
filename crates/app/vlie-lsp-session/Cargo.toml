@@ -16,6 +16,7 @@ workspace = true
 test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils", "vlie-salsa/test-utils", "vlie-lsp-execution/test-utils", "vlie-lsp-usage-collection/test-utils", "vlie-lsp-delivery/test-utils", "vlie-lsp-watch/test-utils"]
 
 [dependencies]
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
 vlie-lsp-workspace-indexing = { path = "../vlie-lsp-workspace-indexing" }
 vlie-lsp-memory = { path = "../vlie-lsp-memory" }
 vlie-lsp-disk-changes = { path = "../vlie-lsp-disk-changes" }

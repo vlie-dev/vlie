@@ -24,7 +24,7 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use vlie_ipc::Endpoint;
-use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_lsp_protocol::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
 use self::host::DaemonHost;
@@ -86,7 +86,7 @@ fn serve_until_idle(
     // A foreground daemon logs to its terminal.
     let log_path = (!foreground).then(|| vlie::daemon::log_path(&endpoint));
     if let Some(path) = &log_path {
-        vlie_lsp::logging::set_process_log(RotatingLog::open(path)?);
+        vlie_lsp_protocol::logging::set_process_log(RotatingLog::open(path)?);
     }
     let idle = Duration::from_secs(
         config

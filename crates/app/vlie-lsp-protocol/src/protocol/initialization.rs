@@ -4,7 +4,7 @@
 //! The accepted initialization options and their defaults.
 
 use serde_json::Value;
-use vlie_sync_dispatch::TrustPolicy;
+use vlie_project_model::TrustPolicy;
 
 /// The validated options the server uses during initialization.
 #[derive(Default)]

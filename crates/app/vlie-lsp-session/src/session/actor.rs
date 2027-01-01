@@ -21,7 +21,7 @@ use tower::Service;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_workspace_writes::write::UnsavedBuffer;
 
-use super::SessionError;
+use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_lsp_workspace_indexing::WorkspaceSharing;
 use crate::router::Router;
 use crate::server::{ServerState, WorkspaceData};

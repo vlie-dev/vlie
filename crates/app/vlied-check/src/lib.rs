@@ -31,4 +31,4 @@ pub use store_costs::StoreCosts;
 pub use waves::{RebuildCeiling, WaveInput, Waves, collect_with_timings_sweeping, collect_with_waves, promotes_non_error_to_error};
 pub use worker_client::{worker_editor_buffers, worker_text_sources};
 use vlie_salsa::CallCancellation;
-use vlied_output::{FileDiagnostic, output, relativize};
+use vlied_output::{FileDiagnostic, relativize};

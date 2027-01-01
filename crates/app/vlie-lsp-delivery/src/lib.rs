@@ -14,6 +14,7 @@ pub mod batch;
 pub mod configuration;
 pub mod push;
 pub mod declarations;
+pub mod descriptors;
 pub mod refresh;
 pub mod window;
 
@@ -31,7 +32,7 @@ use vlie_lsp_protocol::capabilities::CapabilityFilter;
 use vlie_lsp_protocol::diagnostics::{FileReport, Rendering};
 use vlie_lsp_protocol::partial::PartialSender;
 use vlie_lsp_protocol::uri;
-use vlie_lsp_protocol::working_set::WorkingSets;
+use vlie_lsp_editor_state::working_set::WorkingSets;
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 

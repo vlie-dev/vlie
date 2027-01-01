@@ -14,7 +14,7 @@ use vlie::cli::{Cli, Commands};
 use vlie::daemon::{Call, Outcome};
 use vlie::handoff::Handoff;
 use vlie_ipc::StreamKind;
-use vlie_lsp::logging::Scope;
+use vlie_lsp_protocol::logging::Scope;
 
 use super::call::{Body, Running};
 use super::host::{CanonicalRoot, DaemonHost};

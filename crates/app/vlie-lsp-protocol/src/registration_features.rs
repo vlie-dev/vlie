@@ -5,7 +5,6 @@
 
 use serde_json::{Value, json};
 use vlie_salsa::AvailabilityLevel;
-use {vlie_ide_edit::code_action_api::CodeActionKind, vlie_ide_code_actions::code_actions::CodeActionRegistry};
 
 use crate::capabilities::Negotiated;
 
@@ -17,18 +16,17 @@ pub const EXPLAIN_KIND: &str = "vlie.explainActionKind";
 
 /// Code action provider options advertised in `initialize` and dynamic
 /// registrations (`SPC-0370`, `REQ-9876`).
-pub fn actions_options(fixes: CodeActionRegistry) -> Value {
-    let offered = fixes.offered_kinds();
-    let kinds: Vec<&str> = offered.iter().copied().map(CodeActionKind::as_str).collect();
-    let documentation: Vec<Value> = offered
-        .into_iter()
+pub fn actions_options(kinds: &[&str]) -> Value {
+    let documentation: Vec<Value> = kinds
+        .iter()
+        .copied()
         .map(|kind| {
             json!({
-                "kind": kind.as_str(),
+                "kind": kind,
                 "command": {
-                    "title": format!("What {} does", kind.as_str()),
+                    "title": format!("What {} does", kind),
                     "command": EXPLAIN_KIND,
-                    "arguments": [kind.as_str()],
+                    "arguments": [kind],
                 },
             })
         })
@@ -48,8 +46,8 @@ pub struct Feature {
     /// The `ServerCapabilities` property that advertises it.
     pub provider: &'static str,
     /// Its options, without a document selector, or `null` for none, as the
-    /// session's fix registry shapes them.
-    pub options: fn(CodeActionRegistry) -> Value,
+    /// available code action kinds shape them.
+    pub options: fn(&[&str]) -> Value,
     /// Whether it answers on documents, so its registration selects the
     /// Java and Kotlin ones.
     pub documents: bool,
@@ -58,13 +56,13 @@ pub struct Feature {
 impl Feature {
     /// The options the client supports, shared by static and dynamic
     /// registration. Legacy clients receive the boolean advertisement.
-    pub fn options_for(&self, fixes: CodeActionRegistry, negotiated: &Negotiated) -> Value {
+    pub fn options_for(&self, kinds: &[&str], negotiated: &Negotiated) -> Value {
         if (self.method == "textDocument/codeAction" && !negotiated.code_action_literals)
             || (self.method == "textDocument/rename" && !negotiated.rename_prepare)
         {
             return Value::Null;
         }
-        let mut options = (self.options)(fixes);
+        let mut options = (self.options)(kinds);
         if self.method == "textDocument/codeAction"
             && !negotiated.code_action_documentation
             && let Value::Object(options) = &mut options
@@ -105,7 +103,7 @@ pub fn document_selector() -> Value {
 }
 
 /// No options beyond the provider being on.
-fn none(_: CodeActionRegistry) -> Value {
+fn none(_: &[&str]) -> Value {
     Value::Null
 }
 

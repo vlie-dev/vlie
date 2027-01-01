@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::Db as _;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::disk_sync::discovered;
 use vlie_lsp_disk_changes::membership::Discovered;

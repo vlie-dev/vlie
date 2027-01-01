@@ -383,11 +383,10 @@ fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
                 .spawn_scoped(scope, check)
                 .unwrap()
         };
-        let (snapshot, mark) = next_wave(&editor.endpoint, &root, &Arc::default(), editor.revision(&root)).unwrap();
+        let snapshot = next_wave(&editor.endpoint, &root, &Arc::default(), editor.revision(&root)).unwrap();
         let beside = spawn();
         turn(&editor.endpoint, &root);
         salsa::Database::unwind_if_revision_cancelled(&snapshot);
-        assert_eq!(mark.cause(), None);
         drop(snapshot);
         (beside.join().unwrap(), spawn().join().unwrap())
     });
@@ -401,10 +400,9 @@ fn a_gate_right_after_a_wave_keeps_the_wave_live() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
     let revision = editor.revision(&root);
-    let (db, mark) = next_wave(&editor.endpoint, &root, &Arc::default(), revision).unwrap();
+    let db = next_wave(&editor.endpoint, &root, &Arc::default(), revision).unwrap();
     gate(&editor.endpoint, &root);
     salsa::Database::unwind_if_revision_cancelled(&db);
-    assert_eq!(mark.cause(), None);
     assert_eq!(editor.revision(&root), revision);
 }
 
@@ -435,7 +433,6 @@ fn readers_survive_two_turns(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) {
     let before = read();
     turn(&endpoint, &root);
     salsa::Database::unwind_if_revision_cancelled(&before.db);
-    assert_eq!(before.gate.cause(), None);
     let revision = before.revision;
     drop(before);
     let edited = format!("{A}\n");
@@ -445,7 +442,6 @@ fn readers_survive_two_turns(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) {
     assert_ne!(after.revision, revision);
     turn(&endpoint, &root);
     salsa::Database::unwind_if_revision_cancelled(&after.db);
-    assert_eq!(after.gate.cause(), None);
 }
 
 /// Stages a use of an unknown type in Java and in Kotlin, and checks the

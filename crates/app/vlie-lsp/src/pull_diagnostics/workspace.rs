@@ -186,7 +186,7 @@ pub(super) fn workspace_pull(
                                  next_emit: &mut usize,
                                  cached_slots: &mut [Option<Vec<CachedReport>>],
                                  ready_uncached: &mut BTreeMap<usize, FileReport>,
-                                 descriptors: &mut Option<crate::diagnostics::Descriptors>,
+                                 descriptors: &mut Option<vlie_lsp_delivery::descriptors::Descriptors>,
                                  pulled: &mut Pulled<'_>| {
                 while *next_emit < ordered.len() {
                     let idx = *next_emit;

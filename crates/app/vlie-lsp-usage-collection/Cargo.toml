@@ -15,6 +15,7 @@ workspace = true
 test-utils = []
 
 [dependencies]
+tracing = { workspace = true }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 salsa = "0.28"

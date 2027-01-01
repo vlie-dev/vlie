@@ -21,10 +21,6 @@
 //!
 //! Disk-only work uses `on_disk`, with owned inputs and no snapshot.
 //!
-//! A semantic gate cancels snapshots and then leaves every input as it was,
-//! so every request but one the client asks again runs again after it, and
-//! that one's error names the gate.
-//!
 //! A run whose queued snapshot the snapshot guard dropped goes on as one
 //! the write cancelled (REQ-8796). A reload renumbers every file, so no
 //! run goes on with work prepared before it, except an irreversible edit
@@ -99,7 +95,7 @@ where
         return Box::pin(std::future::ready(Run::Cancelled));
     }
     if let Some(resume) = lease.resume() {
-        resume.started_at(state.snapshot_version(), state.workspace.gates.mark());
+        resume.started_at(state.snapshot_version());
     }
     // Preparation can run synchronously or in a deferred workspace event.
     // Both paths must report its failure to this request or job.

@@ -516,7 +516,7 @@ pub(super) fn tell_refused_move(client: &crate::bridge::Client, reason: &str) {
 pub(super) fn moved_files_edit(
     db: &vlie_salsa::VlieDatabase,
     moves: &[Moved],
-    cx: &crate::edits::EditContext,
+    cx: &vlie_lsp_session::edits::EditContext,
     configs: &crate::formatting::WorkspaceFormats,
 ) -> Result<Option<WorkspaceEdit>, String> {
     let moves: Option<Vec<vlie_ide_rename::file_moves::FileMove>> = moves
@@ -540,7 +540,7 @@ pub(super) fn moved_files_edit(
             })
     })
     .map_err(|error| error.to_string())?;
-    crate::edits::to_workspace_edit(db, &transaction, cx)
+    vlie_lsp_session::edits::to_workspace_edit(db, &transaction, cx)
         .map(Some)
         .map_err(|error| error.message)
 }

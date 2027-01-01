@@ -82,7 +82,7 @@ fn worker_buffer_requests_distinguish_success_refusal_and_unexpected_replies() {
     .unwrap();
     assert_eq!(
         sources,
-        [(PathBuf::from("A.java"), vlie_lsp::session::TextSource::Disk)]
+        [(PathBuf::from("A.java"), vlie_lsp_protocol::text_source::TextSource::Disk)]
     );
     let buffers = with_reply(
         Some(ControlReply::EditorBuffers(vec![(

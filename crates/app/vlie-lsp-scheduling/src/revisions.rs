@@ -19,8 +19,6 @@ pub struct SnapshotVersion {
     reloads: u64,
     storage_rebuilds: u64,
     pub db_mutations: u64,
-    /// The semantic gates before it, which changed no input.
-    pub gates: u64,
 }
 
 impl SnapshotVersion {
@@ -30,14 +28,12 @@ impl SnapshotVersion {
         reloads: u64,
         storage_rebuilds: u64,
         db_mutations: u64,
-        gates: u64,
     ) -> Self {
         Self {
             internal_changes,
             reloads,
             storage_rebuilds,
             db_mutations,
-            gates,
         }
     }
 
@@ -46,14 +42,9 @@ impl SnapshotVersion {
         self.reloads == other.reloads && self.storage_rebuilds == other.storage_rebuilds
     }
 
-    /// Whether what was read at `self` still holds at `other`: only semantic
-    /// gates, which leave every input as it was in the same storage, came
-    /// between them.
+    /// Whether both snapshots are of the same workspace input revision.
     pub fn has_inputs_of(self, other: Self) -> bool {
-        Self {
-            gates: other.gates,
-            ..self
-        } == other
+        self == other
     }
 
     /// Whether `reruns` lets a run of revision `started` go on at this one.
@@ -67,7 +58,7 @@ impl SnapshotVersion {
             // cancel. An edit replaces only jobs that the edit reschedules.
             reruns != Reruns::AFTER_INTERNAL || self.db_mutations == started.db_mutations
         } else if self.db_mutations == started.db_mutations
-            && (self.gates != started.gates || self.storage_rebuilds != started.storage_rebuilds)
+            && self.storage_rebuilds != started.storage_rebuilds
         {
             // These changes schedule no work again. A new run can prepare
             // its work from the current database, where FileIds still hold.
@@ -83,8 +74,8 @@ impl SnapshotVersion {
 /// moved the reload count came from a reload, which gives every file a new
 /// id; one that moved only the internal count came from another internal
 /// change, such as new usage counts; and one that moved neither came from
-/// document edits alone. After a semantic gate or storage-only rebuild,
-/// which leave the input data unchanged, every run but a [`Reruns::NEVER`]
+/// document edits alone. After a storage-only rebuild,
+/// which leaves the input data unchanged, every run but a [`Reruns::NEVER`]
 /// one can start again when no other changes intervened.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Reruns {

@@ -19,7 +19,7 @@ use vlie_lsp_protocol::uri;
 use vlie_lsp_scheduling::priority::Budget;
 use vlie_lsp_scheduling::revisions::Reruns;
 use vlie_lsp_delivery::Target;
-use vlie_lsp_session::delivery::{batch, delivered_views};
+use vlie_lsp_session::delivery::batch;
 use vlie_lsp_execution::Snapshots;
 use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
 use vlie_lsp_tests::wire::hold_until_cancelled;

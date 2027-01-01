@@ -343,7 +343,7 @@ fn module_selection_isolates_duplicate_module_ids_and_deepest_root() {
         &[":core"],
     );
 
-    let mut working_sets = vlie_lsp_protocol::working_set::WorkingSets::default();
+    let mut working_sets = vlie_lsp_editor_state::working_set::WorkingSets::default();
     for root in [&root_a, &nested, &root_b] {
         let model = vlie_sync_dispatch::load_project_config(root)
             .unwrap()

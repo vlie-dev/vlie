@@ -25,7 +25,6 @@ use vlie_salsa::VlieDatabase;
 use super::{CancelHandle, Lease, Run, Work, unwound};
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_protocol::cancellation::revision_cancelled;
-use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
 use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
 use vlie_lsp_scheduling::snapshots::{Claim, SnapshotGuard};
 
@@ -37,22 +36,7 @@ pub struct Resume {
     client: Client,
     workspace: Arc<()>,
     reruns: Reruns,
-    latest: Arc<Mutex<Latest>>,
-}
-
-/// The last snapshot a run took, or before its first one the revision it
-/// asks from, with a mark no gate settles.
-#[derive(Default)]
-pub struct Latest {
-    pub version: SnapshotVersion,
-    gate: GateMark,
-}
-
-impl Latest {
-    /// A snapshot taken in this admitted writer turn.
-    fn of(access: &SnapshotAccess<'_>) -> Self {
-        Self { version: access.version, gate: access.gate.clone() }
-    }
+    latest: Arc<Mutex<SnapshotVersion>>,
 }
 
 impl Resume {
@@ -63,27 +47,18 @@ impl Resume {
             client,
             workspace,
             reruns,
-            latest: Arc::new(Mutex::new(Latest {
-                version: started,
-                ..Latest::default()
-            })),
+            latest: Arc::new(Mutex::new(started)),
         }
     }
 
     /// The revision of the last snapshot the run took.
     pub fn latest(&self) -> SnapshotVersion {
-        self.latest.lock().version
-    }
-
-    /// The script's write turn that cancelled the last snapshot the run
-    /// took, if one did.
-    pub fn turn_cause(&self) -> Option<TurnCause> {
-        self.latest.lock().gate.cause()
+        *self.latest.lock()
     }
 
     /// The run starts on a snapshot of the writer's revision.
-    pub fn started_at(&self, version: SnapshotVersion, gate: GateMark) {
-        *self.latest.lock() = Latest { version, gate };
+    pub fn started_at(&self, version: SnapshotVersion) {
+        *self.latest.lock() = version;
     }
 
     /// What `answer` gives on the main loop at the ask's turn, blocking this
@@ -113,7 +88,6 @@ pub struct SnapshotAccess<'a> {
     pub db: &'a VlieDatabase,
     pub guard: &'a mut SnapshotGuard,
     pub version: SnapshotVersion,
-    pub gate: GateMark,
 }
 
 /// A worker's ask, bound to the workspace from which its first snapshot came.
@@ -185,8 +159,7 @@ impl Snapshots {
     /// cancellation point and an edit would wait with it. `None` once
     /// anything changed since, even a change the run's rules go on after,
     /// because what the work read before then no longer holds. That ends the
-    /// run as cancelled, and its rules decide whether it runs again. A
-    /// semantic gate changed nothing, so the work goes on after one.
+    /// run as cancelled, and its rules decide whether it runs again.
     ///
     /// Call it holding no other snapshot of the run's, as [`Self::next_snapshot`].
     pub fn again(&mut self) -> Option<VlieDatabase> {
@@ -201,7 +174,7 @@ impl Snapshots {
             if !access.version.has_inputs_of(started) {
                 return None;
             }
-            let latest_version = Latest::of(&access);
+            let latest_version = access.version;
             let claim = claim(access, cancel.as_ref())?;
             *latest.lock() = latest_version;
             Some(claim)
@@ -255,12 +228,12 @@ pub fn grant(
     started: SnapshotVersion,
     reruns: Reruns,
     cancel: Option<&CancelHandle>,
-) -> Option<(Claim, Latest)> {
+) -> Option<(Claim, SnapshotVersion)> {
     let current = access.version;
     if !current.same_storage(started) || !current.permits(started, reruns, StartKind::Rerun) {
         return None;
     }
-    let latest = Latest::of(&access);
+    let latest = access.version;
     Some((claim(access, cancel)?, latest))
 }
 

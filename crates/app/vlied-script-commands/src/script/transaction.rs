@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use vlie_core::{FileId, canonical_target, require_under};
 use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_ide_edit::transaction::RefactoringTransaction;
-use vlie_lsp::session::WorkspaceActor;
+use vlie_lsp_session::session::WorkspaceActor;
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::VlieDatabase;

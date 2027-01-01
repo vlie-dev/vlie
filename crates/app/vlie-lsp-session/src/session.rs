@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use vlie_salsa::{Db, ExtensionHost, VlieDatabase};
+use vlie_salsa::{ExtensionHost, VlieDatabase};
 use vlie_lsp_editor_state::read_selection::SelectedWorkspace;
 use vlie_vfs::Vfs;
 
@@ -24,7 +24,7 @@ mod gate;
 pub use actor::SessionRouter;
 pub use actor::WorkspaceActor;
 pub use gate::GateWorkspace;
-use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
+use vlie_lsp_scheduling::session_error::SessionError;
 
 
 type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
@@ -278,77 +278,13 @@ impl<L> Lender<L> {
     }
 }
 
-/// A finite workspace turn did not produce an answer.
-#[derive(Debug, thiserror::Error)]
-pub enum SessionError {
-    #[error("the editor workspace closed")]
-    Closed,
-    #[error("the workspace call was cancelled")]
-    Cancelled,
-    #[error("the editor workspace has no complete semantic index")]
-    Unavailable,
-    #[error("the command configuration or trust differs from the editor workspace")]
-    Configuration,
-    #[error("the editor workspace has other folders besides the command's")]
-    OtherFolders,
-    #[error("the analysis revision changed during the command")]
-    RevisionChanged,
-    #[error(
-        "a script's semantic gate cancelled the command twice; run it again once the script ends"
-    )]
-    Gate,
-    #[error(
-        "a script's staged read cancelled the command twice; run it again once the script ends"
-    )]
-    StagedRead,
-    #[error("the workspace writer is waiting for active snapshots")]
-    Busy,
-    #[error("the workspace index is being refreshed")]
-    Refreshing,
-    #[error("the workspace call failed internally")]
-    Failed,
-    #[error("could not read {path}: {error}")]
-    Disk {
-        path: PathBuf,
-        #[source]
-        error: std::io::Error,
-    },
-}
-
-impl SessionError {
-    /// Classify cancellation by the temporary write turn that caused it.
-    pub fn revision_cancellation(mark: &GateMark) -> Self {
-        match mark.cause() {
-            Some(TurnCause::Gate) => Self::Gate,
-            Some(TurnCause::StagedRead) => Self::StagedRead,
-            None => Self::RevisionChanged,
-        }
-    }
-
-    /// What ended workspace analysis that unwound with `panic`, which is
-    /// logged unless it is a cancellation.
-    fn of_unwind(panic: &(dyn std::any::Any + Send)) -> Self {
-        if crate::cancellation::is_cancellation(panic) {
-            Self::Cancelled
-        } else {
-            tracing::warn!(message = %crate::panic_message(panic), "workspace analysis panicked");
-            Self::Failed
-        }
-    }
-
-    /// Whether the command should retry admission on the current revision.
-    /// A gate or a staged read isn't among them, because a command starts
-    /// again after one of those alone.
-    pub fn can_retry(&self) -> bool {
-        matches!(self, Self::Refreshing | Self::RevisionChanged)
-    }
-
-    /// Whether a finite call may safely use a command-only disk revision.
-    pub fn can_fallback(&self) -> bool {
-        matches!(
-            self,
-            Self::Closed | Self::Unavailable | Self::Configuration | Self::OtherFolders
-        )
+/// Classify an unwound workspace read and log unexpected failures.
+fn session_error_of_unwind(panic: &(dyn std::any::Any + Send)) -> SessionError {
+    if crate::cancellation::is_cancellation(panic) {
+        SessionError::Cancelled
+    } else {
+        tracing::warn!(message = %crate::panic_message(panic), "workspace analysis panicked");
+        SessionError::Failed
     }
 }
 
@@ -399,8 +335,6 @@ pub struct CommandSnapshot {
     /// How a private revision places its sources, which the command can
     /// write. `None` for a snapshot of the editor's own database.
     pub private: Option<vlie_workspace::SourceLayout>,
-    /// Tells whether a semantic gate cancelled `db`.
-    pub gate: GateMark,
 }
 
 /// Inputs captured by the writer for off-thread filesystem verification.
@@ -557,13 +491,11 @@ impl ServerState {
             warnings: self.workspace.workspace_warnings.clone(),
             revision: self.workspace.db_mutations,
             private: selected.private.then_some(layout),
-            gate: self.workspace.gates.mark(),
         })
     }
 
     /// Reclaim a finished wave and take the next snapshot of the same revision,
-    /// with the mark that says whether a gate cancelled it. The caller drops
-    /// its preceding snapshot before submitting this turn.
+    /// after the caller drops its preceding snapshot.
     ///
     /// # Errors
     /// Returns an error if another writer changed the revision or a snapshot
@@ -571,7 +503,7 @@ impl ServerState {
     pub fn command_wave(
         &mut self,
         revision: u64,
-    ) -> Result<(VlieDatabase, GateMark), SessionError> {
+    ) -> Result<VlieDatabase, SessionError> {
         if self.workspace.db_mutations != revision {
             return Err(SessionError::RevisionChanged);
         }
@@ -584,7 +516,7 @@ impl ServerState {
         self.workspace.db.gc_sweep();
         vlie_runtime::memory::purge();
         crate::idle::command_activity(self);
-        Ok((self.workspace.db.clone(), self.workspace.gates.mark()))
+        Ok(self.workspace.db.clone())
     }
 
     /// Verify that the command and editor have the same project settings and
@@ -679,7 +611,7 @@ impl ServerState {
                 warnings: &self.workspace.workspace_warnings,
             })
         }))
-        .map_err(|panic| SessionError::of_unwind(panic.as_ref()))
+        .map_err(|panic| session_error_of_unwind(panic.as_ref()))
     }
 
     /// Select input values before constructing a private read revision.
@@ -695,7 +627,7 @@ impl ServerState {
                 source, min_severity, isolation == Isolation::Private,
             ).map_err(|error| SessionError::Disk { path: error.path, error: error.error })
         }))
-        .map_err(|panic| SessionError::of_unwind(panic.as_ref()))?
+        .map_err(|panic| session_error_of_unwind(panic.as_ref()))?
     }
 
 }

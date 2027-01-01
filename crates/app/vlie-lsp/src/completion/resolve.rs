@@ -78,12 +78,12 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                         .map(|fqn| {
                             let transaction =
                                 vlie_ide_edit::import_transaction(db, file, fqn, &format.options())
-                                    .map_err(crate::edits::transaction_error)?;
+                                    .map_err(vlie_lsp_session::edits::transaction_error)?;
                             let mut convert = Converter::new(db, &uris, text.encoding);
                             transaction
                                 .file_edits
                                 .first()
-                                .map(|edit| crate::edits::text_edits(&mut convert, edit))
+                                .map(|edit| vlie_lsp_session::edits::text_edits(&mut convert, edit))
                                 .transpose()
                         })
                         .transpose()

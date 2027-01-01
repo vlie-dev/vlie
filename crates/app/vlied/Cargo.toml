@@ -19,6 +19,8 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-session = { path = "../vlie-lsp-session" }
 vlie-lsp-workspace-indexing = { path = "../vlie-lsp-workspace-indexing" }
 vlie-lsp-memory = { path = "../vlie-lsp-memory" }
 vlied-navigation = { path = "../vlied-navigation" }

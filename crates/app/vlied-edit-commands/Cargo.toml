@@ -15,6 +15,7 @@ workspace = true
 test-utils = []
 
 [dependencies]
+serde_json = { workspace = true }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-lsp-session = { path = "../vlie-lsp-session" }
 vlied-check = { path = "../vlied-check" }

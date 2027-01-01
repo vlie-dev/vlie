@@ -78,7 +78,7 @@ async fn run(call: &Call, log: Option<&Path>, cancelled: &AtomicBool) -> Result<
         return Err(Failure::cancelled());
     };
     let report = report.finish().await;
-    drop(vlie_lsp::logging::Stderr.write_all(report.as_bytes()));
+    drop(vlie_lsp_protocol::logging::Stderr.write_all(report.as_bytes()));
     if outcome == Outcome::Exited(0) {
         return Ok(());
     }

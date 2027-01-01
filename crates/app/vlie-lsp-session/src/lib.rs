@@ -8,6 +8,7 @@
 //! snapshot executor, diagnostics push delivery, file watching, and workspace
 //! synchronization.
 
+pub mod edits;
 pub mod delivery;
 pub mod disk_sync;
 pub mod document;
@@ -28,8 +29,8 @@ pub mod window;
 pub mod workspace;
 
 pub use vlie_lsp_protocol::{
-    ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, edits,
-    lifecycle, logging, panic_message, partial, position, protocol, recency, resolve, router,
+    ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics,
+    lifecycle, logging, panic_message, partial, position, protocol, recency, router,
     transport, uri,
 };
 

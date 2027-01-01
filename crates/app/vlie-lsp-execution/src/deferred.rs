@@ -168,8 +168,8 @@ impl<S> Rebuilds<S> {
     }
 
     /// The revision of the current file table and Salsa storage.
-    pub fn version(&self, internal_changes: u64, db_mutations: u64, gates: u64) -> SnapshotVersion {
-        SnapshotVersion::new(internal_changes, self.reloads, self.storage_rebuilds, db_mutations, gates)
+    pub fn version(&self, internal_changes: u64, db_mutations: u64) -> SnapshotVersion {
+        SnapshotVersion::new(internal_changes, self.reloads, self.storage_rebuilds, db_mutations)
     }
 
     /// Identity of the workspace actor, independent of database revisions.

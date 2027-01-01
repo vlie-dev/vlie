@@ -9,7 +9,7 @@ fn capture_summary(timings: &[vlied_check::FileTiming], dest: &str) -> String {
     use std::io::Read as _;
     let (mut reader, writer) = std::io::pipe().unwrap();
     {
-        let scope = vlie_lsp::logging::Scope::for_command(writer, "check", PathBuf::from("."));
+        let scope = vlie_lsp_protocol::logging::Scope::for_command(writer, "check", PathBuf::from("."));
         let _context = scope.context().enter();
         report_file_timings(timings, dest);
     }

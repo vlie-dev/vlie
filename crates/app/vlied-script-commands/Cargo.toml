@@ -15,6 +15,8 @@ workspace = true
 test-utils = []
 
 [dependencies]
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-session = { path = "../vlie-lsp-session" }
 vlied-watch = { path = "../vlied-watch" }
 vlied-edit-commands = { path = "../vlied-edit-commands" }
 vlied-check = { path = "../vlied-check" }
@@ -35,7 +37,6 @@ vlie = { path = "../../.." }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-lsp = { path = "../vlie-lsp" }
 vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-runtime = { path = "../../base/vlie-runtime" }

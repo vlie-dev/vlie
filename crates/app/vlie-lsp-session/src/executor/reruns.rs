@@ -92,18 +92,16 @@ impl ServerState {
     /// Borrow the inputs a resuming worker may claim at its writer turn.
     pub fn snapshot_access(&mut self) -> vlie_lsp_execution::SnapshotAccess<'_> {
         let version = self.snapshot_version();
-        let gate = self.workspace.gates.mark();
         vlie_lsp_execution::SnapshotAccess {
             db: &self.workspace.db,
             guard: &mut self.workspace.snapshots,
             version,
-            gate,
         }
     }
 
     /// Capture the current workspace revision for the scheduling policy.
     pub fn snapshot_version(&self) -> SnapshotVersion {
-        self.workspace.rebuilds.version(self.workspace.internal_changes, self.workspace.db_mutations, self.workspace.gates.count())
+        self.workspace.rebuilds.version(self.workspace.internal_changes, self.workspace.db_mutations)
     }
 }
 
@@ -341,13 +339,7 @@ where
         let ended = with_reruns(first, version, reruns, permit, || Some(resume.latest()), fresh).await;
         // Every run has exited; there is no queued or active work to cancel.
         cancelled.0 = None;
-        match ended {
-            // Any other run goes on after a gate, so a later change ended it.
-            Err(Run::Cancelled) if reruns == Reruns::NEVER => {
-                Err(resume.turn_cause().map_or(Run::Cancelled, Run::Gated))
-            }
-            ended => ended,
-        }
+        ended
     }
 }
 

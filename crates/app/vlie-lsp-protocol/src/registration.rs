@@ -18,7 +18,6 @@
 
 use gen_lsp_types::{Registration, ServerCapabilities};
 use serde_json::Value;
-use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_salsa::AvailabilityLevel;
 
 use crate::capabilities::CapabilityFilter;
@@ -96,7 +95,7 @@ impl Registrations {
     /// register dynamically, and keep the rest for their level.
     pub fn initialize(
         &mut self,
-        fixes: CodeActionRegistry,
+        kinds: &[&str],
         filter: &CapabilityFilter,
         capabilities: &mut ServerCapabilities,
     ) {
@@ -111,7 +110,7 @@ impl Registrations {
             {
                 continue;
             }
-            let options = feature.options_for(fixes, negotiated);
+            let options = feature.options_for(kinds, negotiated);
             if feature.level > AvailabilityLevel::Lexical && dynamic(filter, feature) {
                 self.pending.push(PendingRegistration {
                     level: feature.level,

@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use vlie::daemon::{OverlayAnswer, OverlayQuery};
 use vlie_ipc::{Message, Receiver, Sender};
-use vlie_lsp::session::{SessionEndpoint, WorkspaceActor};
+use vlie_lsp_session::session::{SessionEndpoint, WorkspaceActor};
 
 /// How long a worker may take to answer. It reads its buffers without a turn
 /// of its main loop, so only a stuck or swapped out process takes longer.

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::num::NonZeroUsize;
-use rustc_hash::FxHashMap;
 use vlied_navigation::navigation::*;
 
 #[test]
@@ -43,21 +42,32 @@ fn location_limit_preserves_prefix_and_counts_distinct_omitted_paths() {
 #[test]
 fn scalar_locations_recognize_cr_crlf_and_lf() {
     let _cache = crate::engine_test_cache();
-    let text = "α\r😀b\r\nç\nx";
-    let mut indices = FxHashMap::default();
-    for (needle, line, column) in [("😀", 2, 1), ("b", 2, 2), ("ç", 3, 1), ("x", 4, 1)] {
-        let offset = rowan::TextSize::from(text.find(needle).unwrap() as u32);
-        let location = position(
-            &mut indices,
-            "source.kt".into(),
-            text,
-            offset,
-            "target".into(),
-        )
-        .unwrap();
-        assert_eq!((location.line, location.column), (line, column), "{needle}");
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tracing_subscriber::layer::Context;
+    use tracing_subscriber::prelude::*;
+
+    struct IndexBuilds(Arc<AtomicUsize>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for IndexBuilds {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() == "vlied_navigation::location_index" {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
-    assert_eq!(indices.len(), 1);
+
+    let builds = Arc::new(AtomicUsize::new(0));
+    let subscriber = tracing_subscriber::registry().with(IndexBuilds(Arc::clone(&builds)));
+    tracing::subscriber::with_default(subscriber, || {
+        let text = "α\r😀b\r\nç\nx";
+        let mut indices = LocationIndex::default();
+        for (needle, line, column) in [("😀", 2, 1), ("b", 2, 2), ("ç", 3, 1), ("x", 4, 1)] {
+            let offset = rowan::TextSize::from(text.find(needle).unwrap() as u32);
+            let location = indices.position("source.kt".into(), text, offset, "target".into()).unwrap();
+            assert_eq!((location.line, location.column), (line, column), "{needle}");
+        }
+    });
+    assert_eq!(builds.load(Ordering::Relaxed), 1);
 }
 
 #[test]

@@ -5,9 +5,8 @@
 
 //! Finite command discovery and recovery.
 
-use vlie_lsp_session::server::ServerState;
 
-use vlie_lsp_session::session::SessionError;
+use vlie_lsp_scheduling::session_error::SessionError;
 use crate::session_disk_membership::reconcile_now;
 
 #[tokio::test]

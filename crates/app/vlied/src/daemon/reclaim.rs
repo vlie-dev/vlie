@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_lsp_protocol::logging::DAEMON_TARGET;
 
 use super::host::{DaemonHost, WorkspaceSlot};
 

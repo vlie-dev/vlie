@@ -21,12 +21,13 @@ use vlie_ide_diagnostic_reports::Demand;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 use vlie_lsp_protocol::diagnostics::{
-    Descriptors, FileReport, Rendering, descriptor_reports_in, file_diagnostics_from_reports,
+    FileReport, Rendering, file_diagnostics_from_reports,
 };
 use vlie_lsp_execution::Snapshots;
-use vlie_lsp_protocol::working_set::ModuleWorkingSets;
+use vlie_lsp_editor_state::working_set::ModuleWorkingSets;
 use vlie_lsp_protocol::uri_mapper::UriMapper;
 use crate::Delivery;
+use crate::descriptors::{Descriptors, descriptor_reports_in};
 use vlie_lsp_scheduling::priority::{Budget, Workers};
 
 /// One file a batch reports on, with the views it analyzes.

@@ -44,8 +44,8 @@ fn a_granted_round_takes_the_edited_revision_through_the_guard() {
     let (mut state, file, started) = edited(false);
     let (claim, granted) =
         grant(state.snapshot_access(), started, Reruns::ALWAYS, None).expect("the round was refused");
-    assert_eq!(granted.version, state.snapshot_version());
-    assert_ne!(granted.version, started);
+    assert_eq!(granted, state.snapshot_version());
+    assert_ne!(granted, started);
     assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
     let snapshot = claim.take().expect("nothing shed the snapshot");
     assert_eq!(text(&snapshot, file), "class B {}");

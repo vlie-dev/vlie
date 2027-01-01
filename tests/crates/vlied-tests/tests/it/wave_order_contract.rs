@@ -53,7 +53,7 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
         } = loaded;
         let waves = Waves {
             formats: vlie_sync_dispatch::FormatConfigs::default(),
-            fixes: false,
+            actions: None,
             size: NonZeroUsize::new(2).unwrap(),
             store: None,
             costs,
@@ -151,7 +151,7 @@ fn capped_file_collection_never_forces_inference() {
     let files = loaded.files_indexed.clone();
     let waves = Waves {
         formats: vlie_sync_dispatch::FormatConfigs::default(),
-        fixes: false,
+        actions: None,
         size: Waves::CHECK_SIZE,
         store: None,
         costs: None,

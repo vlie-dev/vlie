@@ -62,7 +62,7 @@ impl Prepared {
         cancelled: &AtomicBool,
     ) {
         vlie_runtime::context::without(|| {
-            tracing::debug!(target: vlie_lsp::logging::DAEMON_TARGET, "a prepared transaction awaits editor admission");
+            tracing::debug!(target: vlie_lsp_protocol::logging::DAEMON_TARGET, "a prepared transaction awaits editor admission");
         });
         let Some(_admitted) = snapshot.actor.admit_commit(cancelled) else {
             self.fail("refused", "commit cancelled before admission".to_owned());

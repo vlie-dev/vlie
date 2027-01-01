@@ -52,9 +52,7 @@ pub enum Update {
     UsageCounts,
     /// A memo sweep, which cancels every snapshot as a write does.
     Sweep,
-    /// The proposed texts of a script's write turn, which the turn removes
-    /// again.
-    Gate,
+
 }
 
 impl Update {
@@ -69,7 +67,6 @@ impl Update {
             Update::Reload => "a reload",
             Update::UsageCounts => "a usage count update",
             Update::Sweep => "a memo sweep",
-            Update::Gate => "a script's write turn",
         }
     }
 }
@@ -98,18 +95,15 @@ impl ServerState {
             | Update::Index
             | Update::Classpath
             | Update::Configuration
-            | Update::Reload
-            | Update::Gate => {
+            | Update::Reload => {
                 self.workspace.diagnostics.lock().clear();
             }
         }
         self.workspace.db_mutations += 1;
-        self.workspace.gates.before_write();
     }
 
     /// The check of [`Self::before_db_mutation`] at `now`, with the breach it
-    /// recorded, if any. A semantic gate calls it alone, because its writes
-    /// leave the workspace at the revision it was.
+    /// recorded, if any.
     pub fn guard_snapshots(&mut self, update: Update, now: Instant) -> Option<Breach> {
         let outstanding = self.workspace.db.outstanding_snapshots();
         if outstanding <= MAX_OUTSTANDING_SNAPSHOTS {

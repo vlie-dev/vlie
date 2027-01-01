@@ -11,8 +11,8 @@ mod cases {
     use vlie_script_execution::Limits;
     use vlie_script_execution::snapshot::{Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot};
 
-    struct TurnCancelledAnalysis;
-    impl Analysis for TurnCancelledAnalysis {
+    struct StagedReadAnalysis;
+    impl Analysis for StagedReadAnalysis {
         fn diagnostics(
             &self,
             _: &VlieDatabase,
@@ -25,7 +25,7 @@ mod cases {
             Some(self)
         }
     }
-    impl StagedTurns for TurnCancelledAnalysis {
+    impl StagedTurns for StagedReadAnalysis {
         fn read(
             &self,
             base: VlieDatabase,
@@ -35,18 +35,15 @@ mod cases {
         ) -> Result<VlieDatabase, OverlayError> {
             Ok(base)
         }
-        fn cancelled_by_turn(&self) -> bool {
-            true
-        }
     }
 
     #[test]
-    fn shown_path_strips_root_slash_and_turn_cancellation_marks_changed() {
-        let run = Run::new(
+    fn shown_path_strips_root_slash_and_draft_errors_preserve_their_cause() {
+        let new_run = || Run::new(
             Snapshot {
                 db: VlieDatabase::default(),
                 root: "/".into(),
-                analysis: Arc::new(TurnCancelledAnalysis),
+                analysis: Arc::new(StagedReadAnalysis),
                 scripts: vlie_script_api::packaged_scripts(Vec::new),
             },
             vlie_extension_starlark::Stability::Experimental,
@@ -55,12 +52,13 @@ mod cases {
             None,
             None,
         );
+        let run = new_run();
         assert_eq!(run.shown_path("/src/A.java"), "src/A.java");
         assert_eq!(run.shown_path("relative.java"), "relative.java");
-        // When `StagedTurns::cancelled_by_turn()` is true, `refuse_overlay`
-        // and `catch_interruption` classify the interruption as `Stop::Changed`
-        // rather than `Stop::Cancelled`.
         let _ = run.refuse_overlay(OverlayError::Cancelled);
-        assert!(matches!(run.stop_reason(), Some(Stop::Changed)));
+        assert!(matches!(run.stop_reason(), Some(Stop::Cancelled)));
+        let changed = new_run();
+        let _ = changed.refuse_overlay(OverlayError::Changed);
+        assert!(matches!(changed.stop_reason(), Some(Stop::Changed)));
     }
 }

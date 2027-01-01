@@ -8,8 +8,9 @@ use std::path::PathBuf;
 use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
-use vlie_lsp_protocol::{bridge::Client, diagnostics::{Descriptors, FileReport}, uri, uri_mapper::OpenDocument};
+use vlie_lsp_protocol::{bridge::Client, diagnostics::FileReport, uri, uri_mapper::OpenDocument};
 use vlie_lsp_execution::Snapshots;
+use crate::descriptors::Descriptors;
 use crate::{Analyzed, Batch, Delivery, WorkingSetView, log_internal_errors};
 
 const CLOSED_BATCH: usize = 16;

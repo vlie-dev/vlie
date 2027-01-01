@@ -67,14 +67,13 @@ async fn a_job_an_edit_cancels_reruns_only_when_no_edit_redoes_it() {
     assert_eq!(runs, 2);
 }
 
-/// A semantic gate leaves every input as it was and starts no work again, so
-/// whatever it cancels goes on, except a request the client asks again. A
-/// change next to the gate decides as it does alone.
+/// A storage-only rebuild preserves file IDs and does not schedule more
+/// work; a real edit beside it retains its edit policy.
 #[test]
-fn every_run_but_a_never_rerun_one_goes_on_after_a_gate() {
+fn every_run_but_a_never_rerun_one_goes_on_after_a_storage_rebuild() {
     let started = SnapshotVersion::default();
-    let gated = SnapshotVersion::new(0, 0, 0, 0, 1);
-    for (reruns, after_gate, after_edit) in [
+    let rebuilt = SnapshotVersion::new(0, 0, 1, 0);
+    for (reruns, after_rebuild, after_edit) in [
         (Reruns::NEVER, false, false),
         (Reruns::AFTER_EDITS, true, true),
         (Reruns::AFTER_INTERNAL, true, false),
@@ -82,11 +81,10 @@ fn every_run_but_a_never_rerun_one_goes_on_after_a_gate() {
         (Reruns::TO_COMPLETION, true, true),
     ] {
         let permits = |version: SnapshotVersion| version.permits(started, reruns, StartKind::Rerun);
-        assert_eq!(permits(gated), after_gate, "{reruns:?}");
-        let edited = SnapshotVersion::new(0, 0, 0, 1, 1);
+        assert_eq!(permits(rebuilt), after_rebuild, "{reruns:?}");
+        let edited = SnapshotVersion::new(0, 0, 1, 1);
         assert_eq!(permits(edited), after_edit, "{reruns:?}");
-        // A job that waits for its first snapshot keeps its place.
-        assert!(gated.permits(started, reruns, StartKind::Initial));
+        assert!(rebuilt.permits(started, reruns, StartKind::Initial));
     }
 }
 
@@ -505,7 +503,7 @@ async fn change_during_a_run(
         wait_started.recv().unwrap();
         // The edit waits for the running snapshot to unwind and drop.
         let db = write_within(db, file, "class B {}");
-        let version = SnapshotVersion::new(internal_changes, reloads, 0, 0, 0);
+        let version = SnapshotVersion::new(internal_changes, reloads, 0, 0);
         *newer.lock() = Some((db.clone(), version));
         db
     })

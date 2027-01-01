@@ -111,8 +111,8 @@ impl Drop for AsyncWatcher {
 #[derive(Default)]
 pub struct WorkspaceSession {
     loaded: Option<Loaded>,
-    pub editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
-    pub text_source: vlie_lsp::session::TextSource,
+    pub editor: Option<Arc<vlie_lsp_session::session::SessionEndpoint>>,
+    pub text_source: vlie_lsp_protocol::text_source::TextSource,
     settings: Option<vlie_workspace::BootstrapSettings>,
     watcher: Option<AsyncWatcher>,
     retain_watcher: bool,
@@ -138,7 +138,7 @@ pub struct QueryResult {
     pub count: usize,
     pub warm: bool,
     /// The text source for each file with unsaved editor text.
-    pub text_sources: Vec<(PathBuf, vlie_lsp::session::TextSource)>,
+    pub text_sources: Vec<(PathBuf, vlie_lsp_protocol::text_source::TextSource)>,
 }
 
 /// Why a service query could not produce an answer.
@@ -157,7 +157,7 @@ pub enum QueryError {
     #[error("{0}")]
     Rename(vlie_ide_rename::RenameError),
     #[error(transparent)]
-    Editor(#[from] vlie_lsp::session::SessionError),
+    Editor(#[from] vlie_lsp_scheduling::session_error::SessionError),
 }
 
 impl WorkspaceSession {
@@ -214,7 +214,7 @@ impl WorkspaceSession {
 
     /// Attach the CLI call to an editor's main loop when it serves this root.
     /// Ending the attachment also releases any temporary disk fallback.
-    pub fn set_editor(&mut self, editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>) {
+    pub fn set_editor(&mut self, editor: Option<Arc<vlie_lsp_session::session::SessionEndpoint>>) {
         if editor.is_some() || (self.editor.is_some() && self.is_loaded()) {
             self.hibernate();
             self.settings = None;
@@ -223,7 +223,7 @@ impl WorkspaceSession {
     }
 
     /// Select the text the finite check uses.
-    pub fn set_text_source(&mut self, source: vlie_lsp::session::TextSource) {
+    pub fn set_text_source(&mut self, source: vlie_lsp_protocol::text_source::TextSource) {
         self.text_source = source;
     }
 
@@ -327,12 +327,11 @@ impl WorkspaceSession {
     ) -> Result<QueryResult, QueryError> {
         let mut text_sources = Vec::new();
         if let Some(editor) = &self.editor {
-            let mut restarts = editor::Restarts::default();
             let result = loop {
-                match editor::snapshot_result(self.cancellation.as_ref(), |reads| {
-                    self.query_editor(editor, root, operation, file, offset, reads)
+                match editor::snapshot_result(self.cancellation.as_ref(), || {
+                    self.query_editor(editor, root, operation, file, offset)
                 }) {
-                    Err(QueryError::Editor(error)) if restarts.allow(&error) => {}
+                    Err(QueryError::Editor(error)) if error.can_retry() => {}
                     result => break result,
                 }
             };
@@ -343,7 +342,7 @@ impl WorkspaceSession {
                         .unsaved_paths()
                         .into_iter()
                         .filter(|path| path.starts_with(&root))
-                        .map(|path| (path, vlie_lsp::session::TextSource::Disk))
+                        .map(|path| (path, vlie_lsp_protocol::text_source::TextSource::Disk))
                         .collect();
                 }
                 result => return result,

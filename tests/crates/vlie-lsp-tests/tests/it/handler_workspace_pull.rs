@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_salsa::Db as _;
+
 use gen_lsp_types::{Uri, WorkspaceDocumentDiagnosticReport};
 use rustc_hash::FxHashMap;
 use vlie_lsp_delivery::PARTIAL_CHUNK;

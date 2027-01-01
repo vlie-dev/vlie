@@ -3,13 +3,12 @@
 
 //! Finite check and query turns on an attached language server workspace.
 
-use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError};
-use vlie_lsp_scheduling::gates::GateMark;
+use vlie_lsp_session::session::{CommandSnapshot, Isolation, SessionEndpoint};
+use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -42,7 +41,6 @@ impl WorkspaceSession {
     pub fn check_editor(
         &self,
         request: crate::CheckRequest<'_>,
-        reads: &Reads,
     ) -> Result<crate::CheckOutcome, crate::CheckError> {
         let editor = self.editor.as_ref().ok_or(SessionError::Closed)?;
         let stop = self.cancellation.clone().unwrap_or_default();
@@ -88,9 +86,7 @@ impl WorkspaceSession {
             mut warnings,
             revision,
             private,
-            gate,
         } = snapshot;
-        reads.snapshot(gate);
         let started = Instant::now();
         db.set_call(Some(stop.clone()));
         let (jobs, jobs_source) =
@@ -168,9 +164,8 @@ impl WorkspaceSession {
                     |db, _| {
                         // The writer cannot sweep until this worker releases its snapshot.
                         drop(std::mem::replace(db, VlieDatabase::new()));
-                        let (mut next, gate) = next_wave(editor, &project_dir, &stop, revision)?;
-                        reads.snapshot(gate);
-                        next.set_call(Some(stop.clone()));
+                        let mut next = next_wave(editor, &project_dir, &stop, revision)?;
+                                        next.set_call(Some(stop.clone()));
                         *db = next;
                         db.diagnostics_config()
                             .map(|_| ())
@@ -183,7 +178,7 @@ impl WorkspaceSession {
             Err(crate::CheckError::Analysis(vlie_analysis::DriverError::Cancelled))
                 if !stop.is_cancelled() =>
             {
-                return Err(reads.cancellation().into());
+                return Err(SessionError::RevisionChanged.into());
             }
             result => result?,
         };
@@ -248,7 +243,6 @@ impl WorkspaceSession {
         operation: vlie::cli::QueryOperation,
         file: Option<&Path>,
         offset: Option<u32>,
-        reads: &Reads,
     ) -> Result<QueryResult, QueryError> {
         let stop = self.cancellation.clone().unwrap_or_default();
         let config_dir = root.to_path_buf();
@@ -266,7 +260,6 @@ impl WorkspaceSession {
                 crate::record_extension_report(report, &mut Vec::new(), &mut |_| {});
                 Ok(state.command_snapshot(source, None, Isolation::Shared)?)
             })??;
-        reads.snapshot(snapshot.gate.clone());
         snapshot.db.set_call(Some(stop.clone()));
         let count = stop.scoped(|| {
             query_count(
@@ -298,7 +291,7 @@ pub fn next_wave(
     root: &Path,
     stop: &Arc<CallCancellation>,
     revision: u64,
-) -> Result<(VlieDatabase, GateMark), crate::CheckError> {
+) -> Result<VlieDatabase, crate::CheckError> {
     loop {
         match editor.call(root.to_path_buf(), stop, move |state| {
             state.command_wave(revision)
@@ -311,62 +304,23 @@ pub fn next_wave(
     }
 }
 
-/// The snapshot a finite call reads, which names what cancelled it.
-#[derive(Default)]
-pub struct Reads(RefCell<Option<GateMark>>);
-
-impl Reads {
-    /// The call reads the snapshot `mark` came with from here on.
-    pub fn snapshot(&self, mark: GateMark) {
-        self.0.replace(Some(mark));
-    }
-
-    fn cancellation(&self) -> SessionError {
-        self.0.borrow().as_ref().map_or(
-            SessionError::RevisionChanged,
-            SessionError::revision_cancellation,
-        )
-    }
-}
-
-/// How a finite call goes on once a write cancels its snapshot.
-#[derive(Default)]
-pub struct Restarts {
-    after_turn: bool,
-}
-
-impl Restarts {
-    /// Whether the call that ended with `error` starts again: after every
-    /// change of the workspace, and after one write turn of a script. A
-    /// second turn ends it, and `error` names the semantic gate or the staged
-    /// read.
-    pub fn allow(&mut self, error: &SessionError) -> bool {
-        if matches!(error, SessionError::Gate | SessionError::StagedRead) {
-            !std::mem::replace(&mut self.after_turn, true)
-        } else {
-            error.can_retry()
-        }
-    }
-}
-
 /// Catch command-worker cancellations at the snapshot boundary, where an
 /// intervening editor write can invalidate any Salsa query.
 pub fn snapshot_result<T, E: From<SessionError>>(
     stop: Option<&Arc<CallCancellation>>,
-    work: impl FnOnce(&Reads) -> Result<T, E>,
+    work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    let reads = Reads::default();
     // All command snapshots are owned by the closure and dropped on unwind.
-    match vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| work(&reads))) {
+    match vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(work)) {
         Ok(result) => result,
         Err(panic)
-            if vlie_lsp::cancellation::is_cancellation(panic.as_ref())
+            if vlie_lsp_protocol::cancellation::is_cancellation(panic.as_ref())
                 || vlie_runtime::cancellation::is_checkpoint(panic.as_ref()) =>
         {
             if stop.is_some_and(|stop| stop.is_cancelled()) {
                 Err(SessionError::Cancelled.into())
             } else {
-                Err(reads.cancellation().into())
+                Err(SessionError::RevisionChanged.into())
             }
         }
         Err(panic) => {

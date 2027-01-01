@@ -5,10 +5,10 @@
 //! scheduling policy.
 
 pub mod execution;
-pub mod gates;
 pub mod jobs;
 pub mod priority;
 pub mod revisions;
 pub mod retry;
+pub mod session_error;
 pub mod snapshots;
 pub mod superseding;

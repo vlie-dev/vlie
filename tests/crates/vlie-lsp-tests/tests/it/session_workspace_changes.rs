@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::workspace::files_changed;
 use vlie_sync_dispatch::folder_holding;

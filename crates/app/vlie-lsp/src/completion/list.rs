@@ -144,7 +144,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                             match vlie_ide_edit::import_transaction(db, file, fqn, &options) {
                                 Ok(transaction) => match transaction.file_edits.first() {
                                     Some(edit) => {
-                                        Some(crate::edits::text_edits(&mut convert, edit)?)
+                                        Some(vlie_lsp_session::edits::text_edits(&mut convert, edit)?)
                                     }
                                     None => None,
                                 },

@@ -156,7 +156,7 @@ fn load_for_overlay(
 /// The workspace context needed by an isolated proposed-text check.
 pub struct OverlayContext<'a> {
     pub cancellation: Option<&'a Arc<vlie_salsa::CallCancellation>>,
-    pub editor: Option<&'a Arc<vlie_lsp::session::SessionEndpoint>>,
+    pub editor: Option<&'a Arc<vlie_lsp_session::session::SessionEndpoint>>,
     pub baseline_load: crate::BaselineLoad,
 }
 
@@ -262,7 +262,7 @@ pub fn check_overlays_with_filter(
         .map(|(path, _)| {
             (
                 crate::relativize(path, &loaded.project_root),
-                vlie_lsp::session::TextSource::Overlay,
+                vlie_lsp_protocol::text_source::TextSource::Overlay,
             )
         })
         .collect();
@@ -278,7 +278,7 @@ pub fn check_overlays_with_filter(
                 .map(|path| {
                     (
                         crate::relativize(&path, &loaded.project_root),
-                        vlie_lsp::session::TextSource::Disk,
+                        vlie_lsp_protocol::text_source::TextSource::Disk,
                     )
                 }),
         );

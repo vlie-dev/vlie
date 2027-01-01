@@ -118,7 +118,7 @@ impl CheckAnalysis {
         #[cfg(feature = "test-utils")]
         DIAGNOSTICS_START.with(|start| {
             if let Some(sender) = start.borrow_mut().take() {
-                drop(sender.send(()));
+                let _ = sender.send(());
             }
         });
         // A sweep over many files isn't interactive work. It takes the batch
@@ -377,7 +377,7 @@ impl Analysis for CheckAnalysis {
                     if !reported.contains(&rel) {
                         outcome
                             .text_sources
-                            .push((rel, vlie_lsp::session::TextSource::Disk));
+                            .push((rel, vlie_lsp_protocol::text_source::TextSource::Disk));
                     }
                 }
             }
