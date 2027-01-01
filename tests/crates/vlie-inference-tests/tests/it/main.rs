@@ -6,6 +6,7 @@
 
 use vlie_test_support as _;
 
+mod body_inference;
 mod body_lowering_facts;
 mod companion_value_properties;
 mod dataframe_refinement;
