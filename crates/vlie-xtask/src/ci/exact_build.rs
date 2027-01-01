@@ -217,7 +217,7 @@ pub(super) fn newest_of(
     Ok(None)
 }
 
-fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bool {
+pub(super) fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bool {
     let created = artifact["created_at"]
         .as_str()
         .and_then(|created| created.parse::<Timestamp>().ok());

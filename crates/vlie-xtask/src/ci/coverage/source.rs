@@ -42,8 +42,18 @@ pub(super) struct Counted {
     test_files: BTreeSet<String>,
     /// The lines of items that only a test build compiles, by file.
     test_lines: BTreeMap<String, Vec<RangeInclusive<u32>>>,
-    /// Files with a function of the product.
-    code: BTreeSet<String>,
+    /// The functions of the product, by file.
+    functions: BTreeMap<String, Vec<Function>>,
+    /// Files with a test function.
+    tests: BTreeSet<String>,
+}
+
+/// A function as the source has it, for one that no build instrumented.
+struct Function {
+    /// Line and column of the start and of the end.
+    span: [u32; 4],
+    /// Its lines that hold code.
+    lines: Vec<u32>,
 }
 
 impl Counted {
@@ -92,21 +102,25 @@ impl Counted {
         let syntax = syn::parse_file(&text).with_context(|| format!("parsing {name}"))?;
         let test = test || syntax.attrs.iter().any(is_test_only);
         let mut items = Items {
+            source: text.lines().collect(),
+            root,
             outer: file.parent().map(Path::to_owned).unwrap_or_default(),
             children,
             inline: 0,
             test,
             test_lines: Vec::new(),
-            has_code: false,
+            functions: Vec::new(),
+            has_tests: false,
             modules: Vec::new(),
         };
         items.visit_file(&syntax);
+        if items.has_tests {
+            self.tests.insert(name.clone());
+        }
         if test {
             self.test_files.insert(name);
         } else {
-            if items.has_code {
-                self.code.insert(name.clone());
-            }
+            self.functions.insert(name.clone(), items.functions);
             self.test_lines.insert(name, items.test_lines);
         }
         for module in items.modules {
@@ -123,9 +137,40 @@ impl Counted {
 
     /// Whether a file below `prefix` has a function that is counted.
     pub(super) fn has_code(&self, prefix: &str) -> bool {
-        self.code
-            .iter()
-            .any(|file| file.starts_with(prefix) && !self.excluded(file))
+        self.functions.iter().any(|(file, functions)| {
+            file.starts_with(prefix) && !functions.is_empty() && !self.excluded(file)
+        })
+    }
+
+    /// Whether a file below `prefix` has a test.
+    pub(super) fn has_tests(&self, prefix: &str) -> bool {
+        self.tests.iter().any(|file| file.starts_with(prefix))
+    }
+
+    /// Adds to `files`, as not run, every function of the product in a file
+    /// that `wanted` takes and of which `files` has no line: a module or a
+    /// generic function that no build instrumented.
+    pub(super) fn add_uninstrumented(&self, files: &mut Files, wanted: impl Fn(&str) -> bool) {
+        for (path, functions) in &self.functions {
+            if self.excluded(path) || !wanted(path) {
+                continue;
+            }
+            for function in functions {
+                let [start, column, end, end_column] = function.span;
+                let known = files
+                    .get(path)
+                    .is_some_and(|file| file.lines.all.range(start..=end).next().is_some());
+                if known {
+                    continue;
+                }
+                let file = files.entry(path.clone()).or_default();
+                for &line in &function.lines {
+                    file.lines.add(line, false);
+                }
+                file.regions.add([start, column, end, end_column], false);
+                file.functions.add([start, column], false);
+            }
+        }
     }
 
     /// Leaves in `files` only what is counted.
@@ -163,7 +208,11 @@ struct Module {
 }
 
 /// Walks the items of one file.
-struct Items {
+struct Items<'a> {
+    /// The lines of the file.
+    source: Vec<&'a str>,
+    /// The checkout, which the paths below start from.
+    root: &'a Path,
     /// The folder that a `#[path]` outside an inline module starts from.
     outer: PathBuf,
     /// The folder of the modules declared here.
@@ -172,15 +221,17 @@ struct Items {
     inline: usize,
     test: bool,
     test_lines: Vec<RangeInclusive<u32>>,
-    has_code: bool,
+    functions: Vec<Function>,
+    has_tests: bool,
     modules: Vec<Module>,
 }
 
-impl Items {
+impl Items<'_> {
     /// Records an item with `attributes` that spans `span`, and returns
     /// whether only a test build compiles it.
     fn enter(&mut self, attributes: &[Attribute], span: Span) -> bool {
         let test = attributes.iter().any(is_test_only);
+        self.has_tests |= attributes.iter().any(is_test);
         if test && !self.test {
             let line = |line: usize| u32::try_from(line).unwrap_or(u32::MAX);
             let start = attributes
@@ -192,6 +243,36 @@ impl Items {
             self.test_lines.push(line(start)..=line(span.end().line));
         }
         test || self.test
+    }
+
+    /// Records a function of the product. One inside another is part of it.
+    fn function(&mut self, signature: &syn::Signature, block: &syn::Block) {
+        if self.test {
+            return;
+        }
+        let number = |value: usize| u32::try_from(value).unwrap_or(u32::MAX);
+        let start = signature.span().start();
+        let end = block.span().end();
+        let span = [
+            number(start.line),
+            number(start.column + 1),
+            number(end.line),
+            number(end.column + 1),
+        ];
+        let inside = |outer: &Function| {
+            let [line, column, end, end_column] = outer.span;
+            (line, column) <= (span[0], span[1]) && (span[2], span[3]) <= (end, end_column)
+        };
+        if self.functions.iter().any(inside) {
+            return;
+        }
+        let lines = (span[0]..=span[2])
+            .filter(|&line| {
+                let text = self.source.get(line as usize - 1).map_or("", |text| text.trim());
+                !text.is_empty() && !text.starts_with("//")
+            })
+            .collect();
+        self.functions.push(Function { span, lines });
     }
 
     fn module(&mut self, module: &syn::ItemMod, test: bool) {
@@ -212,10 +293,11 @@ impl Items {
             }
             None => {
                 let flat = self.children.join(format!("{name}.rs"));
-                let file = if flat.is_file() || !self.children.join(name).join("mod.rs").is_file() {
+                let nested = self.children.join(name).join("mod.rs");
+                let file = if self.root.join(&flat).is_file() || !self.root.join(&nested).is_file() {
                     flat
                 } else {
-                    self.children.join(name).join("mod.rs")
+                    nested
                 };
                 (file, self.children.join(name))
             }
@@ -228,7 +310,7 @@ impl Items {
     }
 }
 
-impl<'ast> Visit<'ast> for Items {
+impl<'ast> Visit<'ast> for Items<'_> {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
         let test = self.enter(&module.attrs, module.span());
         if module.content.is_none() {
@@ -245,40 +327,119 @@ impl<'ast> Visit<'ast> for Items {
         self.test = outer;
     }
 
-    fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
-        if !self.enter(&function.attrs, function.span()) {
-            self.has_code = true;
-            visit::visit_item_fn(self, function);
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if matches!(item, syn::Item::Mod(_)) || !self.enter(item_attributes(item), item.span()) {
+            visit::visit_item(self, item);
         }
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let attributes = match item {
+            syn::ImplItem::Const(item) => &item.attrs,
+            syn::ImplItem::Fn(item) => &item.attrs,
+            syn::ImplItem::Type(item) => &item.attrs,
+            syn::ImplItem::Macro(item) => &item.attrs,
+            _ => return,
+        };
+        if !self.enter(attributes, item.span()) {
+            visit::visit_impl_item(self, item);
+        }
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        let attributes = match item {
+            syn::TraitItem::Const(item) => &item.attrs,
+            syn::TraitItem::Fn(item) => &item.attrs,
+            syn::TraitItem::Type(item) => &item.attrs,
+            syn::TraitItem::Macro(item) => &item.attrs,
+            _ => return,
+        };
+        if !self.enter(attributes, item.span()) {
+            visit::visit_trait_item(self, item);
+        }
+    }
+
+    fn visit_stmt(&mut self, statement: &'ast syn::Stmt) {
+        let attributes: &[Attribute] = match statement {
+            syn::Stmt::Local(local) => &local.attrs,
+            syn::Stmt::Macro(call) => &call.attrs,
+            syn::Stmt::Expr(expression, _) => expression_attributes(expression),
+            syn::Stmt::Item(_) => &[],
+        };
+        if !self.enter(attributes, statement.span()) {
+            visit::visit_stmt(self, statement);
+        }
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        if !self.enter(&arm.attrs, arm.span()) {
+            visit::visit_arm(self, arm);
+        }
+    }
+
+    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+        if !self.enter(&field.attrs, field.span()) {
+            visit::visit_field_value(self, field);
+        }
+    }
+
+    fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
+        self.function(&function.sig, &function.block);
+        visit::visit_item_fn(self, function);
     }
 
     fn visit_impl_item_fn(&mut self, function: &'ast syn::ImplItemFn) {
-        if !self.enter(&function.attrs, function.span()) {
-            self.has_code = true;
-            visit::visit_impl_item_fn(self, function);
+        self.function(&function.sig, &function.block);
+        visit::visit_impl_item_fn(self, function);
+    }
+
+    fn visit_trait_item_fn(&mut self, function: &'ast syn::TraitItemFn) {
+        if let Some(block) = &function.default {
+            self.function(&function.sig, block);
         }
+        visit::visit_trait_item_fn(self, function);
     }
+}
 
-    fn visit_item_impl(&mut self, block: &'ast syn::ItemImpl) {
-        if !self.enter(&block.attrs, block.span()) {
-            visit::visit_item_impl(self, block);
-        }
+fn item_attributes(item: &syn::Item) -> &[Attribute] {
+    use syn::Item;
+    match item {
+        Item::Const(item) => &item.attrs,
+        Item::Enum(item) => &item.attrs,
+        Item::ExternCrate(item) => &item.attrs,
+        Item::Fn(item) => &item.attrs,
+        Item::ForeignMod(item) => &item.attrs,
+        Item::Impl(item) => &item.attrs,
+        Item::Macro(item) => &item.attrs,
+        Item::Static(item) => &item.attrs,
+        Item::Struct(item) => &item.attrs,
+        Item::Trait(item) => &item.attrs,
+        Item::TraitAlias(item) => &item.attrs,
+        Item::Type(item) => &item.attrs,
+        Item::Union(item) => &item.attrs,
+        Item::Use(item) => &item.attrs,
+        _ => &[],
     }
+}
 
-    fn visit_item_use(&mut self, import: &'ast syn::ItemUse) {
-        self.enter(&import.attrs, import.span());
-    }
-
-    fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
-        self.enter(&item.attrs, item.span());
-    }
-
-    fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
-        self.enter(&item.attrs, item.span());
-    }
-
-    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-        self.enter(&item.attrs, item.span());
+/// The attributes of the expressions that stand alone as a statement.
+fn expression_attributes(expression: &Expr) -> &[Attribute] {
+    match expression {
+        Expr::Assign(e) => &e.attrs,
+        Expr::Binary(e) => &e.attrs,
+        Expr::Block(e) => &e.attrs,
+        Expr::Call(e) => &e.attrs,
+        Expr::ForLoop(e) => &e.attrs,
+        Expr::If(e) => &e.attrs,
+        Expr::Loop(e) => &e.attrs,
+        Expr::Macro(e) => &e.attrs,
+        Expr::Match(e) => &e.attrs,
+        Expr::MethodCall(e) => &e.attrs,
+        Expr::Return(e) => &e.attrs,
+        Expr::Try(e) => &e.attrs,
+        Expr::Unsafe(e) => &e.attrs,
+        Expr::While(e) => &e.attrs,
+        _ => &[],
     }
 }
 
@@ -308,14 +469,18 @@ fn path_attribute(attribute: &Attribute) -> Option<String> {
     }
 }
 
-/// `#[test]`, a test attribute of a library such as `#[tokio::test]`, or a
-/// `cfg` that holds only in a test build.
+/// `#[test]`, or a test attribute of a library such as `#[tokio::test]`.
+fn is_test(attribute: &Attribute) -> bool {
+    let last = attribute.path().segments.last();
+    last.is_some_and(|last| last.ident == "test")
+}
+
+/// A test, or a `cfg` that holds only in a test build.
 fn is_test_only(attribute: &Attribute) -> bool {
-    let path = attribute.path();
-    if path.segments.last().is_some_and(|last| last.ident == "test") {
+    if is_test(attribute) {
         return true;
     }
-    path.is_ident("cfg")
+    attribute.path().is_ident("cfg")
         && attribute
             .parse_args::<Meta>()
             .is_ok_and(|condition| needs_test(&condition))
@@ -437,5 +602,42 @@ mod tests {
         // A module that `#[cfg(test)] mod tests;` declares.
         assert!(counted.excluded("crates/vlie-xtask/src/report/tests.rs"));
         assert!(!counted.excluded("crates/vlie-xtask/src/report.rs"));
+    }
+
+    /// The module files are found from the checkout, not from the working
+    /// directory, and every form of item can be for tests alone.
+    #[test]
+    fn modules_and_test_items_of_every_form_are_found() {
+        let checkout = tempfile::tempdir().expect("a folder");
+        let root = checkout.path();
+        write(root, EXCLUSIONS, "exclude = []\n");
+        write(
+            root,
+            "crates/a/src/lib.rs",
+            "mod flat;\nmod nested;\n\
+             #[cfg(test)]\nstruct Probe;\n\
+             struct S;\nimpl S {\n    #[cfg(test)]\n    const N: u8 = 0;\n}\n\
+             fn product() {\n    #[cfg(test)]\n    probe();\n    work();\n}\n\
+             trait T {\n    fn provided(&self) {}\n}\n",
+        );
+        write(root, "crates/a/src/flat.rs", "#[test]\nfn t() {}\n");
+        write(root, "crates/a/src/nested/mod.rs", "mod inner;\n");
+        write(root, "crates/a/src/nested/inner.rs", "pub fn f() {\n    g();\n}\n");
+        let counted = Counted::read(root, &["crates/a"]).expect("the sources");
+        let mut found = files(&["crates/a/src/lib.rs"], &[4, 8, 12, 13]);
+        counted.filter(&mut found);
+        let lines: Vec<_> = found["crates/a/src/lib.rs"].lines.all.iter().collect();
+        assert_eq!(lines, [&13]);
+        assert!(counted.has_tests("crates/a/"));
+
+        let mut inventory = Files::new();
+        counted.add_uninstrumented(&mut inventory, |_| true);
+        assert_eq!(
+            inventory.keys().collect::<Vec<_>>(),
+            ["crates/a/src/lib.rs", "crates/a/src/nested/inner.rs"]
+        );
+        let inner = &inventory["crates/a/src/nested/inner.rs"];
+        assert_eq!(inner.figures().lines.show(), "0.0% (0/3)");
+        assert_eq!(inner.figures().functions.total, 1);
     }
 }

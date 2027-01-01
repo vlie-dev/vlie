@@ -19,7 +19,7 @@ mod render;
 mod reuse;
 mod source;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use clap::{Args, Subcommand};
 
 use crate::workspace::{git, workspace_root};
@@ -66,4 +66,15 @@ fn checked_out() -> Result<(String, String)> {
         (Some(commit), Some(tree)) => Ok((commit, tree)),
         _ => anyhow::bail!("git can't name the commit"),
     }
+}
+
+/// Refuses a plan that was made for other content than the checkout.
+fn ensure_checked_out(plan: &plan::Plan) -> Result<()> {
+    let (commit, tree) = checked_out()?;
+    ensure!(
+        plan.commit == commit && plan.tree == tree,
+        "the plan is of commit {}, and the checkout is {commit}",
+        plan.commit
+    );
+    Ok(())
 }

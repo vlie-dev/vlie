@@ -61,7 +61,18 @@ pub(super) struct CrateInfo {
     pub(super) test_crate: bool,
     /// The gold runners render their fixtures with its code.
     pub(super) analysis: bool,
-    pub(super) integration_tests: usize,
+    pub(super) integration_targets: Vec<String>,
+}
+
+impl CrateInfo {
+    /// The folder of its sources from the root of the repository.
+    pub(super) fn prefix(&self) -> String {
+        if self.dir.is_empty() {
+            "src/".to_owned()
+        } else {
+            format!("{}/", self.dir)
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -222,7 +233,7 @@ fn gold_jobs(root: &Path) -> Result<Vec<Job>> {
 
 /// The plan of a run that measures the unit tests of `changed`, or of every
 /// crate and every fixture without it.
-fn make(
+pub(super) fn make(
     root: &Path,
     graph: &WorkspaceGraph,
     changed: Option<&BTreeSet<String>>,
@@ -235,7 +246,11 @@ fn make(
                 dir: dir.to_owned(),
                 test_crate: graph.test_crates.contains(name),
                 analysis: graph.gold_crates.contains(name),
-                integration_tests: graph.integration_tests.get(name).copied().unwrap_or(0),
+                integration_targets: graph
+                    .integration_targets
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_default(),
             };
             (name.to_owned(), info)
         })
@@ -323,7 +338,7 @@ mod tests {
         let plan = make(root, &graph, None, commit()).expect("a plan");
         assert!(plan.crates["tools"].test_crate);
         assert!(!plan.crates["new"].test_crate);
-        assert_eq!(plan.crates["new"].integration_tests, 1);
+        assert_eq!(plan.crates["new"].integration_targets, ["it"]);
         let names: Vec<_> = plan.jobs.iter().map(|job| job.name.as_str()).collect();
         assert_eq!(
             names,

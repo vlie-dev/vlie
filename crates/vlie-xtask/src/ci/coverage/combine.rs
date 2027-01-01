@@ -48,7 +48,66 @@ pub(super) struct Report {
     /// Only a full run measures the gold fixtures.
     pub(super) gold: Option<Gold>,
     /// The integration tests of each crate, which neither report counts.
-    pub(super) integration_tests: BTreeMap<String, usize>,
+    pub(super) integration_tests: BTreeMap<String, u64>,
+}
+
+impl Report {
+    /// Fails when a crate of `plan` with code lacks a figure that the report
+    /// owes, or a kind or language of fixtures is absent. The merge and a
+    /// restore hold a report to this alike.
+    pub(super) fn ensure_whole(&self, plan: &Plan, counted: &Counted) -> Result<()> {
+        let selected: BTreeSet<&str> = plan
+            .jobs
+            .iter()
+            .flat_map(|job| match &job.work {
+                Work::Unit { crates } => crates.as_slice(),
+                Work::Gold { .. } => &[],
+            })
+            .map(String::as_str)
+            .collect();
+        for (name, info) in &plan.crates {
+            let owed = self.mode == Mode::Full || selected.contains(name.as_str());
+            if !owed || !counted.has_code(&info.prefix()) {
+                continue;
+            }
+            let unit = if info.test_crate {
+                &self.unit.test_crates
+            } else {
+                &self.unit.crates
+            };
+            ensure!(
+                unit.get(name).is_some_and(|c| c.report.total.is_measured()),
+                "{name} has code and no figure"
+            );
+            if let Some(gold) = self.gold.as_ref().filter(|_| !info.test_crate) {
+                let slices = gold.kinds.values().chain(gold.languages.values());
+                for slice in std::iter::once(&gold.all).chain(slices) {
+                    ensure!(
+                        slice.crates.get(name).is_some_and(|c| c.total.is_measured()),
+                        "{name} has code and no figure of the gold fixtures"
+                    );
+                }
+            }
+        }
+        for job in &plan.jobs {
+            if let Work::Gold {
+                suite, language, ..
+            } = &job.work
+            {
+                let gold = self.gold.as_ref().context("the gold report is missing")?;
+                ensure!(
+                    gold.kinds.contains_key(suite.name()) && gold.languages.contains_key(language),
+                    "the gold report lacks the {language} {} fixtures",
+                    suite.name()
+                );
+                ensure!(
+                    gold.all.total.lines.covered > 0,
+                    "the gold fixtures reach nothing"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The figures of one crate, and of each of its modules.
@@ -98,6 +157,8 @@ pub(super) struct Gold {
 #[derive(Debug, Default)]
 pub(super) struct Merged {
     pub(super) unit: Files,
+    /// The unit tests of the tool crates, apart from the product.
+    pub(super) tools: Files,
     pub(super) gold: Files,
 }
 
@@ -114,6 +175,48 @@ fn divide(plan: &Plan, files: &Files) -> Slice {
         slice.total.add(figures);
     }
     slice
+}
+
+/// Whether the crate that `path` belongs to is part of the product.
+fn is_product(plan: &Plan, path: &str) -> bool {
+    let info = crate_of(plan, path).and_then(|krate| plan.crates.get(krate));
+    info.is_some_and(|info| !info.test_crate)
+}
+
+/// Refuses a part whose figures can't be what its job measured.
+fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
+    let job = &part.job;
+    let mut total = Figures::default();
+    for (path, coverage) in &part.files {
+        ensure!(
+            coverage.is_consistent(),
+            "the part of {job} ran code of {path} that isn't instrumented"
+        );
+        let owned = match &part.measured {
+            Measured::Unit { krate, .. } => crate_of(plan, path) == Some(krate.as_str()),
+            Measured::Gold { .. } => is_product(plan, path),
+        };
+        ensure!(owned, "the part of {job} has {path}, which isn't its own");
+        total.add(coverage.figures());
+    }
+    match &part.measured {
+        Measured::Unit { krate, .. } => {
+            let info = plan.crates.get(krate).context("an unknown crate")?;
+            ensure!(
+                total.is_measured() || !counted.has_code(&info.prefix()),
+                "{krate} has code and no figure"
+            );
+        }
+        Measured::Gold { fixtures } => ensure!(
+            *fixtures > 0
+                && total.is_measured()
+                && total.lines.covered > 0
+                && total.regions.covered > 0
+                && total.functions.covered > 0,
+            "the part of {job} is empty"
+        ),
+    }
+    Ok(())
 }
 
 /// Merges `parts`, which must hold exactly what `plan` planned.
@@ -144,6 +247,7 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
     let mut unit = Unit::default();
     let mut merged = Merged::default();
     let mut unit_crates: BTreeMap<&str, (u64, f64)> = BTreeMap::new();
+    let mut integration_tests = BTreeMap::new();
     let mut gold_parts = Vec::new();
     for part in parts {
         ensure!(
@@ -160,23 +264,23 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
             "a part of {} {krate} is there twice or wasn't planned",
             part.job
         );
+        check_part(plan, part, counted)?;
         match &part.measured {
             Measured::Unit {
                 krate,
                 tests,
                 seconds,
+                integration,
             } => {
+                if *integration > 0 {
+                    integration_tests.insert(krate.clone(), *integration);
+                }
                 let times = unit_crates.entry(krate).or_default();
                 times.0 += tests;
                 times.1 += seconds;
                 merge_into(&mut merged.unit, &part.files);
             }
-            Measured::Gold { fixtures } => {
-                ensure!(
-                    *fixtures > 0 && !part.files.is_empty(),
-                    "the part of {} is empty",
-                    part.job
-                );
+            Measured::Gold { .. } => {
                 merge_into(&mut merged.gold, &part.files);
                 gold_parts.push(part);
             }
@@ -188,19 +292,25 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
         .collect();
     ensure!(missing.is_empty(), "parts are missing: {}", missing.join(", "));
 
+    // Both reports are about the same product: the code that either kind of
+    // build instrumented, and the functions that only the sources show.
+    if planned_gold {
+        for (path, coverage) in &merged.unit {
+            if is_product(plan, path) {
+                let gold = merged.gold.entry(path.clone()).or_default();
+                gold.merge(&coverage.unreached());
+            }
+        }
+        counted.add_uninstrumented(&mut merged.gold, |path| is_product(plan, path));
+    }
+    counted.add_uninstrumented(&mut merged.unit, |path| {
+        crate_of(plan, path).is_some_and(|krate| unit_crates.contains_key(krate))
+    });
+
     let mut divided = divide(plan, &merged.unit).crates;
     for (krate, (tests, seconds)) in unit_crates {
         let info = plan.crates.get(krate).context("an unknown crate")?;
         let report = divided.remove(krate).unwrap_or_default();
-        let prefix = if info.dir.is_empty() {
-            "src/".to_owned()
-        } else {
-            format!("{}/", info.dir)
-        };
-        ensure!(
-            report.total.lines.total > 0 || !counted.has_code(&prefix),
-            "{krate} has code and no figure"
-        );
         let entry = UnitCrate {
             report,
             tests,
@@ -222,13 +332,14 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
         mode: plan.mode,
         unit,
         gold,
-        integration_tests: plan
-            .crates
-            .iter()
-            .filter(|(_, info)| info.integration_tests > 0)
-            .map(|(name, info)| (name.clone(), info.integration_tests))
-            .collect(),
+        integration_tests,
     };
+    report.ensure_whole(plan, counted)?;
+    let (product, tools) = std::mem::take(&mut merged.unit)
+        .into_iter()
+        .partition(|(path, _)| is_product(plan, path));
+    merged.unit = product;
+    merged.tools = tools;
     Ok((report, merged))
 }
 
@@ -315,6 +426,7 @@ pub(super) fn read_report(folder: &Path) -> Result<Option<Report>> {
 pub(super) fn run(args: &CombineArgs) -> Result<()> {
     let root = workspace_root()?;
     let plan = read_plan(&args.plan)?;
+    super::ensure_checked_out(&plan)?;
     let mut parts = Vec::new();
     // A run without a job to do has downloaded no part.
     if !plan.jobs.is_empty() {
@@ -342,7 +454,9 @@ pub(super) fn run(args: &CombineArgs) -> Result<()> {
                 "HEAD",
             ],
         )?;
-        Some(render::changed_lines(&String::from_utf8_lossy(&diff), &merged.unit))
+        let mut unit = merged.unit.clone();
+        unit.extend(merged.tools.clone());
+        Some(render::changed_lines(&String::from_utf8_lossy(&diff), &unit))
     } else {
         None
     };
@@ -384,7 +498,7 @@ mod tests {
             dir: dir.to_owned(),
             test_crate,
             analysis,
-            integration_tests: 1,
+            integration_targets: vec!["it".to_owned()],
         };
         let crates = ["a", "tools"].map(str::to_owned).to_vec();
         Plan {
@@ -406,7 +520,10 @@ mod tests {
     fn files(path: &str, lines: &[u32], hit: &[u32]) -> Files {
         let mut coverage = FileCoverage::default();
         for &line in lines {
-            coverage.lines.add(line, hit.contains(&line));
+            let ran = hit.contains(&line);
+            coverage.lines.add(line, ran);
+            coverage.regions.add([line, 1, line, 9], ran);
+            coverage.functions.add([line, 1], ran);
         }
         BTreeMap::from([(path.to_owned(), coverage)])
     }
@@ -426,6 +543,7 @@ mod tests {
             krate: krate.to_owned(),
             tests: 2,
             seconds: 0.5,
+            integration: 3,
         };
         part("unit", measured, files)
     }
@@ -463,7 +581,7 @@ mod tests {
         let modules = &gold.languages["java"].crates["a"].modules;
         assert_eq!(modules["crates/a/src/lib.rs"].lines.covered, 1);
         assert_eq!(gold.unreached, ["crates/a/src/dead.rs"]);
-        assert_eq!(report.integration_tests["a"], 1);
+        assert_eq!(report.integration_tests["a"], 3);
     }
 
     #[test]
@@ -512,6 +630,83 @@ mod tests {
         parts[0].files.clear();
         let error = merge(&plan(), &parts, &counted).expect_err("no figure");
         assert!(error.to_string().contains("no figure"), "{error}");
+    }
+
+    fn checkout(files: &[(&str, &str)]) -> (tempfile::TempDir, Counted) {
+        let checkout = tempfile::tempdir().expect("a folder");
+        let root = checkout.path();
+        let list = [(".config/coverage.toml", "exclude = []\n")];
+        for (path, text) in list.iter().chain(files) {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
+        }
+        let counted = Counted::read(root, &["crates/a", "crates/b"]).expect("the sources");
+        (checkout, counted)
+    }
+
+    /// A crate and an analysis module that no gold binary has, and a module
+    /// that no build instrumented, are counted as not reached.
+    #[test]
+    fn code_that_an_export_lacks_is_counted_as_not_reached() {
+        let (_checkout, counted) = checkout(&[
+            ("crates/a/src/lib.rs", "mod forgotten;\n"),
+            ("crates/a/src/forgotten.rs", "fn lost() {\n}\n"),
+            ("crates/b/src/lib.rs", "fn b() {}\n"),
+        ]);
+        let mut plan = plan();
+        let info = CrateInfo {
+            dir: "crates/b".to_owned(),
+            ..CrateInfo::default()
+        };
+        plan.crates.insert("b".to_owned(), info);
+        plan.jobs[0] = job(
+            "unit",
+            Work::Unit {
+                crates: ["a", "b", "tools"].map(str::to_owned).to_vec(),
+            },
+        );
+        let mut parts = parts();
+        parts.push(unit("b", files("crates/b/src/lib.rs", &[1], &[1])));
+        let (report, merged) = merge(&plan, &parts, &counted).expect("a report");
+        let gold = report.gold.expect("gold");
+        assert_eq!(gold.all.crates["b"].total.lines.show(), "0.0% (0/1)");
+        assert_eq!(gold.kinds["layers"].crates["b"].total.lines.total, 1);
+        assert!(gold.unreached.contains(&"crates/a/src/forgotten.rs".to_owned()));
+        assert_eq!(report.unit.crates["a"].report.total.lines.show(), "16.6% (1/6)");
+        assert!(!merged.unit.contains_key("crates/tools/src/lib.rs"));
+        assert!(merged.tools.contains_key("crates/tools/src/lib.rs"));
+    }
+
+    #[test]
+    fn a_part_with_empty_or_impossible_figures_fails() {
+        let (_checkout, counted) = checkout(&[("crates/a/src/lib.rs", "fn a() {}\n")]);
+        let fails = |change: &dyn Fn(&mut Vec<Part>)| {
+            let mut parts = parts();
+            change(&mut parts);
+            merge(&plan(), &parts, &counted).expect_err("a broken part");
+        };
+        let module = "crates/a/src/lib.rs";
+        // Files without a single figure.
+        let hollow = Files::from([(module.to_owned(), FileCoverage::default())]);
+        fails(&|parts| parts[2].files = hollow.clone());
+        fails(&|parts| parts[0].files = hollow.clone());
+        // Lines alone.
+        fails(&|parts| {
+            let coverage = parts[0].files.get_mut(module).expect("a file");
+            coverage.regions = Default::default();
+        });
+        fails(&|parts| {
+            let coverage = parts[2].files.get_mut(module).expect("a file");
+            coverage.functions = Default::default();
+        });
+        // Something ran that isn't instrumented.
+        fails(&|parts| {
+            let coverage = parts[0].files.get_mut(module).expect("a file");
+            coverage.lines.hit.insert(99);
+        });
+        // A file of another crate.
+        fails(&|parts| parts[1].files = files(module, &[1], &[1]));
     }
 
     #[test]

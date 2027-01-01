@@ -31,6 +31,9 @@ const FIRST_USE_PROJECTS: [&str; 3] = ["maven", "gradle", "android"];
 /// The suites of the compiler oracle, each in one or more shards.
 const ORACLE_SUITES: [&str; 3] = ["javac", "kotlin", "mixed"];
 
+/// The artifact of the coverage reports.
+const COVERAGE: &str = "coverage-report";
+
 /// Everything that the artifacts and the jobs say.
 #[derive(Default)]
 pub(super) struct Gathered {
@@ -76,6 +79,21 @@ pub(super) fn gather(
         }
     }
     gathered.check_signing(pipeline, &verifications);
+    // A coverage job that passed has its reports. One that failed is a finding
+    // of its own, and a release has none.
+    let coverage = jobs.get("coverage");
+    if pipeline != Pipeline::Release
+        && coverage.is_some_and(|job| job.result == "success")
+        && !found.contains(COVERAGE)
+    {
+        gathered.lacks(
+            pipeline,
+            Section::Coverage,
+            COVERAGE,
+            ("coverage", coverage),
+            Status::Fail,
+        );
+    }
     for expected in expected::artifacts(pipeline) {
         if found.contains(expected.artifact) {
             gathered.check_kinds(expected);
@@ -172,16 +190,8 @@ impl Gathered {
                 this.add_record(name, section, record);
                 Ok(())
             });
-        } else if name == "coverage-report" {
-            let file = folder.join("brief.md");
-            match fs::read_to_string(&file) {
-                Ok(brief) => self.coverage = Some(brief),
-                Err(error) => {
-                    let message = format!("the coverage report can't be read: {error}");
-                    self.findings
-                        .push(Finding::fail(Section::Coverage, message));
-                }
-            }
+        } else if name == COVERAGE {
+            self.read_coverage(name, folder);
         } else if name == "first-use-timings" {
             let files = Ok(vec![folder.join("first-use.json")]);
             self.read(name, Section::FirstUse, files, |this, _, trials| {
@@ -476,6 +486,36 @@ impl Gathered {
                 .collect(),
         });
         Ok(())
+    }
+
+    /// Takes over the short Markdown of the coverage reports.
+    fn read_coverage(&mut self, name: &str, folder: &Path) {
+        let brief = fs::read_to_string(folder.join("brief.md"))
+            .map_err(|error| error.to_string())
+            .and_then(|brief| {
+                if brief.starts_with("## Test coverage") {
+                    Ok(brief)
+                } else {
+                    Err("it holds no figures".to_owned())
+                }
+            });
+        let status = match brief {
+            Ok(brief) => {
+                self.coverage = Some(brief);
+                ArtifactStatus::Read
+            }
+            Err(error) => {
+                let message = format!("the coverage report can't be read: {error}");
+                let finding = Finding::fail(Section::Coverage, message);
+                self.findings.push(finding.caused_by(Cause::Artifact));
+                ArtifactStatus::Malformed
+            }
+        };
+        self.artifacts.push(Artifact {
+            name: name.to_owned(),
+            section: Section::Coverage,
+            status,
+        });
     }
 
     fn add_record(&mut self, artifact: &str, section: Section, record: Record) {

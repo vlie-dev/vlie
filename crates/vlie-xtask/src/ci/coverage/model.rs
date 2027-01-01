@@ -25,6 +25,11 @@ impl<K: Ord + Copy> Items<K> {
         }
     }
 
+    /// Whether nothing ran that isn't instrumented.
+    fn is_consistent(&self) -> bool {
+        self.hit.is_subset(&self.all)
+    }
+
     fn merge(&mut self, other: &Self) {
         self.all.extend(&other.all);
         self.hit.extend(&other.hit);
@@ -53,6 +58,12 @@ impl FileCoverage {
         self.lines.merge(&other.lines);
         self.regions.merge(&other.regions);
         self.functions.merge(&other.functions);
+    }
+
+    pub(super) fn is_consistent(&self) -> bool {
+        self.lines.is_consistent()
+            && self.regions.is_consistent()
+            && self.functions.is_consistent()
     }
 
     /// The same instrumented code, with nothing run.
@@ -130,6 +141,11 @@ impl Figures {
         self.functions.add(other.functions);
     }
 
+    /// Whether there is a figure of every kind.
+    pub(super) fn is_measured(self) -> bool {
+        self.lines.total > 0 && self.regions.total > 0 && self.functions.total > 0
+    }
+
     pub(super) fn is_lower_than(self, before: Self) -> bool {
         self.lines.is_lower_than(before.lines)
             || self.regions.is_lower_than(before.regions)
@@ -156,6 +172,8 @@ pub(super) enum Measured {
         krate: String,
         tests: u64,
         seconds: f64,
+        /// The tests of its integration test targets, which didn't run.
+        integration: u64,
     },
     /// A share of the gold fixtures of one kind and language.
     Gold { fixtures: u64 },

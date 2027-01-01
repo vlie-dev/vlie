@@ -396,8 +396,11 @@ and functions for the workspace, each crate and each module, where a
 module is a source file. Branches aren't measured, because the pinned
 stable compiler can't measure them.
 
-- **What is counted** — `.config/coverage.toml` lists the files that are
-  left out, each with its reason. Every item that only a test build
+- **What is counted** — both reports have the same product code: what
+  either kind of build instrumented, and each function that only the
+  sources show, such as one of a module no binary links or a generic one
+  that nothing instantiates, with the lines of its body, none covered.
+  `.config/coverage.toml` lists the files that are left out, each with its reason. Every item that only a test build
   compiles is left out too, and so is the file of a module that such an
   item declares. The crates and their folders come from the workspace. A
   crate with the tools for tests says `test-crate = true` under
@@ -406,8 +409,10 @@ stable compiler can't measure them.
   libraries and binaries reach, never what a fixture, an integration
   test or the tests of another crate reach. The time of those tests
   stands beside it. The tool crates have a section of their own and no
-  part in the total. Integration tests are in neither report, which
-  names their number and crates.
+  part in the total, and module tables, an LCOV file and pages of their
+  own. Integration tests are in neither report, which names the number of
+  them in each measured crate, as their test programs list them. A crate
+  with tests must leave their number and time.
 - **Gold fixtures** — the product code that the fixtures of
   `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
   total, for each of these kinds and for Java and Kotlin, each by crate
@@ -420,22 +425,26 @@ stable compiler can't measure them.
   `measure` job writes parts that hold every instrumented line, region
   and function and which of them ran, and `combine` merges them as the
   union.
-- **Failures** — `combine` fails when a planned part is missing, there
-  twice, of another commit or unreadable, when a gold part is empty, when
-  a full run plans no unit or no gold job, and when a crate that has code
-  has no figure.
+- **Failures** — `combine` fails when the plan isn't of the checkout,
+  when a planned part is missing, there twice, of another commit or
+  unreadable, when a part lacks a kind of figure, ran code that it doesn't
+  list or has a file that isn't its own, when a full run plans no unit or
+  no gold job, and when a crate that has code has no figure. The run
+  report of CI, the nightly run and the release preparation fails when
+  the coverage jobs passed and left no report with figures.
 - **Comparison** — a pull request measures the unit tests of the crates
-  it changes, shows each before and after, and names the changed lines
-  that no unit test reaches. It and the merge queue compare with the
-  reports of the last push to `main`, and the nightly run with those of
-  the last night. A lower figure is said at the top of the report and
-  fails nothing.
+  it changes, and names the changed lines that no unit test reaches.
+  Every figure of every crate, module, kind and language stands beside
+  the earlier one. A change is compared with the reports of the nearest
+  ancestor on `main` of its first parent, and a night with those of the
+  night before. A lower figure is said at the top of the report and fails
+  nothing.
 - **Where** — `ci.yml` measures a pull request that changes Rust, every
   merge group and every manual run. A push to `main` takes the reports
   of its merge group, found by an artifact named after the Git tree, from
   a run of the same commit that the exact build would trust too. When
-  there is none, because the group was cancelled or is still running, the
-  push measures itself. The release preparation does the same, and the
+  there is none, because the group was cancelled or is still running, or
+  its reports aren't whole, the push measures itself. The release preparation does the same, and the
   nightly run always measures.
 - **No waiting** — the required check `CI` doesn't need the coverage
   jobs.

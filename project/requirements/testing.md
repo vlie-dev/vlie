@@ -1070,6 +1070,8 @@ states how coverage is reported.
   crates/vlie-xtask/src/ci/coverage/render.rs,
   crates/vlie-xtask/src/ci/coverage/reuse.rs,
   crates/vlie-xtask/src/ci/coverage/source.rs,
+  crates/vlie-xtask/src/report/tests.rs,
+  crates/vlie-xtask/tests/it/coverage_commands.rs,
   crates/vlie-xtask/tests/it/workflow_rules.rs]
 
 CI MUST report the line, region and function coverage of the unit tests

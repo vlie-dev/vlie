@@ -97,13 +97,22 @@ impl Package {
             .with_context(|| format!("reading {}", path.display()))?;
         let mut package =
             Self::parse(dir, &text).with_context(|| format!("parsing {}", path.display()))?;
-        package.find_tests(&root.join(dir))?;
+        let manifest: Table = toml::from_str(&text)?;
+        let named: Vec<_> = manifest
+            .get("test")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|test| Some(test.get("path")?.as_str()?.to_owned()))
+            .collect();
+        package.find_tests(&root.join(dir), &named)?;
         Ok(package)
     }
 
     /// Adds the tests that Cargo finds in `tests/` without an entry in the
-    /// manifest.
-    fn find_tests(&mut self, dir: &Path) -> Result<()> {
+    /// manifest: a file, or a folder with a `main.rs`. `named` are the paths
+    /// that entries of the manifest give.
+    fn find_tests(&mut self, dir: &Path, named: &[String]) -> Result<()> {
         let tests = dir.join("tests");
         if !tests.is_dir() {
             return Ok(());
@@ -112,9 +121,17 @@ impl Package {
             std::fs::read_dir(&tests).with_context(|| format!("listing {}", tests.display()))?;
         for entry in entries {
             let path = entry?.path();
-            if path.extension().is_some_and(|extension| extension == "rs")
-                && let Some(name) = path.file_stem().and_then(|name| name.to_str())
+            let main = path.join("main.rs");
+            let (source, stem) = if main.is_file() {
+                (main, path.file_name())
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                (path.clone(), path.file_stem())
+            } else {
+                continue;
+            };
+            if let Some(name) = stem.and_then(|name| name.to_str())
                 && self.test_targets.iter().all(|known| known != name)
+                && !named.iter().any(|named| dir.join(named) == source)
             {
                 self.test_targets.push(name.to_owned());
             }
@@ -196,9 +213,9 @@ pub(crate) struct WorkspaceGraph {
     pub(super) testsuite_tests: Vec<String>,
     /// The packages that their manifest names as `test-crate`.
     pub(crate) test_crates: BTreeSet<String>,
-    /// The number of integration tests of each package that has some, besides
+    /// The integration test targets of each package that has some, besides
     /// [`GOLD_RUNNERS`].
-    pub(crate) integration_tests: BTreeMap<String, usize>,
+    pub(crate) integration_targets: BTreeMap<String, Vec<String>>,
     /// What each package reads outside its own directory. Empty until
     /// [`Self::with_inputs`].
     pub(super) inputs: Inputs,
@@ -235,7 +252,7 @@ impl WorkspaceGraph {
         let mut testsuite_tests = Vec::new();
         let mut library_dependencies = BTreeMap::new();
         let mut test_crates = BTreeSet::new();
-        let mut integration_tests = BTreeMap::new();
+        let mut integration_targets = BTreeMap::new();
 
         for package in packages {
             if package.tests.test_crate {
@@ -246,13 +263,14 @@ impl WorkspaceGraph {
             } else {
                 &[]
             };
-            let integration = package
+            let integration: Vec<_> = package
                 .test_targets
                 .iter()
                 .filter(|name| !gold_runners.contains(&name.as_str()))
-                .count();
-            if integration > 0 {
-                integration_tests.insert(package.name.clone(), integration);
+                .cloned()
+                .collect();
+            if !integration.is_empty() {
+                integration_targets.insert(package.name.clone(), integration);
             }
             if package.name == TESTSUITE {
                 testsuite_tests = package.test_targets;
@@ -297,7 +315,7 @@ impl WorkspaceGraph {
             gold_crates,
             testsuite_tests,
             test_crates,
-            integration_tests,
+            integration_targets,
             inputs: Inputs::default(),
         }
     }
@@ -469,7 +487,14 @@ windows = "1"
         let root = tempfile::tempdir().expect("a scratch directory");
         let tests = root.path().join("tests");
         std::fs::create_dir_all(tests.join("it")).expect("a directory");
-        for file in ["counts.rs", "layers.rs", "it/main.rs", "notes.txt"] {
+        std::fs::create_dir_all(tests.join("nested")).expect("a directory");
+        for file in [
+            "counts.rs",
+            "layers.rs",
+            "it/main.rs",
+            "nested/main.rs",
+            "notes.txt",
+        ] {
             std::fs::write(tests.join(file), "").expect("a file");
         }
         let manifest = r#"
@@ -484,7 +509,7 @@ path = "tests/it/main.rs"
 "#;
         std::fs::write(root.path().join("Cargo.toml"), manifest).expect("a manifest");
         let package = Package::read(root.path(), "").expect("a package");
-        assert_eq!(package.test_targets, ["counts", "layers", "meta"]);
+        assert_eq!(package.test_targets, ["counts", "layers", "meta", "nested"]);
     }
 
     #[test]

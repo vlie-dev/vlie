@@ -102,8 +102,8 @@ lists each part's result.
 
 On `main`, the run then publishes its release builds as the pre-release
 `nightly-YYYYMMDD` and keeps the newest seven. A failure of `corpora`,
-`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory` or
-`fuzz`, or a missed budget, doesn't stop it: the text of the pre-release
+`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory`,
+`fuzz` or `coverage`, or a missed budget, doesn't stop it: the text of the pre-release
 names what failed. Every other part has to pass.
 `crates/vlie-xtask/src/nightly/parts.rs` holds the list. A run in which
 any part fails is red. It opens the issue labeled `nightly-failure`, or
@@ -118,6 +118,7 @@ and you can start by hand:
 | `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV             |
 | `corpora.yml`        | Test: All corpora              | Every corpus, one language after another             |
 | `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus    |
+| `coverage.yml`       | Check: Coverage                | What unit tests and gold fixtures cover              |
 | `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name       |
 | `first-use.yml`      | Performance: First use         | First-use diagnostic latency and clean installation  |
 | `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`        |

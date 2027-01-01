@@ -6,6 +6,8 @@
 use vlie_test_support as _;
 
 mod check_python;
+#[cfg(unix)]
+mod coverage_commands;
 mod editor_workflows;
 mod fuzz_workflow;
 mod installers;

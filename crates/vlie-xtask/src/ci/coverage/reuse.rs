@@ -4,18 +4,23 @@
 //! Takes the reports of an earlier run, as the debug build is taken: the queue
 //! measures the commit that lands on `main`, and `main` uses its reports.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
 use super::combine::{Report, read_report};
-use super::plan::Mode;
+use super::plan::{self, Mode, Plan};
+use super::render;
+use super::source::Counted;
 use crate::actions;
-use crate::ci::exact_build::{Current, newest_of};
+use crate::ci::exact_build::{Current, is_fresh, newest_of};
 use crate::github::GitHub;
+use crate::verify::graph::WorkspaceGraph;
+use crate::workspace::{git, workspace_root};
 
 /// How long the reports of a commit are kept.
 const OLDEST: SignedDuration = SignedDuration::from_hours(14 * 24);
@@ -78,21 +83,82 @@ fn list(github: &GitHub, name: &str) -> Result<Vec<Value>> {
     github.list(&endpoint, Some("artifacts"))
 }
 
-/// Whether `report` has both reports of everything, for the content `tree`.
-fn is_whole(report: Option<&Report>, tree: &str) -> bool {
-    report.is_some_and(|report| {
-        report.tree == tree && report.mode == Mode::Full && report.gold.is_some()
-    })
+/// Refuses the reports in `directory` unless they are whole for the content
+/// of `plan`: both reports of every crate with code, and every file.
+fn ensure_restorable(directory: &Path, plan: &Plan, counted: &Counted) -> Result<()> {
+    let report = read_report(directory)?.context("there is no report")?;
+    ensure!(report.tree == plan.tree, "the report is of other content");
+    ensure!(
+        report.mode == Mode::Full && report.gold.is_some(),
+        "the report is of a part"
+    );
+    report.ensure_whole(plan, counted)?;
+    ensure_files(directory, &report)
+}
+
+fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
+    let read = |name: &str| {
+        let text = std::fs::read_to_string(directory.join(name))
+            .with_context(|| format!("reading {name}"))?;
+        ensure!(!text.is_empty(), "{name} is empty");
+        Ok(text)
+    };
+    for name in [
+        "brief.md",
+        "summary.md",
+        "html/unit/index.html",
+        "html/tools/index.html",
+        "html/gold/index.html",
+    ] {
+        read(name)?;
+    }
+    let gold = report.gold.as_ref().context("the gold report is missing")?;
+    let unit = |crates: &std::collections::BTreeMap<String, super::combine::UnitCrate>| {
+        let modules = crates.values().flat_map(|krate| krate.report.modules.keys());
+        modules.cloned().collect::<BTreeSet<_>>()
+    };
+    let modules = gold.all.crates.values().flat_map(|krate| krate.modules.keys());
+    for (name, modules) in [
+        ("unit.lcov", unit(&report.unit.crates)),
+        ("tools.lcov", unit(&report.unit.test_crates)),
+        ("gold.lcov", modules.cloned().collect()),
+    ] {
+        if modules.is_empty() {
+            continue;
+        }
+        let text = read(name)?;
+        let listed: BTreeSet<_> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("SF:"))
+            .collect();
+        ensure!(
+            modules.iter().all(|module| listed.contains(module.as_str())),
+            "{name} lacks modules of the report"
+        );
+    }
+    Ok(())
+}
+
+/// The plan and the sources that a whole report of the checkout answers to.
+fn expected() -> Result<(Plan, Counted)> {
+    let root = workspace_root()?;
+    let graph = WorkspaceGraph::load(&root)?;
+    let plan = plan::make(&root, &graph, None, super::checked_out()?)?;
+    let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
+    let counted = Counted::read(&root, &dirs)?;
+    Ok((plan, counted))
 }
 
 pub(super) fn restore(args: &RestoreArgs) -> Result<()> {
-    let (_, tree) = super::checked_out()?;
-    let report = read_report(&args.directory).unwrap_or_else(|error| {
-        println!("::warning::the earlier reports can't be read: {error:#}");
-        None
-    });
-    let hit = is_whole(report.as_ref(), &tree);
-    actions::output("hit", &hit.to_string())
+    let (plan, counted) = expected()?;
+    let restored = ensure_restorable(&args.directory, &plan, &counted)
+        .and_then(|()| render::page(&args.directory));
+    match &restored {
+        // The job that would have written the summary is skipped.
+        Ok(summary) => actions::summary(summary)?,
+        Err(error) => println!("::warning::the earlier reports aren't taken: {error:#}"),
+    }
+    actions::output("hit", &restored.is_ok().to_string())
 }
 
 /// Whether the run that `run` describes made reports of `main` on one of
@@ -105,21 +171,97 @@ fn is_of_main(run: &Value, args: &BaselineArgs) -> bool {
             .is_some_and(|event| args.events.iter().any(|wanted| wanted == event))
 }
 
-pub(super) fn baseline(args: &BaselineArgs) -> Result<()> {
+/// The run of the first of `artifacts` in the order of `rank` that is named
+/// `name`, isn't expired, and that `accepts` takes. `rank` leaves out those
+/// that can't be compared with.
+fn first_by<K: Ord>(
+    artifacts: &[Value],
+    name: &str,
+    time: Timestamp,
+    rank: impl Fn(u64, &Value) -> Option<K>,
+    mut accepts: impl FnMut(u64) -> Result<bool>,
+) -> Result<Option<u64>> {
+    let mut ranked: Vec<_> = artifacts
+        .iter()
+        .filter(|artifact| artifact["name"] == name && is_fresh(artifact, time, OLDEST_BASELINE))
+        .filter_map(|artifact| {
+            let run = &artifact["workflow_run"];
+            let id = run["id"].as_u64()?;
+            Some((rank(id, run)?, id))
+        })
+        .collect();
+    ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for (_, id) in ranked {
+        if accepts(id)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+/// Which of the artifacts to compare with.
+enum Before<'a> {
+    /// That of the nearest of these commits, the first parent first: a run of
+    /// an older commit may finish after that of a newer one.
+    Commit(&'a [String]),
+    /// That of the last run before this one: the night before.
+    Run(u64),
+}
+
+fn chosen(
+    artifacts: &[Value],
+    name: &str,
+    time: Timestamp,
+    before: &Before<'_>,
+    accepts: impl FnMut(u64) -> Result<bool>,
+) -> Result<Option<u64>> {
+    match before {
+        Before::Commit(commits) => {
+            let rank = |id, run: &Value| {
+                let head = run["head_sha"].as_str()?;
+                let place = commits.iter().position(|commit| commit == head)?;
+                Some((place, std::cmp::Reverse(id)))
+            };
+            first_by(artifacts, name, time, rank, accepts)
+        }
+        Before::Run(current) => {
+            let rank = |id, _: &Value| (id < *current).then_some(std::cmp::Reverse(id));
+            first_by(artifacts, name, time, rank, accepts)
+        }
+    }
+}
+
+/// The first parent of the checkout and the commits before it.
+fn ancestors(github: &GitHub) -> Result<Vec<String>> {
+    let parent = git(&workspace_root()?, ["rev-parse", "HEAD^1"])?;
+    let parent = String::from_utf8(parent)?;
+    let commits = github.get(&format!("commits?sha={}&per_page=100", parent.trim()))?;
+    let commits = commits.as_array().context("expected a list of commits")?;
+    let shas = commits.iter().filter_map(|commit| commit["sha"].as_str());
+    Ok(shas.map(str::to_owned).collect())
+}
+
+fn find_baseline(args: &BaselineArgs) -> Result<Option<u64>> {
     let github = GitHub::from_env()?;
-    let found = list(&github, &args.artifact).and_then(|artifacts| {
-        newest_of(
-            artifacts,
-            &args.artifact,
-            Timestamp::now(),
-            OLDEST_BASELINE,
-            |id| {
-                Ok(id != args.run
-                    && is_of_main(&github.get(&format!("actions/runs/{id}"))?, args))
-            },
-        )
-    });
-    match found {
+    let artifacts = list(&github, &args.artifact)?;
+    let nightly = args.events.iter().any(|event| event == "schedule");
+    let commits = if nightly {
+        Vec::new()
+    } else {
+        ancestors(&github)?
+    };
+    let before = if nightly {
+        Before::Run(args.run)
+    } else {
+        Before::Commit(&commits)
+    };
+    chosen(&artifacts, &args.artifact, Timestamp::now(), &before, |id| {
+        Ok(id != args.run && is_of_main(&github.get(&format!("actions/runs/{id}"))?, args))
+    })
+}
+
+pub(super) fn baseline(args: &BaselineArgs) -> Result<()> {
+    match find_baseline(args) {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
         Ok(None) => println!("no run of `main` has reports to compare with"),
         Err(error) => println!("::warning::the reports of `main` are unknown: {error:#}"),
@@ -131,7 +273,10 @@ pub(super) fn baseline(args: &BaselineArgs) -> Result<()> {
 mod tests {
     use serde_json::json;
 
-    use super::super::combine::{Gold, Unit};
+    use std::collections::BTreeMap;
+
+    use super::super::combine::{CrateReport, Gold, Merged, Slice, Unit, UnitCrate};
+    use super::super::model::{FileCoverage, Files};
     use super::*;
 
     fn artifact(id: u64, expired: bool) -> Value {
@@ -197,22 +342,146 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_report_of_other_content_or_of_a_part_is_not_restored() {
-        let report = |tree: &str, mode, gold: Option<Gold>| Report {
+    /// A checkout with a crate and a tool crate, and whole reports of it.
+    fn reports() -> (tempfile::TempDir, Plan, Counted, PathBuf) {
+        let checkout = tempfile::tempdir().expect("a folder");
+        let root = checkout.path();
+        for (path, text) in [
+            (".config/coverage.toml", "exclude = []\n"),
+            ("crates/a/src/lib.rs", "fn a() {}\n"),
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
+        }
+        let counted = Counted::read(root, &["crates/a"]).expect("the sources");
+        let info = plan::CrateInfo {
+            dir: "crates/a".to_owned(),
+            ..plan::CrateInfo::default()
+        };
+        let work = plan::Work::Unit {
+            crates: vec!["a".to_owned()],
+        };
+        let plan = Plan {
+            commit: "c".to_owned(),
+            tree: "t".to_owned(),
+            mode: Mode::Full,
+            jobs: vec![plan::Job {
+                name: "unit".to_owned(),
+                work,
+                mise: String::new(),
+                sync: String::new(),
+                tools: BTreeSet::new(),
+                save_cache: false,
+            }],
+            crates: BTreeMap::from([("a".to_owned(), info)]),
+        };
+        let mut coverage = FileCoverage::default();
+        coverage.lines.add(1, true);
+        coverage.regions.add([1, 1, 1, 9], true);
+        coverage.functions.add([1, 1], true);
+        let figures = coverage.figures();
+        let krate = || CrateReport {
+            total: figures,
+            modules: BTreeMap::from([("crates/a/src/lib.rs".to_owned(), figures)]),
+        };
+        let report = Report {
             schema: 1,
             commit: "c".to_owned(),
-            tree: tree.to_owned(),
-            mode,
-            unit: Unit::default(),
-            gold,
-            integration_tests: Default::default(),
+            tree: "t".to_owned(),
+            mode: Mode::Full,
+            unit: Unit {
+                total: figures,
+                crates: BTreeMap::from([(
+                    "a".to_owned(),
+                    UnitCrate {
+                        report: krate(),
+                        tests: 1,
+                        seconds: 1.0,
+                    },
+                )]),
+                test_crates: BTreeMap::new(),
+            },
+            gold: Some(Gold {
+                all: Slice {
+                    total: figures,
+                    crates: BTreeMap::from([("a".to_owned(), krate())]),
+                },
+                ..Gold::default()
+            }),
+            integration_tests: BTreeMap::new(),
         };
-        let whole = report("t", Mode::Full, Some(Gold::default()));
-        assert!(is_whole(Some(&whole), "t"));
-        assert!(!is_whole(Some(&whole), "other"));
-        assert!(!is_whole(None, "t"));
-        assert!(!is_whole(Some(&report("t", Mode::Changed, None)), "t"));
-        assert!(!is_whole(Some(&report("t", Mode::Full, None)), "t"));
+        let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage)]);
+        let merged = Merged {
+            unit: files.clone(),
+            tools: Files::new(),
+            gold: files,
+        };
+        let out = root.join("out");
+        render::write(root, &out, &report, &merged, None, None).expect("written");
+        (checkout, plan, counted, out)
+    }
+
+    #[test]
+    fn whole_reports_of_the_content_are_restored() {
+        let (_checkout, mut plan, counted, out) = reports();
+        ensure_restorable(&out, &plan, &counted).expect("whole");
+        assert!(render::page(&out).expect("a page").contains("## Test coverage"));
+        plan.tree = "other".to_owned();
+        assert!(ensure_restorable(&out, &plan, &counted).is_err());
+    }
+
+    #[test]
+    fn a_report_that_lacks_a_file_or_a_figure_is_not_restored() {
+        for name in [
+            "report.json",
+            "brief.md",
+            "summary.md",
+            "unit.lcov",
+            "gold.lcov",
+            "html/unit/index.html",
+            "html/gold/index.html",
+        ] {
+            let (_checkout, plan, counted, out) = reports();
+            std::fs::remove_file(out.join(name)).expect(name);
+            assert!(ensure_restorable(&out, &plan, &counted).is_err(), "{name}");
+        }
+        let (_checkout, plan, counted, out) = reports();
+        std::fs::write(out.join("unit.lcov"), "SF:other.rs\n").expect("a file");
+        assert!(ensure_restorable(&out, &plan, &counted).is_err());
+        let (_checkout, plan, counted, out) = reports();
+        let mut report = read_report(&out).expect("read").expect("a report");
+        report.unit.crates.clear();
+        report.gold = Some(Gold::default());
+        let text = serde_json::to_string(&report).expect("JSON");
+        std::fs::write(out.join("report.json"), text).expect("a file");
+        assert!(ensure_restorable(&out, &plan, &counted).is_err());
+    }
+
+    /// An older commit that finished later, and a newer one than the parent,
+    /// aren't what a change is compared with, and a night is compared with
+    /// the one before.
+    #[test]
+    fn the_baseline_is_of_the_nearest_ancestor_or_the_night_before() {
+        let artifact = |run: u64, sha: &str, created: &str| {
+            json!({
+                "name": "reports", "created_at": created, "expired": false,
+                "workflow_run": {"id": run, "head_sha": sha},
+            })
+        };
+        let artifacts = [
+            artifact(3, "newer", "2026-12-30T11:00:00Z"),
+            artifact(2, "parent", "2026-12-30T09:00:00Z"),
+            artifact(1, "older", "2026-12-30T10:00:00Z"),
+        ];
+        let now = "2026-12-30T12:00:00Z".parse().expect("a time");
+        let pick = |before: Before<'_>| {
+            chosen(&artifacts, "reports", now, &before, |_| Ok(true)).expect("a search")
+        };
+        let commits = ["parent".to_owned(), "older".to_owned()];
+        assert_eq!(pick(Before::Commit(&commits)), Some(2));
+        assert_eq!(pick(Before::Commit(&commits[1..])), Some(1));
+        assert_eq!(pick(Before::Run(3)), Some(2));
+        assert_eq!(pick(Before::Run(1)), None);
     }
 }

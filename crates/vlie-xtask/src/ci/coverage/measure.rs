@@ -18,8 +18,8 @@ use super::source::Counted;
 use crate::verify::TESTSUITE;
 use crate::workspace::workspace_root;
 
-/// Where nextest's `coverage` profile writes its results.
-const JUNIT: &str = "target/nextest/coverage/junit.xml";
+/// The nextest profile of the unit tests.
+const PROFILE: &str = "coverage";
 
 #[derive(Args)]
 pub(super) struct MeasureArgs {
@@ -37,6 +37,7 @@ pub(super) struct MeasureArgs {
 pub(super) fn run(args: &MeasureArgs) -> Result<()> {
     let root = workspace_root()?;
     let plan = read_plan(&args.plan)?;
+    super::ensure_checked_out(&plan)?;
     let job = plan
         .jobs
         .iter()
@@ -124,6 +125,62 @@ fn times(junit: &str) -> Result<(u64, f64)> {
     Ok((value("tests")?.parse()?, value("time")?.parse()?))
 }
 
+/// Where nextest writes the results of the profile: its store directory is
+/// relative to the workspace, whatever the target directory of the build.
+fn junit_path(root: &Path) -> Result<PathBuf> {
+    let path = root.join(".config/nextest.toml");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let config: toml::Table = toml::from_str(&text).context("parsing .config/nextest.toml")?;
+    let value = |keys: &[&str]| {
+        let mut found = config.get(keys[0])?;
+        for key in &keys[1..] {
+            found = found.get(key)?;
+        }
+        found.as_str()
+    };
+    let store = value(&["store", "dir"]).unwrap_or("target/nextest");
+    let file = value(&["profile", PROFILE, "junit", "path"])
+        .context("the nextest profile of coverage writes no results")?;
+    Ok(root.join(store).join(PROFILE).join(file))
+}
+
+/// The tests and seconds that the run of `krate` left at `junit`. A crate that
+/// has tests must have both.
+fn verified_times(junit: &Path, krate: &str, has_tests: bool) -> Result<(u64, f64)> {
+    let (tests, seconds) = match std::fs::read_to_string(junit) {
+        Ok(text) => times(&text)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            ensure!(!has_tests, "the tests of {krate} left no results");
+            (0, 0.0)
+        }
+        Err(error) => return Err(error).context("reading the test results"),
+    };
+    ensure!(!has_tests || tests > 0, "no test of {krate} ran");
+    Ok((tests, seconds))
+}
+
+/// The tests of the integration test targets of `krate`, as their harnesses
+/// list them. The instrumented build of the unit tests has them already.
+fn integration_tests(root: &Path, krate: &str, targets: &[String]) -> Result<u64> {
+    if targets.is_empty() {
+        return Ok(0);
+    }
+    let mut command = llvm_cov(root);
+    command.args(["test", "--locked", "--no-report", "--package", krate]);
+    for target in targets {
+        command.args(["--test", target]);
+    }
+    command.args(["--", "--list"]);
+    let output = command
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .context("listing the integration tests")?;
+    ensure!(output.status.success(), "listing the integration tests failed");
+    let listed = String::from_utf8_lossy(&output.stdout);
+    Ok(listed.lines().filter(|line| line.ends_with(": test")).count() as u64)
+}
+
 fn unit(
     root: &Path,
     plan: &Plan,
@@ -134,10 +191,11 @@ fn unit(
 ) -> Result<()> {
     let scratch = tempfile::tempdir().context("creating a folder")?;
     let mut failed = Vec::new();
+    let junit = junit_path(root)?;
     for krate in crates {
+        let info = plan.crates.get(krate).context("an unknown crate")?;
         println!("::group::{krate}");
         clean(root)?;
-        let junit = root.join(JUNIT);
         if junit.is_file() {
             std::fs::remove_file(&junit).context("removing the earlier test results")?;
         }
@@ -145,7 +203,7 @@ fn unit(
         // crate, and the tests of the libraries and binaries run alone.
         let mut command = llvm_cov(root);
         command.args(["nextest", "--locked", "--no-report", "--profile"]);
-        command.args(["coverage", "--no-tests=pass", "--package", krate]);
+        command.args([PROFILE, "--no-tests=pass", "--package", krate]);
         command.args(["--filterset", "kind(lib) | kind(bin)"]);
         let passed = succeed(command, "cargo llvm-cov nextest");
         println!("::endgroup::");
@@ -154,13 +212,11 @@ fn unit(
             failed.push(krate.as_str());
             continue;
         }
-        let (tests, seconds) = match std::fs::read_to_string(&junit) {
-            Ok(junit) => times(&junit)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (0, 0.0),
-            Err(error) => return Err(error).context("reading the test results"),
-        };
+        let has_tests = counted.has_tests(&info.prefix());
+        let (tests, seconds) = verified_times(&junit, krate, has_tests)?;
         let mut files = report(root, std::iter::once(krate.as_str()), counted, scratch.path())?;
         files.retain(|path, _| crate_of(plan, path) == Some(krate.as_str()));
+        let integration = integration_tests(root, krate, &info.integration_targets)?;
         let part = Part {
             commit: plan.commit.clone(),
             tree: plan.tree.clone(),
@@ -169,6 +225,7 @@ fn unit(
                 krate: krate.clone(),
                 tests,
                 seconds,
+                integration,
             },
             files,
         };
@@ -256,5 +313,23 @@ mod tests {
                      failures=\"0\" time=\"3.25\">\n<testsuite tests=\"1\" time=\"9\"/>\n";
         assert_eq!(times(junit).expect("times"), (12, 3.25));
         assert!(times("<testsuite/>").is_err());
+    }
+
+    #[test]
+    fn missing_results_are_only_right_for_a_crate_without_tests() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let junit = folder.path().join("junit.xml");
+        assert_eq!(verified_times(&junit, "a", false).expect("none"), (0, 0.0));
+        assert!(verified_times(&junit, "a", true).is_err());
+        std::fs::write(&junit, "<testsuites tests=\"0\" time=\"0.1\">").expect("a file");
+        assert!(verified_times(&junit, "a", true).is_err());
+        assert!(verified_times(&junit, "a", false).is_ok());
+    }
+
+    #[test]
+    fn the_results_are_where_the_nextest_configuration_puts_them() {
+        let root = workspace_root().expect("the root");
+        let path = junit_path(&root).expect("a path");
+        assert_eq!(path, root.join("target/nextest/coverage/junit.xml"));
     }
 }
