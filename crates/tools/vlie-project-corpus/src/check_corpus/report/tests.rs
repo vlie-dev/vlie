@@ -25,30 +25,6 @@ fn a_project_without_an_artifact_has_no_result_and_ranks_first() {
     assert_eq!(exit_status(&rows), 2);
 }
 
-/// Who reads `report.json` alone also learns which project is missing.
-#[test]
-fn the_report_file_names_the_projects_without_a_result() {
-    let dir = tempfile::tempdir().unwrap();
-    let artifacts = dir.path().join("artifacts");
-    std::fs::create_dir(&artifacts).unwrap();
-    let measured = serde_json::to_string(&run("aaa", &[("hikaricp", 0)])).unwrap();
-    std::fs::write(artifacts.join("run.json"), measured).unwrap();
-    let args = ReportArgs {
-        artifacts,
-        out: dir.path().join("out"),
-        projects: vec!["hikaricp".to_string(), "disruptor".to_string()],
-        run_url: None,
-        summary_limit: 1_000_000,
-    };
-    // A missing result is as bad as a crash.
-    assert_eq!(super::run(&args).unwrap(), ExitCode::from(2));
-    let written = std::fs::read(args.out.join("report.json")).unwrap();
-    let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
-    assert_eq!(written["without_result"], serde_json::json!(["disruptor"]));
-    assert_eq!(written["projects"][0]["name"], "hikaricp");
-    assert_eq!(written["projects"].as_array().unwrap().len(), 1);
-}
-
 /// Each status ranks in its place, and the exit code follows the worst.
 #[test]
 fn statuses_rank_the_worst_first() {
@@ -421,16 +397,6 @@ fn a_report_over_several_commits_names_them() {
     assert!(page.contains("measured at 2 commits: `aaa` (2 project(s)), `bbb` (1 project(s))"));
 }
 
-/// An unknown project name fails before anything is read.
-#[test]
-fn an_unknown_project_name_is_refused() {
-    assert!(expected_projects(&["no-such-project".to_string()]).is_err());
-    assert_eq!(
-        expected_projects(&[]).unwrap().len(),
-        projects::all().count()
-    );
-}
-
 /// A determinism check compares two runs with each other and nothing with the
 /// baseline, so it is no result, and never hides a measurement.
 #[test]
@@ -460,17 +426,6 @@ fn an_incomplete_model_is_partly_synced() {
     assert_eq!(statuses(&rows), [("hikaricp", Status::PartialSync)]);
     let page = render(&[("aaa", 1)], &rows, None, usize::MAX);
     assert!(!page.contains("| synced |"), "{page}");
-}
-
-/// A file that isn't UTF-8 is skipped like any other that isn't a run, and a
-/// run that left no artifact directory has every project without a result.
-#[test]
-fn an_unreadable_artifact_or_directory_leaves_its_projects_without_a_result() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("aaa.json"), [0xff, 0xfe, 0x00]).unwrap();
-    std::fs::write(dir.path().join("bbb.json"), "").unwrap();
-    assert!(read_runs(dir.path()).unwrap().is_empty());
-    assert!(read_runs(&dir.path().join("absent")).unwrap().is_empty());
 }
 
 /// A crash counted nothing, so its row holds no zero that would read as a

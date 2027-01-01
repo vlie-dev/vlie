@@ -7,6 +7,8 @@
 use vlie_test_support as _;
 
 mod cli;
+mod compare_contract;
 mod corpus_check;
 mod project_catalog;
+mod project_report_contract;
 mod support;
