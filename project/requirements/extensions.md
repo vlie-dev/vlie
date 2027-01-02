@@ -2157,7 +2157,7 @@ restart.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/model_api/starlark.rs,
+  [tests/crates/vlie-project-model-tests/tests/it/model_api/starlark.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs]
 
 The engine MUST discover Starlark rules from the directories listed in

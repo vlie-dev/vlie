@@ -683,7 +683,7 @@ at a resolved Git ref without a worktree (`SPC-0140`, `REQ-6223`).
 ### Repository group identity
 
 `discover_common_dir` and `discover_repo_group` (`repo_group.rs` in
-`vlie-sync-dispatch`, re-exported by `vlie-workspace`) name the Git
+`vlie-project-model`, re-exported by `vlie-workspace`) name the Git
 repository a workspace root belongs to without starting `git`, so
 sibling worktrees of one repository share one `RepoGroupId`. From the
 canonical root and then each ancestor, discovery looks for a `.git`
@@ -693,18 +693,19 @@ the workspace grant. Git file reads and directory observations use
 authorized handles, so a linked or special entry cannot admit an
 external Git directory.
 
-- **`.git` directory**: A directory holding `HEAD`, `objects/` and
-  `refs/` is the common directory. Any other `.git` directory is skipped
-  and the walk continues, as `git` does.
+- **`.git` directory**: A directory holding a regular `HEAD` file and
+  `objects/` and `refs/` directories is the common directory. Any other
+  `.git` directory is skipped and the walk continues, as `git` does.
 - **`.git` file**: Its first line, `gitdir: <path>`, is resolved against
   the directory holding the file; the path need not be UTF-8 on Unix.
   Reads of `.git` and `commondir` files are capped at 64 KiB. When
   `<gitdir>/commondir` exists, the common directory is the path it
   names, relative to `<gitdir>`; when it does not exist, `<gitdir>`
-  itself is. An unreadable `commondir`, a malformed file, or a target
-  that is not a Git directory ends the search with no repository. Linked
-  worktrees thus share their repository's common directory, and a
-  submodule has its own.
+  itself is. A missing regular `HEAD` in the worktree Git directory, an
+  unreadable `commondir`, a malformed file, or a target that is not a
+  Git directory ends the search with no repository. Linked worktrees
+  thus share their repository's common directory, and a submodule has
+  its own.
 - **No repository**: A root with no enclosing repository has no group.
   `repo_group_id` then gives it a group of its own, named by its
   canonical path.

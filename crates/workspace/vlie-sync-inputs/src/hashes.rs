@@ -15,8 +15,11 @@
 //!   (`references`);
 //! - the `[sync]` settings of `.vlie.toml` and the init scripts they name.
 
-pub mod names;
+mod names;
 pub mod references;
+mod source;
+
+pub use source::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -24,20 +27,20 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use rustc_hash::FxHashSet;
-use walkdir::WalkDir;
 
 use vlie_project_model::trust::strip_verbatim_prefix;
 
-use super::build_inputs::{BuildInputs, resolved};
-use super::input_hash::{BuildInput, hash_build_input};
+use super::build_inputs::BuildInputs;
+use super::input_hash::BuildInput;
 use vlie_project_model::model::ProjectConfig;
 use vlie_project_model::model_file::PROJECT_CONFIG_PATH;
 
 pub use names::is_build_input;
-pub use names::{BUILD_INPUT_PATTERNS, Place};
+pub(crate) use names::{BUILD_INPUT_PATTERNS, Place};
 use names::{is_gradle_script, is_named_input, is_settings_gradle, module_files};
+use references::maven_option_files;
 use references::{NamedPoms, is_known_path, pom_at, resolve_against, resolve_gradle_path};
-pub use references::{element_text, maven_base, maven_option_files, parse_xml, read_text};
+pub use references::{element_text, maven_base_from, parse_xml};
 
 /// Compute deterministic 64-bit xxHash3 digests (`{:016x}`) for every build
 /// file under `root` (and any referenced parent POM, included build, version
@@ -49,13 +52,13 @@ pub fn collect_build_file_hashes(
     root: &Path,
     config: Option<&ProjectConfig>,
 ) -> BTreeMap<String, String> {
-    digests(&collect_build_files(root, config).states)
+    digests(&collect_build_files(source::disk_source(), root, config).states)
 }
 
 /// What [`collect_build_file_hashes`] reads, with the inputs it finds and
 /// can't hash, under the same keys.
 pub fn collect_build_file_states(root: &Path, config: Option<&ProjectConfig>) -> BuildStates {
-    collect_build_files(root, config).states
+    collect_build_files(source::disk_source(), root, config).states
 }
 
 /// Each build input found, by its key.
@@ -79,44 +82,53 @@ pub fn digests(states: &BuildStates) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The inputs [`collect_build_file_states`] finds, with the places a change
-/// to them can come from.
-pub fn build_files_and_inputs(
+/// Discover build input states and watch paths using the supplied observations.
+pub fn build_files_and_inputs_from(
+    source: &dyn BuildDiscoverySource,
     root: &Path,
     config: Option<&ProjectConfig>,
 ) -> (BuildStates, BuildInputs) {
-    let collector = collect_build_files(root, config);
+    let collector = collect_build_files(source, root, config);
     (collector.states, collector.inputs)
 }
 
 /// The digests [`collect_build_file_hashes`] computes, with the canonical
 /// path of each file hashed.
-pub fn hashed_build_files(
+pub(super) fn hashed_build_files(
     root: &Path,
     config: Option<&ProjectConfig>,
 ) -> (BuildStates, FxHashSet<PathBuf>) {
-    let collector = collect_build_files(root, config);
+    let collector = collect_build_files(source::disk_source(), root, config);
     (collector.states, collector.visited_files)
 }
 
-fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFileCollector {
-    let canonical_root = root
-        .canonicalize()
-        .map(|p| strip_verbatim_prefix(&p))
+fn collect_build_files<'a>(
+    source: &'a dyn BuildDiscoverySource,
+    root: &Path,
+    config: Option<&ProjectConfig>,
+) -> BuildFileCollector<'a> {
+    let canonical_root = source
+        .canonicalize(root)
         .unwrap_or_else(|_| strip_verbatim_prefix(root));
 
     let is_bazel = config.and_then(|c| c.build_system.as_deref()) == Some("bazel")
-        || vlie_project_model::detector::has_bazel_workspace_marker(&canonical_root);
-    let mut collector = BuildFileCollector::new(canonical_root, is_bazel);
+        || vlie_project_model::detector::bazel_workspace_marker_from(
+            source.workspace(),
+            &canonical_root,
+        )
+        .is_some();
+    let mut collector = BuildFileCollector::new(source, canonical_root, is_bazel);
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
     let mut found = None;
-    let user = vlie_project_model::config::user_config_path();
-    for candidate in vlie_project_model::config::config_candidates(&root, user) {
+    let user = source.user_config_path();
+    for candidate in
+        vlie_project_model::config::config_candidates_from(source.workspace(), &root, user)
+    {
         // A change to any of these can change which file is found.
         collector.expect_file(&candidate);
-        if vlie_runtime::filesystem::workspace_file_exists(&candidate) {
+        if source.workspace().is_file(&candidate) {
             found = Some(candidate);
             break;
         }
@@ -125,7 +137,8 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
         collector.record_file(&candidate, &root);
     }
     if let Some(path) = found {
-        if let Ok(settings) = vlie_project_model::config::load_sync(&path) {
+        if let Ok(settings) = vlie_project_model::config::load_sync_with(source.workspace(), &path)
+        {
             if settings != vlie_project_model::config::SyncSection::default() {
                 collector.record_sync_settings(&path, &settings);
             }
@@ -160,7 +173,7 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     // Maven takes its project options from the nearest `.mvn` at or above the
     // directory it runs in, and from no other: a parent POM brings none. The
     // walk finds one inside the workspace.
-    if let Some(base) = maven_base(&root)
+    if let Some(base) = references::maven_base_with(&root, |path| source.is_directory(path))
         && base != root
         && collector.holds_pom()
     {
@@ -200,7 +213,8 @@ impl Linking {
     }
 }
 
-struct BuildFileCollector {
+struct BuildFileCollector<'a> {
+    source: &'a dyn BuildDiscoverySource,
     canonical_root: PathBuf,
     is_bazel: bool,
     states: BuildStates,
@@ -220,9 +234,10 @@ struct BuildFileCollector {
     walks_trees: bool,
 }
 
-impl BuildFileCollector {
-    fn new(canonical_root: PathBuf, is_bazel: bool) -> Self {
+impl<'a> BuildFileCollector<'a> {
+    fn new(source: &'a dyn BuildDiscoverySource, canonical_root: PathBuf, is_bazel: bool) -> Self {
         Self {
+            source,
             canonical_root,
             is_bazel,
             states: BTreeMap::new(),
@@ -242,15 +257,15 @@ impl BuildFileCollector {
 
     /// Record that the collector looks at `path`, found or not.
     fn expect_file(&mut self, path: &Path) {
-        self.inputs.add_file(resolved(path));
+        self.inputs.add_file(self.source.resolved(path));
     }
 
     fn enqueue_build_dir(&mut self, dir: PathBuf) {
         if !self.walks_trees {
             return;
         }
-        if dir.is_dir() {
-            self.included_roots.insert(resolved(&dir));
+        if self.source.is_directory(&dir) {
+            self.included_roots.insert(self.source.resolved(&dir));
             self.pending_build_dirs.push(dir);
         } else {
             self.expect_file(&dir);
@@ -258,64 +273,63 @@ impl BuildFileCollector {
     }
 
     fn collect_tree(&mut self, build_root: &Path) {
-        let Ok(canon_dir) = build_root.canonicalize().map(|p| strip_verbatim_prefix(&p)) else {
+        let Ok(canon_dir) = self.source.canonicalize(build_root) else {
             return;
         };
         if !self.visited_dirs.insert(canon_dir.clone()) {
             return;
         }
-        let bazel =
-            self.is_bazel || vlie_project_model::detector::has_bazel_workspace_marker(&canon_dir);
+        let bazel = self.is_bazel
+            || vlie_project_model::detector::bazel_workspace_marker_from(
+                self.source.workspace(),
+                &canon_dir,
+            )
+            .is_some();
         self.walk(&canon_dir, Place::Build { bazel }, &canon_dir);
     }
 
     /// Record each input in `dir`, a directory at `place`, as a file of the
     /// build at `build_root`.
     fn walk(&mut self, dir: &Path, place: Place, build_root: &Path) {
-        self.inputs.add_tree(resolved(dir), place);
-        let walk = WalkDir::new(dir)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|entry| {
-                if entry.depth() == 0 || !entry.file_type().is_dir() {
-                    return true;
-                }
-                entry
-                    .path()
+        let source = self.source;
+        self.inputs.add_tree(source.resolved(dir), place);
+        source.walk(
+            dir,
+            &|path| {
+                path.strip_prefix(dir).is_ok_and(|relative| {
+                    place.enters_directory_with(path, relative, |path| source.has_vcs_marker(path))
+                })
+            },
+            &mut |path| {
+                if path
                     .strip_prefix(dir)
-                    .is_ok_and(|relative| place.enters_directory(entry.path(), relative))
-            });
-        for entry in walk.filter_map(Result::ok) {
-            if entry.file_type().is_dir() {
-                continue;
-            }
-            let path = entry.path();
-            if path
-                .strip_prefix(dir)
-                .is_ok_and(|relative| place.holds_input(relative))
-            {
-                self.record_file(path, build_root);
-            }
-        }
+                    .is_ok_and(|relative| place.holds_input(relative))
+                {
+                    self.record_file(path, build_root);
+                }
+            },
+        );
     }
 
     /// Record the inputs right in `dir`, a module the synced model names,
     /// wherever it is.
     fn inspect_module_dir(&mut self, dir: &Path) {
-        if !dir.is_dir() {
+        if !self.source.is_directory(dir) {
             return;
         }
-        let dir = resolved(dir);
+        let dir = self.source.resolved(dir);
         let build_root = self.canonical_root.clone();
         // No walk need reach the module, so nothing else says that a build
         // file can appear in it.
         for name in module_files(self.is_bazel) {
             self.inputs.add_file(dir.join(name));
         }
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if is_named_input(Path::new(&entry.file_name())) {
-                self.record_file(&entry.path(), &build_root);
+        for entry in self.source.entries(&dir) {
+            if entry
+                .file_name()
+                .is_some_and(|name| is_named_input(Path::new(name)))
+            {
+                self.record_file(&entry, &build_root);
             }
         }
         self.walk_plugin_dir(&dir.join("buildSrc"), Place::BuildSrc, &build_root);
@@ -325,10 +339,10 @@ impl BuildFileCollector {
     /// plugins. One that isn't there is a tree still: a watcher may report
     /// only the files that appear in it.
     fn walk_plugin_dir(&mut self, dir: &Path, place: Place, build_root: &Path) {
-        if dir.is_dir() {
+        if self.source.is_directory(dir) {
             self.walk(dir, place, build_root);
         } else {
-            self.inputs.add_tree(resolved(dir), place);
+            self.inputs.add_tree(self.source.resolved(dir), place);
         }
     }
 
@@ -346,7 +360,7 @@ impl BuildFileCollector {
         path: &Path,
         settings: &vlie_project_model::config::SyncSection,
     ) {
-        let canonical = resolved(path);
+        let canonical = self.source.resolved(path);
         self.inputs.add_file(path.to_path_buf());
         self.inputs.add_file(canonical.clone());
         if let Ok(bytes) = serde_json::to_vec(settings) {
@@ -373,18 +387,18 @@ impl BuildFileCollector {
     }
 
     fn record(&mut self, path: &Path, tree_root: &Path, origin: InputOrigin) {
-        let canonical = match path.canonicalize() {
-            Ok(canonical) => strip_verbatim_prefix(&canonical),
+        let canonical = match self.source.canonicalize(path) {
+            Ok(canonical) => canonical,
             Err(error)
                 if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
             {
                 return;
             }
             // Something is there, such as a link to itself.
-            Err(_) => resolved(path),
+            Err(_) => self.source.resolved(path),
         };
         if !self.visited_files.contains(&canonical) {
-            let input = hash_build_input(&canonical);
+            let input = self.source.hash(&canonical);
             if input == BuildInput::Missing {
                 return;
             }
@@ -425,7 +439,7 @@ impl BuildFileCollector {
         let build_root = match origin {
             InputOrigin::Applied => tree_root.to_path_buf(),
             _ if is_gradle_script(name) || is_settings_gradle(name) => {
-                owning_build_root(&canonical, tree_root)
+                owning_build_root(self.source, &canonical, tree_root)
             }
             _ => return,
         };
@@ -462,7 +476,7 @@ impl BuildFileCollector {
     }
 
     fn follow_links_of(&mut self, file: &Path, linking: Linking) {
-        let (Some(text), Some(dir)) = (read_text(file), file.parent()) else {
+        let (Some(text), Some(dir)) = (self.source.read_text(file), file.parent()) else {
             return;
         };
         let root = self.canonical_root.clone();
@@ -499,10 +513,18 @@ impl BuildFileCollector {
         let root = self.canonical_root.clone();
         let origin = InputOrigin::Linked(Linking::Pom);
         if let Some(parent) = &named.parent {
-            self.record_named(&pom_at(dir, parent), &root, origin);
+            self.record_named(
+                &pom_at(dir, parent, |path| self.source.is_directory(path)),
+                &root,
+                origin,
+            );
         }
         for module in &named.modules {
-            self.record_named(&pom_at(dir, module), &root, origin);
+            self.record_named(
+                &pom_at(dir, module, |path| self.source.is_directory(path)),
+                &root,
+                origin,
+            );
         }
     }
 
@@ -518,7 +540,8 @@ impl BuildFileCollector {
     }
 
     fn scan_settings_file(&mut self, settings_path: &Path, build_root: &Path) {
-        let (Some(text), Some(settings_dir)) = (read_text(settings_path), settings_path.parent())
+        let (Some(text), Some(settings_dir)) =
+            (self.source.read_text(settings_path), settings_path.parent())
         else {
             return;
         };
@@ -535,7 +558,9 @@ impl BuildFileCollector {
     }
 
     fn scan_script(&mut self, script_path: &Path, build_root: &Path) {
-        let (Some(text), Some(script_dir)) = (read_text(script_path), script_path.parent()) else {
+        let (Some(text), Some(script_dir)) =
+            (self.source.read_text(script_path), script_path.parent())
+        else {
             return;
         };
         for (raw_path, from_root_project) in references::applied_scripts(&text) {
@@ -569,21 +594,28 @@ fn slash_path(path: &Path) -> String {
 /// Normalize parent traversals for worktree comparisons. Resolve the parent
 /// through the filesystem, retaining the final file name and paths that
 /// already have no parent traversal so symlink aliases remain candidates.
-fn normalize_reference_path(path: &Path) -> Cow<'_, Path> {
+fn normalize_reference_path<'a>(
+    source: &dyn BuildDiscoverySource,
+    path: &'a Path,
+) -> Cow<'a, Path> {
     if !path.components().any(|part| part == Component::ParentDir) {
         return Cow::Borrowed(path);
     }
     if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-        return Cow::Owned(resolved(parent).join(name));
+        return Cow::Owned(source.resolved(parent).join(name));
     }
-    Cow::Owned(resolved(path))
+    Cow::Owned(source.resolved(path))
 }
 
 /// The root of the Gradle build that owns the script at `script`, which
 /// `$rootDir` names inside it: the nearest directory above the script, up to
 /// `tree_root`, that holds a settings file or is a `buildSrc`, and
 /// `tree_root` itself where none does.
-fn owning_build_root(script: &Path, tree_root: &Path) -> PathBuf {
+fn owning_build_root(
+    source: &dyn BuildDiscoverySource,
+    script: &Path,
+    tree_root: &Path,
+) -> PathBuf {
     let mut dir = script.parent();
     while let Some(current) = dir {
         if current == tree_root {
@@ -592,7 +624,7 @@ fn owning_build_root(script: &Path, tree_root: &Path) -> PathBuf {
         let is_build_root = current.file_name().is_some_and(|name| name == "buildSrc")
             || ["settings.gradle", "settings.gradle.kts"]
                 .iter()
-                .any(|settings| current.join(settings).is_file());
+                .any(|settings| source.is_file(&current.join(settings)));
         if is_build_root {
             return current.to_path_buf();
         }
@@ -613,12 +645,28 @@ pub fn referenced_build_inputs<'a>(
     root: &Path,
     build_files: impl IntoIterator<Item = &'a Path>,
 ) -> Vec<PathBuf> {
-    let Ok(root) = root.canonicalize().map(|path| strip_verbatim_prefix(&path)) else {
+    referenced_build_inputs_from(source::disk_source(), root, build_files)
+}
+
+/// Follow named references using the supplied build input observations.
+pub fn referenced_build_inputs_from<'a>(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    build_files: impl IntoIterator<Item = &'a Path>,
+) -> Vec<PathBuf> {
+    let Ok(root) = source.canonicalize(root) else {
         return Vec::new();
     };
-    let mut collector = BuildFileCollector::new(root.clone(), false);
+    let mut collector = BuildFileCollector::new(source, root.clone(), false);
     collector.walks_trees = false;
-    if let Ok(settings) = vlie_project_model::config::load_sync_from(&root) {
+    let config = vlie_project_model::config::find_config_file_from(
+        source.workspace(),
+        &root,
+        source.user_config_path(),
+    );
+    if let Some(path) = config
+        && let Ok(settings) = vlie_project_model::config::load_sync_with(source.workspace(), &path)
+    {
         for script in settings.gradle.init_scripts {
             let script = root.join(script);
             collector.expect_file(&script);
@@ -637,7 +685,7 @@ pub fn referenced_build_inputs<'a>(
     let mut paths: Vec<_> = collector
         .inputs
         .files()
-        .map(normalize_reference_path)
+        .map(|path| normalize_reference_path(source, path))
         .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
         .collect();
     paths.sort();

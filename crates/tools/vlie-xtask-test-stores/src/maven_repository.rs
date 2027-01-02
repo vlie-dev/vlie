@@ -15,7 +15,7 @@ use vlie_xtask_core::process::find_on_path;
 
 /// The project whose plugins the Maven sync tests of `vlie-sync-dispatch` build
 /// with.
-const SYNC_TEST_PROJECT: &str = "tests/crates/vlie-project-tests/tests/fixtures/maven-processor";
+const SYNC_TEST_PROJECT: &str = "tests/crates/vlie-sync-maven-tests/tests/fixtures/maven-processor";
 
 /// What the sync of those tests resolves: the model goals, and the compiler
 /// plugin its capture build loads. There is nothing to compile without the

@@ -76,32 +76,51 @@ name = "IDE text search"
 packages = ["vlie-ide-text-search-tests"]
 
 [[group]]
+name = "Project model"
+packages = ["vlie-project-model-tests"]
+
+[[group]]
+name = "Build input discovery and freshness"
+packages = ["vlie-sync-inputs-tests"]
+
+[[group]]
+name = "Shared sync runtime"
+packages = ["vlie-sync-core-tests"]
+
+[[group]]
 name = "Project model and sync orchestration"
-package = "vlie-project-tests"
-modules = ["capture_mode", "concurrency", "freshness", "nested_builds", "path_map", "readers", "repo_group", "run_record", "snapshot", "template", "trust_gate", "model_api", "sync_core_api", "sync_dispatch_contracts", "project_*", "editorconfig_*", "@root"]
-targets = ["confined_configuration", "confined_discovery"]
+package = "vlie-sync-dispatch-tests"
+modules = ["capture_mode", "concurrency", "freshness", "nested_builds", "run_record", "snapshot", "template", "trust_gate", "sync_dispatch_contracts", "@root"]
+targets = ["confined_configuration"]
+tools = ["gradle", "jdk", "maven"]
 
 [[group]]
 name = "Gradle sync"
-package = "vlie-project-tests"
-modules = ["gradle_*", "kotlin_sync", "private_network"]
+package = "vlie-sync-dispatch-tests"
+modules = ["private_network"]
 tools = ["gradle", "gradle-5", "jdk", "jdk-11", "maven"]
 
 [[group]]
+name = "Gradle backend contracts"
+packages = ["vlie-sync-gradle-tests"]
+
+[[group]]
 name = "Maven sync"
-package = "vlie-project-tests"
-modules = ["maven_*"]
-tools = ["jdk", "maven"]
+packages = ["vlie-sync-maven-tests"]
 
 [[group]]
 name = "Bazel sync"
-package = "vlie-project-tests"
+package = "vlie-sync-dispatch-tests"
 modules = ["bazel_*"]
 tools = ["android", "bazel", "jdk"]
 
 [[group]]
+name = "Bazel backend contracts"
+packages = ["vlie-sync-bazel-tests"]
+
+[[group]]
 name = "Workspace, Git and VFS"
-packages = ["vlie-workspace-tests", "vlie-workspace-git-tests", "vlie-workspace-extensions-tests", "vlie-vfs-tests", "vlie-sync-inputs-tests"]
+packages = ["vlie-workspace-tests", "vlie-workspace-git-tests", "vlie-workspace-extensions-tests", "vlie-vfs-tests"]
 
 [[group]]
 name = "Workspace writes"

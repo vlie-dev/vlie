@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_sync_inputs::hashes::BuildDiscoverySource;
 
 use super::super::super::config::{
     ClasspathItem, CompilationConfig, DependencyConfig, ModuleConfig, ProjectConfig,
@@ -122,6 +123,7 @@ impl<'a> OuterModule<'a> {
 }
 
 struct MatchContext<'a> {
+    source: &'a dyn BuildDiscoverySource,
     candidates: &'a [OuterModule<'a>],
     pool: &'a [DependencyConfig],
 }
@@ -139,7 +141,7 @@ impl<'a> MatchContext<'a> {
         if dep
             .group
             .as_deref()
-            .is_some_and(|g| resolved_by(module, self.pool, g, &dep.artifact))
+            .is_some_and(|g| resolved_by(self.source, module, self.pool, g, &dep.artifact))
         {
             return OuterMatchKind::ResolvedOnDisk;
         }
@@ -211,6 +213,7 @@ struct SiblingTraversalItem {
 /// Build per-module wiring plans and coordinate lookup table for all nested
 /// Maven modules merged under `rel`.
 pub(super) fn build_wiring_plans(
+    source: &dyn BuildDiscoverySource,
     outer: &ProjectConfig,
     nested_dir: &Path,
     rel: &str,
@@ -241,7 +244,7 @@ pub(super) fn build_wiring_plans(
         }
     }
 
-    let mut pom_cache = super::pom::PomReadCache::default();
+    let mut pom_cache = super::pom::PomReadCache::new(source);
     for m in outer.modules.iter().filter(|m| is_nested(&m.id)) {
         let Some(path) = m.path.as_deref() else {
             continue;
@@ -257,7 +260,7 @@ pub(super) fn build_wiring_plans(
         let poms = super::pom::inherited_poms_cached(&dir, nested_dir, &mut pom_cache);
         let docs: Vec<roxmltree::Document> = poms
             .iter()
-            .filter_map(|xml| roxmltree::Document::parse(xml).ok())
+            .filter_map(|xml| vlie_sync_inputs::hashes::references::parse_project_xml(xml))
             .collect();
         if let Some(own) = docs.first() {
             has_parsed_pom.insert(m.id.clone());
@@ -441,6 +444,7 @@ pub(super) fn build_wiring_plans(
         };
 
     let ctx = MatchContext {
+        source,
         candidates: &candidates,
         pool: &outer.jar_pool,
     };
@@ -607,7 +611,7 @@ pub(super) fn build_wiring_plans(
                     }
                     if cg
                         .as_deref()
-                        .is_some_and(|g| resolved_by(m, &outer.jar_pool, g, &ca))
+                        .is_some_and(|g| resolved_by(source, m, &outer.jar_pool, g, &ca))
                     {
                         continue;
                     }
@@ -698,6 +702,7 @@ fn parse_coord_group_artifact(coord: &str) -> Option<(Option<String>, String)> {
 /// establish availability. Check the consumer's archives, scoped to this
 /// module, only when a Gradle sibling could supply the same artifact.
 pub(super) fn resolved_by(
+    source: &dyn BuildDiscoverySource,
     module: &ModuleConfig,
     pool: &[DependencyConfig],
     group: &str,
@@ -712,7 +717,7 @@ pub(super) fn resolved_by(
                 .iter()
                 .filter_map(|r| pool.get(r.index)),
         )
-        .any(|d| d.group == group && d.artifact == artifact && Path::new(&d.path).is_file())
+        .any(|d| d.group == group && d.artifact == artifact && source.is_file(Path::new(&d.path)))
 }
 
 pub(super) fn unresolved_coord_matches(coord: &str, group: Option<&str>, artifact: &str) -> bool {

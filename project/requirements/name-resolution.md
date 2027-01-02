@@ -642,13 +642,13 @@ resolved prefix.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_from_friends_ancestor.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_through_refined_friend.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_internal_across_compilations.kt,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs]
 
 A Kotlin `internal` declaration MUST be visible in its compilation, in

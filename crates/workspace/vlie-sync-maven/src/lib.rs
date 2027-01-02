@@ -3,6 +3,87 @@
 
 //! Maven build-system sync backend, effective POM parser, and reactor
 //! resolution.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Ant filters union unpacked compile entries and remove cleaned test entries. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/ant.rs::maven_unit_unpacked_filters_union_compile_and_subtract_test_cleanup` |
+//! | Unpacked archive coordinates interpolate the declared dependency version. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/ant.rs::unpacked_archives_take_the_version_the_build_resolves` |
+//! | The processor detector recognizes javac options and their operands, with the last processing mode winning. | configuration, project-model or command-line parsing | REQ-9512 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs::maven_unit_processor_detection_uses_javac_option_grammar` |
+//! | A reactor sibling can declare an annotation processor before the JAR is built. | configuration, project-model or command-line parsing | REQ-9516 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs::custom_repository_sibling_processor_is_detected_from_sources` |
+//! | Freshness checks terminate at cyclic symlinks and still visit other linked directories. | an error path that no source file can reach | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/build.rs::newest_modified_does_not_recurse_on_cyclic_directory_symlink` |
+//! | A default compiler execution supplies its own javac settings and processor arguments. | configuration, project-model or command-line parsing | REQ-9512 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/compilations.rs::maven_compiler_proc_property_and_execution_processor_paths_with_classifier` |
+//! | Only active build-helper source goals contribute roots to their corresponding compilation. | configuration, project-model or command-line parsing | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/compiler.rs::maven_unit_build_helper_ignores_disabled_and_non_source_executions` |
+//! | A disabled execution and a nested configuration goal do not bind compilation. | configuration, project-model or command-line parsing | REQ-9760 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/compiler.rs::bound_goals_ignores_phase_none_and_configuration_goal_tags` |
+//! | Reactor-only recovery preserves scope and requires no Maven resolution. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/effective.rs::maven_unit_reactor_only_recovery_needs_no_repository_or_process` |
+//! | Snapshot version recognition requires the full timestamp and build number. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/effective.rs::snapshot_versions_require_a_timestamp_and_build_number` |
+//! | Only active extra source compilations take roots and carry their own inclusion filters. | configuration, project-model or command-line parsing | REQ-9760 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/extras.rs::maven_unit_only_active_extra_executions_take_source_roots` |
+//! | Generator roots remain reserved when their execution is disabled. | configuration, project-model or command-line parsing | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/generated.rs::maven_unit_disabled_generator_reserves_roots_without_requiring_them` |
+//! | Fallback discovery respects nested declared generated roots. | configuration, project-model or command-line parsing | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/generated.rs::fallback_respects_nested_declared_generated_roots` |
+//! | The extraction lifecycle publishes usable model data with the error from a failed model run. | an error path that no source file can reach | REQ-1129 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::a_failed_model_run_keeps_its_error_in_the_saved_model` |
+//! | The model run generates main and test sources without compiling. | configuration, project-model or command-line parsing | REQ-9511 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::model_run_uses_process_test_sources_without_maven_test_skip` |
+//! | The effective POM document must describe a project or reactor. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom.rs::maven_unit_effective_document_requires_a_project_root` |
+//! | The effective POM remains readable when a dependency tree follows its document. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom_models.rs::a_dependency_tree_appended_to_the_effective_pom_is_not_read` |
+//! | The last javac output path wins without interpreting option operands as options. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom_models.rs::maven_unit_explicit_javac_output_handles_missing_values_and_last_output` |
+//! | Sibling JAR coordinates identify a reactor module and its test compilation. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom.rs::a_sibling_on_the_classpath_is_a_module_edge` |
+//! | Reactor discovery reads nonblank direct module entries in project and profile order. | configuration, project-model or command-line parsing | REQ-1138 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/reactor.rs::maven_unit_module_listing_reads_only_nonblank_direct_entries` |
+//! | Reactor discovery follows nested aggregators and explicit POM-file entries without cycles or escaping the root. | configuration, project-model or command-line parsing | REQ-1138 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/reactor.rs::reactor_poms_follows_nested_aggregators_and_pom_file_entries` |
+//! | Reactor-built generator plugins match consumers by group and artifact together. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/recovery.rs::maven_unit_generator_plugin_matching_requires_full_coordinates` |
+//! | Best-effort runs propagate errors ending the entire sync. | an error path that no source file can reach | REQ-1130 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs::maven_unit_best_effort_only_propagates_sync_ending_errors` |
+//! | Maven progress describes goals and phases while leaving out project selectors. | pure algorithm | REQ-9515 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs::maven_unit_run_description_omits_file_and_project_selectors` |
+//! | The first complete matching JDK entry supplies the toolchain. | configuration, project-model or command-line parsing | REQ-9985 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/toolchain.rs::maven_unit_toolchain_selection_skips_incomplete_and_other_toolchains` |
+//! | Repository caching preserves whether Maven confirmed the local path. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/toolchain.rs::maven_unit_repository_cache_keeps_evaluation_provenance` |
+//! | Maven archive coordinates are relative to the evaluated repository boundary. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/toolchain.rs::evaluated_repository_defines_the_coordinate_boundary` |
+//! | Toolchain version matching ignores trailing zero components. | pure algorithm | REQ-9985 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/toolchain.rs::version_meets_matches_normalized_minor_and_patch_versions` |
+//! | Repository URLs merge policy flags and preserve XML text. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/tree.rs::maven_unit_repository_policy_merges_same_urls_and_escapes_text` |
+//! | Resolver errors belong only to the synthetic reactor child identified by Maven. | an error path that no source file can reach | REQ-9759 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/tree.rs::maven_unit_diagnostics_do_not_poison_other_recovery_children` |
+//! | Empty unpack requests do not evaluate the Maven repository. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/unpacked.rs::maven_unit_no_unpack_items_leaves_repository_unresolved` |
+//! | Failed filtered JAR publication leaves the existing JAR intact. | an error path that no source file can reach | REQ-8627 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/unpacked.rs::filtered_ant_unzip_materializes_only_selected_entries_and_respects_clean` |
+//! | Maven artifact ranges preserve endpoint inclusivity and disjoint intervals. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/version.rs::maven_unit_version_ranges_handle_union_and_endpoint_boundaries` |
+//! | Installed reactor siblings remain module edges under a custom repository | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::custom_local_repository_preserves_reactor_edges_and_coordinates` |
+//! | The Maven process port receives the selected launcher, environment, ordered arguments, daemon settings and repository fallback. | port contract | REQ-9514 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs::maven_runner_unit_forwards_goals_and_options_as_one_request` |
+//! | Failed process output is retained, and timeout, cancellation, missing JVM and invocation errors propagate. | port contract | REQ-1130 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs::maven_runner_unit_plain_launcher_retains_output_and_propagates_port_errors` |
+//! | A failed repository lookup that ends the sync is not cached; a confirmed repository is reused. | port contract | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/toolchain.rs::maven_runner_unit_repository_evaluation_is_cached_only_after_a_verdict` |
+//! | A timed-out recovery removes the temporary report without caching a fallback. | an error path that no source file can reach | REQ-1130 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/toolchain.rs::maven_runner_unit_recovery_timeout_does_not_cache_a_fallback` |
+//! | Local SNAPSHOT fallback prefers the exact regular archive and orders timestamped variants by build number numerically. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/effective.rs::maven_runner_unit_snapshot_fallback_selects_latest_regular_archive` |
+//! | Generated-root discovery requires a source file even when a directory's name has a source extension. | an error path that no source file can reach | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/generated.rs::maven_unit_generated_roots_require_source_files_not_directory_names` |
+//! | Explicit reactor class directories outrank another module's build-directory prefix. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom.rs::maven_unit_explicit_sibling_output_directory_outranks_build_directory_prefix` |
+//! | An alias to an explicit test output retains the producing compilation identity. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom.rs::maven_unit_custom_test_output_directory_alias_retains_compilation_identity` |
+//! | One model run asks Maven for the effective POM and dependency reports with the build cache disabled. | port contract | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::the_model_is_read_in_one_maven_run` |
+//! | Synthetic recovery isolates coordinate versions and classifiers and retains unproven dependencies. | port contract | REQ-9759 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/recovery.rs::one_recovery_invocation_isolates_versions_classifiers_and_unknown_failures` |
+//! | A missing generated copy can use only a unique untransformed internal source directory, with its exclusions. | pure algorithm | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/ant.rs::maven_unit_copy_recovery_requires_unique_untransformed_internal_source` |
+//! | An unpacked test JAR uses the default tests classifier unless explicitly overridden. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/ant.rs::maven_unit_unpack_uses_the_maven_default_test_jar_classifier` |
+//! | A generated-root alias cannot steal a declared root or duplicate discovery through a cycle. | pure algorithm | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/generated.rs::maven_unit_generated_aliases_reserve_declared_compilation_roots` |
+//! | A reactor dependency applies inherited exclusions to local and external descendants along each path. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/effective.rs::maven_unit_reactor_dependency_exclusions_follow_each_resolution_path` |
+//! | Synthetic resolution proves only an artifact of the requested extension. | configuration, project-model or command-line parsing | REQ-9759 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/effective.rs::maven_unit_resolver_reports_require_matching_artifact_extension` |
+//! | A non-project XML document and unreadable descriptors cannot invent reactor modules. | configuration, project-model or command-line parsing | REQ-1138 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/reactor.rs::maven_unit_reactor_ignores_non_project_xml_and_unreadable_descriptors` |
+//! | A stale report that cannot be removed prevents a new Maven invocation. | an error path that no source file can reach | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::maven_unit_model_run_does_not_invoke_maven_if_a_stale_report_cannot_be_removed` |
+//! | Recovery aborts when its old synthetic reactor cannot be removed, and never reads a previous dependency report. | port contract using a shared substitute | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/effective.rs::maven_unit_fallback_reactor_does_not_consume_stale_reports` |
+//! | Unbound compiler executions cannot override the outputs, compiler settings, excludes, toolchains, or generated sources of active executions. | configuration, project-model or command-line parsing | REQ-9760 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom.rs::maven_unit_unbound_compiler_executions_do_not_override_active_configuration` |
+//! | Model runs remove stale effective POM and module dependency reports before launching Maven. | port contract | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::maven_unit_model_run_discards_stale_reports_even_when_maven_writes_nothing` |
+//! | A model run missing a usable effective POM preserves Maven error lines. | an error path that no source file can reach | REQ-1142 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::a_broken_pom_fails_with_its_error_lines` |
+//! | A model run missing a usable effective POM recognizes an unreachable repository. | an error path that no source file can reach | REQ-1140 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::an_unreachable_repository_suggests_an_offline_sync` |
+//! | A timeout stops model extraction and dependency recovery before publication. | an error path that no source file can reach | REQ-1130 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::a_model_run_past_the_timeout_fails_the_sync` |
+//! | A missing JVM in recovery stops model extraction before publication. | an error path that no source file can reach | REQ-1131 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/failure.rs::a_best_effort_run_without_a_jvm_fails_the_sync` |
+//! | An unchanged reactor with a sibling dependency requests compile without javac and no later generation phase. | port contract | REQ-9523 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/freshness_public.rs::an_unchanged_reactor_with_a_sibling_dependency_stops_at_compile` |
+//! | A change to a custom POM file invalidates generation and processor compilation. | port contract | REQ-9512 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/freshness.rs::a_changed_custom_pom_file_generates_and_compiles` |
+//! | Filtered reports survive unproven recovery while tree coordinates retrieve missing archives. | port contract | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/recovery_public.rs::the_resolve_run_fetches_a_trees_jars_and_filtered_lists_survive` |
+//! | Missed source generation excludes consumers of an unbuilt reactor Maven plugin. | port contract | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/recovery_public.rs::generate_missed_sources_skips_modules_using_unbuilt_reactor_plugins` |
+//! | Processor fallback proves main and test compilation availability independently. | port contract | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/processor_availability.rs::reactor_processor_outputs_follow_compile_phase_availability` |
+//! | A skipped processor compile requires generated outputs only for compilations owning Java inputs. | port contract | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/processor_availability.rs::skipped_processor_phase_requires_an_output_only_for_compilations_with_inputs` |
+//! | Main and test compiler settings retain independent Java release and Kotlin versions and test javac options. | configuration, project-model or command-line parsing | REQ-9512 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs::sync_maven_populates_test_compilation_release_and_args` |
+//! | Maven module-info and manifest plugins supply Java module names, omitting unresolved variables. | configuration, project-model or command-line parsing | REQ-6964 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs::sync_maven_extracts_plugin_declared_java_module_names` |
+//! | A reactor sibling's processor service triggers compilation before the sibling archive exists. | port contract | REQ-9516 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs::extra_compile_execution_and_same_reactor_source_processor` |
+//! | Source roots borrowed from sibling directories become normalized workspace-relative paths. | configuration, project-model or command-line parsing | REQ-1127 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs::sync_maven_resolves_a_sibling_source_directory` |
+//! | An unfiltered extra compile takes its root, removing dangling default compilation dependencies. | pure algorithm | REQ-9760 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs::an_unfiltered_extra_execution_that_takes_mains_root_leaves_no_dangling_edge` |
+//! | A default or extra execution's explicit javac output overrides the configured class directory. | configuration, project-model or command-line parsing | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs::maven_sync_persists_default_execution_and_explicit_dash_d_overrides` |
+//! | A missed dependency list is reconstructed from the module's tree with a lifecycle-less recovery invocation. | port contract | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::a_module_the_model_run_missed_gets_its_classpaths_from_its_tree` |
+//! | An aliased workspace root retains all reactor modules and relative Java and Kotlin source roots and edges. | configuration, project-model or command-line parsing | REQ-1127 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_alias` |
+//! | Kotlin test KAPT roots and test-scoped archives remain with the test compilation. | configuration, project-model or command-line parsing | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::maven_sync_keeps_kotlin_test_kapt_roots_out_of_main_compilation` |
+//! | Main and test Groovy stubs and their dependencies retain their respective compilation ownership. | configuration, project-model or command-line parsing | REQ-1134 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs::maven_sync_assigns_groovy_test_stubs_to_test_compilation` |
+//! | A reactor report renders complete module edges, source levels and ordered test classpaths. | configuration, project-model or command-line parsing | REQ-9995 | `tests/sync-models/maven-reactor/` |
+//! | Malformed dependency reports do not establish an empty classpath. | pure algorithm | REQ-9518 | `tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/tree.rs::unreadable_report_content_does_not_claim_an_empty_classpath` |
 
 pub mod ant;
 pub mod build;
@@ -24,15 +105,17 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub use build::package_modules;
+pub use build::package_modules_with_process;
 use vlie_sync_core::Extracted;
 use vlie_sync_core::options::{SyncError, SyncOptions};
 
 use build::{ModelLifecycle, compile_processors, model_lifecycle};
-use generated::{ModuleSourceRoots, generated_sources_incomplete, module_source_roots};
+use generated::{
+    ModuleSourceRoots, UnverifiedLifecycle, generated_sources_incomplete, module_source_roots,
+};
 use pom::{module_coordinates, module_id};
 use recovery::reactor_classpaths;
-use runner::{best_effort, find_maven, maven_run};
+use runner::{MavenRunner, best_effort, find_maven};
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
 use unpacked::resolve_unpacked_archives;
 use vlie_sync_core::config::{
@@ -42,6 +125,22 @@ use vlie_sync_core::config::{
 
 /// The file, beside each module, its dependency list is written to.
 pub const DEPENDENCY_LIST: &str = ".vlie/dependencies.txt";
+
+/// Read a Maven input or report through the regular-file adapter, retaining
+/// the UTF-8 requirement of XML and dependency reports.
+fn read_text(path: &Path) -> Option<String> {
+    String::from_utf8(vlie_project_model::regular_file::read(path).ok()?).ok()
+}
+
+/// Delete an old report before invoking Maven. Unreadable stale data must
+/// not be mistaken for an output of a new Maven invocation.
+fn remove_report(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
 
 /// Turns off Maven's build cache extension for a model query.
 pub(crate) const NO_BUILD_CACHE: &str = "-Dmaven.build.cache.enabled=false";
@@ -59,15 +158,22 @@ pub(crate) const VERIFICATION_SKIPS: &[&str] = &[
     "-Djacoco.skip=true",
 ];
 
-/// The model of the Maven build at `root` alone, which the caller writes.
+/// Extract a Maven model using the supplied process runner for its Maven
+/// invocations. Launcher discovery and report files use the build root.
 ///
 /// # Errors
-///
-/// A [`SyncError`] when Maven gave no model.
-pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
+/// Returns [`SyncError`] when Maven gives no usable model or the sync ends.
+pub fn extract_with_process(
+    root: &Path,
+    options: &SyncOptions,
+    process: &dyn vlie_core::ProcessRunner,
+) -> Result<Extracted, SyncError> {
     let mvn = find_maven(root, options)?;
     let root = vlie_project_model::trust::strip_verbatim_prefix(&root.canonicalize()?);
     let root = root.as_path();
+    let fallback =
+        vlie_sync_core::process::fallback_maven_local_repo(options.sync_environment(), root);
+    let runner = MavenRunner::new(&mvn, root, options, process, fallback);
 
     let mut project = ProjectConfig {
         model_features: 0,
@@ -94,7 +200,7 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
         mut reactor,
         failure,
         downloads,
-    } = model_run::run(&mvn, root, &lifecycle, options)?;
+    } = model_run::run(&runner, &lifecycle)?;
     let root_failed = failure.is_some();
     if let Some(error) = failure {
         tracing::warn!(root = %root.display(), %error, "Maven failed for some modules");
@@ -114,12 +220,10 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
 
     let repository = std::cell::OnceCell::new();
     let local = LocalRepository {
-        mvn: &mvn,
-        root,
-        options,
+        runner,
         path: &repository,
     };
-    let mut recovered = reactor_classpaths(&mvn, root, &reactor, generate, &local, options)?;
+    let mut recovered = reactor_classpaths(&reactor, generate, &local)?;
     options.check_cancelled()?;
     // Artifact paths need the actual repository root for their coordinates.
     // Recovery may already have evaluated it in its own Maven invocation.
@@ -155,7 +259,11 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
             roots: source_roots,
             default_roots,
             extra_roots,
-        } = module_source_roots(root, project_info);
+        } = module_source_roots(
+            root,
+            project_info,
+            &vlie_sync_inputs::hashes::DiskBuildDiscoverySource,
+        );
 
         let compile_recovered = recovered.compile.get(index).is_some_and(Option::is_some);
         let test_recovered = recovered.test.get(index).is_some_and(Option::is_some);
@@ -358,11 +466,13 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
                 project_info,
                 &module,
                 compilation,
-                kind,
-                generation_unverified,
-                true,
+                generation_unverified.then_some(UnverifiedLifecycle {
+                    kind,
+                    shared_outputs: true,
+                }),
                 (processors[index].defaults[slot] && !processors[index].verified[slot])
                     .then_some(project_info.processor_outputs[slot].as_path()),
+                &vlie_sync_inputs::hashes::DiskBuildDiscoverySource,
             );
             let kotlin = &project_info.kotlin_options;
             // The effective POM already includes inherited plugin settings.
@@ -520,11 +630,13 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
                 project_info,
                 &module,
                 &compilation,
-                kind,
-                generation_unverified,
-                default_missing,
+                generation_unverified.then_some(UnverifiedLifecycle {
+                    kind,
+                    shared_outputs: default_missing,
+                }),
                 (processors[index].extras[extra_index] && !processors[index].verified[slot])
                     .then_some(extra.processor_output.as_path()),
+                &vlie_sync_inputs::hashes::DiskBuildDiscoverySource,
             );
             compilations.push(compilation);
         }

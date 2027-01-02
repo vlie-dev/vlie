@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::discovery::WorkspaceSource;
+
 /// Source root kind classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceRootKind {
@@ -51,8 +53,11 @@ impl SourceRootEntry {
     }
 }
 
-/// Apply standard source root conventions to a module directory.
-pub fn detect_source_roots(module_path: &Path) -> Vec<SourceRootEntry> {
+/// Apply standard source root conventions using workspace observations.
+pub(crate) fn source_roots_from(
+    source: &dyn WorkspaceSource,
+    module_path: &Path,
+) -> Vec<SourceRootEntry> {
     const CONVENTIONS: &[(&str, SourceRootKind, Option<SourceLanguage>)] = &[
         (
             "src/main/java",
@@ -82,7 +87,8 @@ pub fn detect_source_roots(module_path: &Path) -> Vec<SourceRootEntry> {
         .iter()
         .filter_map(|(dir, kind, lang)| {
             let path = vlie_core::join_path(module_path, Path::new(dir));
-            vlie_runtime::filesystem::workspace_directory_exists(&path)
+            source
+                .is_directory(&path)
                 .then(|| SourceRootEntry::new(path, *kind, *lang))
         })
         .collect()

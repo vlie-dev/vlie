@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 pub use vlie_core::{canonical_target, require_under};
 
+use crate::discovery::{DiskPathIdentitySource, PathIdentitySource};
 use crate::trust::strip_verbatim_prefix;
+use vlie_core::path::canonical_target_from;
 
 /// A client path prefix and the canonical directory that represents it on the daemon.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +35,17 @@ impl PathMap {
     /// # Errors
     /// Returns an error for malformed declarations, duplicate roots or an inaccessible daemon root.
     pub fn new(declarations: &[String]) -> io::Result<Self> {
+        Self::new_from(&DiskPathIdentitySource, declarations)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error for invalid declarations or inaccessible mapping roots.
+    pub fn new_from(
+        identity: &dyn PathIdentitySource,
+        declarations: &[String],
+    ) -> io::Result<Self> {
         let mut entries: Vec<Mapping> = Vec::new();
         for declaration in declarations {
             let (client, daemon) = split_declaration(declaration)
@@ -48,8 +61,8 @@ impl PathMap {
                 return Err(invalid("path map roots must not contain parent components"));
             }
             let client = normalize_client(&client)?;
-            let daemon = daemon.canonicalize()?;
-            if !daemon.is_dir() {
+            let daemon = identity.canonicalize(&daemon)?;
+            if !identity.is_directory(&daemon) {
                 return Err(invalid("path map daemon root must be a directory"));
             }
             if entries
@@ -80,13 +93,26 @@ impl PathMap {
     /// # Errors
     /// Returns an error if the path is invalid, unmapped, or escapes its mapped directory.
     pub fn to_daemon(&self, path: &Path) -> io::Result<PathBuf> {
+        self.to_daemon_from(&DiskPathIdentitySource, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error when the path is invalid, unmapped, or escapes its mapped root.
+    pub fn to_daemon_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        path: &Path,
+    ) -> io::Result<PathBuf> {
         if self.is_empty() {
-            return canonical_target(path);
+            return canonical_target_from(identity, path);
         }
         let path = normalize_client(path)?;
         for entry in &self.entries {
             if let Ok(suffix) = path.strip_prefix(&entry.client) {
-                let target = canonical_target(&vlie_core::join_path(&entry.daemon, suffix))?;
+                let target =
+                    canonical_target_from(identity, &vlie_core::join_path(&entry.daemon, suffix))?;
                 require_under(&target, std::iter::once(entry.daemon.as_path()))?;
                 return Ok(target);
             }
@@ -106,13 +132,25 @@ impl PathMap {
     /// # Errors
     /// Returns an error if no declaration covers the path.
     pub fn to_client(&self, path: &Path) -> io::Result<PathBuf> {
+        self.to_client_from(&DiskPathIdentitySource, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error when the path is invalid or has no matching client path.
+    pub fn to_client_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        path: &Path,
+    ) -> io::Result<PathBuf> {
         validate_absolute(path)?;
         if self.is_empty() {
             return Ok(path.to_path_buf());
         }
         // Resolve symlinks / `.` / `..` first so non-canonical daemon paths
         // match declared canonical roots cleanly.
-        let resolved = canonical_target(path)?;
+        let resolved = canonical_target_from(identity, path)?;
         let plain = strip_verbatim_prefix(&resolved);
         let client = self
             .entries
@@ -125,7 +163,7 @@ impl PathMap {
             .map(|(entry, suffix)| entry.client.join(suffix))
             .ok_or_else(|| invalid(format!("unmapped daemon path {}", path.display())))?;
         let client = normalize_client(&client)?;
-        if self.to_daemon(&client)? != resolved {
+        if self.to_daemon_from(identity, &client)? != resolved {
             return Err(invalid(format!(
                 "daemon path {} is shadowed by another mapping",
                 path.display()
@@ -160,9 +198,31 @@ impl SessionPaths {
         allowed: &[PathBuf],
         library_roots: &[PathBuf],
     ) -> io::Result<Self> {
+        Self::attach_from(
+            &DiskPathIdentitySource,
+            map,
+            client_directory,
+            project,
+            allowed,
+            library_roots,
+        )
+    }
+
+    /// Establish an attachment with supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error if the workspace or a mapping cannot be admitted.
+    pub fn attach_from(
+        identity: &dyn PathIdentitySource,
+        map: PathMap,
+        client_directory: PathBuf,
+        project: &Path,
+        allowed: &[PathBuf],
+        library_roots: &[PathBuf],
+    ) -> io::Result<Self> {
         validate_client_absolute(&client_directory)?;
-        let root = map.to_daemon(&join_client(&client_directory, project))?;
-        if !root.is_dir() {
+        let root = map.to_daemon_from(identity, &join_client(&client_directory, project))?;
+        if !identity.is_directory(&root) {
             return Err(invalid("workspace root must be an existing directory"));
         }
         if !allowed.is_empty() {
@@ -201,10 +261,22 @@ impl SessionPaths {
     /// # Errors
     /// Returns an error for paths outside the session's workspace and mapped library roots.
     pub fn client_target(&self, path: &Path) -> io::Result<PathBuf> {
+        self.client_target_from(&DiskPathIdentitySource, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error if the client path is invalid or outside authorized roots.
+    pub fn client_target_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        path: &Path,
+    ) -> io::Result<PathBuf> {
         let target = self
             .map
-            .to_daemon(&join_client(&self.client_directory, path))?;
-        self.check_target(&target)?;
+            .to_daemon_from(identity, &join_client(&self.client_directory, path))?;
+        self.check_target_from(identity, &target)?;
         Ok(target)
     }
 
@@ -213,15 +285,29 @@ impl SessionPaths {
     /// # Errors
     /// Returns an error for paths outside the workspace and mapped library roots.
     pub fn model_target(&self, model_root: &Path, path: &Path) -> io::Result<PathBuf> {
+        self.model_target_from(&DiskPathIdentitySource, model_root, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error when translation or target authorization fails.
+    pub fn model_target_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        model_root: &Path,
+        path: &Path,
+    ) -> io::Result<PathBuf> {
         let target = if client_is_absolute(path) {
-            self.map.to_daemon(path)?
+            self.map.to_daemon_from(identity, path)?
         } else if self.map.is_empty() {
-            canonical_target(&vlie_core::join_path(model_root, path))?
+            canonical_target_from(identity, &vlie_core::join_path(model_root, path))?
         } else {
-            let client_root = self.map.to_client(model_root)?;
-            self.map.to_daemon(&join_client(&client_root, path))?
+            let client_root = self.map.to_client_from(identity, model_root)?;
+            self.map
+                .to_daemon_from(identity, &join_client(&client_root, path))?
         };
-        self.check_target(&target)?;
+        self.check_target_from(identity, &target)?;
         Ok(target)
     }
 
@@ -230,7 +316,20 @@ impl SessionPaths {
     /// # Errors
     /// Returns an error if translation or workspace containment fails.
     pub fn workspace_model_target(&self, model_root: &Path, path: &Path) -> io::Result<PathBuf> {
-        let target = self.model_target(model_root, path)?;
+        self.workspace_model_target_from(&DiskPathIdentitySource, model_root, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error when translation or workspace containment fails.
+    pub fn workspace_model_target_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        model_root: &Path,
+        path: &Path,
+    ) -> io::Result<PathBuf> {
+        let target = self.model_target_from(identity, model_root, path)?;
         require_under(&target, std::iter::once(self.root.as_path()))?;
         Ok(target)
     }
@@ -240,7 +339,19 @@ impl SessionPaths {
     /// # Errors
     /// Returns an error for an inaccessible or unauthorized path.
     pub fn check_target(&self, path: &Path) -> io::Result<()> {
-        let target = canonical_target(path)?;
+        self.check_target_from(&DiskPathIdentitySource, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error for an inaccessible or unauthorized path.
+    pub fn check_target_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        path: &Path,
+    ) -> io::Result<()> {
+        let target = canonical_target_from(identity, path)?;
         require_under(
             &target,
             std::iter::once(self.root.as_path()).chain(self.libraries.iter().map(PathBuf::as_path)),
@@ -252,7 +363,19 @@ impl SessionPaths {
     /// # Errors
     /// Returns an error for an inaccessible or unauthorized path.
     pub fn check_workspace(&self, path: &Path) -> io::Result<()> {
-        let target = canonical_target(path)?;
+        self.check_workspace_from(&DiskPathIdentitySource, path)
+    }
+
+    /// Apply the path policy using supplied identity observations.
+    ///
+    /// # Errors
+    /// Returns an error for an inaccessible path or a path outside the workspace.
+    pub fn check_workspace_from(
+        &self,
+        identity: &dyn PathIdentitySource,
+        path: &Path,
+    ) -> io::Result<()> {
+        let target = canonical_target_from(identity, path)?;
         require_under(&target, std::iter::once(self.root.as_path()))
     }
 

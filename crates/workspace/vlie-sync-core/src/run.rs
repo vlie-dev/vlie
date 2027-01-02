@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::config::ProjectConfig;
 use super::options::{SyncError, SyncOptions};
+use super::storage::SyncAttemptStore;
 
 const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
 
@@ -323,8 +324,8 @@ impl RunRecord {
 /// The record of the last run at `root`, `None` where no run left one or the
 /// file doesn't parse.
 pub fn load_run(root: &Path) -> Option<RunRecord> {
-    let contents = fs::read_to_string(root.join(RUN_RECORD_FILE)).ok()?;
-    serde_json::from_str(&contents).ok()
+    let file = vlie_runtime::filesystem::open_read_no_follow(&root.join(RUN_RECORD_FILE)).ok()?;
+    serde_json::from_reader(std::io::BufReader::new(file)).ok()
 }
 
 /// Write `record` as the record of the last run at `root`, atomically.
@@ -348,25 +349,34 @@ pub fn remove_run(root: &Path) {
 /// A sync that arrives after the last run ended waited for none, so it runs
 /// its own build: asking again is how a user refreshes a model whose build
 /// files didn't change.
-pub fn ended_while_waiting(
+pub fn ended_while_waiting_from(
     root: &Path,
     seen: Option<&RunRecord>,
     request: &SyncRequest,
     published: Option<&ProjectConfig>,
+    store: &dyn SyncAttemptStore,
 ) -> Option<Result<ProjectConfig, SyncError>> {
-    let last = load_run(root)?;
+    let last = store.read_record(root)?;
     let ended_since_arrival =
         last.ended() && seen.is_none_or(|seen| seen.run != last.run || !seen.ended());
     if !ended_since_arrival || last.request != *request {
         return None;
     }
-    let current = vlie_sync_inputs::hashes::collect_build_file_states(root, published);
+    let (current, _) = store.observe(root, published);
     match &last.state {
         RunState::Running => None,
         RunState::Published => published
             .filter(|model| {
-                vlie_sync_inputs::freshness::compare(root, model, &current)
-                    == vlie_sync_inputs::Freshness::Current
+                // An absent recorded key is necessarily stale. Only the
+                // detailed freshness diagnostic needs to read it again to
+                // distinguish deletion from other causes.
+                !last.unreadable_inputs
+                    && model
+                        .build_files
+                        .as_ref()
+                        .is_some_and(|files| files.keys().all(|key| current.contains_key(key)))
+                    && vlie_sync_inputs::freshness::compare(root, model, &current)
+                        == vlie_sync_inputs::Freshness::Current
             })
             .cloned()
             .map(Ok),

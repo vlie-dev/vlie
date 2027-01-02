@@ -179,14 +179,9 @@ pub fn parse_project_model(
         for execution in executions
             .children()
             .filter(|n| n.has_tag_name("execution"))
+            .filter(|execution| execution_is_bound(*execution))
         {
-            let is_test_goal = execution
-                .children()
-                .find(|n| n.has_tag_name("goals"))
-                .into_iter()
-                .flat_map(|g| g.children())
-                .filter(|n| n.has_tag_name("goal"))
-                .any(|g| g.text().is_some_and(|t| t.trim() == "add-test-source"));
+            let goals: Vec<_> = execution_goals(execution).collect();
             let Some(configuration) = execution
                 .children()
                 .find(|n| n.has_tag_name("configuration"))
@@ -205,17 +200,16 @@ pub fn parse_project_model(
                 } else {
                     module_root.join(path).to_string_lossy().into_owned()
                 };
-                let kind = if is_test_goal { "test" } else { "source" };
-                let target = if is_test_goal {
-                    &mut test_roots
-                } else {
-                    &mut main_roots
-                };
                 // A generator writes below the build directory. Any other
                 // added directory holds sources someone wrote, such as
                 // `src/main/kotlin`.
                 let generated = normalize_pom_path(&path).starts_with(&build_dir);
-                target.push(source_root_config_impl(&path, kind, generated));
+                if goals.contains(&"add-source") {
+                    main_roots.push(source_root_config_impl(&path, "source", generated));
+                }
+                if goals.contains(&"add-test-source") {
+                    test_roots.push(source_root_config_impl(&path, "test", generated));
+                }
             }
         }
     }
@@ -241,6 +235,7 @@ pub fn parse_project_model(
                         .flat_map(|e| e.children())
                         .filter(|e| {
                             e.has_tag_name("execution")
+                                && execution_is_bound(*e)
                                 && child_text(*e, "id").as_deref().map(str::trim) == Some(execution)
                         })
                         .flat_map(|e| e.children())
@@ -275,7 +270,13 @@ pub fn parse_project_model(
         let mut named = [Vec::new(), Vec::new()];
         let mut seen = [false, false];
         let mut uses_defaults = [false, false];
-        for execution in plugin.descendants().filter(|n| n.has_tag_name("execution")) {
+        for execution in plugin
+            .children()
+            .filter(|n| n.has_tag_name("executions"))
+            .flat_map(|e| e.children())
+            .filter(|n| n.has_tag_name("execution"))
+            .filter(|execution| execution_is_bound(*execution))
+        {
             let (is_main, is_test) = kotlin_execution_roles(execution);
             if !is_main && !is_test {
                 continue;
@@ -356,6 +357,7 @@ pub fn parse_project_model(
             .flat_map(|e| e.children())
             .find(|e| {
                 e.has_tag_name("execution")
+                    && execution_is_bound(*e)
                     && child_text(*e, "id").as_deref().map(str::trim) == Some("default-compile")
             })
             .and_then(|e| e.children().find(|n| n.has_tag_name("configuration")))
@@ -581,16 +583,7 @@ pub fn parse_test_java_level(project: roxmltree::Node, main: &JavaLevel) -> Java
             .flat_map(|e| e.children())
             .filter(|n| n.has_tag_name("execution"))
         {
-            let exec_id = child_text(execution, "id");
-            let is_test = exec_id.as_deref().map(str::trim) == Some("default-testCompile")
-                || (exec_id.is_none()
-                    && execution
-                        .children()
-                        .filter(|n| n.has_tag_name("goals"))
-                        .flat_map(|g| g.children())
-                        .filter(|n| n.has_tag_name("goal"))
-                        .any(|g| g.text().map(str::trim) == Some("testCompile")));
-            if !is_test {
+            if !default_compiler_execution(execution, true) {
                 continue;
             }
             let Some(config) = execution
@@ -649,13 +642,7 @@ pub fn parse_test_java_level(project: roxmltree::Node, main: &JavaLevel) -> Java
 fn kotlin_execution_roles(execution: roxmltree::Node) -> (bool, bool) {
     let mut main = false;
     let mut test = false;
-    for goal in execution
-        .descendants()
-        .filter(|n| n.has_tag_name("goal"))
-        .filter_map(|g| g.text())
-        .map(str::trim)
-        .filter(|g| !g.is_empty())
-    {
+    for goal in execution_goals(execution) {
         match goal {
             "compile" | "kapt" | "js" | "metadata" => main = true,
             g if g.starts_with("test-") => test = true,
@@ -663,6 +650,46 @@ fn kotlin_execution_roles(execution: roxmltree::Node) -> (bool, bool) {
         }
     }
     (main, test)
+}
+
+/// A POM can unbind an inherited plugin execution with `<phase>none`.
+pub(super) fn execution_is_bound(execution: roxmltree::Node) -> bool {
+    execution
+        .children()
+        .find(|n| n.has_tag_name("phase"))
+        .and_then(|n| n.text())
+        .is_none_or(|phase| phase.trim() != "none")
+}
+
+/// Matches an active default compiler execution by its ID or an unnamed
+/// execution of the corresponding compiler goal.
+pub(super) fn default_compiler_execution(execution: roxmltree::Node, is_test: bool) -> bool {
+    if !execution_is_bound(execution) {
+        return false;
+    }
+    let (id, goal) = if is_test {
+        ("default-testCompile", "testCompile")
+    } else {
+        ("default-compile", "compile")
+    };
+    match super::ant::xml_child_text(execution, "id").filter(|id| !id.is_empty()) {
+        Some(actual) => actual == id,
+        None => execution_goals(execution).any(|actual| actual == goal),
+    }
+}
+
+/// The goals belonging directly to an execution rather than its configuration.
+pub(super) fn execution_goals<'a, 'input>(
+    execution: roxmltree::Node<'a, 'input>,
+) -> impl Iterator<Item = &'a str> {
+    execution
+        .children()
+        .filter(|n| n.has_tag_name("goals"))
+        .flat_map(|goals| goals.children())
+        .filter(|n| n.has_tag_name("goal"))
+        .filter_map(|g| g.text())
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
 }
 
 pub fn bound_goals(build: roxmltree::Node) -> Vec<String> {
@@ -675,18 +702,8 @@ pub fn bound_goals(build: roxmltree::Node) -> Vec<String> {
         .filter(|n| n.has_tag_name("executions"))
         .flat_map(|e| e.children())
         .filter(|n| n.has_tag_name("execution"))
-        .filter(|exec| {
-            exec.children()
-                .find(|n| n.has_tag_name("phase"))
-                .and_then(|n| n.text())
-                .is_none_or(|p| p.trim() != "none")
-        })
-        .flat_map(|exec| exec.children())
-        .filter(|n| n.has_tag_name("goals"))
-        .flat_map(|goals| goals.children())
-        .filter(|n| n.has_tag_name("goal"))
-        .filter_map(|g| g.text())
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
+        .filter(|execution| execution_is_bound(*execution))
+        .flat_map(execution_goals)
+        .map(str::to_string)
         .collect()
 }

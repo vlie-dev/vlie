@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 
 use super::ant::xml_child_text;
+use vlie_sync_inputs::hashes::BuildDiscoverySource;
 
 /// The `<module>` entries of a POM's `project` element, those of every
 /// profile included.
@@ -48,12 +49,12 @@ pub struct PomModule {
 
 /// The reactor at `root`, which must be canonical: the root and every
 /// module under it that its POMs list, transitively.
-pub fn reactor_poms(root: &Path) -> Vec<PomModule> {
+pub fn reactor_poms(root: &Path, source: &dyn BuildDiscoverySource) -> Vec<PomModule> {
     let mut pending = vec![root.join("pom.xml")];
     let mut seen = FxHashSet::default();
     let mut modules = Vec::new();
     while let Some(pom) = pending.pop() {
-        let pom = vlie_sync_inputs::build_inputs::resolved(&pom);
+        let pom = source.resolved(&pom);
         if !seen.insert(pom.clone()) {
             continue;
         }
@@ -66,12 +67,15 @@ pub fn reactor_poms(root: &Path) -> Vec<PomModule> {
         let path = relative
             .to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "/");
-        let text = std::fs::read_to_string(&pom).unwrap_or_default();
-        let doc = roxmltree::Document::parse(&text).ok();
+        let text = source
+            .read_bytes(&pom)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .unwrap_or_default();
+        let doc = vlie_sync_inputs::hashes::references::parse_project_xml(&text);
         let project = doc.as_ref().map(roxmltree::Document::root_element);
         for name in project.map(listed_modules).unwrap_or_default() {
             let entry = dir.join(name);
-            pending.push(if entry.is_file() {
+            pending.push(if source.is_file(&entry) {
                 entry
             } else {
                 entry.join("pom.xml")

@@ -13,7 +13,35 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use vlie_core::path_from_bytes;
-use vlie_runtime::filesystem::{workspace_contains, workspace_metadata};
+use vlie_runtime::filesystem::workspace_metadata;
+
+use crate::discovery::{
+    DiskPathIdentitySource, DiskWorkspaceSource, PathIdentitySource, WorkspaceSource,
+};
+
+/// Authorized Git directory observations and the names of their physical paths.
+pub trait RepositorySource: WorkspaceSource {
+    /// Path resolution supplies identity without authorizing any file read.
+    fn identity(&self) -> &dyn PathIdentitySource;
+    /// `Some` when the entry exists and can be inspected, with its directory status.
+    fn entry_is_directory(&self, path: &Path) -> Option<bool>;
+    /// The device of an authorized path, if the platform reports it.
+    fn workspace_device(&self, path: &Path) -> Option<u64>;
+}
+
+impl RepositorySource for DiskWorkspaceSource {
+    fn identity(&self) -> &dyn PathIdentitySource {
+        &DiskPathIdentitySource
+    }
+
+    fn entry_is_directory(&self, path: &Path) -> Option<bool> {
+        workspace_metadata(path).ok().map(|meta| meta.is_dir())
+    }
+
+    fn workspace_device(&self, path: &Path) -> Option<u64> {
+        device(path)
+    }
+}
 
 /// The identity of a repository group: the hash of its canonical Git common
 /// directory. Every worktree of one repository has the same id.
@@ -47,7 +75,12 @@ impl fmt::Display for RepoGroupId {
 /// The repository group of the workspace `root`, or `None` when `root` is not
 /// inside a Git repository (see [`discover_common_dir`]).
 pub fn discover_repo_group(root: &Path) -> Option<RepoGroupId> {
-    discover_common_dir(root).map(|common| RepoGroupId::of_common_dir(&common))
+    discover_repo_group_from(&DiskWorkspaceSource, root)
+}
+
+/// Discover the repository group through the supplied observations.
+pub fn discover_repo_group_from(source: &dyn RepositorySource, root: &Path) -> Option<RepoGroupId> {
+    discover_git_dirs_from(source, root).map(|dirs| RepoGroupId::of_common_dir(&dirs.common_dir))
 }
 
 /// Where a workspace root sits: its repository group, and the top directory
@@ -66,13 +99,21 @@ impl WorktreeLocation {
     /// The location of the workspace `root`. A root outside any repository is
     /// a group of its own, named by its canonical path.
     pub fn of(root: &Path) -> WorktreeLocation {
-        match discover_git_dirs(root) {
+        Self::of_from(&DiskWorkspaceSource, root)
+    }
+
+    /// Determine the worktree location using the supplied observations.
+    pub fn of_from(source: &dyn RepositorySource, root: &Path) -> WorktreeLocation {
+        match discover_git_dirs_from(source, root) {
             Some(dirs) => WorktreeLocation {
                 group: RepoGroupId::of_common_dir(&dirs.common_dir),
                 directory: dirs.top,
             },
             None => {
-                let directory = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+                let directory = source
+                    .identity()
+                    .canonicalize(root)
+                    .unwrap_or_else(|_| root.to_path_buf());
                 WorktreeLocation {
                     group: RepoGroupId::of_common_dir(&directory),
                     directory,
@@ -108,30 +149,30 @@ pub fn discover_common_dir(root: &Path) -> Option<PathBuf> {
 /// The Git directories of the worktree holding `root`, found as
 /// [`discover_common_dir`] finds the common one.
 pub fn discover_git_dirs(root: &Path) -> Option<GitDirs> {
-    git_dirs_from(root, device)
+    discover_git_dirs_from(&DiskWorkspaceSource, root)
 }
 
-/// [`discover_git_dirs`] with `device` naming the filesystem holding a path.
-pub fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<GitDirs> {
-    let start = root.canonicalize().ok()?;
-    let start_device = device(&start);
+/// Discover Git directories through repository observations.
+pub fn discover_git_dirs_from(source: &dyn RepositorySource, root: &Path) -> Option<GitDirs> {
+    let start = source.identity().canonicalize(root).ok()?;
+    let start_device = source.workspace_device(&start);
     for dir in start.ancestors() {
-        if !workspace_contains(dir) || device(dir) != start_device {
+        if !source.contains(dir) || source.workspace_device(dir) != start_device {
             return None;
         }
         let dot_git = dir.join(".git");
-        let Ok(meta) = workspace_metadata(&dot_git) else {
+        let Some(is_directory) = source.entry_is_directory(&dot_git) else {
             continue;
         };
-        let (git_dir, common_dir) = if !meta.is_dir() {
-            dirs_of_gitfile(dir, &dot_git)?
-        } else if is_git_dir(&dot_git) {
+        let (git_dir, common_dir) = if !is_directory {
+            dirs_of_gitfile(source, dir, &dot_git)?
+        } else if is_git_dir(source, &dot_git) {
             (dot_git.clone(), dot_git)
         } else {
             continue;
         };
-        let git_dir = git_dir.canonicalize().ok()?;
-        let common_dir = common_dir.canonicalize().ok()?;
+        let git_dir = source.identity().canonicalize(&git_dir).ok()?;
+        let common_dir = source.identity().canonicalize(&common_dir).ok()?;
         return Some(GitDirs {
             top: dir.to_path_buf(),
             git_dir,
@@ -149,23 +190,29 @@ pub fn repo_group_id(root: &Path) -> RepoGroupId {
 
 const MAX_GITFILE_BYTES: u64 = 64 * 1024;
 
-fn read_bounded_bytes(path: &Path) -> Result<Vec<u8>, ErrorKind> {
-    crate::regular_file::read_workspace(path, MAX_GITFILE_BYTES).map_err(|error| error.kind())
+fn read_bounded_bytes(source: &dyn RepositorySource, path: &Path) -> Result<Vec<u8>, ErrorKind> {
+    source
+        .read(path, MAX_GITFILE_BYTES)
+        .map_err(|error| error.kind())
 }
 
 /// The Git and common directories for the `.git` file at `dot_git` in
 /// `worktree`: the directory its `gitdir:` line names, and that directory or
 /// the one its `commondir` file names. `None` when the file is malformed or
 /// the common directory is not a Git directory.
-fn dirs_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<(PathBuf, PathBuf)> {
-    let text = read_bounded_bytes(dot_git).ok()?;
+fn dirs_of_gitfile(
+    source: &dyn RepositorySource,
+    worktree: &Path,
+    dot_git: &Path,
+) -> Option<(PathBuf, PathBuf)> {
+    let text = read_bounded_bytes(source, dot_git).ok()?;
     let line = text.split(|&b| b == b'\n').next()?;
     let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
     if target.is_empty() {
         return None;
     }
     let gitdir = vlie_core::join_path(worktree, &path_from_bytes(target));
-    let common = match read_bounded_bytes(&gitdir.join("commondir")) {
+    let common = match read_bounded_bytes(source, &gitdir.join("commondir")) {
         Ok(text) => {
             let line = text.split(|&b| b == b'\n').next()?.trim_ascii();
             if line.is_empty() {
@@ -176,15 +223,16 @@ fn dirs_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<(PathBuf, PathBuf)
         Err(ErrorKind::NotFound) => gitdir.clone(),
         Err(_) => return None,
     };
-    (workspace_metadata(&gitdir.join("HEAD")).is_ok() && is_git_dir(&common))
+    (source.is_file(&gitdir.join("HEAD")) && is_git_dir(source, &common))
         .then_some((gitdir, common))
 }
 
 /// Whether `dir` looks like a Git directory the way `git` checks: it holds a
 /// `HEAD` and `objects` and `refs` directories.
-fn is_git_dir(dir: &Path) -> bool {
-    let is_dir = |name: &str| workspace_metadata(&dir.join(name)).is_ok_and(|meta| meta.is_dir());
-    workspace_metadata(&dir.join("HEAD")).is_ok() && is_dir("objects") && is_dir("refs")
+fn is_git_dir(source: &dyn RepositorySource, dir: &Path) -> bool {
+    source.is_file(&dir.join("HEAD"))
+        && source.is_directory(&dir.join("objects"))
+        && source.is_directory(&dir.join("refs"))
 }
 
 /// The device holding `path`, so the walk up can stop at a filesystem boundary.

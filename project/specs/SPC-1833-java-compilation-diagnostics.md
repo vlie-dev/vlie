@@ -700,8 +700,8 @@ would duplicate compiled workspace source classes.
 
 Gold fixtures do not run `vlie sync`, so `J33047` is verified by
 `compilation::tests::a_generated_class_file_javac_cant_read_is_reported_for_its_compilation`
-and `vlie-sync-dispatch`'s
-`a_maven_compile_captures_a_processors_warning_and_generated_class`.
+and `a_maven_compile_captures_a_processors_warning_and_generated_class`
+in `vlie-sync-maven-tests`.
 
 When a sync compile runs without the capture plugin, `vlie sync` and the
 language server log the reason and record it in `.vlie/captured.json`
@@ -948,8 +948,8 @@ analysis-side part. `vlie check` and the language server emit it from
 `vlie-sync-dispatch`'s freshness verdict (`SPC-0160`). javac reports no
 counterpart, so no gold fixture compiles it; `tests/it/trust_cli.rs`,
 `tests/crates/vlie-lsp-tests/tests/it/session.rs` and
-`tests/crates/vlie-project-tests/tests/it/freshness.rs` cover it. Level:
-Information. Not configurable. Message:
+`tests/crates/vlie-sync-dispatch-tests/tests/it/freshness.rs` cover it.
+Level: Information. Not configurable. Message:
 `"Project model is stale. Run `vlie sync`."`
 
 ## Failure paths

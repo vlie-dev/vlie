@@ -1376,11 +1376,11 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlied-tests/tests/it/rename_cli_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
@@ -1523,13 +1523,13 @@ GitHub into cache directories under the workspace root.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
-  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-project-tests/tests/it/editorconfig_parser_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/editorconfig.rs,
+  tests/crates/vlie-project-model-tests/tests/it/editorconfig_parser_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,
@@ -1792,8 +1792,8 @@ so the descriptor is the file the user edits to fix them.
 - tests: [tests/crates/vlie-tests/tests/it/doctor_cli.rs,
   tests/crates/vlied-tests/tests/it/output_cli_surface_contract.rs,
   tests/crates/vlied-tests/tests/it/output_doctor_project_contract.rs,
-  crates/app/vlied-output/src/doctor.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/inspection.rs]
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/inspection.rs,
+  crates/app/vlied-output/src/doctor.rs]
 
 The CLI MUST provide a read-only workspace report covering the analysis
 and sync JDKs, Kotlin standard library, build launcher readiness, trust,
@@ -1813,13 +1813,14 @@ builds or filesystem writes.
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/windows_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
   editors/vscode/test/activation.test.ts,
   editors/vim/coc-vlie/test/client.test.ts,
-  editors/neovim/test/spec/unit.lua, editors/zed/src/settings.rs]
+  editors/neovim/test/spec/unit.lua,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  editors/zed/src/settings.rs]
 
 Vlie MUST check for a newer release in its own release channel at most
 once per day per user, without sending an identifier, project data, or

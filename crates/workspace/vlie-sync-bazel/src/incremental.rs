@@ -3,12 +3,11 @@
 
 //! Reuse resolved target metadata across compatible Bazel syncs.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-use serde::{Deserialize, Serialize};
+use vlie_core::{ProcessRequest, ProcessRunner};
 
 use super::model::AspectTarget;
 use super::{BazelInfo, write_if_changed};
@@ -97,6 +96,7 @@ impl Snapshot {
         root: &Path,
         options: &SyncOptions,
         patterns: &[&str],
+        runner: &dyn ProcessRunner,
     ) -> Result<Option<Delta>, SyncError> {
         let Some(cache) = self.compatible_cache(root, options) else {
             return Ok(None);
@@ -107,7 +107,7 @@ impl Snapshot {
         let Some(scope) = scope_expression(patterns) else {
             return Ok(None);
         };
-        let query = ImpactQuery::new(bazel, root, options);
+        let query = ImpactQuery::new(bazel, root, options, runner);
         let Some(packages) = query.packages(&changed_files)? else {
             return Ok(None);
         };
@@ -284,15 +284,22 @@ pub struct ImpactQuery<'a> {
     bazel: &'a Path,
     root: &'a Path,
     options: &'a SyncOptions,
+    runner: &'a dyn ProcessRunner,
 }
 
 impl<'a> ImpactQuery<'a> {
-    /// Bind the query runner to the workspace and its sync options.
-    pub fn new(bazel: &'a Path, root: &'a Path, options: &'a SyncOptions) -> Self {
+    /// Bind the query runner to the workspace, sync options and process port.
+    pub fn new(
+        bazel: &'a Path,
+        root: &'a Path,
+        options: &'a SyncOptions,
+        runner: &'a dyn ProcessRunner,
+    ) -> Self {
         Self {
             bazel,
             root,
             options,
+            runner,
         }
     }
 
@@ -431,8 +438,9 @@ impl<'a> ImpactQuery<'a> {
 
     /// Resolve labels for a query, using a temporary file for long expressions.
     pub fn run(&self, expression: &str) -> Result<Option<Vec<String>>, SyncError> {
-        let mut command = Command::new(self.bazel);
-        command.current_dir(self.root).arg("query");
+        let mut request = ProcessRequest::new(self.bazel)
+            .current_dir(self.root)
+            .arg("query");
         let query_file_guard = if expression.len() > 16 * 1024 {
             let Ok(tmp) = super::TempDirGuard::new("vlie-bazel-query") else {
                 self.options.report_warn(
@@ -447,21 +455,21 @@ impl<'a> ImpactQuery<'a> {
                 );
                 return Ok(None);
             }
-            command.arg(format!("--query_file={}", qfile.display()));
+            request = request.arg(format!("--query_file={}", qfile.display()));
             Some(tmp)
         } else {
-            command.arg(expression);
+            request = request.arg(expression);
             None
         };
-        command.args([
-            "--output=label",
-            "--universe_scope=//...",
-            "--order_output=no",
-        ]);
+        request = request
+            .arg("--output=label")
+            .arg("--universe_scope=//...")
+            .arg("--order_output=no");
         if self.options.offline {
-            command.arg("--nofetch");
+            request = request.arg("--nofetch");
         }
-        let output = match tool::run(&mut command, BuildTool::Bazel, self.options) {
+        let output = match tool::run_request(self.runner, &request, BuildTool::Bazel, self.options)
+        {
             Ok(out) => out,
             Err(SyncError::IoError(_)) => {
                 self.options
@@ -471,7 +479,7 @@ impl<'a> ImpactQuery<'a> {
             Err(err) => return Err(err),
         };
         drop(query_file_guard);
-        if !output.status.success() {
+        if !output.success {
             self.options
                 .report_warn("Bazel impact query failed; running full sync");
             return Ok(None);

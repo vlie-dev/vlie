@@ -375,3 +375,121 @@ fn a_device_or_named_pipe_is_not_a_regular_file() {
 
 #[path = "contracts/input_hash.rs"]
 mod digest_contract;
+
+#[test]
+fn input_change_distinguishes_all_read_states_without_io() {
+    for (input, absent, same, other) in [
+        (
+            BuildInput::Regular("abc".into()),
+            InputChange::Created,
+            InputChange::Unchanged,
+            InputChange::Changed,
+        ),
+        (
+            BuildInput::Missing,
+            InputChange::Unchanged,
+            InputChange::Deleted,
+            InputChange::Deleted,
+        ),
+        (
+            BuildInput::Unreadable,
+            InputChange::Unreadable,
+            InputChange::Unreadable,
+            InputChange::Unreadable,
+        ),
+        (
+            BuildInput::NotRegular,
+            InputChange::NotRegular,
+            InputChange::NotRegular,
+            InputChange::NotRegular,
+        ),
+    ] {
+        assert_eq!(input.change_since(None), absent);
+        assert_eq!(input.change_since(Some("abc")), same);
+        assert_eq!(input.change_since(Some("def")), other);
+    }
+}
+
+#[test]
+fn freshness_compares_recorded_states_in_key_order_without_io() {
+    use std::collections::BTreeMap;
+    use vlie_project_model::{MODEL_FEATURES, ProjectConfig};
+    use vlie_sync_inputs::{Freshness, StaleInput, freshness::compare};
+    let root = Path::new("project");
+    let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
+        "version": 4, "model_features": MODEL_FEATURES, "modules": [],
+        "build_files": {"a.gradle": "old", "b.gradle": "old", "d.gradle": "old", "e.gradle": "old"}
+    }))
+    .unwrap();
+    let current = BTreeMap::from([
+        ("a.gradle".to_owned(), BuildInput::Regular("old".into())),
+        ("b.gradle".to_owned(), BuildInput::Regular("new".into())),
+        ("c.gradle".to_owned(), BuildInput::Regular("new".into())),
+        ("d.gradle".to_owned(), BuildInput::Missing),
+        ("e.gradle".to_owned(), BuildInput::NotRegular),
+        ("f.gradle".to_owned(), BuildInput::NotRegular),
+        ("g.gradle".to_owned(), BuildInput::Unreadable),
+        ("h.gradle".to_owned(), BuildInput::Missing),
+    ]);
+    assert_eq!(
+        compare(root, &model, &current),
+        Freshness::Stale {
+            changed: [
+                ("b.gradle", InputChange::Changed),
+                ("c.gradle", InputChange::Created),
+                ("d.gradle", InputChange::Deleted),
+                ("e.gradle", InputChange::NotRegular),
+                ("g.gradle", InputChange::Unreadable),
+            ]
+            .map(|(name, change)| StaleInput {
+                path: root.join(name),
+                change
+            })
+            .into()
+        }
+    );
+    let current = BTreeMap::from([("a.gradle".into(), BuildInput::Regular("old".into()))]);
+    model.build_files = Some(BTreeMap::from([("a.gradle".into(), "old".into())]));
+    assert_eq!(compare(root, &model, &current), Freshness::Current);
+    model.model_features = MODEL_FEATURES - 1;
+    assert_eq!(
+        compare(root, &model, &current).changed(),
+        &[StaleInput {
+            path: root.join(".vlie/project.json"),
+            change: InputChange::Changed
+        }]
+    );
+    model.model_features = MODEL_FEATURES;
+    model.build_files = None;
+    assert_eq!(
+        compare(root, &model, &current).changed(),
+        &[StaleInput {
+            path: root.join(".vlie/project.json"),
+            change: InputChange::Changed
+        }]
+    );
+    assert!(Freshness::Unknown.changed().is_empty());
+    assert!(Freshness::Current.changed().is_empty());
+}
+
+#[test]
+fn only_successful_input_reads_contribute_digests() {
+    use std::collections::BTreeMap;
+    use vlie_sync_inputs::hashes::{digests, holds_unreadable};
+    let mut states = BTreeMap::from([
+        ("valid".to_owned(), BuildInput::Regular("abcd".into())),
+        ("missing".to_owned(), BuildInput::Missing),
+        ("special".to_owned(), BuildInput::NotRegular),
+    ]);
+    assert_eq!(
+        digests(&states),
+        BTreeMap::from([("valid".into(), "abcd".into())])
+    );
+    assert!(!holds_unreadable(&states));
+    states.insert("unreadable".to_owned(), BuildInput::Unreadable);
+    assert_eq!(
+        digests(&states),
+        BTreeMap::from([("valid".into(), "abcd".into())])
+    );
+    assert!(holds_unreadable(&states));
+}

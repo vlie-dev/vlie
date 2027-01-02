@@ -75,6 +75,9 @@
 //! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `tests/it/layer_and_worker.rs::a_panic_is_reported_with_its_message_and_place` |
 //! | A timed-out fixture fails its trial and spawns a fresh worker so the next trial cannot be blocked. | concurrency or cancellation | REQ-9431 | `tests/it/layer_and_worker.rs::a_timed_out_fixture_cannot_block_the_next_trial` |
 //! | Strict compiler type-record comparison rejects missing, stale, legacy, and differing snapshots. | a pure data structure or algorithm | REQ-9423 | `tests/it/type_records.rs::type_records_fail_on_a_type_only_difference` |
+//! | A sync model gold records its source and report inputs before the rendered model. | configuration, project-model or command-line parsing | REQ-3605 | `tests/sync-models/maven-reactor/` |
+//! | Sync model fixtures use one renderer with stable workspace paths. | configuration, project-model or command-line parsing | REQ-8942 | `tests/sync-models/maven-reactor/` |
+//! | Sync model paths are normalized at workspace boundaries and fixture inputs are rendered in path order. | a pure data structure or algorithm | REQ-8942 | `tests/crates/vlie-gold-tests/tests/it/sync_model.rs::sync_model_normalizes_nested_workspace_paths_and_orders_sources` |
 
 pub mod agreement;
 pub mod annotations;
@@ -87,6 +90,8 @@ pub mod layer;
 pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
+/// Deterministic build-sync model gold rendering.
+pub mod sync_model;
 mod test_modules;
 /// Reference compiler type records in fixtures.
 pub mod type_records;

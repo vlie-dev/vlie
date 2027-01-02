@@ -15,7 +15,7 @@
 //! removes, so concurrent syncs can't replace the verdict with a model.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,8 @@ use super::fingerprint::{BuildFingerprint, Inputs};
 use super::model_file::write_synced;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::run::SyncLockGuard;
-use vlie_project_model::trust::strip_verbatim_prefix;
 use vlie_project_model::wrapper::BuildSystem;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 /// What stands for the canonical checkout root in a template.
 const ROOT_TOKEN: &str = "${vlie:root}";
@@ -61,16 +61,10 @@ pub enum PathKind {
 }
 
 impl PathKind {
-    fn holds(self, path: &Path) -> bool {
+    fn holds(self, source: &dyn BuildDiscoverySource, path: &Path) -> bool {
         match self {
-            Self::File => path.is_file(),
-            Self::Directory => {
-                path.is_dir()
-                    && walkdir::WalkDir::new(path)
-                        .into_iter()
-                        .filter_map(Result::ok)
-                        .any(|entry| entry.path().is_file())
-            }
+            Self::File => source.is_file(path),
+            Self::Directory => source.has_file_under(path),
         }
     }
 }
@@ -86,10 +80,12 @@ pub struct Roots {
 impl Roots {
     /// Resolve the canonical and caller-supplied root spellings.
     pub fn of(root: &Path) -> Option<Self> {
-        let canonical = root
-            .canonicalize()
-            .map(|p| strip_verbatim_prefix(&p))
-            .ok()?;
+        Self::of_from(&DiskBuildDiscoverySource, root)
+    }
+
+    /// Resolve both root spellings through the supplied observations.
+    pub fn of_from(source: &dyn BuildDiscoverySource, root: &Path) -> Option<Self> {
+        let canonical = source.canonicalize(root).ok()?;
         let spelled = |path: &Path| {
             let text = path.to_str()?.trim_end_matches(['/', '\\']);
             (!text.is_empty()).then(|| text.to_owned())
@@ -167,24 +163,29 @@ impl Roots {
     /// Whether `path`, absolute or relative to the root, resolves inside the
     /// checkout: it has no parent component, and what exists of it lies under
     /// the root once links are followed.
-    fn contains(&self, path: &str) -> bool {
+    fn contains(&self, source: &dyn BuildDiscoverySource, path: &str) -> bool {
         let root = Path::new(&self.canonical);
         let full = root.join(path);
         if full.components().any(|c| c == Component::ParentDir) {
             return false;
         }
-        full.ancestors()
-            .find(|ancestor| ancestor.symlink_metadata().is_ok())
-            .is_some_and(|existing| {
-                existing
-                    .canonicalize()
-                    .is_ok_and(|real| strip_verbatim_prefix(&real).starts_with(root))
-            })
+        for existing in full.ancestors() {
+            match source.entry_no_follow(existing) {
+                Ok(()) => {
+                    return source
+                        .canonicalize(existing)
+                        .is_ok_and(|real| real.starts_with(root));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return false,
+            }
+        }
+        false
     }
 
     /// Whether every directory the build of `config` writes, its class
     /// outputs and generated sources, is inside the checkout.
-    fn contains_writes(&self, config: &ProjectConfig) -> bool {
+    fn contains_writes(&self, source: &dyn BuildDiscoverySource, config: &ProjectConfig) -> bool {
         let generated = config
             .modules
             .iter()
@@ -201,7 +202,9 @@ impl Roots {
                     .map(String::as_str)
                     .chain(c.other_outputs.iter().map(|o| o.path.as_str()))
             });
-        generated.chain(outputs).all(|path| self.contains(path))
+        generated
+            .chain(outputs)
+            .all(|path| self.contains(source, path))
     }
 }
 
@@ -257,6 +260,47 @@ fn rewrite(value: &mut Value, edit: impl Fn(&str) -> String, keep: impl Fn(&str)
     kept
 }
 
+/// Atomic storage of model template files and checkout-dependent markers.
+pub trait TemplateCacheSource {
+    /// Whether a checkout-dependent cache marker exists.
+    fn marker_present(&self, path: &Path) -> bool;
+    /// Read a regular template file.
+    ///
+    /// # Errors
+    /// Returns an I/O error when the file cannot be read.
+    fn read_regular(&self, path: &Path) -> io::Result<Vec<u8>>;
+    /// Atomically replace a template file.
+    ///
+    /// # Errors
+    /// Returns an I/O error when atomic replacement fails.
+    fn replace(&self, path: &Path, contents: &[u8]) -> io::Result<()>;
+    /// Remove the template if present.
+    fn remove(&self, path: &Path);
+}
+
+/// The filesystem-backed template cache.
+pub struct DiskTemplateCache;
+
+impl TemplateCacheSource for DiskTemplateCache {
+    fn marker_present(&self, path: &Path) -> bool {
+        !matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+    }
+
+    fn read_regular(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        vlie_runtime::filesystem::open_read_no_follow(path)?.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn replace(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
+        vlie_runtime::fs::write_atomic(path, |file| file.write_all(contents))
+    }
+
+    fn remove(&self, path: &Path) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Where the repository that holds `root` keeps what names `fingerprint`.
 pub struct Entry {
     model: PathBuf,
@@ -268,6 +312,11 @@ impl Entry {
         let dir = vlie_project_model::repo_group_id(root)
             .cache_dir(&options.cache_root())
             .join("models");
+        Self::at(&dir, fingerprint)
+    }
+
+    /// Locate an entry in the repository's model cache directory.
+    pub fn at(dir: &Path, fingerprint: BuildFingerprint) -> Self {
         let name = fingerprint.to_hex();
         Self {
             model: dir.join(format!("{name}.json")),
@@ -278,24 +327,42 @@ impl Entry {
     /// The template of the fingerprint, unless its build depends on the
     /// checkout.
     pub fn read(&self) -> Option<Template> {
-        if self.checkout_dependent.exists() {
+        self.read_from(&DiskTemplateCache)
+    }
+
+    /// Read a template through the supplied cache adapter.
+    pub fn read_from(&self, source: &dyn TemplateCacheSource) -> Option<Template> {
+        if source.marker_present(&self.checkout_dependent) {
             return None;
         }
-        serde_json::from_slice(&fs::read(&self.model).ok()?).ok()
+        let template = serde_json::from_slice(&source.read_regular(&self.model).ok()?).ok()?;
+        (!source.marker_present(&self.checkout_dependent)).then_some(template)
     }
 
     /// Keep `template`, or for `None` that the build depends on its checkout.
-    pub fn write(&self, template: Option<&Template>) -> std::io::Result<()> {
+    ///
+    /// # Errors
+    /// Returns an I/O error when serialization or cache publication fails.
+    pub fn write(&self, template: Option<&Template>) -> io::Result<()> {
+        self.write_from(&DiskTemplateCache, template)
+    }
+
+    /// Publish an entry through the supplied cache adapter.
+    ///
+    /// # Errors
+    /// Returns an I/O error when serialization or cache publication fails.
+    pub fn write_from(
+        &self,
+        source: &dyn TemplateCacheSource,
+        template: Option<&Template>,
+    ) -> io::Result<()> {
         let Some(template) = template else {
-            vlie_runtime::fs::write_atomic(&self.checkout_dependent, |_| {
-                Ok::<(), std::io::Error>(())
-            })?;
-            let _ = fs::remove_file(&self.model);
+            source.replace(&self.checkout_dependent, &[])?;
+            source.remove(&self.model);
             return Ok(());
         };
-        vlie_runtime::fs::write_atomic(&self.model, |file| {
-            serde_json::to_writer(file, template).map_err(std::io::Error::from)
-        })
+        let contents = serde_json::to_vec(template).map_err(io::Error::from)?;
+        source.replace(&self.model, &contents)
     }
 }
 
@@ -335,14 +402,24 @@ pub fn store(root: &Path, options: &SyncOptions, inputs: &Inputs, config: &Proje
 /// The template of `config`, the model of `root`; `None` when the model
 /// depends on where the checkout is.
 pub fn template_of(root: &Path, roots: &Roots, config: &ProjectConfig) -> Option<Template> {
+    template_of_from(&DiskBuildDiscoverySource, root, roots, config)
+}
+
+/// Construct a template using the supplied path, source-layout and archive observations.
+pub fn template_of_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    roots: &Roots,
+    config: &ProjectConfig,
+) -> Option<Template> {
     let mut portable = config.clone();
     // The working set is this checkout's user's, not the build's.
     portable.working_set.clear();
-    portable.relativize_sources(root);
-    if !roots.contains_writes(&portable) {
+    portable.relativize_sources_from(root, |path| source.resolved(path));
+    if !roots.contains_writes(source, &portable) {
         return None;
     }
-    let required = required_on_disk(roots, &portable)
+    let required = required_on_disk(source, roots, &portable)
         .into_iter()
         .map(|(path, kind)| Some((roots.relative(&path)?, kind)))
         .collect::<Option<_>>()?;
@@ -358,7 +435,7 @@ pub fn template_of(root: &Path, roots: &Roots, config: &ProjectConfig) -> Option
     independent.then(|| Template {
         model,
         required,
-        layout: source_layout(root, config),
+        layout: source_layout(source, root, config),
     })
 }
 
@@ -366,7 +443,11 @@ pub fn template_of(root: &Path, roots: &Roots, config: &ProjectConfig) -> Option
 /// source roots, dependency archives, the class directories of compilers
 /// Vlie doesn't analyze and toolchain homes. The class directories of javac
 /// and kotlinc are left out, because Vlie reads their sources instead.
-fn required_on_disk(roots: &Roots, config: &ProjectConfig) -> Vec<(String, PathKind)> {
+fn required_on_disk(
+    source: &dyn BuildDiscoverySource,
+    roots: &Roots,
+    config: &ProjectConfig,
+) -> Vec<(String, PathKind)> {
     let compilations = || config.modules.iter().flat_map(|m| &m.compilations);
     let analyzed: BTreeSet<&str> = compilations()
         .flat_map(|c| {
@@ -399,7 +480,7 @@ fn required_on_disk(roots: &Roots, config: &ProjectConfig) -> Vec<(String, PathK
         .filter(|path| !analyzed.contains(path))
         .map(|path| {
             // A class directory on the classpath is listed as an archive is.
-            let kind = if Path::new(&roots.canonical).join(path).is_dir() {
+            let kind = if source.is_directory(&Path::new(&roots.canonical).join(path)) {
                 PathKind::Directory
             } else {
                 PathKind::File
@@ -409,22 +490,24 @@ fn required_on_disk(roots: &Roots, config: &ProjectConfig) -> Vec<(String, PathK
     directories
         .chain(archives)
         .map(|(path, kind)| (roots.absolute(path), kind))
-        .filter(|(path, kind)| kind.holds(Path::new(path)))
+        .filter(|(path, kind)| kind.holds(source, Path::new(path)))
         .collect()
 }
 
 /// The `src/<set>/<language>` directories of the root and of each module,
 /// relative to `root`.
-fn source_layout(root: &Path, config: &ProjectConfig) -> BTreeSet<String> {
+fn source_layout(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    config: &ProjectConfig,
+) -> BTreeSet<String> {
     let subdirectories = |dir: PathBuf| {
-        fs::read_dir(dir)
+        source
+            .entries(&dir)
             .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.is_dir())
+            .filter(|path| source.is_directory(path))
     };
-    let canonical = root.canonicalize().map(|p| strip_verbatim_prefix(&p));
+    let canonical = source.canonicalize(root);
     let modules = config.modules.iter().filter_map(|m| m.path.as_deref());
     std::iter::once(".")
         .chain(modules)
@@ -492,10 +575,22 @@ pub fn reuse(
 /// `template` against the checkout at `root`, or `None` when the checkout
 /// lacks something the model needs.
 pub fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
-    let roots = Roots::of(root)?;
+    materialize_from(&DiskBuildDiscoverySource, root, template, || {
+        jiff::Timestamp::now().to_string()
+    })
+}
+
+/// Materialize a template through supplied build observations and clock.
+pub fn materialize_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    template: Template,
+    now: impl FnOnce() -> String,
+) -> Option<ProjectConfig> {
+    let roots = Roots::of_from(source, root)?;
     let held = template.required.iter().all(|(path, kind)| {
         let path = roots.absolute(&roots.expand(path));
-        kind.holds(Path::new(&path))
+        kind.holds(source, Path::new(&path))
     });
     if !held {
         return None;
@@ -507,14 +602,15 @@ pub fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
         *path = roots.absolute(path);
     }
     // The build files the model names, beyond those the fingerprint covers.
-    if vlie_sync_inputs::model_freshness(root, &config) != vlie_sync_inputs::Freshness::Current
-        || source_layout(root, &config) != template.layout
-        || !roots.contains_writes(&config)
+    if vlie_sync_inputs::freshness::check_model_from(source, root, Some(&config)).0
+        != vlie_sync_inputs::Freshness::Current
+        || source_layout(source, root, &config) != template.layout
+        || !roots.contains_writes(source, &config)
     {
         return None;
     }
     if config.synced_at.is_some() {
-        config.synced_at = Some(jiff::Timestamp::now().to_string());
+        config.synced_at = Some(now());
     }
     Some(config)
 }

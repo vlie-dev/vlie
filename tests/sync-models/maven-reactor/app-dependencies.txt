@@ -1,0 +1,7 @@
+example:app:jar:1
++- example:lib:jar:1:compile
+\- external:assertions:jar:1:test
+
+The following files have been resolved:
+   example:lib:jar:1:compile:{{workspace}}/lib/target/classes
+   external:assertions:jar:1:test:{{workspace}}/repository/external/assertions/1/assertions-1.jar

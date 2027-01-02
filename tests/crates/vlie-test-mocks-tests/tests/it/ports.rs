@@ -1204,3 +1204,41 @@ fn inference_walk_contract_holds_for_mock_and_real_worklist() {
         },
     );
 }
+
+#[test]
+fn process_runner_applies_ordered_environment_overrides_and_removals() {
+    let (program, script_arg, script) = if cfg!(windows) {
+        (
+            "cmd",
+            "/C",
+            "if defined VLIE_TEST_REMOVED (exit /B 1) else if %VLIE_TEST_RESET%==second (exit /B 0) else (exit /B 2)",
+        )
+    } else {
+        (
+            "/bin/sh",
+            "-c",
+            "test -z \"${VLIE_TEST_REMOVED+x}\" && test \"$VLIE_TEST_RESET\" = second",
+        )
+    };
+    let request = ProcessRequest::new(program)
+        .arg(script_arg)
+        .arg(script)
+        .env("VLIE_TEST_REMOVED", "first")
+        .env_remove("VLIE_TEST_REMOVED")
+        .env("VLIE_TEST_RESET", "first")
+        .env_remove("VLIE_TEST_RESET")
+        .env("VLIE_TEST_RESET", "second");
+    let mock = MockProcessRunner::new();
+    mock.script_ok(
+        program,
+        ProcessOutput {
+            success: true,
+            code: Some(0),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        },
+    );
+    assert!(mock.output(&request).unwrap().success);
+    assert_eq!(mock.recorded_requests(), std::slice::from_ref(&request));
+    assert!(OsProcessRunner.output(&request).unwrap().success);
+}

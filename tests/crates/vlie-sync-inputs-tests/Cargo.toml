@@ -17,6 +17,7 @@ tempfile = "3"
 xxhash-rust = { workspace = true }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support" }
 
 [target.'cfg(windows)'.dev-dependencies]

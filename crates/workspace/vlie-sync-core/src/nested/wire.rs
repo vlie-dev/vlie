@@ -12,9 +12,10 @@ pub mod pom;
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 use super::super::config::{ClasspathItem, DependencyRef, ModuleDepConfig, ProjectConfig};
-use closure::{collect_consumer_visible_closures, insert_in_maven_order};
+use closure::{MavenClasspathOrder, collect_consumer_visible_closures};
 use graph::{build_wiring_plans, maven_scope_covers, maven_scope_rank, unresolved_coord_matches};
 
 /// Wire each direct or reactor-sibling-transitive `<dependency>` of the nested
@@ -39,9 +40,26 @@ pub fn wire_nested_maven_to_outer_gradle(
     rel: &str,
     nested: &FxHashSet<String>,
 ) -> Vec<String> {
+    wire_nested_maven_to_outer_gradle_from(
+        &DiskBuildDiscoverySource,
+        outer,
+        nested_dir,
+        rel,
+        nested,
+    )
+}
+
+/// Wire nested dependencies using the supplied POM and archive observations.
+pub fn wire_nested_maven_to_outer_gradle_from(
+    source: &dyn BuildDiscoverySource,
+    outer: &mut ProjectConfig,
+    nested_dir: &Path,
+    rel: &str,
+    nested: &FxHashSet<String>,
+) -> Vec<String> {
     let is_nested = |id: &str| nested.contains(id);
 
-    let (plans, module_coords) = build_wiring_plans(outer, nested_dir, rel, is_nested);
+    let (plans, module_coords) = build_wiring_plans(source, outer, nested_dir, rel, is_nested);
     let jar_pool_len = outer.jar_pool.len();
     let outer_closures =
         collect_consumer_visible_closures(&outer.modules, &plans, is_nested, jar_pool_len);
@@ -62,6 +80,12 @@ pub fn wire_nested_maven_to_outer_gradle(
             .and_then(|&index| modules.get_mut(index))
         else {
             continue;
+        };
+        let classpath_order = MavenClasspathOrder {
+            source,
+            declared: &plan.declared,
+            jar_pool,
+            module_coords: &module_coords,
         };
         let mut replaced_dead_archives: FxHashSet<usize> = FxHashSet::default();
         let mut sibling_cursors_by_comp: Vec<FxHashMap<String, usize>> =
@@ -161,15 +185,8 @@ pub fn wire_nested_maven_to_outer_gradle(
                 .zip(&mut sibling_cursors_by_comp)
             {
                 if maven_scope_covers(&m.scope, comp) {
-                    if let Some(dead_idx) = insert_in_maven_order(
-                        comp,
-                        m,
-                        &closure.items,
-                        &plan.declared,
-                        jar_pool,
-                        &module_coords,
-                        cursors,
-                    ) {
+                    if let Some(dead_idx) = classpath_order.insert(comp, m, &closure.items, cursors)
+                    {
                         replaced_dead_archives.insert(dead_idx);
                     }
                     if closure.incomplete {

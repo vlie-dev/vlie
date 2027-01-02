@@ -497,7 +497,7 @@ it, because most dependencies are never touched in a given session.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
+  [tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/resolve.rs,
   crates/base/vlie-core/src/file_id/mod.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's

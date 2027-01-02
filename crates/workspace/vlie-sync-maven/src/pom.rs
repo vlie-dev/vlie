@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use super::ant::{
     SourceCopy, UnpackedArchive, parse_unpacked_archives, source_copies, xml_child_text,
 };
-use super::compiler::{JavaLevel, parse_project_model, parse_test_java_level};
+use super::compiler::{
+    JavaLevel, default_compiler_execution, execution_goals, execution_is_bound,
+    parse_project_model, parse_test_java_level,
+};
 use super::extras::{ExtraCompileExecution, parse_compiler_extras};
 use super::generated::{GeneratedDirectory, lifecycle_generated_dirs};
 use super::toolchain::{derive_gav_from_repository_path, toolchain_requirements};
@@ -154,17 +157,11 @@ impl MavenKotlin {
             .flat_map(|e| e.children())
             .filter(|n| n.has_tag_name("execution"))
         {
-            if child_text(execution, "phase").as_deref() == Some("none") {
+            if !execution_is_bound(execution) {
                 continue;
             }
-            for goal in execution
-                .children()
-                .filter(|n| n.has_tag_name("goals"))
-                .flat_map(|g| g.children())
-                .filter(|n| n.has_tag_name("goal"))
-                .filter_map(|n| n.text())
-            {
-                let slot = match goal.trim() {
+            for goal in execution_goals(execution) {
+                let slot = match goal {
                     "compile" => &mut options.executions[0],
                     "test-compile" => &mut options.executions[1],
                     _ => continue,
@@ -245,8 +242,10 @@ pub fn parse_reactor(xml: &str) -> Vec<ReactorProject> {
         root.children()
             .filter(|n| n.has_tag_name("project"))
             .collect()
-    } else {
+    } else if root.has_tag_name("project") {
         vec![root]
+    } else {
+        return Vec::new();
     };
     nodes.into_iter().filter_map(reactor_project).collect()
 }
@@ -289,7 +288,12 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
     let declared_java_module = parse_declared_java_module(build, &dir);
     let declares_source_processor = module_declares_source_processor(build, &dir);
     let executions = parse_compiler_extras(project, build, &dir, &build_dir, &level);
-    let lifecycle_generated_dirs = lifecycle_generated_dirs(build, &dir, &build_dir);
+    let lifecycle_generated_dirs = lifecycle_generated_dirs(
+        build,
+        &dir,
+        &build_dir,
+        &vlie_sync_inputs::hashes::DiskBuildDiscoverySource,
+    );
     let mut roots = main;
     roots.extend(test);
     let output = |name: &str, default: &str| {
@@ -364,27 +368,12 @@ fn compiler_plugin_output_dir(
         .flat_map(|p| p.children())
         .filter(|n| n.has_tag_name("plugin"))
         .find(|p| xml_child_text(*p, "artifactId").as_deref() == Some("maven-compiler-plugin"))?;
-    let target_id = if is_test {
-        "default-testCompile"
-    } else {
-        "default-compile"
-    };
-    let target_goal = if is_test { "testCompile" } else { "compile" };
     let exec_out = plugin
         .children()
         .filter(|n| n.has_tag_name("executions"))
         .flat_map(|e| e.children())
         .filter(|n| n.has_tag_name("execution"))
-        .find(|e| {
-            let id = xml_child_text(*e, "id");
-            id.as_deref() == Some(target_id)
-                || (id.is_none()
-                    && e.children()
-                        .filter(|n| n.has_tag_name("goals"))
-                        .flat_map(|g| g.children())
-                        .filter(|n| n.has_tag_name("goal"))
-                        .any(|g| g.text().map(str::trim) == Some(target_goal)))
-        })
+        .find(|e| default_compiler_execution(*e, is_test))
         .and_then(|e| e.children().find(|n| n.has_tag_name("configuration")))
         .and_then(|cfg| xml_child_text(cfg, "outputDirectory"));
     let plugin_out = plugin
@@ -656,7 +645,7 @@ fn parse_declared_java_module(build: roxmltree::Node, module_root: &Path) -> Opt
                             } else {
                                 module_root.join(rel)
                             };
-                            let src = std::fs::read_to_string(path).ok()?;
+                            let src = super::read_text(&path)?;
                             extract_module_name_from_source(&src)
                         })
                     {
@@ -744,15 +733,17 @@ pub fn module_id(root: &Path, dir: &Path) -> String {
     }
 }
 
-/// Pre-indexed reactor lookup table avoiding O(M) scans and redundant
-/// `canonicalize` syscalls on external repository JARs.
+/// Pre-indexed reactor coordinates and explicit compilation output
+/// directories. Repository JARs avoid build-directory scans.
 pub struct ReactorIndex<'a> {
     by_gav: FxHashMap<(&'a str, &'a str, &'a str), usize>,
+    by_output: FxHashMap<PathBuf, (usize, bool)>,
 }
 
 impl<'a> ReactorIndex<'a> {
     pub fn new(reactor: &'a [ReactorProject]) -> Self {
         let mut by_gav = FxHashMap::default();
+        let mut by_output = FxHashMap::default();
         for (index, p) in reactor.iter().enumerate() {
             if !p.coordinates.0.is_empty() && !p.coordinates.1.is_empty() {
                 by_gav
@@ -763,8 +754,15 @@ impl<'a> ReactorIndex<'a> {
                     ))
                     .or_insert(index);
             }
+            for (slot, output) in p.outputs.iter().enumerate() {
+                let compilation = (index, slot == 1);
+                by_output.entry(output.clone()).or_insert(compilation);
+                by_output
+                    .entry(vlie_sync_inputs::build_inputs::resolved(output))
+                    .or_insert(compilation);
+            }
         }
-        Self { by_gav }
+        Self { by_gav, by_output }
     }
 
     pub fn lookup(
@@ -773,6 +771,14 @@ impl<'a> ReactorIndex<'a> {
         entry: &Path,
         repository: Option<&Path>,
     ) -> Option<(usize, Option<String>)> {
+        let output = |path: &Path| {
+            self.by_output
+                .get(path)
+                .map(|&(index, test)| (index, test.then(|| "test".to_string())))
+        };
+        if let Some(compilation) = output(entry) {
+            return Some(compilation);
+        }
         let name = entry.file_name()?.to_string_lossy();
         let is_test_name = name.ends_with("-tests.jar") || name == "test-classes";
         if let Some((group, artifact, version)) = derive_gav_from_repository_path(entry, repository)
@@ -789,11 +795,14 @@ impl<'a> ReactorIndex<'a> {
                 return None;
             }
         }
+        let resolved_entry = vlie_sync_inputs::build_inputs::resolved(entry);
+        if let Some(compilation) = output(&resolved_entry) {
+            return Some(compilation);
+        }
         let index = reactor
             .iter()
             .position(|p| entry.starts_with(&p.build_dir))
             .or_else(|| {
-                let resolved_entry = vlie_sync_inputs::build_inputs::resolved(entry);
                 reactor.iter().position(|p| {
                     if p.paths_resolved {
                         resolved_entry.starts_with(&p.build_dir)
@@ -803,9 +812,6 @@ impl<'a> ReactorIndex<'a> {
                     }
                 })
             })?;
-        let is_test = is_test_name
-            || (reactor[index].outputs[0] != reactor[index].outputs[1]
-                && entry == reactor[index].outputs[1]);
-        Some((index, is_test.then(|| "test".to_string())))
+        Some((index, is_test_name.then(|| "test".to_string())))
     }
 }

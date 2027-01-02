@@ -20,7 +20,7 @@ fn migrated_subjects_own_every_representative_test_once() {
     let graph = WorkspaceGraph::load(&root).unwrap();
     // Exercise both split test targets and recently relocated modules,
     // including the root-level test case nextest names without a module.
-    let cases: [(&str, &str, &[&str], &[&str]); 7] = [
+    let cases: [(&str, &str, &[&str], &[&str]); 12] = [
         (
             "vlie-inference-tests",
             "it",
@@ -68,24 +68,54 @@ fn migrated_subjects_own_every_representative_test_once() {
             &["IDE: Navigation, rendering and diagnostics"],
         ),
         (
-            "vlie-project-tests",
+            "vlie-sync-dispatch-tests",
             "it",
             &[
-                "model_api::fixture",
+                "sync_dispatch_contracts::fixture",
                 "bazel_public::fixture",
-                "maven_public::fixture",
+                "private_network::fixture",
             ],
             &[
                 "Project model and sync orchestration",
                 "Bazel sync",
-                "Maven sync",
+                "Gradle sync",
             ],
         ),
         (
-            "vlie-project-tests",
+            "vlie-project-model-tests",
+            "it",
+            &["model_api::fixture"],
+            &["Project model"],
+        ),
+        (
+            "vlie-sync-core-tests",
+            "it",
+            &["sync_core_api::fixture"],
+            &["Shared sync runtime"],
+        ),
+        (
+            "vlie-sync-inputs-tests",
+            "input_hash",
+            &["fixture"],
+            &["Build input discovery and freshness"],
+        ),
+        (
+            "vlie-sync-bazel-tests",
+            "it",
+            &["bazel_public::contracts::fixture"],
+            &["Bazel backend contracts"],
+        ),
+        (
+            "vlie-sync-gradle-tests",
             "it",
             &["gradle_public::contracts::fixture"],
-            &["Gradle sync"],
+            &["Gradle backend contracts"],
+        ),
+        (
+            "vlie-sync-maven-tests",
+            "it",
+            &["maven_public::contracts::fixture"],
+            &["Maven sync"],
         ),
     ];
     for (package, target, tests, expected) in cases {
@@ -115,9 +145,18 @@ fn migrated_subjects_own_every_representative_test_once() {
             expected.iter().copied().collect(),
             "{package}::{target}"
         );
+        let owns_whole_package = [
+            "vlie-project-model-tests",
+            "vlie-sync-core-tests",
+            "vlie-sync-bazel-tests",
+            "vlie-sync-inputs-tests",
+            "vlie-sync-gradle-tests",
+            "vlie-sync-maven-tests",
+        ]
+        .contains(&package);
         assert!(
             jobs.iter()
-                .all(|job| job.crates == package && !job.filter.is_empty())
+                .all(|job| job.crates == package && job.filter.is_empty() == owns_whole_package)
         );
     }
 }

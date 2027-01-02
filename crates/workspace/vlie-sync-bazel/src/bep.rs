@@ -157,6 +157,9 @@ fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
         return None;
     };
     let decoded = percent_decode(rest)?;
+    if decoded.contains('\0') {
+        return None;
+    }
     #[cfg(windows)]
     let decoded = {
         let bytes = decoded.as_bytes();
@@ -174,9 +177,9 @@ fn percent_decode(input: &str) -> Option<String> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hi = hex_nibble(bytes[i + 1])?;
-            let lo = hex_nibble(bytes[i + 2])?;
+        if bytes[i] == b'%' {
+            let hi = hex_nibble(*bytes.get(i + 1)?)?;
+            let lo = hex_nibble(*bytes.get(i + 2)?)?;
             out.push((hi << 4) | lo);
             i += 3;
         } else {

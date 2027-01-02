@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2027 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+module(name = "fixture")
+bazel_dep(name = "rules_java", version = "9.3.0")
+bazel_dep(name = "rules_kotlin", version = "2.5.0")

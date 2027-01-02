@@ -6,7 +6,6 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -326,20 +325,15 @@ impl CaptureKit {
         ])
     }
 
-    /// Adds the environment a captured compile reads to `command`.
-    pub fn apply(&self, command: &mut Command) {
-        command.env(DIR_VARIABLE, &self.dir);
-    }
-
-    /// Gives `command` the environment of `kit`, or takes a capture
-    /// directory that this process inherited away from it when it runs
-    /// uncaptured.
-    pub fn apply_or_clear(kit: Option<&Self>, command: &mut Command) {
+    /// Give a process request the kit's capture directory, or explicitly
+    /// remove any inherited capture directory for an uncaptured compile.
+    pub fn apply_or_clear_request(
+        kit: Option<&Self>,
+        request: vlie_core::ProcessRequest,
+    ) -> vlie_core::ProcessRequest {
         match kit {
-            Some(kit) => kit.apply(command),
-            None => {
-                command.env_remove(DIR_VARIABLE);
-            }
+            Some(kit) => request.env(DIR_VARIABLE, &kit.dir),
+            None => request.env_remove(DIR_VARIABLE),
         }
     }
 }

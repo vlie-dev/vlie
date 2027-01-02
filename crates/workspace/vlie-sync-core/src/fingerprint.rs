@@ -12,7 +12,10 @@ use vlie_core::KotlinVersion;
 use super::config::ProjectConfig;
 use super::jdk;
 use super::options::{BuildTool, SyncError, SyncOptions};
-use vlie_sync_inputs::hashes::collect_build_file_hashes;
+use vlie_project_model::discovery::{DiskPathIdentitySource, PathIdentitySource};
+use vlie_sync_inputs::hashes::{
+    BuildDiscoverySource, DiskBuildDiscoverySource, build_files_and_inputs_from, digests,
+};
 
 /// The blake3 digest of [`Inputs`]. Sibling worktrees that agree on all of
 /// them share one fingerprint.
@@ -65,10 +68,33 @@ impl Inputs {
     /// The inputs of the build at `root` as `tool` would sync it on the JDK
     /// at `jdk_home`.
     pub fn read(root: &Path, tool: BuildTool, jdk_home: Option<&Path>) -> Self {
-        let config = vlie_project_model::load_from(root).unwrap_or_default();
+        Self::read_from(
+            &DiskBuildDiscoverySource,
+            &DiskPathIdentitySource,
+            root,
+            tool,
+            jdk_home.map(vlie_project_model::jdk_identity),
+        )
+    }
+
+    /// Read build fingerprint inputs through the supplied observations.
+    pub fn read_from(
+        source: &dyn BuildDiscoverySource,
+        identity: &dyn PathIdentitySource,
+        root: &Path,
+        tool: BuildTool,
+        jdk: Option<(Option<u32>, Option<u64>)>,
+    ) -> Self {
+        let config = vlie_project_model::config::load_nearest_from(
+            source.workspace(),
+            identity,
+            root,
+            source.user_config_path().as_deref(),
+        )
+        .unwrap_or_default();
         let kotlin = match config.project.kotlin_version {
             Some(version) => vec![version],
-            None => vlie_project_model::detect_project(root)
+            None => vlie_project_model::detector::detect_project_from(source.workspace(), root)
                 .into_iter()
                 .flat_map(|model| model.modules)
                 .filter_map(|module| module.kotlin_version)
@@ -77,13 +103,17 @@ impl Inputs {
         Self {
             version: env!("CARGO_PKG_VERSION"),
             tool,
-            jdk: jdk_home.map(vlie_project_model::jdk_identity),
+            jdk,
             kotlin,
-            settings: vlie_project_model::find_config_file(root)
-                .and_then(|path| vlie_project_model::regular_file::read(&path).ok())
-                .map(|bytes| blake3::hash(&bytes)),
+            settings: vlie_project_model::config::find_config_file_from(
+                source.workspace(),
+                root,
+                source.user_config_path(),
+            )
+            .and_then(|path| source.read_bytes(&path))
+            .map(|bytes| blake3::hash(&bytes)),
             sync_settings: None,
-            build_files: collect_build_file_hashes(root, None),
+            build_files: digests(&build_files_and_inputs_from(source, root, None).0),
         }
     }
 
@@ -112,11 +142,20 @@ impl Inputs {
     /// a model of them: the checkout at `root` still states them, and the
     /// build read each build file as they name it.
     pub fn held_by(&self, root: &Path, options: &SyncOptions, config: &ProjectConfig) -> bool {
+        self.held_by_from(config, || Self::gather(root, self.tool, options))
+    }
+
+    /// Compare a published model and a fresh observation of its build inputs.
+    pub fn held_by_from(
+        &self,
+        config: &ProjectConfig,
+        gather: impl FnOnce() -> Result<Self, SyncError>,
+    ) -> bool {
         let read = config.build_files.as_ref().is_some_and(|read| {
             self.build_files
                 .iter()
                 .all(|(path, digest)| read.get(path) == Some(digest))
         });
-        read && Self::gather(root, self.tool, options).is_ok_and(|now| now == *self)
+        read && gather().is_ok_and(|now| now == *self)
     }
 }

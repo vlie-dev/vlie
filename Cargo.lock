@@ -8706,7 +8706,6 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str",
- "tempfile",
  "thiserror",
  "toml",
  "tracing",
@@ -8714,19 +8713,15 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-runtime",
- "vlie-test-support",
  "xxhash-rust",
 ]
 
 [[package]]
-name = "vlie-project-tests"
+name = "vlie-project-model-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "parking_lot 0.13.0",
- "roxmltree",
- "rustc-hash 2.1.4",
- "serde",
  "serde_json",
+ "syn 2.0.119",
  "tempfile",
  "toml",
  "tracing",
@@ -8734,19 +8729,10 @@ dependencies = [
  "vlie-config",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-fixtures",
  "vlie-project-model",
  "vlie-runtime",
- "vlie-sync-bazel",
- "vlie-sync-core",
- "vlie-sync-dispatch",
- "vlie-sync-gradle",
- "vlie-sync-inputs",
- "vlie-sync-maven",
+ "vlie-test-mocks",
  "vlie-test-support",
- "which",
- "windows-sys 0.61.2",
- "zip",
 ]
 
 [[package]]
@@ -9157,6 +9143,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-sync-bazel-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-project-model",
+ "vlie-sync-bazel",
+ "vlie-sync-core",
+ "vlie-sync-inputs",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "zip",
+]
+
+[[package]]
 name = "vlie-sync-core"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -9186,15 +9189,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-sync-core-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "roxmltree",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-sync-core",
+ "vlie-sync-inputs",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "zip",
+]
+
+[[package]]
 name = "vlie-sync-dispatch"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "vlie-core",
  "vlie-project-model",
  "vlie-sync-bazel",
  "vlie-sync-core",
  "vlie-sync-gradle",
  "vlie-sync-inputs",
  "vlie-sync-maven",
+]
+
+[[package]]
+name = "vlie-sync-dispatch-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-sync-core",
+ "vlie-sync-dispatch",
+ "vlie-sync-inputs",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "which",
+ "zip",
 ]
 
 [[package]]
@@ -9211,6 +9253,25 @@ dependencies = [
  "vlie-runtime",
  "vlie-sync-core",
  "vlie-sync-inputs",
+ "which",
+]
+
+[[package]]
+name = "vlie-sync-gradle-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-sync-core",
+ "vlie-sync-gradle",
+ "vlie-sync-inputs",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "which",
 ]
 
@@ -9236,6 +9297,7 @@ dependencies = [
  "tempfile",
  "vlie-project-model",
  "vlie-sync-inputs",
+ "vlie-test-mocks",
  "vlie-test-support",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -9252,14 +9314,34 @@ dependencies = [
  "rustc-hash 2.1.4",
  "serde_json",
  "tracing",
+ "vlie-compiler-options",
  "vlie-core",
  "vlie-project-model",
  "vlie-runtime",
  "vlie-sync-core",
  "vlie-sync-inputs",
- "walkdir",
  "which",
  "xxhash-rust",
+ "zip",
+]
+
+[[package]]
+name = "vlie-sync-maven-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "roxmltree",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-project-model",
+ "vlie-sync-core",
+ "vlie-sync-inputs",
+ "vlie-sync-maven",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "which",
  "zip",
 ]
 
@@ -9378,9 +9460,13 @@ dependencies = [
  "vlie-library-index",
  "vlie-mcp",
  "vlie-name-resolution",
+ "vlie-project-model",
  "vlie-release-check",
  "vlie-salsa",
  "vlie-script-execution",
+ "vlie-sync-bazel",
+ "vlie-sync-core",
+ "vlie-sync-inputs",
  "vlie-type-model",
  "vlie-vfs",
  "vlie-workspace-writes",
@@ -9525,8 +9611,12 @@ dependencies = [
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-parse-queries",
+ "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-sync-core",
+ "vlie-sync-dispatch",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 

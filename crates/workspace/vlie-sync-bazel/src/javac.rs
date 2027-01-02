@@ -152,9 +152,12 @@ pub fn parse_javac_options(opts: &[String]) -> ParsedJavacOptions {
                 i += 2;
                 continue;
             }
-        } else if matches!(arg, "-processorpath" | "--processor-path")
-            || arg.starts_with("-processorpath=")
+        } else if matches!(
+            arg,
+            "-processorpath" | "--processor-path" | "--processor-module-path"
+        ) || arg.starts_with("-processorpath=")
             || arg.starts_with("--processor-path=")
+            || arg.starts_with("--processor-module-path=")
         {
             parsed.has_processor_path = true;
         } else if matches!(arg, "-bootclasspath" | "--boot-class-path")

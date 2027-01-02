@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use vlie_sync_inputs::hashes::element_text;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, element_text};
 
 /// One `<dependency>` as a POM declares it.
 #[derive(Clone, Debug)]
@@ -60,20 +60,24 @@ fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
 
 /// Cache of raw POM file contents read from disk so shared parent POMs in a
 /// nested reactor are read at most once across all child modules.
-#[derive(Default)]
-pub struct PomReadCache {
-    files: rustc_hash::FxHashMap<PathBuf, Option<String>>,
+pub struct PomReadCache<'a> {
+    source: &'a dyn BuildDiscoverySource,
+    files: FxHashMap<PathBuf, Option<String>>,
 }
 
-impl PomReadCache {
+impl<'a> PomReadCache<'a> {
+    /// Retain the regular file contents observed during one nested wiring.
+    pub fn new(source: &'a dyn BuildDiscoverySource) -> Self {
+        Self {
+            source,
+            files: FxHashMap::default(),
+        }
+    }
+
     fn read(&mut self, canonical_file: &Path) -> Option<&str> {
         self.files
             .entry(canonical_file.to_path_buf())
-            .or_insert_with(|| {
-                std::fs::read(canonical_file)
-                    .ok()
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            })
+            .or_insert_with(|| self.source.read_text(canonical_file))
             .as_deref()
     }
 }
@@ -88,16 +92,16 @@ impl PomReadCache {
 pub fn inherited_poms_cached(
     module_dir: &Path,
     nested_dir: &Path,
-    cache: &mut PomReadCache,
+    cache: &mut PomReadCache<'_>,
 ) -> Vec<String> {
     let mut poms = Vec::new();
     let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
-    let Ok(nested_dir) = nested_dir.canonicalize() else {
+    let Ok(nested_dir) = cache.source.canonicalize(nested_dir) else {
         return poms;
     };
     let mut next = Some((module_dir.join("pom.xml"), None));
     while let Some((file, named)) = next.take() {
-        let Ok(file) = file.canonicalize() else {
+        let Ok(file) = cache.source.canonicalize(&file) else {
             break;
         };
         if !file.starts_with(&nested_dir) || !seen.insert(file.clone()) {
@@ -107,7 +111,7 @@ pub fn inherited_poms_cached(
             break;
         };
         {
-            let Ok(doc) = roxmltree::Document::parse(&xml) else {
+            let Some(doc) = vlie_sync_inputs::hashes::references::parse_project_xml(&xml) else {
                 break;
             };
             let own = PomCoordinates::of_project(&doc);
@@ -119,7 +123,7 @@ pub fn inherited_poms_cached(
                 && let Some(dir) = file.parent()
             {
                 let path = dir.join(path);
-                let path = if path.is_dir() {
+                let path = if cache.source.is_directory(&path) {
                     path.join("pom.xml")
                 } else {
                     path

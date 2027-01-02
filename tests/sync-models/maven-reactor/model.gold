@@ -1,0 +1,290 @@
+## Source
+### app-dependencies.txt
+example:app:jar:1
++- example:lib:jar:1:compile
+\- external:assertions:jar:1:test
+
+The following files have been resolved:
+   example:lib:jar:1:compile:{{workspace}}/lib/target/classes
+   external:assertions:jar:1:test:{{workspace}}/repository/external/assertions/1/assertions-1.jar
+
+### app/pom.xml
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1</version>
+  </parent>
+  <artifactId>app</artifactId>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <maven.compiler.testRelease>21</maven.compiler.testRelease>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>example</groupId>
+      <artifactId>lib</artifactId>
+      <version>1</version>
+    </dependency>
+    <dependency>
+      <groupId>external</groupId>
+      <artifactId>assertions</artifactId>
+      <version>1</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>
+
+### effective-pom.xml
+<projects>
+  <project>
+    <groupId>example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1</version>
+    <packaging>pom</packaging>
+    <build>
+      <directory>{{workspace}}/target</directory>
+    </build>
+  </project>
+  <project>
+    <groupId>example</groupId>
+    <artifactId>lib</artifactId>
+    <version>1</version>
+    <properties>
+      <maven.compiler.release>17</maven.compiler.release>
+    </properties>
+    <build>
+      <directory>{{workspace}}/lib/target</directory>
+      <sourceDirectory>{{workspace}}/lib/src/main/java</sourceDirectory>
+      <plugins>
+        <plugin>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <executions>
+            <execution>
+              <id>default-compile</id>
+              <goals><goal>compile</goal></goals>
+            </execution>
+          </executions>
+        </plugin>
+      </plugins>
+    </build>
+  </project>
+  <project>
+    <groupId>example</groupId>
+    <artifactId>app</artifactId>
+    <version>1</version>
+    <properties>
+      <maven.compiler.release>17</maven.compiler.release>
+      <maven.compiler.testRelease>21</maven.compiler.testRelease>
+    </properties>
+    <build>
+      <directory>{{workspace}}/app/target</directory>
+      <sourceDirectory>{{workspace}}/app/src/main/java</sourceDirectory>
+      <testSourceDirectory>{{workspace}}/app/src/test/java</testSourceDirectory>
+      <plugins>
+        <plugin>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <executions>
+            <execution>
+              <id>default-compile</id>
+              <goals><goal>compile</goal></goals>
+            </execution>
+            <execution>
+              <id>default-testCompile</id>
+              <goals><goal>testCompile</goal></goals>
+            </execution>
+          </executions>
+        </plugin>
+      </plugins>
+    </build>
+  </project>
+</projects>
+
+### empty-dependencies.txt
+The following files have been resolved:
+   none
+
+### lib/pom.xml
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1</version>
+  </parent>
+  <artifactId>lib</artifactId>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+  </properties>
+</project>
+
+### pom.xml
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>example</groupId>
+  <artifactId>parent</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+  <modules>
+    <module>lib</module>
+    <module>app</module>
+  </modules>
+</project>
+
+## Model
+{
+  "build_system": "maven",
+  "jar_pool": [
+    {
+      "artifact": "assertions",
+      "direct": true,
+      "group": "external",
+      "id": "external:assertions:1",
+      "path": "{{workspace}}/repository/external/assertions/1/assertions-1.jar",
+      "scope": "test",
+      "version": "1"
+    }
+  ],
+  "model_features": 0,
+  "module_edges_complete": true,
+  "modules": [
+    {
+      "coordinates": {
+        "artifact": "parent",
+        "group": "example"
+      },
+      "dependencies": [],
+      "display_name": ".",
+      "id": ":root",
+      "module_deps": [],
+      "path": ".",
+      "source_roots": []
+    },
+    {
+      "compilations": [
+        {
+          "java_output": "{{workspace}}/lib/target/classes",
+          "name": "main",
+          "scopes": [],
+          "source_roots": [
+            "lib/src/main/java"
+          ],
+          "target_platform": "jvm"
+        }
+      ],
+      "compiler": {
+        "java_release": 17
+      },
+      "coordinates": {
+        "artifact": "lib",
+        "group": "example"
+      },
+      "dependencies": [],
+      "display_name": "lib",
+      "id": ":lib",
+      "module_deps": [],
+      "path": "lib",
+      "source_roots": [
+        {
+          "generated": false,
+          "kind": "source",
+          "language": "java",
+          "path": "lib/src/main/java"
+        }
+      ]
+    },
+    {
+      "compilations": [
+        {
+          "classpath": [
+            {
+              "compilation": "main",
+              "module": ":lib"
+            }
+          ],
+          "java_output": "{{workspace}}/app/target/classes",
+          "name": "main",
+          "scopes": [
+            "compile"
+          ],
+          "source_roots": [
+            "app/src/main/java"
+          ],
+          "target_platform": "jvm"
+        },
+        {
+          "classpath": [
+            {
+              "compilation": "main",
+              "module": ":app"
+            },
+            {
+              "compilation": "main",
+              "module": ":lib"
+            },
+            {
+              "ref": 0
+            }
+          ],
+          "depends_on": [
+            "main"
+          ],
+          "friend_compilations": [
+            "main"
+          ],
+          "java_output": "{{workspace}}/app/target/test-classes",
+          "java_release": 21,
+          "name": "test",
+          "scopes": [
+            "test",
+            "compile"
+          ],
+          "source_roots": [
+            "app/src/test/java"
+          ],
+          "target_platform": "jvm"
+        }
+      ],
+      "compiler": {
+        "java_release": 17
+      },
+      "coordinates": {
+        "artifact": "app",
+        "group": "example"
+      },
+      "dependencies": [],
+      "dependency_refs": [
+        {
+          "ref": 0,
+          "scope": "test"
+        }
+      ],
+      "display_name": "app",
+      "id": ":app",
+      "module_deps": [
+        {
+          "exported": false,
+          "id": ":lib",
+          "scope": "compile"
+        }
+      ],
+      "path": "app",
+      "source_roots": [
+        {
+          "generated": false,
+          "kind": "source",
+          "language": "java",
+          "path": "app/src/main/java"
+        },
+        {
+          "generated": false,
+          "kind": "test",
+          "language": "java",
+          "path": "app/src/test/java"
+        }
+      ]
+    }
+  ],
+  "version": 4
+}

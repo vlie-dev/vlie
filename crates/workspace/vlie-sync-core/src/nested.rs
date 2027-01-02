@@ -21,8 +21,8 @@ pub mod wire;
 
 use std::path::{Path, PathBuf};
 
-pub use merge::merge_build;
 use merge::push_failure;
+pub use merge::{merge_build, merge_build_from};
 use paths::BuildRoot;
 pub use paths::confine_to_root;
 use wire::wire_nested_maven_to_outer_gradle;
@@ -31,6 +31,7 @@ use super::config::{FailedBuild, ProjectConfig};
 use super::driver::SyncBackend;
 use super::options::{SyncError, SyncOptions};
 use vlie_project_model::wrapper::BuildSystem;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 /// A complete build inside another one, with the tool that builds it.
 pub struct NestedBuild {
@@ -38,15 +39,20 @@ pub struct NestedBuild {
     pub dir: PathBuf,
     /// Tool that owns the nested build.
     pub tool: BuildSystem,
+    /// Path by which the including build or directory scan found this
+    /// target. Used to report an outside alias that cannot be mounted.
+    discovered: PathBuf,
 }
 
 /// The tool of the complete build a directory holds, if it holds one: a
 /// Gradle settings file makes a Gradle build, which wins over a `pom.xml`
 /// beside it, as a Gradle plugin wrapped into a Maven reactor is.
-fn build_kind(dir: &Path) -> Option<BuildSystem> {
-    if dir.join("settings.gradle").is_file() || dir.join("settings.gradle.kts").is_file() {
+fn build_kind(source: &dyn BuildDiscoverySource, dir: &Path) -> Option<BuildSystem> {
+    if source.is_file(&dir.join("settings.gradle"))
+        || source.is_file(&dir.join("settings.gradle.kts"))
+    {
         Some(BuildSystem::Gradle)
-    } else if dir.join("pom.xml").is_file() {
+    } else if source.is_file(&dir.join("pom.xml")) {
         Some(BuildSystem::Maven)
     } else {
         None
@@ -63,12 +69,11 @@ fn tool_of(model: &ProjectConfig) -> BuildSystem {
     }
 }
 
-fn is_maven_reactor_root(dir: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(dir.join("pom.xml")) else {
+fn is_maven_reactor_root(source: &dyn BuildDiscoverySource, dir: &Path) -> bool {
+    let Some(text) = source.read_text(&dir.join("pom.xml")) else {
         return false;
     };
-    let text = String::from_utf8_lossy(&bytes);
-    let Ok(doc) = roxmltree::Document::parse(&text) else {
+    let Some(doc) = vlie_sync_inputs::hashes::references::parse_project_xml(&text) else {
         return false;
     };
     let project = doc.root_element();
@@ -93,9 +98,18 @@ pub fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<PathBuf> {
 
 /// The builds nested in `outer`, the model of the build at `root`, each once.
 pub fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
-    let canonical = vlie_sync_inputs::build_inputs::resolved(root);
+    nested_builds_from(&DiskBuildDiscoverySource, root, outer)
+}
+
+/// Discover nested builds using the supplied file and path observations.
+pub fn nested_builds_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    outer: &ProjectConfig,
+) -> Vec<NestedBuild> {
+    let canonical = source.resolved(root);
     let root = canonical.as_path();
-    let build_root = BuildRoot::of(root);
+    let build_root = BuildRoot::of_from(root, source);
     let outer_tool = tool_of(outer);
     if outer_tool == BuildSystem::Bazel {
         return Vec::new();
@@ -106,34 +120,35 @@ pub fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
     let included = outer
         .included_builds
         .iter()
-        .map(|p| build_root.directory(p))
-        .filter(|dir| !dir.ends_with("buildSrc") && dir.is_dir())
-        .filter(|dir| vlie_sync_inputs::build_inputs::resolved(dir) != root);
+        .map(|p| build_root.directory(p));
     let mut found: Vec<NestedBuild> = Vec::new();
-    for dir in included {
-        if !found.iter().any(|build| build.dir == dir) {
+    for discovered in included {
+        let dir = source.resolved(&discovered);
+        if dir != root
+            && !dir.ends_with("buildSrc")
+            && source.is_directory(&dir)
+            && !found.iter().any(|build| build.dir == dir)
+        {
             found.push(NestedBuild {
                 dir,
                 tool: BuildSystem::Gradle,
+                discovered,
             });
         }
     }
-    let module_dirs: Vec<PathBuf> = outer
+    let module_paths: Vec<PathBuf> = outer
         .modules
         .iter()
         .filter_map(|m| m.path.as_deref())
         .map(|p| build_root.directory(p))
         .collect();
-    let mut candidates: Vec<PathBuf> = module_dirs
-        .iter()
-        .filter(|dir| dir.as_path() != root)
-        .cloned()
-        .collect();
-    if let Ok(entries) = std::fs::read_dir(root) {
-        let mut top: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
+    let module_dirs: Vec<PathBuf> = module_paths.iter().map(|p| source.resolved(p)).collect();
+    let mut candidates = module_paths;
+    {
+        let mut top: Vec<PathBuf> = source
+            .entries(root)
+            .into_iter()
+            .filter(|p| source.is_directory(p))
             .filter(|p| {
                 let name = p
                     .file_name()
@@ -149,19 +164,27 @@ pub fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
         outer_tool == BuildSystem::Maven
             && dir.parent() == Some(root)
             && !module_dirs.iter().any(|m| m.starts_with(dir))
-            && is_maven_reactor_root(dir)
+            && is_maven_reactor_root(source, dir)
     };
-    for dir in candidates {
-        let Some(tool) = build_kind(&dir) else {
+    for discovered in candidates {
+        let dir = source.resolved(&discovered);
+        if dir == root || dir.ends_with("buildSrc") {
+            continue;
+        }
+        let Some(tool) = build_kind(source, &dir) else {
             continue;
         };
         let wanted = if tool == outer_tool {
             sibling_reactor(&dir)
         } else {
-            tool != BuildSystem::Maven || !built_by_gradle(&build_root, outer, &dir)
+            tool != BuildSystem::Maven || !built_by_gradle(source, &build_root, outer, &dir)
         };
         if wanted && !found.iter().any(|build| build.dir == dir) {
-            found.push(NestedBuild { dir, tool });
+            found.push(NestedBuild {
+                dir,
+                tool,
+                discovered,
+            });
         }
     }
     found
@@ -171,17 +194,26 @@ pub fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
 /// `dir`: one with a build script of its own or with sources. A project that
 /// can be built with either tool has a `pom.xml` in every such directory,
 /// which says nothing Gradle doesn't.
-fn built_by_gradle(root: &BuildRoot<'_>, outer: &ProjectConfig, dir: &Path) -> bool {
+fn built_by_gradle(
+    source: &dyn BuildDiscoverySource,
+    root: &BuildRoot<'_>,
+    outer: &ProjectConfig,
+    dir: &Path,
+) -> bool {
     tool_of(outer) == BuildSystem::Gradle
         && outer
             .modules
             .iter()
-            .filter(|m| m.path.as_deref().is_some_and(|p| root.directory(p) == dir))
+            .filter(|m| {
+                m.path
+                    .as_deref()
+                    .is_some_and(|p| source.resolved(&root.directory(p)) == dir)
+            })
             .any(|m| {
                 !m.source_roots.is_empty()
                     || ["build.gradle", "build.gradle.kts"]
                         .iter()
-                        .any(|script| dir.join(script).is_file())
+                        .any(|script| source.is_file(&dir.join(script)))
             })
 }
 
@@ -196,18 +228,20 @@ pub fn merge_nested_builds(
     root: &Path,
     outer: &mut ProjectConfig,
     options: &SyncOptions,
-    flight: &mut super::InFlight,
+    flight: &mut super::InFlight<'_>,
     backend: &dyn SyncBackend,
 ) -> Result<(), SyncError> {
     let canonical = vlie_sync_inputs::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_tool = tool_of(outer);
-    for NestedBuild { dir, tool } in nested_builds(root, outer) {
+    for NestedBuild {
+        dir,
+        tool,
+        discovered,
+    } in nested_builds(root, outer)
+    {
         options.check_cancelled()?;
-        let Ok(rel) = dir.strip_prefix(root) else {
-            continue;
-        };
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel = paths::build_mount_path(root, &dir);
         if outer_tool == BuildSystem::Maven
             && tool == BuildSystem::Gradle
             && super::ensure_workspace_trusted(
@@ -240,7 +274,21 @@ pub fn merge_nested_builds(
             // is under way and merges its model where it belongs.
             Ok(None) => {}
             Err(e) if e.ends_sync() => return Err(e),
-            Err(e) => record_nested_failure(outer, root, &rel, &e, options),
+            Err(e) => {
+                let reported = if !dir.starts_with(root)
+                    && discovered.starts_with(root)
+                    && !discovered
+                        .components()
+                        .any(|component| component == std::path::Component::ParentDir)
+                {
+                    // Report an alias the build actually names even when
+                    // its canonical target lies outside the workspace.
+                    paths::build_mount_path(root, &discovered)
+                } else {
+                    rel
+                };
+                record_nested_failure(outer, root, &reported, &e, options);
+            }
         }
     }
     Ok(())
@@ -297,21 +345,23 @@ fn mark_failed_nested_incomplete(outer: &mut ProjectConfig, root: &Path, rel: &s
     }
 }
 
-fn gradle_scripts(nested_dir: &Path) -> String {
+fn gradle_scripts(source: &dyn BuildDiscoverySource, nested_dir: &Path) -> String {
     let mut text = String::new();
-    let walk = walkdir::WalkDir::new(nested_dir)
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !skipped_script_dir(&e.file_name().to_string_lossy()));
-    for entry in walk.filter_map(Result::ok) {
-        let name = entry.file_name().to_string_lossy();
-        if entry.file_type().is_file()
-            && (name.ends_with(".gradle") || name.ends_with(".gradle.kts"))
-            && let Ok(script) = std::fs::read_to_string(entry.path())
-        {
-            text.push_str(&script);
-            text.push('\n');
-        }
-    }
+    source.walk(
+        nested_dir,
+        &|dir| !skipped_script_dir(&dir.file_name().unwrap_or_default().to_string_lossy()),
+        &mut |path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if source.is_regular_file_no_follow(path)
+                && (name.ends_with(".gradle") || name.ends_with(".gradle.kts"))
+                && let Some(bytes) = source.read_bytes(path)
+                && let Ok(script) = String::from_utf8(bytes)
+            {
+                text.push_str(&script);
+                text.push('\n');
+            }
+        },
+    );
     text
 }
 
@@ -328,13 +378,23 @@ pub fn referenced_unpackaged_modules(
     outer: &ProjectConfig,
     nested_dir: &Path,
 ) -> Vec<String> {
-    let scripts = gradle_scripts(nested_dir);
+    referenced_unpackaged_modules_from(&DiskBuildDiscoverySource, root, outer, nested_dir)
+}
+
+/// Find referenced Maven artifacts using the supplied script and archive observations.
+pub fn referenced_unpackaged_modules_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    outer: &ProjectConfig,
+    nested_dir: &Path,
+) -> Vec<String> {
+    let scripts = gradle_scripts(source, nested_dir);
     if scripts.is_empty() {
         return Vec::new();
     }
     let scripts_slash = scripts.replace('\\', "/");
-    let root_resolved = vlie_sync_inputs::build_inputs::resolved(root);
-    let nested_resolved = vlie_sync_inputs::build_inputs::resolved(nested_dir);
+    let root_resolved = source.resolved(root);
+    let nested_resolved = source.resolved(nested_dir);
     let depth = nested_resolved
         .strip_prefix(&root_resolved)
         .map_or(0, |rel| rel.components().count());
@@ -355,7 +415,7 @@ pub fn referenced_unpackaged_modules(
             .and_then(|c| c.java_output.as_deref())
             .and_then(|out| Path::new(out).parent().map(Path::to_path_buf))
             .unwrap_or_else(|| root_resolved.join(mod_path).join("target"));
-        let build_dir = vlie_sync_inputs::build_inputs::resolved(&build_dir);
+        let build_dir = source.resolved(&root_resolved.join(&build_dir));
         let Ok(build_rel) = build_dir.strip_prefix(&root_resolved) else {
             continue;
         };
@@ -365,17 +425,17 @@ pub fn referenced_unpackaged_modules(
         if !scripts_slash.contains(&relative) && !scripts_slash.contains(&absolute) {
             continue;
         }
-        let packaged = std::fs::read_dir(&build_dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|e| {
-                e.file_name().to_str().is_some_and(|n| {
-                    n.ends_with(".jar")
-                        && !n.ends_with("-sources.jar")
-                        && !n.ends_with("-javadoc.jar")
-                })
-            });
+        let packaged = source.entries(&build_dir).into_iter().any(|path| {
+            source.is_file(&path)
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|n| {
+                        n.ends_with(".jar")
+                            && !n.ends_with("-sources.jar")
+                            && !n.ends_with("-javadoc.jar")
+                    })
+        });
         if !packaged {
             unpackaged.push(mod_path.to_string());
         }

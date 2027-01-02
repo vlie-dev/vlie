@@ -9,7 +9,8 @@ use std::time::SystemTime;
 
 use super::config::ProjectConfig;
 use super::options::SyncError;
-use super::run::{self, RunRecord, RunState, SyncLockGuard};
+use super::run::{RunRecord, RunState};
+use super::storage::{DiskSyncAttemptStore, SyncAttemptStore, SyncLease};
 use vlie_sync_inputs::inputs::BuildFiles;
 
 /// One build root a sync's model is read from, the outermost or a nested
@@ -19,7 +20,7 @@ pub(super) struct BuildInFlight {
     /// The lock on a nested root, which the sync holds beside the outermost
     /// root's so no direct sync of the nested build reads or removes its raw
     /// model meanwhile. The caller holds the outermost root's.
-    pub(super) _lock: Option<SyncLockGuard>,
+    pub(super) _lock: Option<Box<dyn SyncLease>>,
     /// The model that names the build files the walk alone doesn't find: the
     /// one published at this root when the sync began, or the one an
     /// attempt before this one built.
@@ -49,7 +50,8 @@ pub(super) enum BuildOutcome {
 /// first. Nothing of the model is in `.vlie/project.json` yet, so a reader
 /// that arrives while the sync runs still sees the last published model and
 /// its hashes, and waits on `.vlie/sync.lock` (REQ-0678).
-pub struct InFlight {
+pub struct InFlight<'a> {
+    pub(crate) store: &'a dyn SyncAttemptStore,
     /// When the attempt began, before any build file was read.
     pub(crate) started: SystemTime,
     /// Whether a build's model was recovered from an interrupted run, which
@@ -58,12 +60,19 @@ pub struct InFlight {
     pub(crate) builds: Vec<BuildInFlight>,
 }
 
-impl InFlight {
+impl InFlight<'static> {
     /// An attempt that begins now.
     #[must_use]
     pub fn starting() -> Self {
+        Self::with_store(&DiskSyncAttemptStore)
+    }
+}
+
+impl<'a> InFlight<'a> {
+    pub(crate) fn with_store(store: &'a dyn SyncAttemptStore) -> Self {
         Self {
-            started: SystemTime::now(),
+            store,
+            started: store.now(),
             recovered: false,
             builds: Vec::new(),
         }
@@ -82,15 +91,18 @@ impl InFlight {
     /// snapshot held is older than the attempt. A recovered model began
     /// before the attempt, so nothing vouches for such a file beside it.
     pub(super) fn inputs_held(&self, after: &BuildFiles) -> bool {
-        let unchanged = self.builds.iter().all(|build| {
-            BuildFiles::read(&build.root, build.names_inputs.as_ref()) == build.inputs
-        });
+        let unchanged = !after.unreadable
+            && self.builds.iter().all(|build| {
+                !build.inputs.unreadable
+                    && BuildFiles::read_from(&build.root, build.names_inputs.as_ref(), self.store)
+                        == build.inputs
+            });
         let snapshots = self.builds.iter().map(|build| &build.inputs);
         unchanged
             && if self.recovered {
                 after.held_by(snapshots)
             } else {
-                after.unheld_older_than(snapshots, self.started)
+                after.unheld_older_than_from(snapshots, self.started, self.store)
             }
     }
 
@@ -107,11 +119,11 @@ impl InFlight {
     pub(super) fn settle_published(self) {
         for (index, build) in self.builds.iter().enumerate() {
             if let Some(raw_output) = &build.raw_output {
-                crate::raw_files::remove_raw_files(raw_output);
+                self.store.remove_raw_model(raw_output);
             }
             let published = build.record.in_state(RunState::Published);
-            if index > 0 || run::write_run(&build.root, &published).is_err() {
-                run::remove_run(&build.root);
+            if index > 0 || self.store.write_record(&build.root, &published).is_err() {
+                self.store.remove_record(&build.root);
             }
         }
     }
@@ -120,7 +132,7 @@ impl InFlight {
     /// a build run.
     pub(super) fn discard(&self) {
         for raw_output in self.builds.iter().filter_map(|b| b.raw_output.as_ref()) {
-            crate::raw_files::remove_raw_files(raw_output);
+            self.store.remove_raw_model(raw_output);
         }
     }
 
@@ -144,7 +156,7 @@ impl InFlight {
         let failed = outermost.record.in_state(RunState::Failed {
             error: err.to_string(),
         });
-        match run::write_run(&outermost.root, &failed) {
+        match self.store.write_record(&outermost.root, &failed) {
             Ok(()) => err,
             Err(record_error) => SyncError::FailureUnrecorded {
                 failure: err.to_string(),
@@ -171,5 +183,10 @@ pub fn tells_of_build_files(err: &SyncError) -> bool {
             | SyncError::NoBazel
             | SyncError::NoJvm
             | SyncError::WrapperNotExecutable { .. }
+            | SyncError::BuildFilesChanged
+            | SyncError::IoError(_)
+            | SyncError::WriteError(_)
+            | SyncError::RunUnrecorded(_)
+            | SyncError::FailureUnrecorded { .. }
     )
 }

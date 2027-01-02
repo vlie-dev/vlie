@@ -26,55 +26,38 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// that a stack trace doesn't bury them (REQ-1142).
 pub const ERROR_LINES: usize = 20;
 
-/// Run `command` to completion, capturing its output, and kill it once it
-/// runs past `timeout` (REQ-1130).
-///
-/// The output is drained while the tool runs, so a tool that writes more
-/// than a pipe holds never blocks on a full pipe. A killed tool fails the
-/// run with [`SyncError::Timeout`]; its output is dropped, and the threads
-/// draining it end when the last process holding the pipes does. A
-/// launcher that found no JVM to start the tool on fails the run with
-/// [`SyncError::NoJvm`] (REQ-1131): the launcher, which reads `JAVA_HOME`
-/// and `PATH` its own way, is the one that knows.
+/// Run a build-tool request through its process port. A failed build that
+/// found its JVM returns its status and output for the caller to interpret.
+/// Output is drained while the process runs, and the runner terminates it
+/// when the time limit is reached (REQ-1130).
 ///
 /// # Errors
-///
-/// [`SyncError::Timeout`] when the tool ran past `timeout`,
-/// [`SyncError::NoJvm`] when its launcher found no JVM, and
-/// [`SyncError::IoError`] when it couldn't be started or waited on.
-pub fn run(
-    command: &mut Command,
+/// Returns [`SyncError::Cancelled`] on interruption, [`SyncError::Timeout`]
+/// on timeout, [`SyncError::NoJvm`] when the launcher finds no JVM, and
+/// [`SyncError::IoError`] for other process errors.
+pub fn run_request(
+    runner: &dyn vlie_core::ProcessRunner,
+    request: &vlie_core::ProcessRequest,
     tool: BuildTool,
     options: &super::SyncOptions,
-) -> Result<Output, SyncError> {
-    let Some(output) = run_timed(command, options)? else {
-        return Err(SyncError::Timeout {
+) -> Result<vlie_core::ProcessOutput, SyncError> {
+    options.check_cancelled()?;
+    let output = runner.output(request).map_err(|error| match error.kind() {
+        std::io::ErrorKind::TimedOut => SyncError::Timeout {
             tool,
             after: options.timeout,
-        });
-    };
-    if !output.status.success() && found_no_jvm(&output) {
+        },
+        std::io::ErrorKind::Interrupted => SyncError::Cancelled,
+        _ => SyncError::IoError(error),
+    })?;
+    if !output.success && reports_no_jvm(&output.stdout, &output.stderr) {
         return Err(SyncError::NoJvm);
     }
     Ok(output)
 }
 
-/// Run `command` to completion as [`run`] does, or give `None` once it is
-/// killed for running past the sync's timeout.
-///
-/// # Errors
-///
-/// [`SyncError::Cancelled`] when the sync is canceled and
-/// [`SyncError::IoError`] when the command couldn't be started or waited on.
-pub fn run_timed(
-    command: &mut Command,
-    options: &super::SyncOptions,
-) -> Result<Option<Output>, SyncError> {
-    run_within(command, options.timeout, options)
-}
-
 /// Timed, cancellable [`vlie_core::ProcessRunner`] adapter backed by
-/// [`run_within`], preserving sync timeout, cancellation, output redaction,
+/// the command runner, preserving sync timeout, cancellation, output redaction,
 /// and child termination for probes and helper compilations.
 pub struct TimedProcessRunner<'a> {
     options: &'a super::SyncOptions,
@@ -125,13 +108,9 @@ impl vlie_core::ProcessRunner for TimedProcessRunner<'_> {
     }
 }
 
-/// Run `command` as [`run_timed`] does, for at most `limit` in place of the
-/// sync's timeout.
-///
-/// # Errors
-///
-/// As [`run_timed`].
-pub fn run_within(
+/// Run a command to completion, draining output, or return `None` when it
+/// is killed at the deadline. Cancellation or I/O errors end the run.
+fn run_within(
     command: &mut Command,
     limit: Duration,
     options: &super::SyncOptions,
@@ -214,21 +193,60 @@ pub const fn wrapper_names(
     }
 }
 
+/// Filesystem observations required to resolve a build wrapper safely.
+pub trait WrapperSource {
+    /// Resolve a candidate when it names a regular file, following links.
+    ///
+    /// # Errors
+    /// Returns an I/O error if a found file cannot be canonicalized.
+    fn resolve_regular_file(&self, path: &Path) -> std::io::Result<Option<PathBuf>>;
+
+    /// Whether a canonical directory crosses the root's trust boundary.
+    fn has_nested_vcs_root(&self, directory: &Path, root: &Path) -> bool;
+}
+
+/// Wrapper observations using the local filesystem and workspace trust rules.
+pub struct DiskWrapperSource;
+
+impl WrapperSource for DiskWrapperSource {
+    fn resolve_regular_file(&self, path: &Path) -> std::io::Result<Option<PathBuf>> {
+        if path.is_file() {
+            path.canonicalize()
+                .map(|path| Some(vlie_project_model::trust::strip_verbatim_prefix(&path)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn has_nested_vcs_root(&self, directory: &Path, root: &Path) -> bool {
+        vlie_project_model::trust::has_nested_vcs_root(directory, root)
+    }
+}
+
 /// Locate the selected tool's wrapper, without changing its permissions.
 pub fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<Option<PathBuf>> {
+    find_wrapper_from(root, system, &DiskWrapperSource)
+}
+
+/// Locate a wrapper using the supplied filesystem observations.
+///
+/// # Errors
+/// Returns an I/O error when a candidate cannot be resolved.
+pub fn find_wrapper_from(
+    root: &Path,
+    system: BuildSystem,
+    source: &dyn WrapperSource,
+) -> std::io::Result<Option<PathBuf>> {
     let (unix, windows) = match system {
         BuildSystem::Gradle => ("gradlew", "gradlew.bat"),
         BuildSystem::Maven => ("mvnw", "mvnw.cmd"),
         BuildSystem::Bazel | BuildSystem::Unknown => return Ok(None),
     };
     for filename in wrapper_names(cfg!(windows), unix, windows) {
-        let path = root.join(filename);
-        if path.exists() {
-            let path = vlie_project_model::trust::strip_verbatim_prefix(&path.canonicalize()?);
-            if !vlie_project_model::trust::has_nested_vcs_root(path.parent().unwrap_or(root), root)
-            {
-                return Ok(Some(path));
-            }
+        if let Some(path) = source.resolve_regular_file(&root.join(filename))?
+            && !source.has_nested_vcs_root(path.parent().unwrap_or(root), root)
+        {
+            return Ok(Some(path));
         }
     }
     Ok(None)
@@ -325,6 +343,66 @@ pub fn ensure_executable(path: &Path) -> Result<(), SyncError> {
     Ok(())
 }
 
+/// Borrowed build-tool output, shared by process-port and OS-command
+/// adapters. Report interpretation observes the same bytes and success
+/// status regardless of how the process ran.
+#[derive(Clone, Copy)]
+pub struct BuildOutput<'a> {
+    status: BuildStatus,
+    pub(crate) stdout: &'a [u8],
+    pub(crate) stderr: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+enum BuildStatus {
+    Os(ExitStatus),
+    Process { success: bool, code: Option<i32> },
+}
+
+impl<'a> From<&'a Output> for BuildOutput<'a> {
+    fn from(output: &'a Output) -> Self {
+        Self {
+            status: BuildStatus::Os(output.status),
+            stdout: &output.stdout,
+            stderr: &output.stderr,
+        }
+    }
+}
+
+impl<'a> From<&'a vlie_core::ProcessOutput> for BuildOutput<'a> {
+    fn from(output: &'a vlie_core::ProcessOutput) -> Self {
+        Self {
+            status: BuildStatus::Process {
+                success: output.success,
+                code: output.code,
+            },
+            stdout: &output.stdout,
+            stderr: &output.stderr,
+        }
+    }
+}
+
+impl BuildOutput<'_> {
+    /// Whether the process reported success.
+    pub fn success(self) -> bool {
+        match self.status {
+            BuildStatus::Os(status) => status.success(),
+            BuildStatus::Process { success, .. } => success,
+        }
+    }
+
+    /// The exit status for a tool that supplied no useful report text.
+    pub fn status_description(self) -> String {
+        match self.status {
+            BuildStatus::Os(status) => status.to_string(),
+            BuildStatus::Process {
+                code: Some(code), ..
+            } => format!("exit status: {code}"),
+            BuildStatus::Process { code: None, .. } => "signal or unknown status".to_string(),
+        }
+    }
+}
+
 /// The first relevant lines of what a failed `tool` run reported, at most
 /// [`ERROR_LINES`] (REQ-1142).
 ///
@@ -332,9 +410,10 @@ pub fn ensure_executable(path: &Path) -> Result<(), SyncError> {
 /// blocks, up to the `* Try:` advice; Maven's are its `[ERROR]` lines, which
 /// it logs to standard output, without the help links and the advice to run
 /// again. A report with none of those gives its first non-empty lines.
-pub fn error_lines(tool: BuildTool, output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
+pub fn error_lines<'a>(tool: BuildTool, output: impl Into<BuildOutput<'a>>) -> String {
+    let output = output.into();
+    let stderr = String::from_utf8_lossy(output.stderr);
+    let stdout = String::from_utf8_lossy(output.stdout);
     let relevant = match tool {
         BuildTool::Gradle => gradle_failure(&stderr),
         BuildTool::Maven => maven_errors(&stdout, &stderr),
@@ -377,17 +456,18 @@ fn gradle_failure(stderr: &str) -> Vec<&str> {
 
 /// Maven's `-fn` can turn a failed reactor's exit status into success
 /// without suppressing its error report.
-pub fn maven_failure(output: &Output) -> Option<String> {
-    if !output.status.success() {
+pub fn maven_failure<'a>(output: impl Into<BuildOutput<'a>>) -> Option<String> {
+    let output = output.into();
+    if !output.success() {
         let lines = error_lines(BuildTool::Maven, output);
         return Some(if lines.is_empty() {
-            format!("Maven exited with {}", output.status)
+            format!("Maven exited with {}", output.status_description())
         } else {
             lines
         });
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(output.stdout);
+    let stderr = String::from_utf8_lossy(output.stderr);
     let errors = maven_errors(&stdout, &stderr);
     (!errors.is_empty()).then(|| errors.join("\n"))
 }
@@ -445,9 +525,14 @@ const NO_JVM: [&str; 8] = [
 /// Whether the launcher that ran in `output` found no JVM to start the
 /// build tool on.
 /// Whether the launcher output reports that its JVM is unavailable.
-pub fn found_no_jvm(output: &Output) -> bool {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
+pub fn found_no_jvm<'a>(output: impl Into<BuildOutput<'a>>) -> bool {
+    let output = output.into();
+    reports_no_jvm(output.stdout, output.stderr)
+}
+
+fn reports_no_jvm(stdout: &[u8], stderr: &[u8]) -> bool {
+    let stderr = String::from_utf8_lossy(stderr);
+    let stdout = String::from_utf8_lossy(stdout);
     stderr
         .lines()
         .chain(stdout.lines())

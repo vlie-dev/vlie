@@ -4,11 +4,11 @@
 //! Maven toolchain, host JDK, and local repository lookup helpers.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use vlie_core::ProcessOutput;
 use vlie_sync_core::environment::SyncEnvironment;
 use vlie_sync_core::options::{BuildTool, SyncError};
 
-use super::maven_run;
+use super::runner::MavenRunner;
 use vlie_sync_core::SyncOptions;
 use vlie_sync_core::config::DependencyConfig;
 use vlie_sync_core::jdk::same_directory;
@@ -89,7 +89,7 @@ pub fn toolchain_requirements(build: roxmltree::Node) -> [Option<String>; 2] {
             .children()
             .filter(|n| n.has_tag_name("executions"))
             .flat_map(|e| e.children())
-            .filter(|e| e.has_tag_name("execution"))
+            .filter(|e| e.has_tag_name("execution") && super::compiler::execution_is_bound(*e))
             .find(|e| {
                 e.children()
                     .find(|n| n.has_tag_name("id"))
@@ -118,7 +118,7 @@ impl Toolchains {
             return Self::default();
         };
         let path = home.join(".m2/toolchains.xml");
-        std::fs::read_to_string(path)
+        super::read_text(&path)
             .map(|text| Self::parse(&text))
             .unwrap_or_default()
     }
@@ -132,7 +132,10 @@ impl Toolchains {
             for name in path {
                 at = at.children().find(|n| n.has_tag_name(*name))?;
             }
-            at.text().map(|t| t.trim().to_string())
+            at.text()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
         };
         Self(
             doc.root_element()
@@ -181,9 +184,7 @@ pub fn version_meets(version: &str, requirement: &str) -> bool {
 /// The local repository Maven resolves into, asked of Maven once per sync
 /// and only when a step needs it.
 pub struct LocalRepository<'a> {
-    pub mvn: &'a Path,
-    pub root: &'a Path,
-    pub options: &'a SyncOptions,
+    pub runner: MavenRunner<'a>,
     pub path: &'a std::cell::OnceCell<RepositoryLocation>,
 }
 
@@ -216,23 +217,23 @@ impl LocalRepository<'_> {
     pub fn recover(
         &self,
         mut args: Vec<String>,
-    ) -> Result<std::process::Output, vlie_sync_core::SyncError> {
-        let path = self.root.join(".vlie/local-repository.txt");
-        std::fs::remove_file(&path).ok();
+    ) -> Result<ProcessOutput, vlie_sync_core::SyncError> {
+        let path = self.runner.root.join(".vlie/local-repository.txt");
+        super::remove_report(&path)?;
         args.extend([
             "help:evaluate".into(),
             "-Dexpression=settings.localRepository".into(),
             format!("-Doutput={}", path.display()),
         ]);
-        let output = maven_run(&mut Command::new(self.mvn), &args, self.root, self.options);
-        self.path.get_or_init(|| {
-            RepositoryLocation::from_evaluation(
-                std::fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|text| evaluated_local_repository(&text)),
-                self.options,
-            )
-        });
+        let output = self.runner.run(&args);
+        if !output.as_ref().is_err_and(|error| error.ends_sync()) {
+            self.path.get_or_init(|| {
+                RepositoryLocation::from_evaluation(
+                    super::read_text(&path).and_then(|text| evaluated_local_repository(&text)),
+                    self.runner.options,
+                )
+            });
+        }
         std::fs::remove_file(path).ok();
         output
     }
@@ -241,8 +242,9 @@ impl LocalRepository<'_> {
     pub fn path(&self) -> &Path {
         self.path
             .get_or_init(|| {
-                local_repository(self.mvn, self.root, self.options)
-                    .unwrap_or_else(|_| RepositoryLocation::from_evaluation(None, self.options))
+                local_repository(&self.runner).unwrap_or_else(|_| {
+                    RepositoryLocation::from_evaluation(None, self.runner.options)
+                })
             })
             .path()
     }
@@ -265,18 +267,14 @@ impl LocalRepository<'_> {
         if let Some(path) = self.path.get() {
             return Ok(path.path());
         }
-        let found = local_repository(self.mvn, self.root, self.options)?;
+        let found = local_repository(&self.runner)?;
         Ok(self.path.get_or_init(|| found).path())
     }
 }
 
 /// The local repository Maven resolves into: `settings.localRepository`,
 /// else `~/.m2/repository`.
-fn local_repository(
-    mvn: &Path,
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<RepositoryLocation, SyncError> {
+fn local_repository(runner: &MavenRunner<'_>) -> Result<RepositoryLocation, SyncError> {
     let args = [
         "help:evaluate".to_string(),
         "-N".to_string(),
@@ -285,12 +283,12 @@ fn local_repository(
         "-DforceStdout".to_string(),
         super::NO_BUILD_CACHE.to_string(),
     ];
-    let output = super::best_effort(maven_run(&mut Command::new(mvn), &args, root, options))?;
+    let output = super::best_effort(runner.run(&args))?;
     Ok(RepositoryLocation::from_evaluation(
         output
-            .filter(|o| o.status.success())
+            .filter(|o| o.success)
             .and_then(|o| evaluated_local_repository(&String::from_utf8_lossy(&o.stdout))),
-        options,
+        runner.options,
     ))
 }
 

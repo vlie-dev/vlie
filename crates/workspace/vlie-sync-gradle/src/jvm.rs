@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
-use vlie_runtime::jdk_feature_version;
+use vlie_sync_core::jdk::jdk_feature_version_from;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 use super::retry;
 use super::wrapper::GradleRelease;
@@ -138,13 +139,15 @@ pub(super) fn supported_java_home(
     options: &SyncOptions,
 ) -> Option<PathBuf> {
     let running = release.running_java();
-    let used = jdk_feature_version(Path::new(java_home))?;
+    let used = jdk_feature_version_from(&DiskBuildDiscoverySource, Path::new(java_home))?;
     if running.contains(&used) {
         return None;
     }
     let (_, home) = installed
         .iter()
-        .filter_map(|path| jdk_feature_version(path).map(|v| (v, path)))
+        .filter_map(|path| {
+            jdk_feature_version_from(&DiskBuildDiscoverySource, path).map(|v| (v, path))
+        })
         .filter(|(v, _)| running.contains(v))
         .max()?;
     if options.verbose {
@@ -173,9 +176,18 @@ pub fn unsupported_class_major(stderr: &str) -> Option<u32> {
 
 /// The newest installed JDK whose major version is below `major`.
 pub fn java_home_below(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
+    java_home_below_from(&DiskBuildDiscoverySource, installed, major)
+}
+
+/// Choose the highest observed JDK feature below the bound.
+pub fn java_home_below_from(
+    source: &dyn BuildDiscoverySource,
+    installed: &[PathBuf],
+    major: u32,
+) -> Option<PathBuf> {
     installed
         .iter()
-        .filter_map(|path| jdk_feature_version(path).map(|v| (v, path.clone())))
+        .filter_map(|path| jdk_feature_version_from(source, path).map(|v| (v, path.clone())))
         .filter(|(v, _)| *v < major)
         .max()
         .map(|(_, path)| path)
@@ -203,9 +215,18 @@ pub fn required_jvm_major(stderr: &str) -> Option<u32> {
 /// likelier to work on 25 than on whatever is newest, and the pinned default
 /// exists precisely because bleeding-edge JDKs break older Gradle versions.
 pub fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
+    java_home_at_least_from(&DiskBuildDiscoverySource, installed, major)
+}
+
+/// Choose the lowest observed JDK feature satisfying the bound.
+pub fn java_home_at_least_from(
+    source: &dyn BuildDiscoverySource,
+    installed: &[PathBuf],
+    major: u32,
+) -> Option<PathBuf> {
     let mut candidates: Vec<(u32, PathBuf)> = installed
         .iter()
-        .filter_map(|path| jdk_feature_version(path).map(|v| (v, path.clone())))
+        .filter_map(|path| jdk_feature_version_from(source, path).map(|v| (v, path.clone())))
         .filter(|(v, _)| *v >= major)
         .collect();
     candidates.sort();
@@ -216,16 +237,28 @@ pub fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> 
 pub fn discover_java_installations(environment: &SyncEnvironment) -> Vec<PathBuf> {
     use vlie_runtime::jdk;
 
-    let mut roots = jdk::system_install_roots(&jdk::unix_install_roots(), &jdk::program_files());
-    roots.extend(managed_java_roots(environment.home().as_deref(), |name| {
-        environment.var(name).map(std::ffi::OsString::from)
-    }));
+    let roots = java_installation_roots(environment);
     let explicit = environment
         .var("JAVA_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
     let on_path = environment.var("PATH").and_then(jdk::java_home_on_path);
     discover_java_installations_under(&roots, explicit.into_iter().chain(on_path))
+}
+
+/// JDK search roots derived solely from the sync environment and system layout.
+pub fn java_installation_roots(environment: &SyncEnvironment) -> Vec<PathBuf> {
+    use vlie_runtime::jdk;
+    let program_files = jdk::distinct_dirs(
+        ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+            .into_iter()
+            .filter_map(|name| environment.var(name).map(std::ffi::OsString::from)),
+    );
+    let mut roots = jdk::system_install_roots(&jdk::unix_install_roots(), &program_files);
+    roots.extend(managed_java_roots(environment.home().as_deref(), |name| {
+        environment.var(name).map(std::ffi::OsString::from)
+    }));
+    roots
 }
 
 /// Installation directories owned by mise and SDKMAN.
@@ -252,36 +285,46 @@ pub fn discover_java_installations_under(
     roots: &[PathBuf],
     homes: impl IntoIterator<Item = PathBuf>,
 ) -> Vec<PathBuf> {
+    discover_java_installations_from(&DiskBuildDiscoverySource, roots, homes)
+}
+
+/// Discover canonical, versioned JDK homes from filesystem observations.
+pub fn discover_java_installations_from(
+    source: &dyn BuildDiscoverySource,
+    roots: &[PathBuf],
+    homes: impl IntoIterator<Item = PathBuf>,
+) -> Vec<PathBuf> {
     let entries = roots.iter().flat_map(|root| {
-        if let Some(home) = java_installation_at(root) {
+        if let Some(home) = java_installation_at(source, root) {
             return vec![home];
         }
-        std::fs::read_dir(root)
+        source
+            .entries(root)
             .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| java_installation_at(&entry.path()))
+            .filter_map(|entry| java_installation_at(source, &entry))
             .collect()
     });
     let mut seen = FxHashSet::default();
     let mut paths: Vec<_> = homes
         .into_iter()
-        .filter_map(|home| java_installation_at(&home))
+        .filter_map(|home| java_installation_at(source, &home))
         .chain(entries)
-        .filter_map(|home| home.canonicalize().ok())
+        .filter_map(|home| source.canonicalize(&home).ok())
         // Gradle's start script cannot use a home with a verbatim prefix.
         .map(|home| vlie_project_model::trust::strip_verbatim_prefix(&home))
         .filter(|home| seen.insert(home.clone()))
         .collect();
-    paths.sort_by_cached_key(|home| (jdk_feature_version(home), home.clone()));
+    paths.sort_by_cached_key(|home| (jdk_feature_version_from(source, home), home.clone()));
     paths
 }
 
 /// A JDK installation can be a plain home or a macOS bundle. Resolve
 /// Java 8's nested JRE to its compiler home and reject launcher-only homes.
-fn java_installation_at(entry: &Path) -> Option<PathBuf> {
+fn java_installation_at(source: &dyn BuildDiscoverySource, entry: &Path) -> Option<PathBuf> {
     vlie_runtime::jdk::home_candidates(entry)
         .iter()
-        .filter_map(|home| vlie_sync_core::jdk::versioned_jdk_home(home))
-        .find(|home| home.join("bin/java").is_file() || home.join("bin/java.exe").is_file())
+        .filter_map(|home| vlie_sync_core::jdk::versioned_jdk_home_from(source, home))
+        .find(|home| {
+            source.is_file(&home.join("bin/java")) || source.is_file(&home.join("bin/java.exe"))
+        })
 }

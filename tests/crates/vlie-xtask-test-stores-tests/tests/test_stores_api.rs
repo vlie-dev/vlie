@@ -86,7 +86,7 @@ mod maven {
         let mut files = MemoryFileSystem::default();
         let root = Path::new("checkout");
         files.put_file(
-            root.join("tests/crates/vlie-project-tests/tests/fixtures/maven-processor/pom.xml"),
+            root.join("tests/crates/vlie-sync-maven-tests/tests/fixtures/maven-processor/pom.xml"),
             "fixture",
         );
         let mut maven = Scripted::new(&[true, true]);

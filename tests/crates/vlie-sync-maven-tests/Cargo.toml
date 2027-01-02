@@ -1,0 +1,35 @@
+[package]
+name = "vlie-sync-maven-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Maven extraction, reactor, and build-model contracts."
+
+[package.metadata.vlie]
+test-tools = ["jdk", "maven"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+roxmltree = "0.21.1"
+rustc-hash = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
+vlie-sync-maven = { path = "../../../crates/workspace/vlie-sync-maven" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+which = "8"
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

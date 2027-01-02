@@ -12,6 +12,7 @@ description = "Build-system sync dispatch and project access."
 workspace = true
 
 [dependencies]
+vlie-core = { path = "../../base/vlie-core" }
 vlie-project-model = { path = "../vlie-project-model" }
 vlie-sync-bazel = { path = "../vlie-sync-bazel" }
 vlie-sync-core = { path = "../vlie-sync-core" }

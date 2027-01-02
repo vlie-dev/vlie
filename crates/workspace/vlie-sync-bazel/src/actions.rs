@@ -240,7 +240,11 @@ impl ActionGraph {
             .collect();
         // A target can also appear in the graph as a build tool. Prefer its
         // target-configuration compilation when both configurations exist.
-        eligible.sort_by_key(|action| (action.outputs().next().is_none(), action.is_tool));
+        eligible.sort_by_key(|action| {
+            let lacks_root_evidence =
+                !target.output_root.is_empty() && action.outputs().next().is_none();
+            (lacks_root_evidence, action.is_tool)
+        });
         let Some(configuration) = eligible.first().map(|action| action.configuration_id) else {
             return result;
         };

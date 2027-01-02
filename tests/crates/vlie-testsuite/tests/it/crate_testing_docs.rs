@@ -65,6 +65,12 @@ const REQUIRED: &[&str] = &[
     "vlie-parse-queries",
     "vlie-real-project-corpus",
     "vlie-source-conformance-corpus",
+    "vlie-project-model",
+    "vlie-sync-inputs",
+    "vlie-sync-core",
+    "vlie-sync-bazel",
+    "vlie-sync-gradle",
+    "vlie-sync-maven",
     "vlie-sync-dispatch",
     "vlie-name-resolution",
     "vlie-declaration-resolution",
@@ -130,6 +136,7 @@ const GOLD_ROOTS: &[&str] = &[
     "tests/diagnostics/",
     "tests/pipeline/",
     "tests/projects/",
+    "tests/sync-models/",
 ];
 
 /// One row of a `# Testing` table.

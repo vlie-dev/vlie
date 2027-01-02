@@ -20,6 +20,7 @@ use super::tree::{
     write_synthetic_child_pom, write_synthetic_root_pom,
 };
 use vlie_sync_core::SyncError;
+use vlie_sync_inputs::hashes::BuildDiscoverySource;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 struct BorrowedModuleDepKey<'a> {
@@ -30,6 +31,78 @@ struct BorrowedModuleDepKey<'a> {
     kind: &'a str,
 }
 
+/// Exclusions apply to every descendant of the edge declaring them. Keep
+/// their normalized union with each traversal path and external request.
+type Exclusions<'a> = Vec<(&'a str, &'a str)>;
+
+fn merged_exclusions<'a>(
+    parent: &[(&'a str, &'a str)],
+    dependency: &'a PomDependency,
+) -> Exclusions<'a> {
+    let mut result = parent.to_vec();
+    result.extend(
+        dependency
+            .exclusions
+            .iter()
+            .map(|(group, artifact)| (group.as_str(), artifact.as_str())),
+    );
+    result.sort_unstable();
+    result.dedup();
+    result
+}
+
+fn excludes_dependency(exclusions: &[(&str, &str)], dependency: &PomDependency) -> bool {
+    exclusions.iter().any(|&(group, artifact)| {
+        (group == "*" || group == dependency.group)
+            && (artifact == "*" || artifact == dependency.artifact)
+    })
+}
+
+struct ExternalDependency<'a> {
+    dependency: &'a PomDependency,
+    scope: &'a str,
+    exclusions: Exclusions<'a>,
+}
+
+enum Entry<'a> {
+    Local(&'a str, String),
+    External(usize),
+}
+
+fn register_external<'a>(
+    dependency: &'a PomDependency,
+    scope: &'a str,
+    exclusions: Exclusions<'a>,
+    order: &mut Vec<Entry<'a>>,
+    external: &mut Vec<ExternalDependency<'a>>,
+    index_by_key: &mut FxHashMap<(BorrowedModuleDepKey<'a>, Exclusions<'a>), usize>,
+) {
+    let key = (
+        BorrowedModuleDepKey {
+            group: &dependency.group,
+            artifact: &dependency.artifact,
+            version: &dependency.version,
+            classifier: normalized_classifier(&dependency.kind, dependency.classifier.as_deref()),
+            kind: &dependency.kind,
+        },
+        exclusions.clone(),
+    );
+    if let Some(&pos) = index_by_key.get(&key) {
+        if scope_rank(scope) > scope_rank(external[pos].scope) {
+            external[pos].scope = scope;
+        }
+    } else {
+        let pos = external.len();
+        order.push(Entry::External(pos));
+        external.push(ExternalDependency {
+            dependency,
+            scope,
+            exclusions,
+        });
+        index_by_key.insert(key, pos);
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 struct BorrowedSyntheticKey<'a> {
     group: &'a str,
@@ -37,7 +110,7 @@ struct BorrowedSyntheticKey<'a> {
     version: &'a str,
     kind: &'a str,
     classifier: Option<&'a str>,
-    exclusions: &'a [(String, String)],
+    exclusions: &'a [(&'a str, &'a str)],
     /// The distinct `<dependencyManagement>` its transitives resolve under.
     management: usize,
 }
@@ -78,20 +151,17 @@ fn format_pom_dependency(dep: &PomDependency) -> String {
     }
 }
 
-fn is_snapshot_timestamp(stamp: &str) -> bool {
+fn snapshot_timestamp(stamp: &str) -> Option<(&str, &str, &str)> {
     // Maven substitutes yyyyMMdd.HHmmss-buildNumber for SNAPSHOT.
-    let Some((date, rest)) = stamp.split_once('.') else {
-        return false;
-    };
-    let Some((time, build)) = rest.split_once('-') else {
-        return false;
-    };
-    date.len() == 8
+    let (date, rest) = stamp.split_once('.')?;
+    let (time, build) = rest.split_once('-')?;
+    (date.len() == 8
         && time.len() == 6
         && !build.is_empty()
         && [date, time, build]
             .iter()
-            .all(|s| s.bytes().all(|b| b.is_ascii_digit()))
+            .all(|s| s.bytes().all(|b| b.is_ascii_digit())))
+    .then_some((date, time, build))
 }
 
 pub fn matches_dependency_version(resolved: &str, requested: &str) -> bool {
@@ -103,12 +173,16 @@ pub fn matches_dependency_version(resolved: &str, requested: &str) -> bool {
             .strip_prefix(base)
             .and_then(|rest| rest.strip_prefix('-'))
     {
-        return is_snapshot_timestamp(stamp);
+        return snapshot_timestamp(stamp).is_some();
     }
     requested.starts_with(['[', '(']) && super::version::artifact_in_range(resolved, requested)
 }
 
-fn expected_path_in_repo(dep: &PomDependency, repo: &Path) -> PathBuf {
+fn expected_path_in_repo(
+    dep: &PomDependency,
+    repo: &Path,
+    source: &dyn BuildDiscoverySource,
+) -> PathBuf {
     let ext = artifact_extension(&dep.kind);
     let cls = normalized_classifier(&dep.kind, dep.classifier.as_deref());
     let mut dir = repo.to_path_buf();
@@ -120,24 +194,34 @@ fn expected_path_in_repo(dep: &PomDependency, repo: &Path) -> PathBuf {
         None => format!(".{ext}"),
     };
     let exact = dir.join(format!("{}-{}{suffix}", dep.artifact, dep.version));
-    if exact.is_file() {
+    if source.is_file(&exact) {
         return exact;
     }
-    if let Some(base) = dep.version.strip_suffix("-SNAPSHOT")
-        && let Ok(entries) = std::fs::read_dir(&dir)
-    {
+    if let Some(base) = dep.version.strip_suffix("-SNAPSHOT") {
         let prefix = format!("{}-{base}-", dep.artifact);
-        let mut stamped: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let file_name = entry.file_name();
-                let name = file_name.to_str()?;
+        let newest = source
+            .entries(&dir)
+            .into_iter()
+            .filter_map(|path| {
+                let name = path.file_name()?.to_str()?;
                 let stamp = name.strip_prefix(&prefix)?.strip_suffix(&suffix)?;
-                is_snapshot_timestamp(stamp).then(|| entry.path())
+                let (date, time, build) = snapshot_timestamp(stamp)?;
+                if !source.is_file(&path) {
+                    return None;
+                }
+                // The timestamp's fixed-width components sort lexically.
+                // Build numbers sort numerically even across digit widths.
+                let build = build.trim_start_matches('0');
+                let order = (
+                    date.to_owned(),
+                    time.to_owned(),
+                    build.len(),
+                    build.to_owned(),
+                );
+                Some((order, path))
             })
-            .collect();
-        stamped.sort();
-        if let Some(newest) = stamped.pop() {
+            .max();
+        if let Some((_, newest)) = newest {
             return newest;
         }
     }
@@ -166,6 +250,7 @@ impl DetailedListEntry {
     fn matches(&self, dependency: &PomDependency) -> bool {
         self.group == dependency.group
             && self.artifact == dependency.artifact
+            && artifact_extension(&self.kind) == artifact_extension(&dependency.kind)
             && matches_dependency_version(&self.version, &dependency.version)
             && self.classifier.as_deref()
                 == normalized_classifier(&dependency.kind, dependency.classifier.as_deref())
@@ -228,12 +313,17 @@ pub struct ModuleClasspath {
 /// instead of those it declares: each at the exact version the tree resolved,
 /// with no transitive followed, so its classpath is the tree's. Reactor
 /// siblings are module edges, never resolved as artifacts.
+///
+/// # Errors
+/// Returns an error when the old synthetic reactor cannot be removed or
+/// a repository or Maven invocation returns a terminal sync error.
 pub fn effective_pom_classpaths(
     root: &Path,
     reactor: &[ReactorProject],
     modules: &[usize],
     trees: &FxHashMap<usize, Vec<PomDependency>>,
     repository: &LocalRepository,
+    source: &dyn BuildDiscoverySource,
 ) -> Result<Vec<ModuleClasspath>, SyncError> {
     let mut siblings_by_ga: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
     for (idx, p) in reactor.iter().enumerate() {
@@ -256,22 +346,19 @@ pub fn effective_pom_classpaths(
         module_idx: usize,
         /// The dependencies come from a tree: their versions are final.
         exact: bool,
-        external: Vec<(&'a PomDependency, &'a str)>,
+        external: Vec<ExternalDependency<'a>>,
         order: Vec<Entry<'a>>,
-    }
-
-    enum Entry<'a> {
-        Local(&'a str, String),
-        External(usize),
     }
 
     let mut plans: Vec<ModulePlan> = Vec::with_capacity(modules.len());
     for &idx in modules {
         let mut order = Vec::new();
-        let mut external: Vec<(&PomDependency, &str)> = Vec::new();
-        let mut index_by_key: FxHashMap<BorrowedModuleDepKey<'_>, usize> = FxHashMap::default();
-        let mut visited_siblings: FxHashMap<(usize, bool), u8> = FxHashMap::default();
-        let mut queue: VecDeque<(usize, String, bool)> = VecDeque::new();
+        let mut external: Vec<ExternalDependency<'_>> = Vec::new();
+        let mut index_by_key: FxHashMap<(BorrowedModuleDepKey<'_>, Exclusions<'_>), usize> =
+            FxHashMap::default();
+        let mut visited_siblings: FxHashMap<(usize, bool, Exclusions<'_>), u8> =
+            FxHashMap::default();
+        let mut queue: VecDeque<(usize, &str, bool, Exclusions<'_>)> = VecDeque::new();
 
         let tree = trees.get(&idx);
         // A tree lists no `system` archive, so the module's own declarations
@@ -301,45 +388,38 @@ pub fn effective_pom_classpaths(
                         order.push(Entry::Local(&dep.scope, out.to_string_lossy().into_owned()));
                     }
                     let rank = scope_rank(&dep.scope);
-                    if tree.is_none()
-                        && visited_siblings
-                            .get(&(sib, is_test_jar))
-                            .is_none_or(|&r| rank > r)
-                    {
-                        visited_siblings.insert((sib, is_test_jar), rank);
-                        queue.push_back((sib, dep.scope.clone(), is_test_jar));
+                    let exclusions = merged_exclusions(&[], dep);
+                    let key = (sib, is_test_jar, exclusions.clone());
+                    if tree.is_none() && visited_siblings.get(&key).is_none_or(|&r| rank > r) {
+                        visited_siblings.insert(key, rank);
+                        queue.push_back((sib, dep.scope.as_str(), is_test_jar, exclusions));
                     }
                 }
             } else if follows_dependencies(&dep.kind)
                 && !dep.version.is_empty()
                 && !dep.version.contains("${")
             {
-                let key = BorrowedModuleDepKey {
-                    group: &dep.group,
-                    artifact: &dep.artifact,
-                    version: &dep.version,
-                    classifier: normalized_classifier(&dep.kind, dep.classifier.as_deref()),
-                    kind: &dep.kind,
-                };
-                if let Some(&pos) = index_by_key.get(&key) {
-                    if scope_rank(&dep.scope) > scope_rank(external[pos].1) {
-                        external[pos].1 = &dep.scope;
-                    }
-                } else {
-                    let pos = external.len();
-                    order.push(Entry::External(pos));
-                    external.push((dep, &dep.scope));
-                    index_by_key.insert(key, pos);
-                }
+                register_external(
+                    dep,
+                    dep.scope.as_str(),
+                    merged_exclusions(&[], dep),
+                    &mut order,
+                    &mut external,
+                    &mut index_by_key,
+                );
             }
         }
 
-        while let Some((sib, parent_scope, is_test_jar)) = queue.pop_front() {
+        while let Some((sib, parent_scope, is_test_jar, exclusions)) = queue.pop_front() {
             for dep in &reactor[sib].dependencies {
-                if dep.optional || dep.scope == "system" || (is_test_jar && dep.scope == "test") {
+                if dep.optional
+                    || dep.scope == "system"
+                    || (is_test_jar && dep.scope == "test")
+                    || excludes_dependency(&exclusions, dep)
+                {
                     continue;
                 }
-                let Some(eff_scope) = combine_scope(&parent_scope, &dep.scope) else {
+                let Some(eff_scope) = combine_scope(parent_scope, &dep.scope) else {
                     continue;
                 };
                 if let Some(sib2) = find_sibling(dep) {
@@ -354,32 +434,25 @@ pub fn effective_pom_classpaths(
                             order.push(Entry::Local(eff_scope, out.to_string_lossy().into_owned()));
                         }
                         let rank = scope_rank(eff_scope);
-                        if visited_siblings.get(&(sib2, tj2)).is_none_or(|&r| rank > r) {
-                            visited_siblings.insert((sib2, tj2), rank);
-                            queue.push_back((sib2, eff_scope.to_string(), tj2));
+                        let exclusions = merged_exclusions(&exclusions, dep);
+                        let key = (sib2, tj2, exclusions.clone());
+                        if visited_siblings.get(&key).is_none_or(|&r| rank > r) {
+                            visited_siblings.insert(key, rank);
+                            queue.push_back((sib2, eff_scope, tj2, exclusions));
                         }
                     }
                 } else if follows_dependencies(&dep.kind)
                     && !dep.version.is_empty()
                     && !dep.version.contains("${")
                 {
-                    let key = BorrowedModuleDepKey {
-                        group: &dep.group,
-                        artifact: &dep.artifact,
-                        version: &dep.version,
-                        classifier: normalized_classifier(&dep.kind, dep.classifier.as_deref()),
-                        kind: &dep.kind,
-                    };
-                    if let Some(&pos) = index_by_key.get(&key) {
-                        if scope_rank(eff_scope) > scope_rank(external[pos].1) {
-                            external[pos].1 = eff_scope;
-                        }
-                    } else {
-                        let pos = external.len();
-                        order.push(Entry::External(pos));
-                        external.push((dep, eff_scope));
-                        index_by_key.insert(key, pos);
-                    }
+                    register_external(
+                        dep,
+                        eff_scope,
+                        merged_exclusions(&exclusions, dep),
+                        &mut order,
+                        &mut external,
+                        &mut index_by_key,
+                    );
                 }
             }
         }
@@ -418,26 +491,27 @@ pub fn effective_pom_classpaths(
         };
         management_of.push(id);
     }
-    let mut unique_deps: Vec<(&PomDependency, usize)> = Vec::new();
+    let mut unique_deps: Vec<(&ExternalDependency, usize)> = Vec::new();
     let mut child_by_key: FxHashMap<BorrowedSyntheticKey<'_>, usize> = FxHashMap::default();
     let mut plan_child_indices: Vec<Vec<usize>> = Vec::with_capacity(plans.len());
     for (plan, &management) in plans.iter().zip(&management_of) {
         let mut indices = Vec::with_capacity(plan.external.len());
-        for &(dep, _) in &plan.external {
+        for external in &plan.external {
+            let dep = external.dependency;
             let key = BorrowedSyntheticKey {
                 group: &dep.group,
                 artifact: &dep.artifact,
                 version: &dep.version,
                 kind: &dep.kind,
                 classifier: normalized_classifier(&dep.kind, dep.classifier.as_deref()),
-                exclusions: &dep.exclusions,
+                exclusions: &external.exclusions,
                 management,
             };
             let child_idx = match child_by_key.get(&key) {
                 Some(&existing) => existing,
                 None => {
                     let next = unique_deps.len();
-                    unique_deps.push((dep, management));
+                    unique_deps.push((external, management));
                     child_by_key.insert(key, next);
                     next
                 }
@@ -453,15 +527,32 @@ pub fn effective_pom_classpaths(
 
     if !unique_deps.is_empty() {
         let fallback_dir = root.join(".vlie/fallback-reactor");
-        let _ = std::fs::remove_dir_all(&fallback_dir);
+        // A recovery run must never read reports left by an earlier run.
+        match std::fs::remove_dir_all(&fallback_dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         if std::fs::create_dir_all(&fallback_dir).is_ok() {
             let repos = collect_reactor_repositories(reactor);
-            let wrote_children = unique_deps
-                .iter()
-                .enumerate()
-                .all(|(j, &(dep, management))| {
-                    write_synthetic_child_pom(&fallback_dir, j, dep, &managements[management])
-                });
+            let wrote_children =
+                unique_deps
+                    .iter()
+                    .enumerate()
+                    .all(|(j, &(external, management))| {
+                        let mut dependency = external.dependency.clone();
+                        dependency.exclusions = external
+                            .exclusions
+                            .iter()
+                            .map(|&(group, artifact)| (group.to_owned(), artifact.to_owned()))
+                            .collect();
+                        write_synthetic_child_pom(
+                            &fallback_dir,
+                            j,
+                            &dependency,
+                            &managements[management],
+                        )
+                    });
             if wrote_children && write_synthetic_root_pom(&fallback_dir, unique_deps.len(), &repos)
             {
                 let args = vec![
@@ -481,10 +572,10 @@ pub fn effective_pom_classpaths(
                         combined.push_str(&String::from_utf8_lossy(&out.stderr));
                         for (j, slot) in child_resolved.iter_mut().enumerate() {
                             let path = fallback_dir.join(format!("m{j}/deps.txt"));
-                            if let Ok(text) = std::fs::read_to_string(&path) {
+                            if let Some(text) = super::read_text(&path) {
                                 let entries = dependency_list_detailed(&text);
-                                let (dep, _) = unique_deps[j];
-                                if entries.iter().any(|e| e.matches(dep)) {
+                                let (external, _) = unique_deps[j];
+                                if entries.iter().any(|e| e.matches(external.dependency)) {
                                     *slot = Some(entries);
                                 }
                             }
@@ -545,7 +636,8 @@ pub fn effective_pom_classpaths(
                 }
                 Entry::External(pos) => pos,
             };
-            let (dep, scope) = plan.external[pos];
+            let external = &plan.external[pos];
+            let (dep, scope) = (external.dependency, external.scope);
             let child_idx = child_indices[pos];
             if let Some(resolved_list) = &child_resolved[child_idx] {
                 for item in resolved_list {
@@ -582,8 +674,8 @@ pub fn effective_pom_classpaths(
             };
 
             let repo = repo_dir.unwrap_or_else(|| Path::new(""));
-            let candidate = expected_path_in_repo(dep, repo);
-            let exists_on_disk = candidate.is_file();
+            let candidate = expected_path_in_repo(dep, repo, source);
+            let exists_on_disk = source.is_file(&candidate);
             // A `pom` dependency has no archive of its own to retain.
             let has_archive = is_classpath_artifact_type(&dep.kind);
 

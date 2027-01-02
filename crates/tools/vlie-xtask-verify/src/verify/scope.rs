@@ -520,6 +520,7 @@ impl ChangeScope {
             } else if path.starts_with("tests/layers/") {
                 run_layers = true;
             } else if path.starts_with("tests/projects/")
+                || path.starts_with("tests/sync-models/")
                 || path.starts_with("tests/counting/")
                 || path.starts_with("project/specs/SPC-1")
                 || path.starts_with("project/requirements/")

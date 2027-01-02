@@ -6,6 +6,7 @@
 //! never published for files the tool didn't read (REQ-0678).
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,6 +14,40 @@ use rustc_hash::FxHashSet;
 
 use super::hashes;
 use vlie_project_model::model::ProjectConfig;
+
+/// Filesystem observations used to take and verify a build-file snapshot.
+pub trait BuildSnapshotSource {
+    /// Return the states by recorded key and the canonical paths of the
+    /// regular files read successfully for this snapshot.
+    fn observe(
+        &self,
+        root: &Path,
+        config: Option<&ProjectConfig>,
+    ) -> (hashes::BuildStates, FxHashSet<PathBuf>);
+
+    /// Read the last-modified time of a file whose content has been observed.
+    ///
+    /// # Errors
+    /// Returns an I/O error when its modification time cannot be read.
+    fn modified(&self, path: &Path) -> io::Result<SystemTime>;
+}
+
+/// The build-file snapshot source backed by the local filesystem.
+pub struct DiskBuildSnapshotSource;
+
+impl BuildSnapshotSource for DiskBuildSnapshotSource {
+    fn observe(
+        &self,
+        root: &Path,
+        config: Option<&ProjectConfig>,
+    ) -> (hashes::BuildStates, FxHashSet<PathBuf>) {
+        hashes::hashed_build_files(root, config)
+    }
+
+    fn modified(&self, path: &Path) -> io::Result<SystemTime> {
+        std::fs::metadata(path).and_then(|meta| meta.modified())
+    }
+}
 
 /// The build files of one build root as they were at one moment: what a
 /// sync's build tool is about to read, or what the model it produced names.
@@ -31,7 +66,16 @@ pub struct BuildFiles {
 impl BuildFiles {
     /// The build files of `root` now, with those the model `config` names.
     pub fn read(root: &Path, config: Option<&ProjectConfig>) -> Self {
-        let (states, files) = hashes::hashed_build_files(root, config);
+        Self::read_from(root, config, &DiskBuildSnapshotSource)
+    }
+
+    /// Take a snapshot from the supplied source of filesystem observations.
+    pub fn read_from(
+        root: &Path,
+        config: Option<&ProjectConfig>,
+        source: &dyn BuildSnapshotSource,
+    ) -> Self {
+        let (states, files) = source.observe(root, config);
         Self {
             hashes: hashes::digests(&states),
             unreadable: hashes::holds_unreadable(&states),
@@ -51,13 +95,23 @@ impl BuildFiles {
         snapshots: impl IntoIterator<Item = &'a BuildFiles>,
         instant: SystemTime,
     ) -> bool {
+        self.unheld_older_than_from(snapshots, instant, &DiskBuildSnapshotSource)
+    }
+
+    /// Check the age of unheld files against the supplied observation source.
+    pub fn unheld_older_than_from<'a>(
+        &self,
+        snapshots: impl IntoIterator<Item = &'a BuildFiles>,
+        instant: SystemTime,
+        source: &dyn BuildSnapshotSource,
+    ) -> bool {
         let snapshots: Vec<&BuildFiles> = snapshots.into_iter().collect();
         self.files
             .iter()
             .filter(|file| !snapshots.iter().any(|held| held.files.contains(*file)))
             .all(|file| {
-                std::fs::metadata(file)
-                    .and_then(|meta| meta.modified())
+                source
+                    .modified(file)
                     .is_ok_and(|modified| modified < instant)
             })
     }

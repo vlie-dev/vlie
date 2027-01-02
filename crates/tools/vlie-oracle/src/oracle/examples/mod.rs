@@ -1296,8 +1296,11 @@ fn capture(
         ..kit.clone()
     };
     fs::create_dir_all(&kit.dir)?;
-    let mut command = Command::new(&kit.wrapper);
-    kit.apply(&mut command);
+    let mut command = CaptureKit::apply_or_clear_request(
+        Some(&kit),
+        vlie_core::ProcessRequest::new(&kit.wrapper),
+    )
+    .command();
     command
         .current_dir(project.join("src"))
         .args(command_args)

@@ -98,10 +98,10 @@ pub enum SyncError {
         /// Name of the build tool that would have run.
         build_tool: &'static str,
     },
-    /// Both sync attempts observed changes to build inputs.
+    /// Neither attempt could establish that its build inputs were unchanged.
     #[error(
-        "the build files kept changing while the sync ran, so no model was written; \
-         run `vlie sync` again once they stay as they are"
+        "the build files kept changing or could not be read while the sync ran, so no model was written; \
+         run `vlie sync` again once they are readable and stay as they are"
     )]
     BuildFilesChanged,
     /// The original failure and the error encountered while recording it.

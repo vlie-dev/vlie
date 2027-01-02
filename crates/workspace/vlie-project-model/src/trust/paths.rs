@@ -4,11 +4,11 @@
 //! Canonical workspace-root normalization, Windows verbatim prefix stripping,
 //! case-insensitive volume detection, and ISO-8601 UTC timestamp formatting.
 
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{TRUST_FILE_NAME, TrustError};
+use crate::discovery::{DiskPathIdentitySource, PathIdentitySource};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NormalizedRoot {
@@ -19,11 +19,24 @@ pub struct NormalizedRoot {
 }
 
 pub fn normalize_existing_root(root: &Path) -> Result<NormalizedRoot, TrustError> {
-    let raw = fs::canonicalize(root).map_err(|source| TrustError::InvalidRoot {
-        path: root.to_path_buf(),
-        source,
-    })?;
-    let case_insensitive = is_case_insensitive_volume(&raw);
+    normalize_existing_root_from(&DiskPathIdentitySource, root)
+}
+
+/// Normalize an existing root through path identity observations.
+///
+/// # Errors
+/// Returns a trust error if the workspace path cannot be canonicalized.
+pub fn normalize_existing_root_from(
+    identity: &dyn PathIdentitySource,
+    root: &Path,
+) -> Result<NormalizedRoot, TrustError> {
+    let raw = identity
+        .canonicalize(root)
+        .map_err(|source| TrustError::InvalidRoot {
+            path: root.to_path_buf(),
+            source,
+        })?;
+    let case_insensitive = is_case_insensitive_volume(identity, &raw);
     let path = strip_verbatim_prefix(&raw);
     Ok(NormalizedRoot {
         path,
@@ -34,13 +47,24 @@ pub fn normalize_existing_root(root: &Path) -> Result<NormalizedRoot, TrustError
 /// Normalize `root` for revocation, falling back to canonicalizing its longest
 /// existing ancestor if the workspace directory was already deleted from disk.
 pub fn normalize_root_for_revoke(root: &Path) -> Result<NormalizedRoot, TrustError> {
-    match normalize_existing_root(root) {
+    normalize_root_for_revoke_from(&DiskPathIdentitySource, root)
+}
+
+/// Normalize a possibly removed root through path identity observations.
+///
+/// # Errors
+/// Returns a trust error if the root or its existing ancestor cannot be resolved.
+pub fn normalize_root_for_revoke_from(
+    identity: &dyn PathIdentitySource,
+    root: &Path,
+) -> Result<NormalizedRoot, TrustError> {
+    match normalize_existing_root_from(identity, root) {
         Ok(normalized) => Ok(normalized),
         Err(TrustError::InvalidRoot { source, .. })
             if source.kind() == std::io::ErrorKind::NotFound =>
         {
-            let abs = make_absolute(root)?;
-            let (resolved, case_insensitive) = canonicalize_longest_ancestor(&abs)?;
+            let abs = make_absolute(identity, root)?;
+            let (resolved, case_insensitive) = canonicalize_longest_ancestor(identity, &abs)?;
             Ok(NormalizedRoot {
                 path: resolved,
                 case_insensitive,
@@ -57,7 +81,19 @@ pub fn resolve_trust_file(
     config_dir: &Path,
     workspace: &NormalizedRoot,
 ) -> Result<PathBuf, TrustError> {
-    let abs_dir = make_absolute(config_dir)?;
+    resolve_trust_file_from(&DiskPathIdentitySource, config_dir, workspace)
+}
+
+/// Resolve the trust store with the supplied path identity observations.
+///
+/// # Errors
+/// Returns a trust error if the file cannot be resolved or lies inside the workspace.
+pub fn resolve_trust_file_from(
+    identity: &dyn PathIdentitySource,
+    config_dir: &Path,
+    workspace: &NormalizedRoot,
+) -> Result<PathBuf, TrustError> {
+    let abs_dir = make_absolute(identity, config_dir)?;
     let abs_file = abs_dir.join(TRUST_FILE_NAME);
     let lexical_file = normalize_lexical(&abs_file);
     if path_starts_with(&lexical_file, &workspace.path, workspace.case_insensitive) {
@@ -66,14 +102,14 @@ pub fn resolve_trust_file(
             workspace: workspace.path.clone(),
         });
     }
-    let resolved_dir = canonicalize_longest_ancestor_path(&abs_dir)?;
+    let resolved_dir = canonicalize_longest_ancestor_path(identity, &abs_dir)?;
     if path_starts_with(&resolved_dir, &workspace.path, workspace.case_insensitive) {
         return Err(TrustError::ConfigInsideWorkspace {
             config_path: resolved_dir.join(TRUST_FILE_NAME),
             workspace: workspace.path.clone(),
         });
     }
-    let resolved_file = canonicalize_longest_ancestor_path(&abs_file)?;
+    let resolved_file = canonicalize_longest_ancestor_path(identity, &abs_file)?;
     if path_starts_with(&resolved_file, &workspace.path, workspace.case_insensitive) {
         return Err(TrustError::ConfigInsideWorkspace {
             config_path: resolved_file,
@@ -85,11 +121,14 @@ pub fn resolve_trust_file(
     Ok(resolved_dir.join(TRUST_FILE_NAME))
 }
 
-fn make_absolute(path: &Path) -> Result<PathBuf, std::io::Error> {
+fn make_absolute(
+    identity: &dyn PathIdentitySource,
+    path: &Path,
+) -> Result<PathBuf, std::io::Error> {
     if path.is_absolute() {
         Ok(path.to_path_buf())
     } else {
-        Ok(std::env::current_dir()?.join(path))
+        Ok(identity.current_dir()?.join(path))
     }
 }
 
@@ -97,9 +136,12 @@ fn make_absolute(path: &Path) -> Result<PathBuf, std::io::Error> {
 /// dangling symbolic links so a dangling link into a workspace cannot bypass
 /// containment checks, and return the resolved path along with whether its
 /// volume is case-insensitive.
-fn canonicalize_longest_ancestor(abs_path: &Path) -> Result<(PathBuf, bool), std::io::Error> {
-    let (canonical, missing) = resolve_longest_existing(abs_path)?;
-    let case_insensitive = is_case_insensitive_volume(&canonical);
+fn canonicalize_longest_ancestor(
+    identity: &dyn PathIdentitySource,
+    abs_path: &Path,
+) -> Result<(PathBuf, bool), std::io::Error> {
+    let (canonical, missing) = resolve_longest_existing(identity, abs_path)?;
+    let case_insensitive = is_case_insensitive_volume(identity, &canonical);
     let mut resolved = strip_verbatim_prefix(&canonical);
     resolved.extend(missing.into_iter().rev());
     Ok((resolved, case_insensitive))
@@ -107,14 +149,18 @@ fn canonicalize_longest_ancestor(abs_path: &Path) -> Result<(PathBuf, bool), std
 
 /// Like [`canonicalize_longest_ancestor`], skipping the volume case-sensitivity
 /// probe when the caller already knows it.
-fn canonicalize_longest_ancestor_path(abs_path: &Path) -> Result<PathBuf, std::io::Error> {
-    let (canonical, missing) = resolve_longest_existing(abs_path)?;
+fn canonicalize_longest_ancestor_path(
+    identity: &dyn PathIdentitySource,
+    abs_path: &Path,
+) -> Result<PathBuf, std::io::Error> {
+    let (canonical, missing) = resolve_longest_existing(identity, abs_path)?;
     let mut resolved = strip_verbatim_prefix(&canonical);
     resolved.extend(missing.into_iter().rev());
     Ok(resolved)
 }
 
 fn resolve_longest_existing(
+    identity: &dyn PathIdentitySource,
     abs_path: &Path,
 ) -> Result<(PathBuf, Vec<std::ffi::OsString>), std::io::Error> {
     const MAX_SYMLINK_HOPS: usize = 40;
@@ -124,7 +170,7 @@ fn resolve_longest_existing(
     let mut missing: Vec<std::ffi::OsString> = Vec::new();
     let mut hops = 0usize;
     loop {
-        match fs::canonicalize(&current) {
+        match identity.canonicalize(&current) {
             Ok(canonical) => return Ok((canonical, missing)),
             Err(error) => {
                 // Only plain, missing names can be appended safely. An
@@ -132,7 +178,7 @@ fn resolve_longest_existing(
                 if error.kind() != std::io::ErrorKind::NotFound {
                     return Err(error);
                 }
-                if fs::symlink_metadata(&current).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                if identity.is_symlink(&current) {
                     hops += 1;
                     if hops > MAX_SYMLINK_HOPS {
                         return Err(std::io::Error::new(
@@ -140,7 +186,7 @@ fn resolve_longest_existing(
                             "symbolic link depth exceeded",
                         ));
                     }
-                    let target = fs::read_link(&current)?;
+                    let target = identity.read_link(&current)?;
                     let next = if target.is_absolute() {
                         target
                     } else if let Some(parent) = current.parent() {
@@ -188,11 +234,16 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
 /// Windows verbatim prefix, and reattaching any remaining non-existent suffix.
 #[must_use]
 pub fn resolved_path(path: &Path) -> PathBuf {
+    resolved_path_from(&DiskPathIdentitySource, path)
+}
+
+/// Resolve a path's existing prefix through path identity observations.
+pub fn resolved_path_from(identity: &dyn PathIdentitySource, path: &Path) -> PathBuf {
     let path = strip_verbatim_prefix(path);
     let mut existing = path.as_path();
     let mut rest = Vec::new();
     loop {
-        if let Ok(canonical) = existing.canonicalize() {
+        if let Ok(canonical) = identity.canonicalize(existing) {
             let mut out = strip_verbatim_prefix(&canonical);
             for part in rest.into_iter().rev() {
                 match part {
@@ -226,12 +277,8 @@ pub fn strip_windows_verbatim_str(path: &str) -> String {
 
 /// Probe whether the volume holding `canonical` is case-insensitive (such as
 /// APFS or NTFS by default) without writing to disk.
-fn is_case_insensitive_volume(canonical: &Path) -> bool {
-    #[cfg(unix)]
-    let root_dev = {
-        use std::os::unix::fs::MetadataExt;
-        fs::metadata(canonical).ok().map(|m| m.dev())
-    };
+fn is_case_insensitive_volume(identity: &dyn PathIdentitySource, canonical: &Path) -> bool {
+    let root_dev = identity.device_id(canonical);
 
     let mut current = canonical;
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -241,14 +288,16 @@ fn is_case_insensitive_volume(canonical: &Path) -> bool {
             && let Some(parent) = current.parent()
         {
             let flipped_prefix = parent.join(&flipped_name);
-            let is_symlink =
-                fs::symlink_metadata(&flipped_prefix).is_ok_and(|m| m.file_type().is_symlink());
+            let is_symlink = identity.is_symlink(&flipped_prefix);
             if !is_symlink {
                 let mut probe = flipped_prefix;
                 for segment in tail.iter().rev() {
                     probe.push(segment);
                 }
-                if fs::canonicalize(&probe).is_ok_and(|resolved| resolved == canonical) {
+                if identity
+                    .canonicalize(&probe)
+                    .is_ok_and(|resolved| resolved == canonical)
+                {
                     return true;
                 }
             }
@@ -260,12 +309,10 @@ fn is_case_insensitive_volume(canonical: &Path) -> bool {
         if parent == current {
             return false;
         }
-        #[cfg(unix)]
-        if let Some(dev) = root_dev {
-            use std::os::unix::fs::MetadataExt;
-            if fs::metadata(parent).ok().map(|m| m.dev()) != Some(dev) {
-                return false;
-            }
+        if let Some(dev) = root_dev
+            && identity.device_id(parent) != Some(dev)
+        {
+            return false;
         }
         if let Some(name) = current.file_name() {
             tail.push(name.to_os_string());

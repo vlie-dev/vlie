@@ -22,7 +22,7 @@ real-jvm = { max-threads = 4 }
 # internally. Reserve the test slots for the real builds and start them first
 # so they run immediately without waiting to drain parallel slots.
 [[profile.default.overrides]]
-filter = "(package(vlie-project-tests) and binary(it) and (test(/^bazel_sync::real_.*bazel_sync/) or test(bazel_kotlin_sync::kotlin_jvm_sync_imports_pure_and_mixed_targets))) or (package(vlie-workspace-tests) and binary(it) and test(bazel_bootstrap::syncs_and_bootstraps_real_bazel_workspace))"
+filter = "(package(vlie-sync-dispatch-tests) and binary(it) and (test(/^bazel_sync::real_.*bazel_sync/) or test(bazel_kotlin_sync::kotlin_jvm_sync_imports_pure_and_mixed_targets))) or (package(vlie-workspace-tests) and binary(it) and test(bazel_bootstrap::syncs_and_bootstraps_real_bazel_workspace))"
 threads-required = "num-test-threads"
 priority = 90
 
@@ -30,18 +30,18 @@ priority = 90
 # ~68 s runtime never forms a tail at the end of the run, and keep it inside
 # the `real-jvm` concurrency bound.
 [[profile.default.overrides]]
-filter = "package(vlie-project-tests) and binary(it) and test(private_network::gradle_reports_why_a_private_repository_download_failed)"
+filter = "package(vlie-sync-dispatch-tests) and binary(it) and test(private_network::gradle_reports_why_a_private_repository_download_failed)"
 test-group = "real-jvm"
 priority = 80
 
 [[profile.default.overrides]]
-filter = "package(vlie-project-tests) and binary(it) and test(/^private_network::/)"
+filter = "package(vlie-sync-dispatch-tests) and binary(it) and test(/^private_network::/)"
 priority = 80
 
 # Start the real Gradle and Kotlin test-data JVM tests ahead of the fast
 # millisecond unit tests so all four `real-jvm` slots stay busy from the start.
 [[profile.default.overrides]]
-filter = "(package(vlie-project-tests) and (test(/^gradle_public::/) or test(/a_gradle_sync_behind_shims_captures_a_processors_warning/))) or (package(vlie-oracle-tests) and binary(it) and test(/^kotlin_testdata::/))"
+filter = "(package(vlie-sync-gradle-tests) and test(/^gradle_public::/)) or (package(vlie-sync-dispatch-tests) and test(/a_gradle_sync_behind_shims_captures_a_processors_warning/)) or (package(vlie-oracle-tests) and binary(it) and test(/^kotlin_testdata::/))"
 test-group = "real-jvm"
 priority = 50
 

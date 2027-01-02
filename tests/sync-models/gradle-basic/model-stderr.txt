@@ -1,0 +1,2 @@
+* What went wrong:
+Gradle build finished with deprecation errors.

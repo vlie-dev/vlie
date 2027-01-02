@@ -94,7 +94,7 @@ jobs:
       - run: cargo test --locked -p vlie-workspace-tests --test confined_archive_fingerprints
       - run: cargo test --locked -p vlie-workspace-extensions-tests --test confined_extension_reads
       - run: |
-          cargo test --locked -p vlie-project-tests --test it path_map::
+          cargo test --locked -p vlie-project-model-tests --test it path_map::
       - run: |
           cargo test --locked -p vlie-analysis-tests --test it configuration_diagnostics::
       - run: |

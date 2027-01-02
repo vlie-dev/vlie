@@ -1056,7 +1056,7 @@ LSP 3.18 sections:
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/first_sync.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/first_sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_commands.rs]
@@ -1107,10 +1107,10 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session_progress.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/tool.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs]
 
 When the client cancels a server-initiated work-done progress through
@@ -1749,8 +1749,8 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  [tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `textDocument/rangesFormatting` MUST return edits that format each
@@ -2431,9 +2431,10 @@ LSP 3.18 sections:
   tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/sibling_working_set_attach.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_working_set_tests.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/working_set.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/model_file.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs]
 
 When the project model names a working set of modules, the server MUST

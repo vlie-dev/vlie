@@ -18,7 +18,6 @@ use vlie_config::sync::validate_workspace_relative_path;
 pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel};
 use vlie_core::{JavaVersion, KotlinVersion, ParseKotlinVersionError};
 use vlie_diagnostics::{DiagnosticKind, InvalidGlob, RuleParamSpec};
-use vlie_runtime::filesystem;
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
@@ -32,7 +31,11 @@ mod sync;
 pub use sync::{
     BazelSyncSection, BuildPropertyTool, GradleSyncSection, MavenSyncSection, SyncSection,
 };
-pub use sync::{load_sync, load_sync_from};
+pub use sync::{load_sync, load_sync_from, load_sync_with};
+
+use crate::discovery::{
+    DiskPathIdentitySource, DiskWorkspaceSource, PathIdentitySource, WorkspaceSource,
+};
 
 pub use compiler::{CompilerSection, JavaCompilerConfig, KotlinCompilerConfig};
 use lint::parse_setting;
@@ -332,22 +335,6 @@ struct RawProjectSection {
 }
 
 /// Read the schema before deserializing keys, even when only one table is needed.
-#[cfg(feature = "test-utils")]
-/// Run the schema probe deserializer for schema introspection.
-pub fn deserialize_schema_probe<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<(), D::Error> {
-    RawSchemaProbe::deserialize(deserializer).map(drop)
-}
-
-#[cfg(feature = "test-utils")]
-/// Run the raw configuration deserializer for schema introspection.
-pub fn deserialize_raw_config<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<(), D::Error> {
-    RawConfig::deserialize(deserializer).map(drop)
-}
-
 fn read_schema_version(content: &str, path: &Path) -> Result<Option<u32>, ConfigError> {
     if !content.contains("schema_version") {
         return Ok(None);
@@ -455,7 +442,24 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
     parse_loaded(&read_config(path)?, path, is_user_config(path))
 }
 
+/// Load a configuration from authorized workspace observations.
+///
+/// # Errors
+/// Returns a configuration error for unreadable or invalid contents.
+pub fn load_from_source(
+    source: &dyn WorkspaceSource,
+    identity: &dyn PathIdentitySource,
+    path: &Path,
+    user: Option<&Path>,
+) -> Result<Config, ConfigError> {
+    let is_user = user.is_some_and(|user| paths_refer_to_same_file_from(identity, path, user));
+    parse_loaded(&read_config_from(source, path)?, path, is_user)
+}
+
 /// Parses the exact text read by a configuration consumer.
+///
+/// # Errors
+/// Returns a configuration error for invalid contents.
 pub fn parse_loaded(content: &str, path: &Path, is_user: bool) -> Result<Config, ConfigError> {
     let mut config = parse(content, path)?;
     if is_user {
@@ -473,9 +477,19 @@ pub(crate) fn is_user_config(path: &Path) -> bool {
 }
 
 pub fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
+    paths_refer_to_same_file_from(&DiskPathIdentitySource, a, b)
+}
+
+/// Compare configuration paths through the supplied identity observations.
+pub fn paths_refer_to_same_file_from(
+    identity: &dyn PathIdentitySource,
+    a: &Path,
+    b: &Path,
+) -> bool {
     let norm = |p: &Path| {
-        let resolved = std::fs::canonicalize(p)
-            .or_else(|_| std::path::absolute(p))
+        let resolved = identity
+            .canonicalize(p)
+            .or_else(|_| identity.absolute(p))
             .unwrap_or_else(|_| p.to_path_buf());
         crate::trust::strip_verbatim_prefix(&resolved)
     };
@@ -485,12 +499,20 @@ pub fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
 const MAX_CONFIG_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(crate) fn read_config(path: &Path) -> Result<String, ConfigError> {
-    crate::regular_file::read_workspace_text(path, MAX_CONFIG_FILE_BYTES).map_err(|source| {
-        ConfigError::Io {
+    read_config_from(&DiskWorkspaceSource, path)
+}
+
+fn read_config_from(source: &dyn WorkspaceSource, path: &Path) -> Result<String, ConfigError> {
+    source
+        .read(path, MAX_CONFIG_FILE_BYTES)
+        .and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        })
+        .map_err(|source| ConfigError::Io {
             path: path.to_path_buf(),
             source,
-        }
-    })
+        })
 }
 
 /// The user configuration file path, whether or not the file exists.
@@ -505,8 +527,16 @@ pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
 }
 
 pub fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option<PathBuf> {
-    config_candidates(start_dir, user)
-        .find(|candidate| filesystem::workspace_file_exists(candidate))
+    find_config_file_from(&DiskWorkspaceSource, start_dir, user)
+}
+
+/// Find the first accessible configuration using workspace observations.
+pub fn find_config_file_from(
+    source: &dyn WorkspaceSource,
+    start_dir: &Path,
+    user: Option<PathBuf>,
+) -> Option<PathBuf> {
+    config_candidates_from(source, start_dir, user).find(|candidate| source.is_file(candidate))
 }
 
 /// Every place outside `start_dir` that it can inherit its configuration
@@ -517,38 +547,78 @@ pub fn inherited_config_files(start_dir: &Path) -> Vec<PathBuf> {
 }
 
 pub fn inherited_config_files_with_user(start_dir: &Path, user: Option<PathBuf>) -> Vec<PathBuf> {
-    if filesystem::workspace_file_exists(&start_dir.join(CONFIG_FILE_NAME)) {
+    inherited_config_files_from(&DiskWorkspaceSource, start_dir, user)
+}
+
+/// Identify inherited configuration candidates using workspace observations.
+pub fn inherited_config_files_from(
+    source: &dyn WorkspaceSource,
+    start_dir: &Path,
+    user: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut candidates = workspace_config_candidates(source, start_dir);
+    if candidates.next().is_some_and(|path| source.is_file(&path)) {
         return Vec::new();
     }
-    start_dir
-        .parent()
-        .map(|above| config_candidates(above, user.clone()).collect())
-        .unwrap_or_else(|| user.into_iter().collect())
+    candidates
+        .chain(user.filter(|path| source.contains(path)))
+        .collect()
 }
 
 /// The places discovery looks for a configuration, the preferred one first:
 /// `start_dir` and its accessible ancestors, then the user's file.
 pub fn config_candidates(start_dir: &Path, user: Option<PathBuf>) -> impl Iterator<Item = PathBuf> {
-    // A relative directory's own ancestors end at the working directory.
-    let start = std::path::absolute(start_dir).unwrap_or_else(|_| start_dir.to_path_buf());
-    std::iter::successors(Some(start), |dir| dir.parent().map(Path::to_path_buf))
-        .take_while(|dir| filesystem::workspace_contains(dir))
+    config_candidates_from(&DiskWorkspaceSource, start_dir, user)
+}
+
+/// Enumerate configuration candidates using workspace observations.
+pub fn config_candidates_from<'a>(
+    source: &'a dyn WorkspaceSource,
+    start_dir: &Path,
+    user: Option<PathBuf>,
+) -> impl Iterator<Item = PathBuf> + use<'a> {
+    workspace_config_candidates(source, start_dir).chain(user.filter(|path| source.contains(path)))
+}
+
+fn workspace_config_candidates<'a>(
+    source: &'a dyn WorkspaceSource,
+    start_dir: &Path,
+) -> impl Iterator<Item = PathBuf> + use<'a> {
+    let start = source.absolute_path(start_dir).ok();
+    std::iter::successors(start, |dir| dir.parent().map(Path::to_path_buf))
+        .take_while(move |dir| source.contains(dir))
         .map(|dir| dir.join(CONFIG_FILE_NAME))
-        .chain(user.filter(|path| filesystem::workspace_contains(path)))
 }
 
 /// Whether the workspace permits a release lookup. Invalid or inaccessible
 /// configuration suppresses the lookup.
 pub fn release_online(root: &Path, explicit: Option<&Path>) -> bool {
-    let Ok(root) = std::path::absolute(root) else {
+    release_online_from(
+        &DiskWorkspaceSource,
+        &DiskPathIdentitySource,
+        root,
+        explicit,
+        user_config_path().as_deref(),
+    )
+}
+
+/// Check the release policy through authorized configuration observations.
+pub fn release_online_from(
+    source: &dyn WorkspaceSource,
+    identity: &dyn PathIdentitySource,
+    root: &Path,
+    explicit: Option<&Path>,
+    user: Option<&Path>,
+) -> bool {
+    let Ok(root) = identity.absolute(root) else {
         return false;
     };
-    if !filesystem::workspace_contains(&root) {
+    if !source.contains(&root) {
         return false;
     }
     let config = match explicit {
-        Some(path) => load(path),
-        None => load_from(&root),
+        Some(path) => load_from_source(source, identity, path, user),
+        None => load_nearest_from(source, identity, &root, user),
     };
     config.is_ok_and(|config| config.sync.offline != Some(true))
 }
@@ -556,8 +626,26 @@ pub fn release_online(root: &Path, explicit: Option<&Path>) -> bool {
 /// Finds and loads configuration starting from `start_dir`, or returns
 /// [`Config::default`] (fully permissive — no overrides) if none is found.
 pub fn load_from(start_dir: &Path) -> Result<Config, ConfigError> {
-    match find_config_file(start_dir) {
-        Some(path) => load(&path),
+    load_nearest_from(
+        &DiskWorkspaceSource,
+        &DiskPathIdentitySource,
+        start_dir,
+        user_config_path().as_deref(),
+    )
+}
+
+/// Load the nearest accessible configuration using supplied observations.
+///
+/// # Errors
+/// Returns a configuration error if the selected file is unreadable or invalid.
+pub fn load_nearest_from(
+    source: &dyn WorkspaceSource,
+    identity: &dyn PathIdentitySource,
+    start_dir: &Path,
+    user: Option<&Path>,
+) -> Result<Config, ConfigError> {
+    match find_config_file_from(source, start_dir, user.map(Path::to_path_buf)) {
+        Some(path) => load_from_source(source, identity, &path, user),
         None => Ok(Config::default()),
     }
 }

@@ -16,7 +16,7 @@ use std::path::{Component, Path};
 /// Only the files of `.mvn` that a tool reads are here, because extensions
 /// write there in every build, as `.mvn/timing.properties` shows, and an
 /// input that each build changes would leave no model to publish.
-pub const BUILD_INPUT_PATTERNS: &[&str] = &[
+pub(crate) const BUILD_INPUT_PATTERNS: &[&str] = &[
     // Gradle, whose settings can give a project's script any `.gradle` name.
     "*.gradle",
     "*.gradle.kts",
@@ -76,7 +76,7 @@ const NEVER_ENTERED: [&str; 11] = [
 /// inputs and the directories below it that hold some. The later variants
 /// take in every input the earlier ones do.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Place {
+pub(crate) enum Place {
     /// A directory of the build itself, where the inputs are the files
     /// [`BUILD_INPUT_PATTERNS`] names.
     Build {
@@ -115,7 +115,7 @@ impl Place {
 
     /// The place of the directory `relative` below this one, `None` where
     /// a directory on the way holds no input.
-    pub fn within(self, relative: &Path) -> Option<Self> {
+    pub(crate) fn within(self, relative: &Path) -> Option<Self> {
         relative
             .components()
             .filter_map(|component| match component {
@@ -127,9 +127,14 @@ impl Place {
 
     /// Whether the build walk enters this directory. A build tree's root
     /// is admitted by its caller; nested repositories in the build are not.
-    pub fn enters_directory(self, directory: &Path, relative: &Path) -> bool {
+    pub(crate) fn enters_directory_with(
+        self,
+        directory: &Path,
+        relative: &Path,
+        has_vcs_marker: impl Fn(&Path) -> bool,
+    ) -> bool {
         match self.within(relative) {
-            Some(Self::Build { .. }) => !vlie_project_model::trust::has_vcs_root_marker(directory),
+            Some(Self::Build { .. }) => !has_vcs_marker(directory),
             Some(Self::BuildSrc | Self::PluginSources) => true,
             None => false,
         }
@@ -137,7 +142,12 @@ impl Place {
 
     /// Whether the walk of `tree` can reach a file at `path`. This probes
     /// the same directory boundaries as discovery, without walking siblings.
-    pub fn reaches_file(self, tree: &Path, path: &Path) -> bool {
+    pub(crate) fn reaches_file_with(
+        self,
+        tree: &Path,
+        path: &Path,
+        has_vcs_marker: impl Fn(&Path) -> bool,
+    ) -> bool {
         let Ok(relative) = path.strip_prefix(tree) else {
             return false;
         };
@@ -147,12 +157,12 @@ impl Place {
                 parent
                     .ancestors()
                     .take_while(|dir| !dir.as_os_str().is_empty())
-                    .all(|dir| self.enters_directory(&tree.join(dir), dir))
+                    .all(|dir| self.enters_directory_with(&tree.join(dir), dir, &has_vcs_marker))
             })
     }
 
     /// Whether a file at `relative` below this directory is an input.
-    pub fn holds_input(self, relative: &Path) -> bool {
+    pub(crate) fn holds_input(self, relative: &Path) -> bool {
         let dirs = relative.parent().unwrap_or(Path::new(""));
         match self.within(dirs) {
             Some(Self::Build { .. }) => is_named_input(relative),
@@ -166,7 +176,7 @@ impl Place {
 /// tool's convention, in a Bazel workspace or in a Gradle or Maven build. The
 /// other names of [`BUILD_INPUT_PATTERNS`] belong to the root of a build, or
 /// are free, so a settings script has to give them first.
-pub fn module_files(bazel: bool) -> &'static [&'static str] {
+pub(super) fn module_files(bazel: bool) -> &'static [&'static str] {
     if bazel {
         return &["BUILD", "BUILD.bazel"];
     }
@@ -184,7 +194,7 @@ pub fn module_files(bazel: bool) -> &'static [&'static str] {
 }
 
 /// Whether [`BUILD_INPUT_PATTERNS`] names the file at `path`.
-pub fn is_named_input(path: &Path) -> bool {
+pub(super) fn is_named_input(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(OsStr::to_str) else {
         return false;
     };
@@ -229,7 +239,7 @@ pub(super) fn is_settings_gradle(name: &str) -> bool {
 }
 
 /// Whether a file name denotes a Gradle build script.
-pub fn is_gradle_script(name: &str) -> bool {
+pub(super) fn is_gradle_script(name: &str) -> bool {
     (name.len() > ".gradle".len() && name.ends_with(".gradle"))
         || (name.len() > ".gradle.kts".len() && name.ends_with(".gradle.kts"))
 }

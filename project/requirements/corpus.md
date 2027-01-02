@@ -138,8 +138,8 @@ be recorded in the one file `tests/corpus-allowlist.json`.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_input_tests.rs]
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/resolution_input_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs]
 
 When `vlie sync` fails for a corpus project, `check-corpus` MUST report
 the failure and still check the project with the classpath available.
@@ -429,15 +429,15 @@ whichever worker ran the project.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/output_tests.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/generated.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/processor_availability.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/recovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/generated.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/processor_availability.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generator.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs]
 
 The source set a corpus project is checked against MUST include the
 generated-source roots its build declares, such as
@@ -827,14 +827,14 @@ the run has a warning and no error.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
-  tests/crates/vlie-project-tests/tests/it/nested_builds.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs]
+  [tests/crates/vlie-sync-dispatch-tests/tests/it/nested_builds.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/nested_merge.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/nested_discovery.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/nested.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/working_set.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 When the sync of a nested build fails, the model `vlie sync` writes MUST
 record the build's path and the start of its build tool's error, which

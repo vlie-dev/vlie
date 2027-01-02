@@ -187,11 +187,11 @@ that cache until a lookup requests its class.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/fs.rs,
-  tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs,
-  tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_tests.rs]
+  tests/crates/vlie-project-model-tests/tests/it/model_api/trust.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_trust_canonicalization.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/unpacked.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/generation_tests.rs,
+  tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs]
 
 Cache files MUST be written atomically on every platform, through
 write-to-temp, fsync, and rename, with a parent-directory fsync on

@@ -9,6 +9,7 @@ use std::cell::OnceCell;
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 use super::super::config::{
     ClasspathItem, CompilationConfig, CompilationReference, DependencyConfig, FailedBuild,
@@ -47,7 +48,18 @@ pub fn merge_build(
     nested: ProjectConfig,
     rel: &str,
 ) -> Merged {
-    let root = BuildRoot::of(root);
+    merge_build_from(&DiskBuildDiscoverySource, root, outer, nested, rel)
+}
+
+/// Merge using the supplied path observations for root identity and ownership.
+pub fn merge_build_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    outer: &mut ProjectConfig,
+    nested: ProjectConfig,
+    rel: &str,
+) -> Merged {
+    let root = BuildRoot::of_from(root, source);
     let mount = Mount::at(rel);
     let remodeled = drop_remodeled(outer, &nested, &root, &mount);
 
@@ -84,11 +96,10 @@ pub fn merge_build(
     for mut module in nested.modules {
         let id = mount.module_id(&module.id);
         // Spelled as `held` spells it, so an absolute path of a directory
-        // under the root equals the relative one.
-        let path = module
-            .path
-            .as_deref()
-            .map(|p| root.relative(&mount.path(p)));
+        // under the root equals the relative one. A module with no directory
+        // of its own still belongs to the mounted build; its root is the
+        // fallback boundary for the final confinement check.
+        let path = Some(root.relative(&mount.path(module.path.as_deref().unwrap_or("."))));
         // A build reached by two routes merges once. A different module that
         // holds the id keeps it.
         if let Some(holder) = held.get(&id) {
