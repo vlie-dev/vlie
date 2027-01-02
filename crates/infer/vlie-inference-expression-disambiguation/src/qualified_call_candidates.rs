@@ -512,15 +512,14 @@ pub fn record_builder_bounds<'db>(
                 .flat_map(|(_, _, _, _, bounds)| bounds.iter().copied())
                 .collect();
             if ctx.pcla.argument_conflicts(ctx.db, &trial) {
-                if ctx.in_progress.reported_calls.insert(expr_id) {
-                    ctx.in_progress
-                        .diagnostics
-                        .push(vlie_diagnostics::Diagnostic::with_args(
-                            vlie_diagnostics::DiagnosticKind::KInapplicableCandidate,
-                            ctx.expr_diagnostic_range(expr_id),
-                            [candidate.method_name.clone()],
-                        ));
-                }
+                ctx.in_progress.reported_calls.insert(expr_id);
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_diagnostics::Diagnostic::with_args(
+                        vlie_diagnostics::DiagnosticKind::KInapplicableCandidate,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [candidate.method_name.clone()],
+                    ));
                 return;
             }
         }

@@ -186,13 +186,14 @@ pub fn resolve_kotlin_variable_in_body_for_use<'db>(
     .resolve(name, facts)
 }
 
-/// Resolve a Kotlin value read with a use-site predicate at each level.
-/// The predicate selects readable declarations, including any method that
-/// represents a property, and enforces use-site visibility.
+/// Resolve a Kotlin value with a use-site predicate at each level.
+/// Preserve read or write availability while the predicate selects value
+/// declarations, including methods representing properties, and visibility.
 pub fn resolve_matching_kotlin_variable_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    write: bool,
     facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
@@ -204,7 +205,7 @@ pub fn resolve_matching_kotlin_variable_in_body<'db>(
         imports: site.imports,
         mode: lookup::Mode::KotlinVariable {
             access: true,
-            write: false,
+            write,
         },
         accepts: Some(accepts),
         default_imports: true,

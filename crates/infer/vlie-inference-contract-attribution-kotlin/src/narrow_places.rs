@@ -65,14 +65,14 @@ pub fn resolve_narrow_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                             ctx, candidate,
                         )
                     }) && let Some(
-                        vlie_inference_candidate_preparation::extension_property_lookup::ImplicitProperty::Declared(found, _),
+                        vlie_inference_candidate_preparation::extension_property_lookup::ImplicitProperty::Declared(found),
                     ) = vlie_inference_candidate_preparation::extension_property_lookup::before::<Walk>(
                         ctx,
                         expr,
                         name,
                         &candidates,
                     ) {
-                        found
+                        found.resolved_name()
                     } else {
                         value_candidate(ctx, &candidates)
                     };

@@ -766,9 +766,9 @@ pub(crate) fn member_of<'db>(
 
 /// Whether `name` is an extension function or property, which is reached only
 /// through its receiver, `String::f` or `x.p`, and never by its simple name.
-pub fn is_extension<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
+pub(crate) fn is_extension<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
     let Some((owner, index)) = member_of(ctx, name) else {
-        return matches!(name, ResolvedName::Extension { .. });
+        return false;
     };
     match owner.origin(ctx.db) {
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {

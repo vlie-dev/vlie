@@ -61,7 +61,8 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/ReviewReceiverCallFailures.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_leading-vararg-then-named.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callback_review.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/value_invocation.rs]
 
 When every candidate of a Kotlin call fails argument mapping with too
 many arguments or a missing required parameter (across fixed, defaulted,
@@ -165,13 +166,15 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/ObjectReferenceIsBound.kt,
+  tests/diagnostics/kotlin/11-call-application/UnsignedConstantNullableArgument.kt,
+  tests/diagnostics/kotlin/11-call-application/UnsignedConstantNullableArgument_diverging_finally.kt,
   tests/diagnostics/kotlin/11-call-application/NullableLambdaResultOfNestedCall.kt,
   tests/diagnostics/kotlin/11-call-application/InheritedFunctionValueSuspendSamConversion.kt,
   tests/diagnostics/kotlin/10-type-inference/OverloadedCallableReferencesWidenGenericResult.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_stdlib-reordered-arguments-are.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/selection.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/callback_bounds.rs]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
 on the mapped argument types, type inference MUST report K11003

@@ -297,7 +297,8 @@ pub fn coerces_to_unit<'db>(
 /// `If`, `Match`, `Try` body and catches, `Annotated`) without entering
 /// nested callables or diverging jumps (`Return`, `Throw`, loops). A
 /// branching expression comes before its branches, because a smart cast
-/// that decides its type waits on the whole expression.
+/// that decides its type waits on the whole expression. Retain an annotation
+/// wrapper before its inner value so result attribution can update both.
 pub fn collect_normal_exit_exprs<'db>(
     body: &vlie_hir_queries::Body<'db>,
     expr: ExprId<'db>,
@@ -344,6 +345,7 @@ pub fn collect_normal_exit_exprs<'db>(
                 stack.push(*try_body);
             }
             Expr::Annotated { expr: inner, .. } => {
+                out.push(current);
                 stack.push(*inner);
             }
             _ => out.push(current),

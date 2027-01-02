@@ -235,7 +235,11 @@ including compound generic vararg element types.
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceOverloadedInfix.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext_annotation.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext_nullable.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext_unsigned_nullable.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/numeric_boundaries.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 When the bounds on a Kotlin inference variable for a call with only

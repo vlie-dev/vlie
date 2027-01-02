@@ -9,8 +9,11 @@ use vlie_type_model::{Nullability, Type};
 
 mod bindings;
 mod callable_references;
+mod callback_review;
 mod calls;
 mod constants;
+mod numeric_boundaries;
+mod path_review;
 
 fn context<'db>(db: &'db TestDb, file: SourceFile, item: u32) -> InferenceContext<'db> {
     vlie_test_mocks::inference::context(db.db(), file, item)
@@ -56,6 +59,10 @@ fn function<'db>(
 
 inventory::submit! {
     vlie_test_mocks::inference::RESOLVE_HOOKS
+}
+
+inventory::submit! {
+    vlie_test_mocks::inference::BODY_INFERENCE_HOOKS
 }
 
 // A SAM constructor reaches the descriptor owner through this link-time port.

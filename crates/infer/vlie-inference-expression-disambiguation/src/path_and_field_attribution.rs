@@ -105,6 +105,64 @@ pub fn finish_selected_field<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ))
 }
 
+/// A failed write is an API-unavailable setter when the read tower would
+/// select a readable property whose setter is unavailable. Use the same
+/// receiver and lexical precedence as ordinary attribution, and do not
+/// publish the selected read as a write resolution.
+fn api_unavailable_bare_setter<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+) -> bool {
+    use vlie_declaration_index::KotlinApiUseSite::{Read, Write};
+
+    ctx.reads_if(|| {
+        let found = path_candidates_for_use(ctx, path_scope(ctx, expr), name, false);
+        let selected =
+            match vlie_inference_candidate_preparation::extension_property_lookup::before_for_use::<
+                Walk,
+            >(ctx, expr, name, &found, Read)
+            {
+                Some(ImplicitProperty::Declared(property)) => property.resolved_name(),
+                Some(ImplicitProperty::Extension(property)) => property.name,
+                Some(ImplicitProperty::Java(_)) => return false,
+                None => value_candidate(ctx, &found),
+            };
+        match selected {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => {
+                vlie_name_resolution::is_kotlin_member_available(
+                    ctx.db,
+                    owner,
+                    member_index,
+                    ctx.file,
+                    Read,
+                ) && !vlie_name_resolution::is_kotlin_member_available(
+                    ctx.db,
+                    owner,
+                    member_index,
+                    ctx.file,
+                    Write,
+                )
+            }
+            ResolvedName::ScriptProperty { file, item_index } => {
+                let api = vlie_salsa::kotlin_api_version(ctx.db, ctx.file);
+                let availability = vlie_declaration_index::script_property_api_availability(
+                    ctx.db, file, item_index,
+                );
+                availability.available_at(api, Read) && !availability.available_at(api, Write)
+            }
+            _ => false,
+        }
+    })
+}
+
 /// Infer path.
 pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -148,36 +206,24 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             name,
             &candidates,
         ) {
-            Some(ImplicitProperty::Declared(resolved, ty)) => {
+            Some(ImplicitProperty::Declared(property)) => {
+                let resolved = property.resolved_name();
                 ctx.in_progress
                     .path_resolutions
                     .insert(expr_id, resolved.clone());
                 vlie_inference_receiver_constraints::receiver_call_constraints::record_dispatch_receiver(
                     ctx, expr_id, &resolved, None,
                 );
-                let base = InferTy::Resolved(ty);
-                return match resolved {
-                    ResolvedName::Extension {
-                        receiver: owner,
-                        member_index,
-                    }
-                    | ResolvedName::Member {
-                        owner,
-                        member_index,
-                    } => {
-                        check_member_visible(ctx, owner, member_index, expr_id);
-                        let receiver = implicit_receiver_for_owner(ctx, owner);
-                        member_smartcast::<Walk>(
-                            ctx,
-                            expr_id,
-                            name,
-                            (owner, receiver),
-                            member_index,
-                            base,
-                        )
-                    }
-                    _ => base,
-                };
+                check_member_visible(ctx, property.owner, property.member_index, expr_id);
+                let receiver = implicit_receiver_for_owner(ctx, property.owner);
+                return member_smartcast::<Walk>(
+                    ctx,
+                    expr_id,
+                    name,
+                    (property.owner, receiver),
+                    property.member_index,
+                    InferTy::Resolved(property.ty),
+                );
             }
             Some(ImplicitProperty::Extension(property)) => {
                 property.check_dispatch(ctx, expr_id);
@@ -402,16 +448,7 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if candidates.is_empty()
         && segments.len() == 1
         && write
-        && !vlie_name_resolution::resolve_kotlin_variable_in_body(
-            ctx.db,
-            ctx.fim(),
-            ctx.func,
-            &ctx.bwsm,
-            scope,
-            name,
-            &ctx.resolution_facts(),
-        )
-        .is_empty()
+        && api_unavailable_bare_setter::<Walk>(ctx, expr_id, name)
     {
         ctx.in_progress
             .diagnostics
@@ -420,6 +457,13 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 ctx.expr_diagnostic_range(expr_id),
                 [name.clone()],
             ));
+        // The read alternative is diagnostic evidence only. In particular,
+        // neither a property nor a same-named classifier becomes the write
+        // target, which remains unresolved for RHS expected-type lookup.
+        ctx.in_progress
+            .path_resolutions
+            .insert(expr_id, ResolvedName::Error);
+        return ctx.error_ty();
     }
 
     let mut resolved = value_candidate(ctx, &candidates);
@@ -709,7 +753,9 @@ pub fn package_qualified_property<'db, Walk: vlie_inference_context::ExprWalk<'d
 ) -> Option<PackageProperty<'db>> {
     let package = qualifier_prefix_package(ctx, receiver)?;
     let property = package_property(ctx, &package, name, use_site)?;
-    let head = package.split('.').next()?;
+    let head = package
+        .split_once('.')
+        .map_or(package.as_str(), |(head, _)| head);
     (!names_a_value_or_type::<Walk>(ctx, expr, head)).then_some(property)
 }
 
@@ -757,9 +803,9 @@ pub fn report_missing_package_member<'db, Walk: vlie_inference_context::ExprWalk
         return;
     };
     let from = ctx.fim().file;
-    let Some(head) = package.split('.').next() else {
-        return;
-    };
+    let head = package
+        .split_once('.')
+        .map_or(package.as_str(), |(head, _)| head);
     if qualifier_walk_reads_past(ctx, receiver, &package)
         || !vlie_declaration_index::package_exists(ctx.db, ctx.fim().language, &package)
         || vlie_declarations_kotlin::package_type_alias(ctx.db, from, &package, name).is_some()

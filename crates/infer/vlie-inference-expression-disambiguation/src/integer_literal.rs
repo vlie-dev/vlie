@@ -4,11 +4,12 @@
 //! Kotlin's untyped integer constants: which expressions are one, and the
 //! integer literal type each brings to a call's argument or an initializer.
 
+use rustc_hash::FxHashSet;
 use vlie_hir_queries::{BinaryOp, Expr, ExprId, LiteralKind, UnaryOp};
 use vlie_salsa::WellKnownType;
 use vlie_type_model::{InferTy, IntegerConstant, Nullability, PrimitiveType, Type, TypeKind};
 
-use vlie_inference_context::context::InferenceContext;
+use vlie_inference_context::context::{InferenceContext, LambdaValueExits};
 use vlie_type_relations::subtype_checker::integer_literal::common_constant;
 
 /// The functions of `kotlin.Int` that, called on an untyped constant with
@@ -91,7 +92,10 @@ pub fn given_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> InferT
             value: constant(ctx, expr),
             unsigned: false,
         }),
-        InferTy::Resolved(t) if t.is_bare(ctx.db, WellKnownType::KotlinUInt) => {
+        InferTy::Resolved(t)
+            if t.nullability(ctx.db) != Nullability::Nullable
+                && t.is_bare(ctx.db, WellKnownType::KotlinUInt) =>
+        {
             unsigned_constant(ctx, expr)
         }
         _ => None,
@@ -109,9 +113,27 @@ pub fn contextual_lambda_type<'db>(
     formal: Type<'db>,
     actual: Type<'db>,
 ) -> Option<Type<'db>> {
+    let exits = ctx.lambda_value_exits.get(&lambda)?;
+    contextual_lambda_adaptation(ctx, lambda, formal, actual, exits).map(|adaptation| adaptation.ty)
+}
+
+struct LambdaAdaptation<'db> {
+    ty: Type<'db>,
+    target: Type<'db>,
+    literal_exits: Vec<ExprId<'db>>,
+    branch_types: Vec<(ExprId<'db>, Type<'db>)>,
+}
+
+/// The adapted callback and the expression updates its selection commits.
+fn contextual_lambda_adaptation<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    formal: Type<'db>,
+    actual: Type<'db>,
+    exits: &LambdaValueExits<'db>,
+) -> Option<LambdaAdaptation<'db>> {
     use vlie_type_relations::subtype_checker::integer_literal::is_integer_type;
 
-    let exits = ctx.lambda_value_exits.get(&lambda)?;
     let target = crate::qualified_call_candidates::callback_return_type(ctx, formal)?;
     let TypeKind::Function {
         receiver,
@@ -122,7 +144,13 @@ pub fn contextual_lambda_type<'db>(
     else {
         return None;
     };
-    let numeric = |ty| is_integer_type(ctx.db, ty, false) || is_integer_type(ctx.db, ty, true);
+    // Nullable numeric callback results can still contain an untyped
+    // integer exit. Classify their underlying numeric type, then check each
+    // exit against the full target, including its nullability.
+    let numeric = |ty: Type<'db>| {
+        let bare = ty.with_top_nullability(ctx.db, Nullability::NotNull);
+        is_integer_type(ctx.db, bare, false) || is_integer_type(ctx.db, bare, true)
+    };
     if exits.frame_target.is_some()
         || *ret == target
         || ctx.bwsm.is_function_expression(lambda)
@@ -131,29 +159,59 @@ pub fn contextual_lambda_type<'db>(
     {
         return None;
     }
-    let mut has_literal = false;
+    let mut literal_exits = Vec::new();
+    let mut branch_types = Vec::new();
     let mut checker = vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view);
-    for &exit in exits.returns.iter().chain(&exits.tails) {
+    let mut work: Vec<_> = exits.returns.iter().chain(&exits.tails).copied().collect();
+    let mut visited = FxHashSet::default();
+    while let Some(exit) = work.pop() {
+        if !visited.insert(exit) {
+            continue;
+        }
         let ty =
             vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &given_type(ctx, exit));
-        has_literal |= matches!(ty.kind(ctx.db), TypeKind::IntegerLiteral(_));
+        let is_literal = matches!(ty.kind(ctx.db), TypeKind::IntegerLiteral(_));
+        if is_literal {
+            literal_exits.push(exit);
+        }
+        // Normal exit facts include the joined branch and its leaves. The
+        // join can have the default integer type even when each leaf fits
+        // the candidate. Check the leaves and publish the joined type only
+        // after every exit has accepted the target.
+        let before = work.len();
+        if crate::branches::push_results(ctx, exit, true, &mut work) && work.len() > before {
+            if !is_literal && numeric(ty) {
+                branch_types.push((
+                    exit,
+                    target.with_top_nullability(ctx.db, ty.nullability(ctx.db)),
+                ));
+            }
+            continue;
+        }
         if !checker.is_subtype(ty, target) {
             return None;
         }
     }
-    if !has_literal {
+    if literal_exits.is_empty() {
         return None;
     }
-    Some(Type::new(
+    let result = target.with_top_nullability(ctx.db, ret.nullability(ctx.db));
+    let adapted = Type::new(
         ctx.db,
         TypeKind::Function {
             receiver: *receiver,
             params: params.clone(),
-            ret: target.with_top_nullability(ctx.db, ret.nullability(ctx.db)),
+            ret: result,
             suspend: *suspend,
         },
         actual.nullability(ctx.db),
-    ))
+    );
+    Some(LambdaAdaptation {
+        ty: adapted,
+        target,
+        literal_exits,
+        branch_types,
+    })
 }
 
 /// Publish the selected numeric callback's result and literal contexts,
@@ -167,43 +225,46 @@ pub(crate) fn finish_contextual_lambda<'db>(
     let InferTy::Resolved(actual) = ctx.expr_ty(lambda) else {
         return;
     };
-    let Some(adapted) = contextual_lambda_type(ctx, lambda, formal, actual) else {
+    let Some(exits) = ctx.lambda_value_exits.get(&lambda) else {
         return;
     };
-    let Some(target) = crate::qualified_call_candidates::callback_return_type(ctx, formal) else {
+    let Some(adaptation) = contextual_lambda_adaptation(ctx, lambda, formal, actual, exits) else {
         return;
     };
-    let TypeKind::Function { ret, .. } = adapted.kind(ctx.db) else {
-        return;
-    };
-    let literal_target = target.with_top_nullability(ctx.db, Nullability::NotNull);
-    let Some(exits) = ctx.lambda_value_exits.get(&lambda).cloned() else {
-        return;
-    };
-    for exit in exits.returns.into_iter().chain(exits.tails) {
-        let given =
-            vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &given_type(ctx, exit));
-        if matches!(given.kind(ctx.db), TypeKind::IntegerLiteral(_)) {
-            ctx.in_progress
-                .contextual_integer_types
-                .insert(exit, literal_target);
-            ctx.in_progress
-                .record_expr(exit, InferTy::Resolved(literal_target));
-        }
+    let literal_target = adaptation
+        .target
+        .with_top_nullability(ctx.db, Nullability::NotNull);
+    for (branch, ty) in adaptation.branch_types {
+        ctx.in_progress.record_expr(branch, InferTy::Resolved(ty));
+    }
+    for exit in adaptation.literal_exits {
+        ctx.in_progress
+            .contextual_integer_types
+            .insert(exit, literal_target);
+        ctx.in_progress
+            .record_expr(exit, InferTy::Resolved(literal_target));
     }
     if let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] {
-        let mut block = body;
+        let mut tail = body;
+        let mut blocks = Vec::new();
         while let Expr::Block {
             tail: Some(next), ..
-        } = ctx.bwsm.body.exprs[block]
+        } = ctx.bwsm.body.exprs[tail]
         {
-            ctx.in_progress.record_expr(block, InferTy::Resolved(*ret));
-            block = next;
+            blocks.push(tail);
+            tail = next;
+        }
+        // A block has the value of its normal tail. The callable's result
+        // also joins explicit returns, which can differ in nullability or
+        // leave the normal tail itself diverging.
+        let tail_ty = ctx.expr_ty(tail);
+        for block in blocks {
+            ctx.in_progress.record_expr(block, tail_ty.clone());
         }
     }
-    ctx.lambda_targets.insert(lambda, target);
+    ctx.lambda_targets.insert(lambda, adaptation.target);
     ctx.in_progress
-        .record_expr(lambda, InferTy::Resolved(adapted));
+        .record_expr(lambda, InferTy::Resolved(adaptation.ty));
 }
 
 /// Preserve the concrete numeric context for editor transformations that
@@ -281,9 +342,74 @@ pub(crate) fn unsigned_constant<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Option<IntegerConstant> {
+    let (constant, nullable) = unsigned_evidence(ctx, expr)?;
+    (!nullable).then_some(constant)
+}
+
+/// A nullable unsigned constant branch keeps its default width unless the
+/// enclosing numeric context accepts both its constants and its null value.
+/// A typed value among its branches leaves the ordinary type join in charge.
+pub fn unsigned_nullable_branch_type<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    joined: Type<'db>,
+) -> Option<Type<'db>> {
+    use vlie_type_relations::subtype_checker::integer_literal::{
+        accepts_constant, default_type, is_integer_type,
+    };
+
+    if joined.nullability(ctx.db) != Nullability::Nullable
+        || joined.is_bare(ctx.db, WellKnownType::KotlinUInt)
+        || !is_integer_type(
+            ctx.db,
+            joined.with_top_nullability(ctx.db, Nullability::NotNull),
+            true,
+        )
+    {
+        return None;
+    }
+    let InferTy::Resolved(target) = ctx.current_expected()? else {
+        return None;
+    };
+    let bare_target = target.with_top_nullability(ctx.db, Nullability::NotNull);
+    if !is_integer_type(ctx.db, bare_target, true) {
+        return None;
+    }
+    let (constant, nullable) = unsigned_evidence(ctx, expr)?;
+    if !nullable {
+        return None;
+    }
+    let width = if Nullability::Nullable.is_subtype_of(target.nullability(ctx.db))
+        && accepts_constant(ctx.db, bare_target, constant)
+    {
+        *target
+    } else {
+        default_type(ctx.db, ctx.view, constant)
+    };
+    Some(width.or_null(ctx.db))
+}
+
+fn unsigned_evidence<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<(IntegerConstant, bool)> {
     let mut found: Option<IntegerConstant> = None;
+    let mut nullable = false;
     let mut work = vec![(expr, true)];
+    let mut children = Vec::new();
     while let Some((e, valued)) = work.pop() {
+        if let InferTy::Resolved(ty) = ctx.expr_ty(e) {
+            if ty.is_nothing(ctx.db) {
+                continue;
+            }
+            if ty.is_nullable_nothing(ctx.db) {
+                if !valued {
+                    return None;
+                }
+                nullable = true;
+                continue;
+            }
+        }
         match &ctx.bwsm.body.exprs[e] {
             Expr::Literal(l) if let LiteralKind::UInt(value) = l.kind => {
                 let value = i64::from(u32::try_from(value).ok()?);
@@ -296,7 +422,6 @@ pub(crate) fn unsigned_constant<'db>(
                     Some(other) => common_constant(other, constant),
                 };
             }
-            Expr::Annotated { expr, .. } => work.push((*expr, valued)),
             Expr::BinaryOp {
                 lhs,
                 rhs,
@@ -319,18 +444,17 @@ pub(crate) fn unsigned_constant<'db>(
                 work.push((*receiver, false));
             }
             _ => {
-                let results = crate::branches::results(ctx, e);
-                if results.as_slice() != [e] {
-                    work.extend(results.into_iter().map(|r| (r, valued)));
-                } else if !matches!(ctx.expr_ty(e), InferTy::Resolved(t)
-                    if matches!(t.kind(ctx.db), TypeKind::Never))
-                {
+                // Visit each intermediate result before its children: a
+                // bottom-typed try or block contributes no value, even if
+                // its descendants have recorded numeric types.
+                if !crate::branches::push_results(ctx, e, true, &mut children) {
                     return None;
                 }
+                work.extend(children.drain(..).map(|child| (child, valued)));
             }
         }
     }
-    found
+    Some((found?, nullable))
 }
 
 /// The value of the untyped constant `expr`: a literal with its signs, or

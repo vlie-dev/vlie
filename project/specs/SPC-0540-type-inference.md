@@ -330,10 +330,13 @@ continuation-passing complexity in the body worklist (where mismatched
   `for`-loop iterators or destructuring receivers).
 - Expected types flow top-down from assignment targets, call parameter
   positions, field initializers, `return`, and `yield` (REQ-2203). A
-  Java field initializer takes its target type from the source
-  declaration view with classified nullability, before processor plugins
-  augment the declaration (SPC-0500, SPC-0720). In Java, non-poly
-  contexts (`Expr::Block` statements, casts other than lambda/method-ref
+  Kotlin bare assignment target's expected-type lookup applies the same
+  setter availability as the target's attribution, preserving the
+  selected write declaration or the unresolved-name recovery. A Java
+  field initializer takes its target type from the source declaration
+  view with classified nullability, before processor plugins augment the
+  declaration (SPC-0500, SPC-0720). In Java, non-poly contexts
+  (`Expr::Block` statements, casts other than lambda/method-ref
   operands, conditions, switch scrutinees, operators, `instanceof`
   operands) isolate their children with `PushExpected(None)`
   (`SPC-0580`).
@@ -409,11 +412,13 @@ continuation-passing complexity in the body worklist (where mismatched
   therefore leaves the outer receivers and lexical scopes open. The
   lexical value lookup applies class-private and protected access at
   each scope level, through `resolve_matching_kotlin_variable_in_body`
-  when the coarse resolver answer supplies an inaccessible value. This
-  covers declared extension receivers, enclosing classes and their
-  inherited members, and receivers of function literals. A private
-  property of an enclosing class is reached through that class, with its
-  own type arguments, even inside a subclass. Local and anonymous class
+  when the coarse resolver answer supplies an inaccessible value. The
+  predicate lookup observes the same API-version bounds on getters or
+  setters as the coarse lookup, according to the use site. This covers
+  declared extension receivers, enclosing classes and their inherited
+  members, and receivers of function literals. A private property of an
+  enclosing class is reached through that class, with its own type
+  arguments, even inside a subclass. Local and anonymous class
   properties use their HIR member declarations for both visibility and
   value typing. Only when no accessible property is found does recovery
   read the hidden property's type and diagnose its visibility, including
@@ -699,7 +704,17 @@ compatible non-null type when it differs from the constant's standalone
 type. This sparse side table lets range refactorings preserve numeric
 conversions when moving a constant to an initializer. The walk's untyped
 constants and the ordinary expression-type table retain their inference
-semantics.
+semantics. A nullable `UInt` result keeps its nullable type. A null exit
+is a value and cannot be discarded as a diverging branch when collecting
+unsigned constant evidence. When a branch joins only unsigned constants,
+null values and diverging exits, its nullable result retains the default
+unsigned width unless the surrounding numeric target accepts both the
+constant values and their nullability. Literal leaves retain their own
+contextual types. Evidence examines each intermediate result's recorded
+type before visiting its children. A bottom-typed block or try with a
+diverging finally contributes no value. Only completing results
+determine the width. A normally completing typed branch value
+participates in the ordinary type join.
 
 During fixup:
 

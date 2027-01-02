@@ -263,6 +263,8 @@ Specification 15.28.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/pattern_attribution.rs]
 
 When a case label of a switch over `char`, `byte`, `short`, `int`, a box
 of one or `String` names a variable that is no constant and whose type

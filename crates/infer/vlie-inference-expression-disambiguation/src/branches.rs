@@ -14,27 +14,50 @@ use vlie_type_relations::SubtypeChecker;
 /// branches. A branch that ends in a jump is among them, with the type
 /// `Nothing`.
 pub fn results<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Vec<ExprId<'db>> {
+    let mut root = expr;
+    while let Expr::Annotated { expr: inner, .. } = ctx.bwsm.body.exprs[root] {
+        root = inner;
+    }
+    let mut work = Vec::new();
+    // An annotation alone does not make an expression branch.
+    if !push_results(ctx, root, false, &mut work) {
+        return vec![expr];
+    }
     let mut found = Vec::new();
-    let mut work = vec![expr];
     while let Some(e) = work.pop() {
-        match &ctx.bwsm.body.exprs[e] {
-            Expr::If {
-                then_branch,
-                else_branch: Some(else_branch),
-                ..
-            } => work.extend([*then_branch, *else_branch]),
-            Expr::Match { arms, .. } => work.extend(arms.iter().map(|arm| arm.body)),
-            Expr::Try { body, catches, .. } => {
-                work.push(*body);
-                work.extend(catches.iter().map(|c| c.body));
-            }
-            Expr::Block {
-                tail: Some(tail), ..
-            } if e != expr => work.push(*tail),
-            _ => found.push(e),
+        if !push_results(ctx, e, true, &mut work) {
+            found.push(e);
         }
     }
     found
+}
+
+/// Add the immediate values of a branch or transparent wrapper to a
+/// worklist; true if expanded.
+pub(crate) fn push_results<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    unwrap_block: bool,
+    work: &mut Vec<ExprId<'db>>,
+) -> bool {
+    match &ctx.bwsm.body.exprs[expr] {
+        Expr::If {
+            then_branch,
+            else_branch: Some(else_branch),
+            ..
+        } => work.extend([*then_branch, *else_branch]),
+        Expr::Match { arms, .. } => work.extend(arms.iter().map(|arm| arm.body)),
+        Expr::Try { body, catches, .. } => {
+            work.push(*body);
+            work.extend(catches.iter().map(|c| c.body));
+        }
+        Expr::Block {
+            tail: Some(tail), ..
+        } if unwrap_block => work.push(*tail),
+        Expr::Annotated { expr: inner, .. } => work.push(*inner),
+        _ => return false,
+    }
+    true
 }
 
 /// Whether the Kotlin expression `value` branches and each of its results is

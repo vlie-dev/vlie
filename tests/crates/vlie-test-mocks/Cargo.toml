@@ -24,11 +24,12 @@ ide = ["dep:vlie-ide-declaration-rendering"]
 mcp = ["dep:vlie-mcp", "dep:serde_json"]
 script = ["dep:vlie-script-execution", "dep:serde_json"]
 xtask = ["dep:vlie-xtask-core", "dep:anyhow"]
-inference = ["dep:vlie-declaration-types", "dep:vlie-inference-member-attribution", "dep:vlie-inference-contract-attribution-kotlin", "dep:vlie-hir-queries", "dep:vlie-inference-context", "dep:vlie-inference-flow-facts", "dep:vlie-item-tree", "dep:vlie-name-resolution", "dep:vlie-type-model"]
+inference = ["dep:vlie-declaration-index", "dep:vlie-declaration-types", "dep:vlie-inference-interface", "dep:vlie-inference-member-attribution", "dep:vlie-inference-contract-attribution-kotlin", "dep:vlie-hir-queries", "dep:vlie-inference-context", "dep:vlie-inference-flow-facts", "dep:vlie-item-tree", "dep:vlie-name-resolution", "dep:vlie-type-model"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core", optional = true }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index", optional = true }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types", optional = true }
 vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution", optional = true }
 vlie-inference-contract-attribution-kotlin = { path = "../../../crates/infer/vlie-inference-contract-attribution-kotlin", optional = true }
@@ -37,6 +38,7 @@ vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution",
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree", optional = true }
 vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts", optional = true }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", optional = true }
+vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface", optional = true }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries", optional = true }
 notify = { version = "8", optional = true }
 vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes", optional = true }

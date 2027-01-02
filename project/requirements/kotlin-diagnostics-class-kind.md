@@ -442,7 +442,7 @@ type inference MUST report K14030 IncompatibleEnumComparison.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/declarations.rs,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_calls_are_flagged.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_constructor_calls.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-factory.kt,

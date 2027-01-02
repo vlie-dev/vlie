@@ -23,7 +23,7 @@ use crate::callable_ref_declarations::{
 
 /// The kind of declaration a Kotlin callable-reference candidate denotes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum CallableKind {
+pub(crate) enum CallableKind {
     Function,
     Property { mutable: bool },
     Constructor,
@@ -52,7 +52,7 @@ pub(crate) struct RefSite<'a, 'db> {
 
 /// One candidate declaration that a Kotlin callable reference may denote.
 #[derive(Clone)]
-pub struct RefCandidate<'db> {
+pub(crate) struct RefCandidate<'db> {
     /// Class and member index to record in `method_ref_resolutions`, if any.
     pub member: Option<(TypeId<'db>, u32)>,
     /// Constructed class for an implicit default constructor
