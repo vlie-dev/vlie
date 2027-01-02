@@ -613,8 +613,13 @@ file.
 - revised: 2027-01-02
 - verification: judgement
 - verifier: person
-- tests:
-  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+- tests: [tests/crates/vlie-analysis-annotations-java-tests/tests/it,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it,
+  tests/crates/vlie-analysis-types-java-tests/tests/it,
+  tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
   tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-format-document-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
@@ -685,8 +690,13 @@ fast in isolation.
 - revised: 2027-01-02
 - verification: judgement
 - verifier: person
-- tests:
-  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+- tests: [tests/crates/vlie-analysis-annotations-java-tests/tests/it,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it,
+  tests/crates/vlie-analysis-types-java-tests/tests/it,
+  tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
   tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-format-document-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,

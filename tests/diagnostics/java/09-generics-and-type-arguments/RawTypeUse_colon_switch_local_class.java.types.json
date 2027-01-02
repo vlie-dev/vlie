@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a7851ead868178b2",
+"files":["RawTypeUse_colon_switch_local_class.java"],
+"records":[
+["8:16-19","e",":int"],
+["8:17-18","e",":int"],
+["9:18-19","e",":int"]
+]
+}

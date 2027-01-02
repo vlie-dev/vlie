@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"afe1f6d3fc759f57",
+"files":["ExternalizableWithoutPublicNoArgConstructor_receiver.java"],
+"records":[
+["7:54-55","e",":int"],
+["7:54-55","x",":long"],
+["8:42-66","e","ReceiverConstructor"],
+["14:54-55","e",":int"],
+["14:54-55","x",":long"],
+["15:44-68","e","ReceiverConstructor"]
+],
+"known_differences":[
+["8:42-66","e",["ReceiverConstructor"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["15:44-68","e",["ReceiverConstructor"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

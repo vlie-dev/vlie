@@ -390,8 +390,10 @@ fn archive_module_entry_named<'db>(
         .filter_map(|index| jars.get(index as usize))
         .filter(|entry| {
             !entry.jdk_platform
-                && !vlie_binary_archives::is_ct_sym_path(&entry.path)
-                && (entry.path.extension().is_some_and(|e| e == "jar") || entry.path.is_dir())
+                && !entry.is_jdk_ct_sym()
+                && (entry.is_in_memory()
+                    || entry.path.extension().is_some_and(|e| e == "jar")
+                    || entry.path.is_dir())
         })
         .filter_map(|entry| {
             let jar_id = entry.jar_id(db);

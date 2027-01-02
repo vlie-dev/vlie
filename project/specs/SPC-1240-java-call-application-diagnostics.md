@@ -112,11 +112,11 @@ compact-form anonymous-class constructor rejections.
   (strict, loose, varargs), and functional-reference checking. javac's
   umbrella `cant.apply.symbol` reason fragments each map to a distinct
   code.
-- `vlie-analysis` emits `J11009` (`semantic/java/overloads.rs`, reading
-  member parameter types from type inference per REQ-4661), `J11010`
-  (`semantic/java/generics.rs`), and `J11013`
-  (`semantic/java/compatibility.rs`, tagged with the `Flow` stage so the
-  flow gate suppresses it on bodies with attribution errors).
+- `vlie-analysis-types-java` emits `J11009` (`overloads.rs`, reading
+  member parameter types from type inference per REQ-4661) and `J11013`
+  (`compatibility.rs`, tagged with the `Flow` stage so the flow gate
+  suppresses it on bodies with attribution errors).
+  `vlie-analysis-declarations-java` emits `J11010` (`generics.rs`).
 - When the receiver has type `Error`, `infer_call` returns the error
   type before overload selection. It does not search the enclosing scope
   or report a call-application diagnostic. The receiver carries the
@@ -480,7 +480,7 @@ excluding constructors.
   leaves that method name unchecked.
 
 - **Level:** Warning (`lint = "overloads"`, off by default)
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/overloads.rs`)
+- **Stage:** `Semantic` (`vlie-analysis-types-java`: `overloads.rs`)
 - **javac ref:** `compiler.warn.potentially.ambiguous.overload`
 - **Message:**
   `"'{0}' in '{1}' and '{2}' in '{3}' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters."`
@@ -493,7 +493,8 @@ the first argument, because an anonymous class implementing an interface
 takes no constructor arguments (REQ-5415, JLS 15.9.5.1).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/generics.rs`)
+- **Stage:** `Semantic` (`vlie-analysis-declarations-java`:
+  `generics.rs`)
 - **javac ref:** `compiler.err.anon.class.impl.intf.no.args`
 - **Message:**
   `"An anonymous class of an interface takes no constructor arguments. Remove them."`
@@ -554,13 +555,19 @@ positioned at its name (REQ-5479, JVMS 4.3.3): `long` and `double` each
 take two slots, the implicit receiver of an instance method or
 constructor takes one, the enclosing instance of an inner member class
 constructor takes one, and an explicit receiver parameter takes zero. A
-record with an explicit constructor is checked through that constructor
-rather than an implicit canonical one. Because javac emits this check
-while writing the class file, the descriptor carries the `Flow` stage so
-the flow gate suppresses it on bodies with attribution errors.
+record's compact constructor receives the component parameter slots. The
+declaration model identifies an implicit canonical constructor even when
+the record declares a delegating overload; its diagnostic reports at the
+record keyword, while an explicit canonical constructor reports at the
+constructor's name. A local record is implicitly static and its
+canonical constructor follows the same rule (JLS 8.10). Ordinary local
+and anonymous class constructors and enum constructors are excluded from
+the slot count. Because javac emits this check while writing the class
+file, the descriptor carries the `Flow` stage so the flow gate
+suppresses it on bodies with attribution errors.
 
 - **Level:** Error
-- **Stage:** `Flow` (`vlie-analysis`: `semantic/java/compatibility.rs`)
+- **Stage:** `Flow` (`vlie-analysis-types-java`: `compatibility.rs`)
 - **javac ref:** `compiler.err.limit.parameters`
 - **Message:**
   `"'{0}' takes more than 255 parameter slots, which a class file can't describe; a 'long' or 'double' takes two, and the instance one. Pass fewer parameters, or group them in an object."`
@@ -917,6 +924,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11013` | `instance-method`                                                 | an instance method of 255 `int` parameters                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J11013` | `wide-parameters`                                                 | a static method of 128 `long` parameters                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `J11013` | `inner-class-constructor`                                         | an inner class's constructor of 254 `int` parameters                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `J11013` | `compact-canonical`                                               | a compact canonical constructor of 128 `long` components                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `J11013` | `implicit-canonical`                                              | an implicit canonical constructor of 128 `long` components                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `J11013` | `implicit-local-canonical`                                        | a local record implicit canonical constructor with 128 `long` components                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `J11013` | `compact-local-canonical`                                         | a local record compact canonical constructor with 128 `long` components                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J11013` | `within-the-limit`                                                | near miss: a static method of 255 `int` parameters and an instance method of a receiver and 254                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `J11003` | `functional-argument-type-not-fed-back-as-a-constraint`           | near miss: `new CaffeineCache("name", Caffeine.newBuilder().build(key -> value))` against three constructors, and `filter(Predicates.firstRunOf(Ann::index))`; the nested call is checked against each candidate with its variables open (JLS 18.2.1, 18.5.2.2, REQ-5832)                                                                                                                                                                                                                                         |
 | `J11003` | `anonymous-class-does-not-inherit-interface-static`               | near miss: `check(s, 1)` in an anonymous `Log` calls the enclosing class's private `check(String, int)`, because the anonymous class doesn't inherit `Log`'s static `check(int)` (JLS 8.4.8)                                                                                                                                                                                                                                                                                                                      |
@@ -957,6 +968,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11003` | `inner-class-with-its-own-type-parameters`                        | a member of an inner class with type parameters of its own takes the outer type's argument for the enclosing class's variable and the inner type's for its own (REQ-5889)                                                                                                                                                                                                                                                                                                                                         |
 | `J11003` | `hidden-constructor-argument`                                     | `new`, `super(...)` and an anonymous class pass the only constructor, which is private, an argument of another type                                                                                                                                                                                                                                                                                                                                                                                               |
 | `J11003` | `setter-value-of-another-type`                                    | a `String` passed to the setter of a Kotlin property typed by its value                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `J11003` | `enum-fixed-class-identity`                                       | near miss: calling an enum's implicit `values()` and `valueOf(java.lang.String)` alongside a shadowing nested `java.lang.String` overload preserves each method's distinct parameter and return identities                                                                                                                                                                                                                                                                                                        |
+| `J11003` | `enum-implicit-value-of-shadowed-string`                          | near miss: calling both `valueOf("ONE")` and `valueOf(new String())` on a named or local enum that declares a shadowing `String` class and `valueOf(String)` overload                                                                                                                                                                                                                                                                                                                                             |
 | `J11002` | `local-class-own-and-inherited-methods`                           | `new Local().f(new Arg())` where local `Local extends Base` declares `f(int)` and inherits `f(boolean)`: one selection among both, and `f(true)` and `f(1)` each select one                                                                                                                                                                                                                                                                                                                                       |
 | `J11007` | `beside-an-unresolved-superclass`                                 | `o.<String, Integer>m("x")` on a class whose superclass doesn't resolve: the unresolved class adds no method, so the count is reported beside `J06007`                                                                                                                                                                                                                                                                                                                                                            |
 | `J11011` | `beside-an-unresolved-superclass`                                 | `o.<String>n("x")` and `o.<String>n("x", 1)` for `<T extends Number> void n(T t)` on a class whose superclass doesn't resolve, beside `J06007`                                                                                                                                                                                                                                                                                                                                                                    |

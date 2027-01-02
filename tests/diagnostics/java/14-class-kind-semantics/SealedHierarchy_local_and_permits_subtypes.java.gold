@@ -1,0 +1,48 @@
+## Source
+//! tests: J14040 local-non-subclass-in-permits
+//! tests: J14024 indirectly-local-sealed-subtypes
+//! tests: J14010 local-enum-superclass
+//! verdict: javac 27.0.1.1 reject h=22791970556b41b0 compiler.err.invalid.permits.clause(compiler.misc.doesnt.extend.sealed,-)@10:56 compiler.err.local.classes.cant.extend.sealed(compiler.misc.local,-)@16:19 compiler.err.local.classes.cant.extend.sealed(compiler.misc.local,-)@18:13 compiler.err.local.classes.cant.extend.sealed(compiler.misc.local,-)@20:24 compiler.err.local.classes.cant.extend.sealed(compiler.misc.local,-)@25:15 compiler.err.enum.types.not.extensible@29:9 compiler.err.cant.inherit.from.final@29:45
+class SealedLocalAndPermits {
+    sealed interface Root permits GoodRoot {}
+    final class GoodRoot implements Root {}
+
+    class UnrelatedMember {}
+    sealed class MemberSealed permits MemberPermitted, UnrelatedMember {}
+    //~^ J14040 local-non-subclass-in-permits
+    final class MemberPermitted extends MemberSealed {}
+
+    void check() {
+        class Wrapper {
+            final class NestedInLocal implements Root {}
+            //~^ J14024 indirectly-local-sealed-subtypes
+            record RecordInLocal() implements Root {}
+            //~^ J14024 indirectly-local-sealed-subtypes
+            non-sealed interface InterfaceInLocal extends Root {}
+            //~^ J14024 indirectly-local-sealed-subtypes
+        }
+
+        enum LocalKind { ONE {} }
+        final class ExtendsLocalSealedEnum extends LocalKind {}
+        //~^ J14024 indirectly-local-sealed-subtypes
+
+        enum PlainLocalKind { ONE }
+        class ExtendsLocalPlainEnum extends PlainLocalKind {}
+        //~^ J13011
+        //~^^ J14010 local-enum-superclass
+    }
+}
+
+## Diagnostics
+  (count: 7)
+J14040    PermitsNonSubtype                    Permits entry 'UnrelatedMember' does not directly extend or implement the sealed type. Make it a direct subtype, or remove the entry.  10:56..10:71  "UnrelatedMember"
+J14024    LocalClassExtendsSealed              A local or anonymous class cannot extend the sealed type 'Root'. Declare a named member or top-level class instead.  16:13..16:38  "final class NestedInLocal"
+          reported  16:19
+J14024    LocalClassExtendsSealed              A local or anonymous class cannot extend the sealed type 'Root'. Declare a named member or top-level class instead.  18:13..18:33  "record RecordInLocal"
+J14024    LocalClassExtendsSealed              A local or anonymous class cannot extend the sealed type 'Root'. Declare a named member or top-level class instead.  20:13..20:50  "non-sealed interface InterfaceInLocal"
+          reported  20:24
+J14024    LocalClassExtendsSealed              A local or anonymous class cannot extend the sealed type 'LocalKind'. Declare a named member or top-level class instead.  25:9..25:43   "final class ExtendsLocalSealedEnum"
+          reported  25:15
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'PlainLocalKind'. Remove 'final' on 'PlainLocalKind', or use composition.  29:45..29:59  "PlainLocalKind"
+J14010    EnumSemantics                        'ExtendsLocalPlainEnum' cannot subclass the enum 'PlainLocalKind'. Enum types are implicitly final and cannot be extended.  29:45..29:59  "PlainLocalKind"
+          reported  29:9

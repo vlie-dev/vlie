@@ -14,7 +14,7 @@ mod construction;
 pub mod jdk_methods;
 /// Library calls analysis.
 pub mod library_calls;
-pub use library_calls::SimplifiableLibraryCalls;
+pub(crate) use library_calls::SimplifiableLibraryCalls;
 mod pattern_redeclaration;
 mod preview_use;
 /// String limits analysis.
@@ -26,7 +26,7 @@ mod varargs;
 pub mod version_gates;
 
 /// Every Java file-level HIR check, in the order the driver runs them.
-pub fn file_checks() -> &'static [&'static dyn HirFileCheck] {
+pub(crate) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
     &[
         &version_gates::JavaUnconditionalInstanceofPatternCheck,
         &version_gates::JavaReifiableInstanceofTypeCheck,
@@ -34,8 +34,11 @@ pub fn file_checks() -> &'static [&'static dyn HirFileCheck] {
         &version_gates::JavaPrimitivePatternsGateCheck,
         &annotation_values::LocalAnnotationValueCheck,
         &anonymous_deprecation::AnonymousConstructorDeprecationCheck,
+        &construction::NonDenotableEnclosingTypeCheck,
         &construction::IllegalFieldReferenceCheck,
+        &construction::IllegalEnumStaticReferenceCheck,
         &construction::EarlyInstanceMemberUseCheck,
+        &construction::RecursiveConstructorCheck,
         &synthetic_names::SyntheticNameConflictCheck,
         &preview_use::PreviewFeatureUseCheck,
         &varargs::AnonymousConstructorVarargsCheck,

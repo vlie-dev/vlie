@@ -14,7 +14,12 @@ revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java]
 
@@ -75,7 +80,15 @@ another image javac reports no `compiler.warn.sun.proprietary`.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedUse_annotation_and_local_override.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java]
 
@@ -103,7 +116,12 @@ the creation's `new` and the anonymous class body's `{`, because javac
 - tests:
   [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse.java,
-  tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java]
+  tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs]
 
 When a file whose release is below 9 has a single-type import, the
 semantic stage MUST report J30002 DeprecatedApiUse, or J30001
@@ -137,17 +155,24 @@ tag javac's parser reads first (`JavacParser.modifiersOpt`,
 - verification: behavioural
 - elaborates: [REQ-9904]
 - tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse.java,
-  tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java]
+  tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_class_literal_qualifier.java]
 
 When a class type outside an import qualifies the class it names with a
-deprecated class, as `Old` in `Old.Inner` in a field, parameter, cast or
-creation, the semantic analysis MUST report J30001 ForRemovalApiUse or
-J30002 DeprecatedApiUse for the qualifying class at its name, or at its
-`.` when itself qualified, under the same exemptions as the named class,
-because javac 25's `Attr.visitSelect` attributes each class a qualified
-type name selects with `checkId`, whose `Check.checkDeprecated` reports
+deprecated class, as `Old` in `Old.Inner` in a field, parameter, cast,
+creation or annotation class literal, the semantic analysis MUST report
+J30001 ForRemovalApiUse or J30002 DeprecatedApiUse for the qualifying
+class at its name, or at its `.` when itself qualified, under the same
+exemptions as the named class, because javac 25's `Attr.visitSelect`
+attributes each class a qualified type name selects with `checkId`,
+whose `Check.checkDeprecated` reports
 `compiler.warn.has.been.deprecated.for.removal` or
 `compiler.warn.has.been.deprecated` there.
 
@@ -161,7 +186,12 @@ type name selects with `checkId`, whose `Check.checkDeprecated` reports
 - tests:
   [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse.java,
-  tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java]
+  tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs]
 
 When a named, local or anonymous class implements, directly in its
 `implements` clause or as an anonymous class's interface, an interface
@@ -186,7 +216,8 @@ share an outermost class reports nothing.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java]
 
@@ -212,7 +243,12 @@ outermost class gets J30002, and a use inside the declaration gets none.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_import_qualifier.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/ForRemovalApiUse_after_a_noinspection_comment.java]
 
@@ -235,6 +271,13 @@ and runs `Check.checkDeprecated` on it at that name, which for an elided
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_class_literal_qualifier.java]
 
 When a type named outside an import, a constructor invoked by a class
 instance creation, or a method or field declared in source or in a class
@@ -253,6 +296,12 @@ by default, because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_overrides.rs]
 
 When a type named outside an import, a constructor, a method or a field
 is deprecated but not for removal, and the use is neither inside the

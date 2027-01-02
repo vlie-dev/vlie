@@ -1,0 +1,53 @@
+## Source
+//! tests: J07002 static-member-creation
+//! tests: J07002 local-inner-superclass
+//! tests: J07001 generic-static-inner-type
+//! verdict: javac 27.0.1.1 reject h=964150ea16afadbe compiler.err.non-static.cant.be.ref(-,kindname.variable)@8:32 compiler.err.non-static.cant.be.ref(-,kindname.variable)@14:43 compiler.err.encl.class.required@18:9 compiler.err.encl.class.required@21:9 compiler.err.non-static.cant.be.ref(-,kindname.variable)@26:36 compiler.err.non-static.cant.be.ref(-,kindname.class)@37:36 compiler.err.non-static.cant.be.ref(-,kindname.variable)@39:37
+class Host {
+    class Inner {}
+    static class S {
+        Object make() { return new Inner(); }
+//~^ J07002 static-member-creation
+    }
+    void f() {
+        class Local {
+            class Member {}
+            static Object make() { return new Member(); }
+//~^ J07002 static-member-creation
+            Object good() { return new Member(); }
+        }
+        class Bad extends Local.Member {}
+//~^ J07002 local-inner-superclass
+        class Sub extends Local {}
+        class InheritedBad extends Sub.Member {}
+//~^ J07002 local-inner-superclass
+    }
+    static void g() {
+        class Local {
+            Object make() { return new Inner(); }
+//~^ J07002 static-member-creation
+        }
+        Object ok = new Host() {
+            Object make() { return new Inner(); }
+        };
+    }
+}
+class Generic<T> {
+    class Inner {}
+    static class S {
+        Object make() { return new Inner(); }
+//~^ J07001 generic-static-inner-type
+        Object qualified() { return new Generic.Inner(); }
+//~^ J07002 static-member-creation
+    }
+}
+
+## Diagnostics
+  (count: 7)
+J07002    EnclosingInstanceRequired            'Inner' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Inner' static.  8:32..8:43    "new Inner()"
+J07002    EnclosingInstanceRequired            'Member' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Member' static.  14:43..14:55  "new Member()"
+J07002    EnclosingInstanceRequired            'Local.Member' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Local.Member' static.  18:9..18:14   "class"
+J07002    EnclosingInstanceRequired            'Sub.Member' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Sub.Member' static.  21:9..21:14   "class"
+J07002    EnclosingInstanceRequired            'Inner' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Inner' static.  26:36..26:47  "new Inner()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'Generic.Inner' cannot be referenced from a static context. Make it static, or access it through an instance.  37:36..37:41  "Inner"
+J07002    EnclosingInstanceRequired            'Generic.Inner' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Generic.Inner' static.  39:37..39:56  "new Generic.Inner()"

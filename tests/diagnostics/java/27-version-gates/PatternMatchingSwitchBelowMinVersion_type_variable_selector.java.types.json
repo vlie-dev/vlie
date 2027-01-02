@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1d78dfa679ed9b17",
+"files":["PatternMatchingSwitchBelowMinVersion_type_variable_selector.java"],
+"records":[
+["6:16-23","e","'T"],
+["6:17-22","e","'T"],
+["10:16-23","e","'T"],
+["10:17-22","e","'T"]
+]
+}

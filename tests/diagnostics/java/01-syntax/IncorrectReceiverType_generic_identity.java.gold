@@ -1,0 +1,37 @@
+## Source
+//! tests: J01097 generic-receiver-type
+//! tests: J07011 generic-constructor-receiver
+//! verdict: javac 27.0.1.1 reject h=a94ca25c563d6986 compiler.err.incorrect.receiver.type@5:14 compiler.err.incorrect.receiver.type@7:26 compiler.err.incorrect.receiver.type@11:37 compiler.err.incorrect.receiver.type@13:34 compiler.err.incorrect.receiver.type@16:44 compiler.err.incorrect.constructor.receiver.type@18:20
+class Outer<T> {
+    void raw(Outer this) {}
+//~^ J01097 generic-receiver-type
+    <T> void shadow(Outer<T> this) {}
+//~^ J01097 generic-receiver-type
+    class Inner<U> {
+        void good(Outer<T>.Inner<U> this) {}
+        void bad(Outer<String>.Inner<U> this) {}
+//~^ J01097 generic-receiver-type
+        void rawOuter(Outer.Inner<U> this) {}
+//~^ J01097 generic-receiver-type
+        void inherited(Sub<T>.Inner<U> this) {}
+        void badInherited(Sub<String>.Inner<U> this) {}
+//~^ J01097 generic-receiver-type
+        Inner(Outer<String> Outer.this) {}
+//~^ J07011 generic-constructor-receiver
+    }
+}
+class Sub<X> extends Outer<X> {}
+
+## Diagnostics
+  (count: 6)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Outer'. Change its type to 'Outer'.  5:14..5:19    "Outer"
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Outer'. Change its type to 'Outer'.  7:21..7:29    "Outer<T>"
+          reported  7:26
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Inner'. Change its type to 'Inner'.  11:18..11:40  "Outer<String>.Inner<U>"
+          reported  11:37
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Inner'. Change its type to 'Inner'.  13:23..13:37  "Outer.Inner<U>"
+          reported  13:34
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Inner'. Change its type to 'Inner'.  16:27..16:47  "Sub<String>.Inner<U>"
+          reported  16:44
+J07011    IncorrectConstructorReceiver         A constructor's receiver parameter stands for the enclosing instance, so it must be written 'Outer Outer.this'. Write it that way.  18:15..18:28  "Outer<String>"
+          reported  18:20

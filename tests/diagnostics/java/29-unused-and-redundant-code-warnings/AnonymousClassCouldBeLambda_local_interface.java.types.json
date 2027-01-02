@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4881e0d6e4821d74",
+"files":["AnonymousClassCouldBeLambda_local_interface.java"],
+"records":[
+["9:19-55","e","a(Local,java.lang.Object)"],
+["9:19-55","s","f(;;:void)"],
+["9:19-55","x","Local"],
+["11:19-55","e","a(Child,java.lang.Object)"],
+["11:19-55","s","f(;;:void)"],
+["11:19-55","x","Child"]
+],
+"known_differences":[
+["9:19-55","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:19-55","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

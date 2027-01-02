@@ -41,7 +41,7 @@ const KINDS: [DiagnosticKind; 6] = [
 ];
 
 /// The theme 54 library-call check.
-pub struct SimplifiableLibraryCalls;
+pub(crate) struct SimplifiableLibraryCalls;
 
 impl HirCheck for SimplifiableLibraryCalls {
     fn name(&self) -> &'static str {
@@ -377,36 +377,64 @@ pub(super) fn boxed_for_call<'db>(
 /// field named alone or through `this`. No other expression is compared, so
 /// the two reads cannot differ by a side effect.
 pub(super) fn same_variable<'db>(cx: &HirContext<'_, 'db>, a: ExprId<'db>, b: ExprId<'db>) -> bool {
-    match (cx.expr(a), cx.expr(b)) {
-        (Expr::LocalRef(x), Expr::LocalRef(y)) => x == y,
-        (Expr::Path(_), Expr::Path(_)) => {
-            matches!((cx.path_resolution(a), cx.path_resolution(b)),
-                (Some(x), Some(y)) if x == y && is_variable(x.kind))
+    let Some(left) = variable_identity(cx, a) else {
+        return false;
+    };
+    variable_identity(cx, b) == Some(left)
+}
+
+/// The identity of a non-`volatile` read through the current instance or of a
+/// local. A qualified path through any other receiver cannot establish the same
+/// value merely because the member declaration is the same, and collapsing two
+/// reads of a `volatile` field alters Java Memory Model synchronization (JLS
+/// 17.4).
+fn variable_identity<'db>(cx: &HirContext<'_, 'db>, expr: ExprId<'db>) -> Option<DefKind<'db>> {
+    match cx.expr(expr) {
+        Expr::LocalRef(binding) => Some(DefKind::Local {
+            body_owner: cx.func(),
+            binding: *binding,
+        }),
+        Expr::Path(path) if path.segments.len() == 1 => {
+            let kind = cx.path_resolution(expr)?.kind;
+            match kind {
+                DefKind::Local { .. } => Some(kind),
+                DefKind::Field(field) if !is_volatile_field(cx, field) => Some(kind),
+                _ => None,
+            }
         }
-        (
-            Expr::FieldAccess {
-                receiver: x,
-                name: nx,
-            },
-            Expr::FieldAccess {
-                receiver: y,
-                name: ny,
-            },
-        ) => {
-            nx == ny
-                && matches!(cx.expr(*x), Expr::This { qualifier: None })
-                && matches!(cx.expr(*y), Expr::This { qualifier: None })
-                && matches!((cx.field_resolution(a), cx.field_resolution(b)),
-                    (Some(p), Some(q)) if p == q)
+        Expr::FieldAccess { receiver, .. }
+            if matches!(cx.expr(*receiver), Expr::This { qualifier: None }) =>
+        {
+            let kind = cx.field_resolution(expr)?.kind;
+            match kind {
+                DefKind::Field(field) if !is_volatile_field(cx, field) => Some(kind),
+                _ => None,
+            }
         }
-        _ => false,
+        _ => None,
     }
 }
 
-/// Whether a resolution names a variable, which reading twice yields the
-/// same value as reading once.
-pub(super) fn is_variable(kind: DefKind<'_>) -> bool {
-    matches!(kind, DefKind::Local { .. } | DefKind::Field(_))
+fn is_volatile_field<'db>(
+    cx: &HirContext<'_, 'db>,
+    field: vlie_hir_queries::MemberId<'db>,
+) -> bool {
+    let db = cx.db();
+    if let Some(members) = vlie_hir_queries::local_or_anon_members(db, field.owner) {
+        return matches!(
+            members.get(field.index as usize),
+            Some(vlie_item_tree::MemberItem::Field(item))
+                if item.modifiers.contains(vlie_item_tree::Modifiers::VOLATILE)
+        );
+    }
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, cx.file().file_id(db));
+    vlie_declaration_index::type_decl_in(db, view, field.owner)
+        .member(db, field.index)
+        .is_some_and(|member| {
+            member
+                .modifiers
+                .contains(vlie_item_tree::Modifiers::VOLATILE)
+        })
 }
 
 /// J54003: `(int) (v ^ (v >>> 32))` of a `long` variable `v`.

@@ -52,7 +52,9 @@ each such resource, matching javac 25's
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/exceptions.rs,
+  tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught_local_classes.java,
+  tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught.java]
 
 When a single-type `catch` clause's resolved type, or a multi-catch
 alternative's resolved type, is a subtype of a type caught by an earlier
@@ -161,20 +163,22 @@ handle what its `finally` throws.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_enum.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/exceptions.rs,
+  tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_effective_contract.java,
+  tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_local_receiver.java,
+  tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_enum.java]
 
-When javac's `try` lint category is on and a class, interface, enum or
-record declaration, or an anonymous class, is a subtype of
-`AutoCloseable` other than `AutoCloseable` itself, and the `close()`
-without parameters it declares or inherits names `InterruptedException`
-or a supertype of it in its `throws` clause, the semantic analysis MUST
-report the warning J23010 TryResourceCloseMayBeInterrupted at the
-declaration's keyword or the anonymous class body's `{`, off by default,
-because javac 25's `Attr.attribClassBody` calls `checkAutoCloseable` on
-every class it attributes, which resolves the class's `close()` and
-reports `compiler.warn.try.resource.throws.interrupted.exc` (javac 27:
-`compiler.warn.try.resource.can.throw.interrupted.exc`) when its thrown
-types handle `InterruptedException`.
+When javac's `try` lint category is on, a Java class, interface, enum,
+record or anonymous class that is a subtype of `AutoCloseable` other
+than `AutoCloseable` itself and whose effective parameterless instance
+`close()` as a member of that type permits `InterruptedException` or a
+supertype MUST report J23010 TryResourceCloseMayBeInterrupted.
+Substitute class arguments and respect overriding and the intersection
+of unrelated inherited contracts. The warning marks the declaration
+keyword or anonymous body; javac 27 reports a directly declared method
+at its name and omits the declaration-site warning for
+`AutoCloseable.close` itself, including an unchanged inherited method.
+It is off by default.
 
 ## REQ-5111
 
@@ -340,23 +344,20 @@ first.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/exceptions.rs,
+  tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted.java,
+  tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_effective_contract.java,
   tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_inherited_close.java,
   tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_intersection.java]
 
-When a type parameter's bounds or an intersection cast's type name two
-or more types, one of them a subtype of `AutoCloseable`, and the most
-specific `close()` of their types, the one of the bound that is a
-subtype of each other bound declaring one, declares
-`InterruptedException` or a supertype of it, the semantic analysis MUST
-report the warning J23010 TryResourceCloseMayBeInterrupted at the type
-parameter's name or the cast's `(`, in javac's lint category `try`,
-because javac 25's `Attr.checkIntersection` attributes a synthetic class
-for the intersection and `checkAutoCloseable` reports
-`compiler.warn.try.resource.throws.interrupted.exc` for it, so
-`<C extends Object & AutoCloseable>` warns; a bound that isn't an
-`AutoCloseable` but declares `close()` leaves the intersection
-unreported.
+When an intersection of type parameter bounds or a cast has an
+`AutoCloseable` bound and its effective parameterless `close()`
+contracts permit `InterruptedException`, after substitution of concrete
+bound arguments, semantic analysis MUST report J23010 at the parameter
+name or cast's `(`. A non-`AutoCloseable` bound declaring `close()`
+leaves the intersection unreported. The declaration-site javac 27
+exemption for an unchanged inherited `AutoCloseable.close` also applies
+here.
 
 ## REQ-5764
 

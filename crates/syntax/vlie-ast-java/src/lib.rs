@@ -43,6 +43,19 @@ pub fn parse_java_expr(source: &str) -> Parse<SourceFile> {
     vlie_parser_java::parse_java_expr_as(source)
 }
 
+impl ClassType {
+    /// Type arguments attached to the final name segment of this type.
+    /// In `Outer<T>.Inner`, `T` belongs to the qualifying segment.
+    pub fn referenced_type_arguments(&self) -> Option<TypeArgList> {
+        let last_name = self.name_refs().last()?;
+        self.syntax()
+            .children()
+            .skip_while(|child| child != last_name.syntax())
+            .skip(1)
+            .find_map(TypeArgList::cast)
+    }
+}
+
 impl RecordDecl {
     /// The components the record's own header declares, in order. A record
     /// declared in this record's body has components of its own, which these

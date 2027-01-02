@@ -11,6 +11,16 @@ use vlie_syntax_kind::SyntaxKind;
 
 use crate::lexer::java_cursor::translate_unicode_escapes;
 
+/// `text` with any JLS 3.3 `\uXXXX` Unicode escapes translated, borrowing
+/// `text` unchanged when no backslash is present.
+pub fn java_token_text(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\\') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let (chars, _) = translate_unicode_escapes(text);
+    std::borrow::Cow::Owned(chars.into_iter().collect())
+}
+
 /// The string the `STRING_LITERAL` or `TEXT_BLOCK` token `text` denotes, or
 /// the text inside its delimiters as written for a malformed token.
 pub fn java_string_value(kind: SyntaxKind, text: &str) -> JvmString {

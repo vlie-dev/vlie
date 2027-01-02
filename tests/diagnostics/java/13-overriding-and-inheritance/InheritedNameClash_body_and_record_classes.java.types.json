@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"47add21d6be37aab",
+"files":["InheritedNameClash_body_and_record_classes.java"],
+"records":[
+["17:24-20:10","e","a(Base,java.lang.Object)"],
+["17:24-20:10","s","f(;;:void)"],
+["17:24-20:10","x","java.lang.Object"],
+["33:7-36:6","e","a(E)"],
+["33:7-36:6","s","f(;;:void)"],
+["33:7-36:6","x","E"]
+],
+"known_differences":[
+["17:24-20:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["33:5-6","e",[],["a(E)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["33:7-36:6","e",["a(E)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["33:7-36:6","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["33:7-36:6","x",["E"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

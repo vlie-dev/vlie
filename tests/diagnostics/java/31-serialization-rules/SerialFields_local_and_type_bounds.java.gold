@@ -1,0 +1,37 @@
+## Source
+//! tests: J31002 local-nonconstant-uid
+//! tests: J31009 local-field
+//! tests: J31009 nonserializable-bound
+//! xlint: serial
+//! verdict: javac 27.0.1.1 accept h=0035e93444df4a09 compiler.warn.constant.SVUID@12:39 compiler.warn.non.serializable.instance.field@14:15 compiler.warn.non.serializable.instance.field@17:15 compiler.warn.non.serializable.instance.field@26:7
+import java.io.Serializable;
+class LocalFields<T extends Serializable> {
+    static long next() { return 1; }
+    <M extends Serializable, N> void f() {
+        class T {}
+        class Local implements Serializable {
+            private static final long serialVersionUID = next();
+//~^ J31002 local-nonconstant-uid
+            T plain;
+//~^ J31009 local-field
+            M safe;
+            N unknown;
+//~^ J31009 nonserializable-bound
+        }
+    }
+}
+class Bounds<T extends Object & Serializable, U extends T, V extends Object> implements Serializable {
+    private static final long serialVersionUID = 1;
+    T intersection;
+    U transitive;
+    V plain;
+//~^ J31009 nonserializable-bound
+    U[] array;
+}
+
+## Diagnostics
+  (count: 4)
+J31002    InvalidSerialVersionUid              The 'serialVersionUID' of 'Local' must be a 'static final long' constant. Fix its modifiers, type or value.  12:39..12:55  "serialVersionUID"
+J31009    NonSerializableInstanceField         This field of a serializable class has the type 'T', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type.  14:15..14:20  "plain"
+J31009    NonSerializableInstanceField         This field of a serializable class has the type 'N', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type.  17:15..17:22  "unknown"
+J31009    NonSerializableInstanceField         This field of a serializable class has the type 'V', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type.  26:7..26:12   "plain"

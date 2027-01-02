@@ -12,6 +12,7 @@ description = "Java annotation declaration, value and deprecation checks."
 workspace = true
 
 [dependencies]
+vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
 vlie-analysis-declarations-java = { path = "../vlie-analysis-declarations-java" }
 vlie-core = { path = "../../base/vlie-core" }
@@ -22,6 +23,7 @@ rustc-hash = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-constant-evaluation = { path = "../../frontend/vlie-constant-evaluation" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"399c10cb407cecb3",
+"files":["MethodAlreadyDefined_resolved_equivalent_types.java"],
+"records":[
+["30:20-34:10","e","a(java.lang.Object)"],
+["30:20-34:10","s","f(;;:void)"],
+["30:20-34:10","x","java.lang.Object"]
+]
+}

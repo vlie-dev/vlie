@@ -140,12 +140,24 @@ default). javac ref: `compiler.warn.local.redundant.type`. Message:
 
 ### J29005 AnonymousClassCouldBeLambda
 
-An anonymous class implementing a functional interface whose body
-declares a single non-generic method and nothing else, without
-referencing `this` or `super`, fires at the class body (REQ-5488, JLS
-15.27). Level: Warning. Stage: semantic validator (`vlie-analysis`).
-Lint: `-XDfind=lambda` (off by default). javac ref:
-`compiler.warn.potential.lambda.found`. Message:
+An anonymous class without explicit creation type arguments, constructor
+arguments, or enclosing-instance qualifiers, implementing a functional
+interface whose selected functional descriptor (`FunctionalShape`) is
+non-generic, and whose body declares a single non-generic concrete
+method matching that descriptor and nothing else without referencing the
+anonymous instance through `this`, `super`, or direct-superinterface
+`I.super`, or making an unqualified method call or field reference
+(including from nested lexical scopes) whose target class is the
+anonymous class (including inherited interface defaults, inherited
+interface constants, and `public` or `protected` `Object` members;
+excluding enclosing-class `Outer.this`/`Outer.super`, nested-class
+`Sub.super`/`I.super`, shadowed local variables, and nested-class
+`private` methods), fires at the class body (REQ-5488, JLS 9.9, 15.27).
+A local interface uses its HIR identity and the shared
+functional-interface shape and override closure. Level: Warning. Stage:
+semantic validator (`vlie-analysis-types-java`). Lint: `-XDfind=lambda`
+(off by default). javac ref: `compiler.warn.potential.lambda.found`.
+Message:
 `"This anonymous class only implements the one method of functional interface '{0}'. Write a lambda instead."`
 
 ### J29006 RedundantMethodTypeArguments
@@ -164,30 +176,34 @@ Each condition each code's rule has, and so each fixture the theme needs
 (`REQ-9433`). A near miss is a condition the reference compiler accepts,
 tested by a fixture that names it with `//! tests:` and expects nothing.
 
-| Code     | Condition                          | What the fixture shows                                                                                                                                                                                                                                 |
-| -------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `J29001` | `if-controls-an-empty-statement`   | with `-Xlint:empty`, `if (x > 1) ;`                                                                                                                                                                                                                    |
-| `J29001` | `empty-branch-with-else-or-block`  | near miss: `if (x > 0); else x++;` and `if (x > 0) {}`                                                                                                                                                                                                 |
-| `J29001` | `off-by-default`                   | near miss: `if (x > 1) ;` with no lint category on                                                                                                                                                                                                     |
-| `J29001` | `after-failed-parse`               | `if (x > 1) ;` with `-Xlint:empty` in a file whose parse failed, which javac reports past the parse error                                                                                                                                              |
-| `J29002` | `cast-to-its-own-type`             | with `-Xlint:cast`, `(String) text` on a `String` and `(int) 3`                                                                                                                                                                                        |
-| `J29002` | `cast-changes-the-type`            | near miss: casts up to `Object` and `CharSequence`, `(long) 3`, a downcast and a cast of a lambda                                                                                                                                                      |
-| `J29002` | `captured-operand`                 | near miss: casts of a wildcard-typed variable, field and invocation, and of members read through a wildcard receiver, to their own types; an array element, which javac doesn't capture, still fires                                                   |
-| `J29002` | `erased-unchecked-invocation`      | near miss: `(T) Enum.valueOf(enumType, s)` with `T extends Enum` raw: the invocation is unchecked, so its type is the erased `Enum` and the cast converts it (REQ-5797)                                                                                |
-| `J29002` | `nullness-annotated-type-argument` | with `-Xlint:cast`, `(Supplier<Object>)` on `Suppliers.<@Nullable Object>ofInstance(null)`; near miss: a cast to `Supplier<? extends Object>`, and casts to `Supplier<@Nullable Object>` and `@Nullable Supplier<Object>`, whose own type is annotated |
-| `J29003` | `arguments-of-the-target`          | with `-XDfind=diamond`, `new Lists<String>` for a `Lists<String>` field and `new ArrayList<Integer>` for an `ArrayList<Integer>` local                                                                                                                 |
-| `J29003` | `needed-arguments`                 | near miss: the creation for a wildcard and an `Object` target, and a diamond                                                                                                                                                                           |
-| `J29003` | `off-by-default`                   | near miss: the creation with no option on                                                                                                                                                                                                              |
-| `J29004` | `initializer-of-the-declared-type` | with `-XDfind=local`, `String name = "";` and `int next = count + 1;`                                                                                                                                                                                  |
-| `J29004` | `types-var-would-change`           | near miss: a widened, a `long` from an `int` literal, a `var`, a `null` and a lambda initializer                                                                                                                                                       |
-| `J29005` | `one-method-body`                  | with `-XDfind=lambda`, an anonymous `Task` implementing `run` alone                                                                                                                                                                                    |
-| `J29005` | `more-than-a-method`               | near miss: a body with a field, and an anonymous class of an abstract class                                                                                                                                                                            |
-| `J29006` | `arguments-infer-alike`            | with `-XDfind=method`, `this.<String>same("")`                                                                                                                                                                                                         |
-| `J29006` | `needed-arguments`                 | near miss: explicit arguments that a member selected on the result needs, and a call with no type arguments                                                                                                                                            |
-| `J29003` | `compiler-argument`                | the compilation passes `-XDfind=diamond` as a compiler argument, with no configuration (REQ-6809)                                                                                                                                                      |
-| `J29004` | `compiler-argument`                | `-XDfind=all,-diamond` in the compiler arguments, which turns every mode on but `diamond`                                                                                                                                                              |
-| `J29005` | `compiler-argument`                | `-XDfind=all,-diamond` in the compiler arguments                                                                                                                                                                                                       |
-| `J29006` | `compiler-argument`                | `-XDfind=all,-diamond` in the compiler arguments                                                                                                                                                                                                       |
+| Code     | Condition                              | What the fixture shows                                                                                                                                                                                                                                 |
+| -------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `J29001` | `if-controls-an-empty-statement`       | with `-Xlint:empty`, `if (x > 1) ;`                                                                                                                                                                                                                    |
+| `J29001` | `empty-branch-with-else-or-block`      | near miss: `if (x > 0); else x++;` and `if (x > 0) {}`                                                                                                                                                                                                 |
+| `J29001` | `off-by-default`                       | near miss: `if (x > 1) ;` with no lint category on                                                                                                                                                                                                     |
+| `J29001` | `after-failed-parse`                   | `if (x > 1) ;` with `-Xlint:empty` in a file whose parse failed, which javac reports past the parse error                                                                                                                                              |
+| `J29002` | `cast-to-its-own-type`                 | with `-Xlint:cast`, `(String) text` on a `String` and `(int) 3`                                                                                                                                                                                        |
+| `J29002` | `cast-changes-the-type`                | near miss: casts up to `Object` and `CharSequence`, `(long) 3`, a downcast and a cast of a lambda                                                                                                                                                      |
+| `J29002` | `captured-operand`                     | near miss: casts of a wildcard-typed variable, field and invocation, and of members read through a wildcard receiver, to their own types; an array element, which javac doesn't capture, still fires                                                   |
+| `J29002` | `erased-unchecked-invocation`          | near miss: `(T) Enum.valueOf(enumType, s)` with `T extends Enum` raw: the invocation is unchecked, so its type is the erased `Enum` and the cast converts it (REQ-5797)                                                                                |
+| `J29002` | `nullness-annotated-type-argument`     | with `-Xlint:cast`, `(Supplier<Object>)` on `Suppliers.<@Nullable Object>ofInstance(null)`; near miss: a cast to `Supplier<? extends Object>`, and casts to `Supplier<@Nullable Object>` and `@Nullable Supplier<Object>`, whose own type is annotated |
+| `J29003` | `arguments-of-the-target`              | with `-XDfind=diamond`, `new Lists<String>` for a `Lists<String>` field and `new ArrayList<Integer>` for an `ArrayList<Integer>` local                                                                                                                 |
+| `J29003` | `needed-arguments`                     | near miss: the creation for a wildcard and an `Object` target, and a diamond                                                                                                                                                                           |
+| `J29003` | `off-by-default`                       | near miss: the creation with no option on                                                                                                                                                                                                              |
+| `J29004` | `initializer-of-the-declared-type`     | with `-XDfind=local`, `String name = "";` and `int next = count + 1;`                                                                                                                                                                                  |
+| `J29004` | `types-var-would-change`               | near miss: a widened, a `long` from an `int` literal, a `var`, a `null` and a lambda initializer                                                                                                                                                       |
+| `J29005` | `one-method-body`                      | with `-XDfind=lambda`, an anonymous `Task` implementing `run` alone                                                                                                                                                                                    |
+| `J29005` | `more-than-a-method`                   | near miss: a body with a field, and an anonymous class of an abstract class                                                                                                                                                                            |
+| `J29005` | `generic-sam-and-self-calls`           | near miss: an erased override of a generic SAM method, an unqualified recursive call, and an unqualified inherited default method call                                                                                                                 |
+| `J29005` | `qualified-super-and-shadowing`        | with `-XDfind=lambda`, `Outer.super.m()`, `Outer.this.m()`, nested `SubAction` `Action.super.helper()`, local variable shadowing an interface constant, and nested `private` method shadowing a default; near miss: direct `Action.super.helper()`     |
+| `J29006` | `arguments-infer-alike`                | with `-XDfind=method`, `this.<String>same("")`                                                                                                                                                                                                         |
+| `J29006` | `needed-arguments`                     | near miss: explicit arguments that a member selected on the result needs, and a call with no type arguments                                                                                                                                            |
+| `J29003` | `compiler-argument`                    | the compilation passes `-XDfind=diamond` as a compiler argument, with no configuration (REQ-6809)                                                                                                                                                      |
+| `J29004` | `compiler-argument`                    | `-XDfind=all,-diamond` in the compiler arguments, which turns every mode on but `diamond`                                                                                                                                                              |
+| `J29005` | `compiler-argument`                    | `-XDfind=all,-diamond` in the compiler arguments                                                                                                                                                                                                       |
+| `J29005` | `local-functional-interface`           | an anonymous class implementing a body-local functional interface that can be replaced with a lambda                                                                                                                                                   |
+| `J29005` | `inherited-local-functional-interface` | an anonymous class implementing a body-local subinterface that inherits its single abstract method                                                                                                                                                     |
+| `J29006` | `compiler-argument`                    | `-XDfind=all,-diamond` in the compiler arguments                                                                                                                                                                                                       |
 
 ## Failure paths
 

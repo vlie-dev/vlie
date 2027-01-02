@@ -109,6 +109,7 @@ impl<'a> TypeMapper<'a> {
             | TypeRef::Wildcard { .. }
             | TypeRef::Intersection(_)
             | TypeRef::Function { .. }
+            | TypeRef::ClassIdentity { .. }
             | TypeRef::Error => false,
             TypeRef::DefinitelyNonNull(inner) => self.is_final_type_arg(inner, scope),
             TypeRef::Named {

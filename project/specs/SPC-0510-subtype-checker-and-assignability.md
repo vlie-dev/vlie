@@ -99,7 +99,7 @@ constraint solving and overload applicability policies live in
   none of the extension's own type parameters. A platform subtype can
   satisfy a non-null target in those comparisons, including the
   parameter and return components of a function type.
-- **SAM rule (`subtype_checker/functional.rs`)**:
+- **SAM rule (`vlie-type-relations/src/functional.rs`)**:
   `SamRule::{Java, Kotlin, KotlinUnsealed}` names the language whose
   rule decides which interfaces a lambda or method reference converts
   to. `SamRule::of(language, versions)` gives `KotlinUnsealed` for a
@@ -109,25 +109,26 @@ constraint solving and overload applicability policies live in
   `DeclKind::Interface` and `DeclKind::FunInterface` (JLS 9.8) that Java
   doesn't declare `sealed`, and `KotlinUnsealed` leaves that one out as
   well. The Kotlin rules select the applicability rule using
-  `vlie_def::declaring_language`. A Kotlin target must have
-  `DeclKind::FunInterface` (`admits_kotlin_fun_interface`). A Java
+  `vlie_declaration_index::declaring_language`. A Kotlin target must
+  have `DeclKind::FunInterface` (`admits_kotlin_fun_interface`). A Java
   target (Java source, or a class file without `@kotlin.Metadata`) is
   eligible as an interface (`admits_java_sam`), as is a target of
   unknown or non-Kotlin origin. The rules share abstract-method
-  classification. Every superinterface that
-  `vlie_resolve::resolved_interfaces_in` gives contributes abstract
-  methods, which for a Kotlin source interface includes the first
-  supertype it writes. Member parameter erasure on the JVM maps a Kotlin
-  non-null primitive to its JVM primitive, a nullable primitive to its
-  boxed class, and a specialized array to the JVM primitive array.
-  Erasure preserves the substituted nullability of a type variable,
-  applies a nullable occurrence or definitely non-null intersection to
-  its argument or bound, and expands Kotlin aliases before choosing the
-  canonical name. A Kotlin declaration can also override a Java platform
-  wrapper parameter with its non-null primitive type. That comparison
-  applies to a declaration and the method it overrides; distinct
-  inherited JVM signatures remain distinct. Kotlin also admits its
-  function-type classes `kotlin.FunctionN` and
+  classification. A local interface's kind, explicit member indexes and
+  method signatures come from its HIR declaration. Every superinterface
+  that `vlie_name_resolution::resolved_interfaces_in` gives contributes
+  abstract methods, which for a Kotlin source interface includes the
+  first supertype it writes. Member parameter erasure on the JVM maps a
+  Kotlin non-null primitive to its JVM primitive, a nullable primitive
+  to its boxed class, and a specialized array to the JVM primitive
+  array. Erasure preserves the substituted nullability of a type
+  variable, applies a nullable occurrence or definitely non-null
+  intersection to its argument or bound, and expands Kotlin aliases
+  before choosing the canonical name. A Kotlin declaration can also
+  override a Java platform wrapper parameter with its non-null primitive
+  type. That comparison applies to a declaration and the method it
+  overrides; distinct inherited JVM signatures remain distinct. Kotlin
+  also admits its function-type classes `kotlin.FunctionN` and
   `kotlin.jvm.functions.FunctionN`, which Kotlin reads as function
   types. Any other Kotlin-declared interface has the shape
   `FunctionalShape::NotFunInterface`. `is_functional_interface` and the
@@ -510,7 +511,11 @@ ancestors. Other type forms return an empty slice.
   so to a Kotlin reader (`erases_raw_supertypes`) `Child` is a
   `Scale<String!>`, and a clause of a raw class keeps its arguments when
   none of them names a type variable of that class.
-- `vlie_inference_bodies::supertypes::erased_enclosing` and
+- The enclosing instance chain also includes a Java local or anonymous
+  class's inner member types. HIR records their declaring class and own
+  type parameters; the declaring class of a block-local class is its
+  lexical scope and does not make that class a member of a raw type.
+- `vlie_type_hierarchy::supertypes::erased_enclosing` and
   `erased_class_type` are the single constructors of raw and erased
   class types across name resolution (`context::enclosing_type_of`),
   supertype walks, erasures, and bytecode signatures.

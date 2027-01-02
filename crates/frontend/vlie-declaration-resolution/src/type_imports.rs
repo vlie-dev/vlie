@@ -281,6 +281,15 @@ fn class_named_in_file_inner<'db>(
         return vlie_declaration_index::kotlin_builtin_type_id_from(db, file, name.as_str());
     }
     let type_ref = type_ref.unannotated();
+    if let TypeRef::ClassIdentity { identity, .. } = type_ref {
+        return vlie_declaration_index::resolve_class_identity(
+            db,
+            vlie_declaration_index::ClassViewKey::of_file(db, file),
+            identity,
+            None,
+        );
+    }
+
     let TypeRef::Named {
         qualifier,
         name,

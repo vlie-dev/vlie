@@ -1,0 +1,81 @@
+## Source
+//! tests: J13002 enclosing-instance-and-raw-arguments
+//! verdict: javac 27.0.1.1 reject h=c7fd5340ba3b43b3 compiler.err.cant.inherit.diff.arg@17:1 compiler.err.repeated.interface@17:71 compiler.err.repeated.interface@21:75 compiler.err.cant.inherit.diff.arg@24:1 compiler.err.cant.inherit.diff.arg@27:1 compiler.err.repeated.interface@27:43 compiler.err.cant.inherit.diff.arg@31:1 compiler.err.repeated.interface@38:56 compiler.err.cant.inherit.diff.arg@46:5 compiler.err.repeated.interface@46:55 compiler.err.cant.inherit.diff.arg@54:9 compiler.err.repeated.interface@54:31 compiler.err.cant.inherit.diff.arg@58:9 compiler.err.repeated.interface@61:31
+package p;
+
+interface Box<T> {}
+
+class Outer<T> {
+    class Inner {}
+}
+
+interface RawSub extends Box {}
+
+interface LeftOuter extends Box<Outer<String>.Inner> {}
+
+interface RightOuter extends Box<Outer<Integer>.Inner> {}
+
+class DirectEnclosingConflict implements Box<Outer<String>.Inner>, Box<Outer<Integer>.Inner> {}
+//~^ J13002 enclosing-instance-and-raw-arguments
+//~^^ J13003 different-parameterizations-repeat
+
+class EquivalentEnclosingSpelling implements Box<Outer<String>.Inner>, Box<p.Outer<java.lang.String>.Inner> {}
+//~^ J13003 same-arguments-spelled-twice
+
+class IndirectEnclosingConflict implements LeftOuter, RightOuter {}
+//~^ J13002 enclosing-instance-and-raw-arguments
+
+class DirectRawVsParam implements Box, Box<String> {}
+//~^ J13002 enclosing-instance-and-raw-arguments
+//~^^ J13003 different-parameterizations-repeat
+
+class IndirectRawVsParam implements RawSub, Box<String> {}
+//~^ J13002 enclosing-instance-and-raw-arguments
+
+class A {}
+
+interface SubBox<X> extends Box<X> {}
+
+class HeaderSelfMemberNotInScope implements Box<A>, Box<p.A> {
+//~^ J13003 same-arguments-spelled-twice
+    static class A {}
+}
+
+class EnclosingScope {
+    static class A {}
+
+    class MemberHeaderUsesOuter implements Box<A>, Box<p.A> {
+//~^ J13002 enclosing-instance-and-raw-arguments
+//~^^ J13003 different-parameterizations-repeat
+        static class A {}
+    }
+}
+
+class MethodBounds {
+    <T, U extends Box<T> & Box<A>> void directMethodConflict() {}
+//~^ J13002 enclosing-instance-and-raw-arguments
+//~^^ J13003 different-parameterizations-repeat
+
+    <T, U extends SubBox<T> & Box<A>> void indirectMethodConflict() {}
+//~^ J13002 enclosing-instance-and-raw-arguments
+
+    <T, U extends Box<T> & Box<T>> void sameMethodBound() {}
+//~^ J13003 same-arguments-spelled-twice
+}
+
+## Diagnostics
+  (count: 14)
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments '<Outer<String>.Inner>' and '<Outer<Integer>.Inner>'. A type may implement a generic interface with only one parameterization.  17:1..17:30   "class DirectEnclosingConflict"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  17:71..17:93  "<Outer<Integer>.Inner>"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  21:75..21:108  "<p.Outer<java.lang.String>.Inner>"
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments 'Box<Outer<String>.Inner>' and 'Box<Outer<Integer>.Inner>'. A type may implement a generic interface with only one parameterization.  24:1..24:32   "class IndirectEnclosingConflict"
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments '<>' and '<String>'. A type may implement a generic interface with only one parameterization.  27:1..27:23   "class DirectRawVsParam"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  27:43..27:51  "<String>"
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments 'Box' and 'Box<String>'. A type may implement a generic interface with only one parameterization.  31:1..31:25   "class IndirectRawVsParam"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  38:56..38:61  "<p.A>"
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments '<A>' and '<p.A>'. A type may implement a generic interface with only one parameterization.  46:5..46:32   "class MemberHeaderUsesOuter"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  46:55..46:60  "<p.A>"
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments '<T>' and '<A>'. A type may implement a generic interface with only one parameterization.  54:9..54:10   "U"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  54:31..54:34  "<A>"
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments 'Box<A>' and 'Box<T>'. A type may implement a generic interface with only one parameterization.  58:9..58:10   "U"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  61:31..61:34  "<T>"

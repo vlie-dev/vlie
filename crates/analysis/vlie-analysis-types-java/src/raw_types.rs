@@ -14,13 +14,15 @@
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::{AstNode, SyntaxNode, ast::java::ClassType};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::{
-    SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path,
+use vlie_analysis_semantic_context::semantic::common::{
+    resolve_class_including_local, resolved_java_class_type,
 };
+use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+/// J09010 at a raw generic class or raw-enclosed inner class type reference.
 pub struct RawTypeUseCheck;
 
 impl SemanticCheck for RawTypeUseCheck {
@@ -49,9 +51,9 @@ impl SemanticVisitor for RawTypeUseVisitor {
             return;
         }
         vlie_runtime::counters::record_check(DiagnosticKind::RawTypeUse);
-        if node
-            .descendants()
-            .any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST && is_qualifier_part(node, &c))
+        if ClassType::cast(node.clone())
+            .and_then(|ty| ty.referenced_type_arguments())
+            .is_some()
             || exempt_position(node)
             || argument_of_outer_class_type(node, cx)
         {
@@ -70,12 +72,9 @@ impl SemanticVisitor for RawTypeUseVisitor {
             return;
         };
         let type_ref = vlie_item_tree::java_type_ref(node);
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+        let Some(tid) = raw_class(cx, node, &type_ref) else {
             return;
         };
-        if !is_raw(cx, node, &type_ref, tid) {
-            return;
-        }
         let fqn = tid.fqn(cx.db());
         let classes = fqn.class_path.join(".");
         let qualified = if fqn.package.is_empty() {
@@ -137,72 +136,27 @@ fn argument_of_outer_class_type(node: &SyntaxNode, cx: &SemanticContext<'_>) -> 
         .is_some_and(|tid| tid.is(cx.db(), vlie_salsa::WellKnownType::JavaLangClass))
 }
 
-/// Whether `list`, a type-argument list under the class type `node`, gives
-/// arguments to `node`'s class or a class qualifying it, rather than sitting
-/// inside one of those arguments.
-fn is_qualifier_part(node: &SyntaxNode, list: &SyntaxNode) -> bool {
-    list.parent().is_some_and(|p| {
-        p == *node
-            || (p.kind() == SyntaxKind::CLASS_TYPE
-                && p.ancestors()
-                    .skip(1)
-                    .take_while(|a| a.kind() == SyntaxKind::CLASS_TYPE)
-                    .any(|a| a == *node))
-    })
-}
-
-/// Whether the class type `node`, named without type arguments and resolved
-/// to `tid`, denotes a raw type: `tid` is generic, or it is a non-static
-/// member class whose enclosing type is raw, which the type the scope around
-/// the name gives decides.
-fn is_raw<'db>(
+/// The class named raw at this position, if any. Resolved declaration
+/// identity and the class's own type parameters cover ordinary raw uses;
+/// member classes additionally need the enclosing instance from this scope.
+fn raw_class<'db>(
     cx: &SemanticContext<'db>,
     node: &SyntaxNode,
     type_ref: &vlie_item_tree::TypeRef,
-    tid: vlie_salsa::TypeId<'db>,
-) -> bool {
+) -> Option<vlie_salsa::TypeId<'db>> {
     let db = cx.db();
-    if !cx.type_decl(tid).type_params(db).is_empty() {
-        return true;
-    }
     let view = cx.view();
-    if !std::iter::successors(
-        vlie_declaration_index::enclosing_instance_class_in(db, view, tid),
-        |c| vlie_declaration_index::enclosing_instance_class_in(db, view, *c),
-    )
-    .any(|c| !cx.type_decl(c).type_params(db).is_empty())
-    {
-        return false;
-    }
-    // The class whose body the name is written in, none for a name outside
-    // every class body; a local class's is left undecided rather than
-    // guessed.
-    let path = enclosing_class_path(db, cx.file().file_id(db), node);
-    let lexical = match path.split_last() {
-        None => None,
-        Some((last, outer)) => {
-            let lexical_ref = vlie_item_tree::TypeRef::named(
-                outer
-                    .iter()
-                    .map(|s| vlie_item_tree::Name::new(s.as_str()))
-                    .collect::<Vec<_>>(),
-                vlie_item_tree::Name::new(last.as_str()),
-            );
-            let Some(lexical) = vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
-                db,
-                &cx.import_map(),
-                &lexical_ref,
-                &[],
-            ) else {
-                return false;
-            };
-            Some(lexical)
+    let resolved = resolve_class_including_local(cx, node, type_ref);
+    if let Some(tid) = resolved {
+        if !vlie_hir_queries::class_type_params(db, view, tid).is_empty() {
+            return Some(tid);
         }
-    };
-    matches!(
-        vlie_inference_bodies::java_class_type_rawness(db, &cx.import_map(), type_ref, lexical),
-        Some((named, true)) if named == tid
-    )
+        if !vlie_inference_bodies::is_generic_class(db, view, tid) {
+            return None;
+        }
+    }
+    let (tid, ty) = resolved_java_class_type(cx, node, type_ref)?;
+    vlie_inference_bodies::is_raw_class_type(db, view, ty).then_some(tid)
 }
 
 /// Whether the class type sits where javac takes a raw type as written: as

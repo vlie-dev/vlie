@@ -53,19 +53,21 @@ both in javac lint category `static`, off by default), matching
 | `J07011` | `IncorrectConstructorReceiver`              | Error   | —        | 2        | `vlie-analysis`                          |
 | `J07012` | `IncorrectReceiverName`                     | Error   | —        | 2        | `vlie-analysis`                          |
 | `J07013` | `WrongReceiverName`                         | Error   | —        | 1        | `vlie-parse-queries`                     |
-| `J07014` | `LocalClassFromStaticContext`               | Error   | —        | 2        | `vlie-analysis`                          |
+| `J07014` | `LocalClassFromStaticContext`               | Error   | —        | 3        | `vlie-analysis`                          |
 | `J07015` | `NoEnclosingInstanceInScope`                | Error   | —        | 2        | `vlie-analysis`                          |
 | `J07016` | `StaticMemberOfUnnamedClassThroughInstance` | Warning | `static` | 2        | `vlie-inference-bodies`                  |
 | `J07017` | `StaticInterfaceMethodThroughInstance`      | Error   | —        | 2        | `vlie-inference-bodies`                  |
-| `J07018` | `NonDenotableEnclosingType`                 | Error   | —        | 2        | `vlie-analysis`                          |
+| `J07018` | `NonDenotableEnclosingType`                 | Error   | —        | 3        | `vlie-analysis-hir-java`                 |
 | `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 2        | `vlie-inference-bodies`                  |
 
 - **Emitting stages**: `vlie-parser-java`
   (`declarations/05_parameter_lists.rs`),
   `vlie-inference-member-attribution` (`call.rs`),
   `vlie-inference-bodies` (`expr.rs`), `vlie-inference-receiver-lookup`
-  (`lib.rs`), `vlie-inference-diagnostics` (`lint.rs`), and
-  `vlie-analysis-declarations-java` (`context.rs`).
+  (`lib.rs`), `vlie-inference-diagnostics` (`lint.rs`),
+  `vlie-analysis-hir-java` (`java/construction.rs`), and
+  `vlie-analysis-declarations-java` (`context.rs`,
+  `context/enclosing.rs`).
 
 ## Scope
 
@@ -91,7 +93,9 @@ non-denotable enclosing types.
 - `vlie-analysis-declarations-java` (`context.rs`) emits `J07001`
   (receiver parameters, static-context type references, and inner
   superclasses across static code), `J07002`, `J07009`, `J07010`,
-  `J07011`, `J07012`, `J07014`, `J07015`, and `J07018`.
+  `J07011`, `J07012`, `J07014`, and `J07015`.
+- `vlie-analysis-hir-java` (`java/construction.rs`) emits `J07018` from
+  the inferred enclosing type of an anonymous creation.
 - `vlie-inference-bodies` emits `J07001` (`walk/resolve.rs`,
   `walk/call.rs`, `walk/expr.rs`), `J07003` (`walk/expr.rs`), `J07004`
   and `J07008` (`walk/expr.rs`, resolving qualified `outer.new C`
@@ -158,14 +162,18 @@ parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
   where `{0}` is the inner class name.
 
 Emitted by `SuperclassEnclosingInstanceCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires when an
-unqualified creation `new Inner` or `new O.Inner` has no available
+(`vlie-analysis-declarations-java/src/context/enclosing.rs`). Fires when
+an unqualified creation `new Inner` or `new O.Inner` has no available
 enclosing instance of `O` (either none in the lexical enclosing chain or
-only across static code, JLS 15.9.2), or when a class extends an inner
-class of `O` with no lexically enclosing class that is `O` or a subclass
-of `O`, reported at each constructor lacking `this(...)` or
-`o.super(...)` or at the `class` keyword for a default constructor
-(REQ-4451, JLS 8.8.7.1).
+only across static code or a static class, JLS 15.9.2), or when a class
+extends an inner class of `O` with no lexically enclosing class that is
+`O` or a subclass of `O`, reported at each constructor lacking
+`this(...)` or `o.super(...)` or at the `class` keyword for a default
+constructor (REQ-4451, JLS 8.8.7.1). Local member types use their HIR
+declaration identity, and local and anonymous classes participate in the
+lexical enclosing chain using their actual superclass edges. An
+unqualified creation that already has the static-context type
+attribution error J07001 receives that diagnostic alone.
 
 ### J07003 NotAnEnclosingClass
 
@@ -294,8 +302,8 @@ types in enclosing scopes and unresolved names) and consults
   `"'this' is a value, not a variable, so nothing can be assigned to it. Assign to a field or a local variable instead."`
 
 Emitted by `AssignmentToThisCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires when an
-assignment, compound assignment, increment, or decrement writes to
+(`vlie-analysis-declarations-java/src/context/enclosing.rs`). Fires when
+an assignment, compound assignment, increment, or decrement writes to
 `this` — plain, qualified (`C.this`), or parenthesized (`(this)`)
 (REQ-5435, JLS 15.8.3).
 
@@ -308,8 +316,8 @@ assignment, compound assignment, increment, or decrement writes to
   `"A top-level class has no enclosing instance, so its constructor takes no receiver parameter. Remove the receiver parameter."`
 
 Emitted by `ReceiverParameterCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires at `this` when a
-top-level class's constructor declares a receiver parameter (REQ-5436,
+(`vlie-analysis-declarations-java/src/context.rs`). Fires at `this` when
+a top-level class's constructor declares a receiver parameter (REQ-5436,
 JLS 8.4).
 
 ### J07011 IncorrectConstructorReceiver
@@ -322,9 +330,10 @@ JLS 8.4).
   where `{0}` is the immediately enclosing class name.
 
 Emitted by `ReceiverParameterCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires when a nested
+(`vlie-analysis-declarations-java/src/context.rs`). Fires when a nested
 class's constructor declares a receiver parameter whose resolved type is
-not the immediately enclosing class `C` or whose name is not `C.this`,
+not the immediately enclosing class `C` applied to its own declared type
+variables and enclosing instance type, or whose name is not `C.this`,
 reported at each invalid part (REQ-5437, JLS 8.4). A static nested
 class's constructor that writes both correctly reports `J07001`. An
 unresolved receiver type has no type-mismatch report; its name is
@@ -340,9 +349,9 @@ name as the enclosing class is still a mismatch.
   where `{0}` is the declaring class name.
 
 Emitted by `ReceiverParameterCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires when an instance
-method's receiver parameter is qualified as `Q.this` and `Q` does not
-name the declaring class (REQ-5438, JLS 8.4).
+(`vlie-analysis-declarations-java/src/context.rs`). Fires when an
+instance method's receiver parameter is qualified as `Q.this` and `Q`
+does not name the declaring class (REQ-5438, JLS 8.4).
 
 ### J07013 WrongReceiverName
 
@@ -367,10 +376,13 @@ after the name, matching javac's parser position.
   where `{0}` is the local class name.
 
 Emitted by `LocalClassStaticInstantiationCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires at `new` when
-`new L` instantiates a local class `L` across a static method, static
-field, static initializer, or static nested class between the creation
-and `L`'s declaring block (REQ-5440, JLS 15.9.2).
+(`vlie-analysis-declarations-java/src/context/enclosing.rs`). Fires at
+`new` when `new L` resolves to a local class `L` across a static method,
+static field, static initializer, or static nested class between the
+creation and `L`'s declaring block (REQ-5440, JLS 15.9.2). A type
+variable or a declared or inherited accessible member type named `L` in
+an intervening class or anonymous-class body shadows the enclosing local
+class; an uninherited `private` member type of a superclass does not.
 
 ### J07015 NoEnclosingInstanceInScope
 
@@ -381,11 +393,11 @@ and `L`'s declaring block (REQ-5440, JLS 15.9.2).
   where `{0}` is the outer class name.
 
 Emitted by `SuperclassEnclosingInstanceCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires when a static
-nested class extends an inner class of `O` and an enclosing class that
-is `O` or a subclass lies only across that static class, reported at
-each constructor lacking `this(...)` or `o.super(...)` or at the `class`
-keyword (REQ-5441, JLS 8.8.7.1).
+(`vlie-analysis-declarations-java/src/context/enclosing.rs`). Fires when
+a static nested class extends an inner class of `O` and an enclosing
+class that is `O` or a subclass lies only across that static class,
+reported at each constructor lacking `this(...)` or `o.super(...)` or at
+the `class` keyword (REQ-5441, JLS 8.8.7.1).
 
 ### J07016 StaticMemberOfUnnamedClassThroughInstance
 
@@ -420,13 +432,18 @@ expression rather than through the interface's name (REQ-5443, JLS
 - **javac ref:** `compiler.err.enclosing.class.type.non.denotable`
 - **Message**:
   `"The instance '{0}' that encloses this anonymous class has a captured wildcard type, which no signature can write. Give the variable a type without wildcards, or declare a named class."`,
-  where `{0}` is the qualifier's declared type.
+  where `{0}` is the selected enclosing instance type.
 
 Emitted by `NonDenotableEnclosingTypeCheck`
-(`vlie-analysis/src/semantic/java/context.rs`). Fires at `v` in
-`v.new Inner {}` when the parameter or local variable `v` is declared
-with a top-level wildcard type argument whose capture yields a
-non-denotable enclosing instance type (REQ-5444, JLS 5.1.10).
+(`vlie-analysis-hir-java/src/java/construction.rs`). A qualified
+anonymous creation uses the instantiated enclosing type of its selected
+member superclass. The check reports at the qualifier when that type
+contains a capture or another non-denotable type. Field, method call,
+cast, and variable qualifiers follow the same rule. The type's structure
+is checked by the denotability walk shared with anonymous diamond
+inference (REQ-5444, JLS 5.1.10). A denotable enclosing type remains
+valid even when the qualifier itself contains a capture that is
+eliminated by supertype substitution.
 
 ### J07019 OverriddenDefaultSuperCall
 
@@ -515,10 +532,13 @@ it with `//! tests:` and expects nothing.
 | `J07001` | `type-variable-before-member`                                       | a static method of a class that inherits a member type of its type variable's name, and the `permits` clause of an interface two classes inside the one that declares both, name the type variable                                                                                                              |
 | `J07001` | `member-type-shadows-type-variable`                                 | near miss: static members, a nested class and a nested interface name the member type a class declares with its type variable's name                                                                                                                                                                            |
 | `J07001` | `doubly-nested-anonymous-class-in-static-method`                    | near miss: an anonymous class nested in an anonymous subclass of `Promise` created in a static method calls `Promise`'s instance method `channel()` through the enclosing instance                                                                                                                              |
+| `J07001` | `generic-static-inner-type`                                         | an unparameterized inner class of a generic outer class referenced from a static context                                                                                                                                                                                                                        |
 | `J07002` | `inner-superclass-without-enclosing-instance`                       | a top-level class with no constructor extends an inner class                                                                                                                                                                                                                                                    |
 | `J07002` | `inner-superclass-explicit-constructor`                             | a top-level class's constructor that calls no other extends an inner class                                                                                                                                                                                                                                      |
 | `J07002` | `inner-class-created-without-enclosing-instance`                    | an unrelated class creates an anonymous class of another class's inner class                                                                                                                                                                                                                                    |
 | `J07002` | `inner-superclass-with-enclosing-instance`                          | near miss: a subclass of the outer class extends and creates its inner class, and a class passes the instance with `base.super()` or delegates with `this(...)`                                                                                                                                                 |
+| `J07002` | `local-inner-superclass`                                            | extending an inner class of a local or enclosing class where no enclosing instance is in scope                                                                                                                                                                                                                  |
+| `J07002` | `static-member-creation`                                            | `new Inner()` of a non-static member class inside a static method or static nested class without an enclosing instance                                                                                                                                                                                          |
 | `J07004` | `anonymous-class-of-static-member-class`                            | `o.new S() {}` creates an anonymous class of a static member class                                                                                                                                                                                                                                              |
 | `J07008` | `anonymous-class-of-member-interface`                               | `o.new I() {}` creates an anonymous class of a member interface                                                                                                                                                                                                                                                 |
 | `J07008` | `unqualified-anonymous-class-of-member-interface`                   | near miss: the same class created unqualified, by its simple and its qualified name                                                                                                                                                                                                                             |
@@ -534,12 +554,14 @@ it with `//! tests:` and expects nothing.
 | `J07011` | `receiver-of-the-enclosing-class`                                   | near miss: receivers name the enclosing class, simply or qualified                                                                                                                                                                                                                                              |
 | `J07011` | `unresolved-receiver-type`                                          | an unresolved receiver type reports only the resolution error                                                                                                                                                                                                                                                   |
 | `J07011` | `same-simple-name-from-class-file`                                  | a JDK class file names a different declaration with the same simple name                                                                                                                                                                                                                                        |
+| `J07011` | `generic-constructor-receiver`                                      | a constructor names the enclosing class with a different type argument                                                                                                                                                                                                                                          |
 | `J07012` | `qualifier-names-another-class`                                     | an inner class's method declares `Inner Outer.this`                                                                                                                                                                                                                                                             |
 | `J07012` | `qualifier-names-the-method-class`                                  | near miss: methods' receivers are `this`, `Inner.this` and `Outer.Inner.this`                                                                                                                                                                                                                                   |
 | `J07013` | `qualified-name-without-this`                                       | a parameter is named `next.next`                                                                                                                                                                                                                                                                                |
 | `J07014` | `static-initializer-of-the-local-class`                             | a local class's static initializer creates the class                                                                                                                                                                                                                                                            |
 | `J07014` | `static-method-of-the-local-class`                                  | a local class's static method creates the class                                                                                                                                                                                                                                                                 |
 | `J07014` | `local-class-created-in-its-own-context`                            | near miss: local classes are created in the static or instance code that declares them, and from their own instance methods                                                                                                                                                                                     |
+| `J07014` | `local-class-not-shadowed-by-private-superclass-member`             | an intervening subclass or anonymous class inherits an accessible member type `L` shadowing the local class (near miss), while an uninherited `private` superclass member `L` still resolves to the local class                                                                                                 |
 | `J07015` | `static-nested-class-of-a-subclass-of-the-outer`                    | a static member class of a subclass of `O` extends an inner class of `O`                                                                                                                                                                                                                                        |
 | `J07015` | `inner-superclass-from-inner-class`                                 | near miss: an inner member class of a subclass of `O` extends the inner class                                                                                                                                                                                                                                   |
 | `J07016` | `static-method-of-anonymous-class`                                  | with `-Xlint:static`, an anonymous class's static method through a `var` holding the instance                                                                                                                                                                                                                   |
@@ -548,6 +570,10 @@ it with `//! tests:` and expects nothing.
 | `J07017` | `static-interface-method-through-the-interface`                     | near miss: the method through its interface and unqualified, a default method through an instance, and a class's static method through an instance                                                                                                                                                              |
 | `J07018` | `wildcard-typed-parameter-qualifies-anonymous-class`                | `other.new Cell() {}` for a parameter `Box<?> other`                                                                                                                                                                                                                                                            |
 | `J07018` | `denotable-qualifier-type`                                          | near miss: qualifiers of types `Box<String>` and `Box<List<?>>`, and `Box<?>` qualifying a creation without a class body                                                                                                                                                                                        |
+| `J07018` | `captured-field-enclosing-type`                                     | an anonymous inner class creation qualified by a wildcard-typed field access whose captured enclosing type is non-denotable                                                                                                                                                                                     |
+| `J07018` | `captured-call-enclosing-type`                                      | an anonymous inner class creation qualified by a method call returning a wildcard-parameterized outer type                                                                                                                                                                                                      |
+| `J07018` | `captured-cast-enclosing-type`                                      | an anonymous inner class creation qualified by a cast or array access yielding a wildcard-parameterized outer type                                                                                                                                                                                              |
+| `J07018` | `captured-inherited-enclosing-type`                                 | an anonymous inner class creation where the selected member superclass's substituted enclosing type is non-denotable                                                                                                                                                                                            |
 | `J07019` | `method-overridden-by-another-direct-supertype`                     | `Plain.super.run()` where another direct superinterface `Faster` overrides `run`                                                                                                                                                                                                                                |
 | `J07019` | `method-not-overridden-elsewhere`                                   | near miss: a method no other direct supertype overrides, and the overriding interface's own qualifier                                                                                                                                                                                                           |
 

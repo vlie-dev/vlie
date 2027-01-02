@@ -189,8 +189,8 @@ rules apply to the stages that remain available.
   phase), while declaration-level resolved checks belong to
   `vlie-analysis::semantic`. As a theme-cohesion exception, single-unit
   CST checks belonging to a cohesive semantic theme (such as `J24005` in
-  `semantic/java/construction.rs`, and `J25013` and single-unit JPMS
-  checks in `semantic/java/modules.rs`) may live in
+  `vlie-analysis-declarations-java/src/construction.rs`, and `J25013`
+  and single-unit JPMS checks in `semantic/java/modules.rs`) may live in
   `vlie-analysis::semantic` provided `vlie-parse-queries` does not
   duplicate them (`REQ-1252`). Move a structural check out of
   `vlie-parse-queries` into a semantic or typed stage if corpus projects

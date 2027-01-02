@@ -281,6 +281,30 @@ impl<'db> Type<'db> {
         self.mentions_type_param_where(db, &|o, i| o == owner && i == index)
     }
 
+    /// Whether Java can write this type in a declaration, following
+    /// resolved inference variables when the caller has a solver session.
+    /// Captures and intersection types are non-denotable (JLS 5.1.10).
+    pub fn is_java_denotable(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        resolve: impl Fn(crate::InferVarId) -> Option<Type<'db>>,
+    ) -> bool {
+        let mut work = vec![self];
+        let mut seen = FxHashSet::default();
+        while let Some(ty) = work.pop() {
+            salsa::Database::unwind_if_revision_cancelled(db);
+            if !seen.insert(ty) {
+                continue;
+            }
+            match ty.kind(db) {
+                TypeKind::Captured { .. } | TypeKind::Intersection(_) => return false,
+                TypeKind::InferVar { id, .. } => work.extend(resolve(*id)),
+                kind => kind.for_each_part(|part| work.push(part)),
+            }
+        }
+        true
+    }
+
     /// Whether this Java type is reifiable (JLS 4.7): a primitive, a raw or
     /// non-generic class type, a parameterization whose every argument is an
     /// unbounded wildcard with a reifiable enclosing type, or an array of a

@@ -290,10 +290,9 @@ pub fn member_signature_direct<'db>(
         .map(|(s, i)| (s.as_str(), *i))
         .collect();
     let declaring = match tid.origin(ctx.db) {
-        DeclOrigin::Source(file) => Some(vlie_name_resolution::file_import_map(
-            ctx.db,
-            ctx.db.lookup_file(file)?,
-        )),
+        DeclOrigin::Source(file) | DeclOrigin::Local { file, .. } => Some(
+            vlie_name_resolution::file_import_map(ctx.db, ctx.db.lookup_file(file)?),
+        ),
         _ => None,
     };
     let fim = declaring.as_deref().unwrap_or_else(|| ctx.fim());
@@ -308,13 +307,19 @@ pub fn member_signature_direct<'db>(
         vlie_inference_context::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
     };
 
-    if let DeclOrigin::Source(file_id) = tid.origin(ctx.db) {
-        use vlie_declaration_index::class_item_for_fqn;
+    let local_cls = matches!(tid.origin(ctx.db), DeclOrigin::Local { .. })
+        .then(|| vlie_hir_queries::local_class_item(ctx.db, tid))
+        .flatten();
+    let source_tree = match tid.origin(ctx.db) {
+        DeclOrigin::Source(file_id) => ctx.db.lookup_file(file_id).map(|sf| ctx.declarations(sf)),
+        _ => None,
+    };
+    let cls = local_cls.as_ref().or_else(|| {
+        let tree = source_tree?;
+        vlie_declaration_index::class_item_for_fqn(tree, &tid.fqn(ctx.db))
+    });
+    if let Some(cls) = cls {
         use vlie_item_tree::{MemberItem, Modifiers};
-        let sf = ctx.db.lookup_file(file_id)?;
-        let tree = ctx.declarations(sf);
-        let owner_fqn = tid.fqn(ctx.db);
-        let cls = class_item_for_fqn(tree, &owner_fqn)?;
         for (idx, member) in cls.members.iter().enumerate() {
             if method_name == "new"
                 && let MemberItem::Constructor(c) = member

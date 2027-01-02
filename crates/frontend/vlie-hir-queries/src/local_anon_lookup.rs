@@ -442,17 +442,14 @@ pub fn local_or_anon_methods<'db>(
     )
 }
 
-/// The source-declared methods of a local or anonymous class, each with the
-/// member index [`local_or_anon_member_method`] reads it by, in declaration
-/// order. For a `Local` type, implicit synthesized members (such as an enum's
-/// `values()`/`valueOf(String)` or a record's implicit component accessors)
-/// reuse the declaring type's own `ast_id` and are excluded so the returned
-/// list aligns one-for-one with the body's CST `METHOD_DECL` nodes. `None`
-/// for any other origin, or when the declaration can't be found.
-pub fn local_or_anon_declared_methods<'db>(
+/// The source-declared methods and constructors of a local or anonymous
+/// class with their actual member indexes, in declaration order. Implicit
+/// members of a local type reuse its declaration AST ID and are excluded.
+pub fn local_or_anon_declared_callables<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
-) -> Option<Vec<(u32, vlie_item_tree::FunctionItem)>> {
+) -> Option<Vec<(u32, vlie_item_tree::MemberItem)>> {
+    use vlie_item_tree::MemberItem;
     let (members, implicit_ast_id) = match tid.origin_ref(db) {
         DeclOrigin::Local { .. } => {
             let item = local_class_item(db, tid)?;
@@ -463,13 +460,35 @@ pub fn local_or_anon_declared_methods<'db>(
     };
     Some(
         members
-            .iter()
+            .into_vec()
+            .into_iter()
             .enumerate()
-            .filter_map(|(i, m)| match m {
-                vlie_item_tree::MemberItem::Method(f) if Some(f.ast_id) != implicit_ast_id => {
-                    Some((i as u32, f.clone()))
-                }
-                _ => None,
+            .filter_map(|(i, member)| {
+                let ast_id = match &member {
+                    MemberItem::Method(f) => f.ast_id,
+                    MemberItem::Constructor(c) => c.ast_id,
+                    _ => return None,
+                };
+                (Some(ast_id) != implicit_ast_id).then_some((i as u32, member))
+            })
+            .collect(),
+    )
+}
+
+/// The source-declared methods of a local or anonymous class, in declaration
+/// order and with actual member indexes.
+pub fn local_or_anon_declared_methods<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Option<Vec<(u32, vlie_item_tree::FunctionItem)>> {
+    Some(
+        local_or_anon_declared_callables(db, tid)?
+            .into_iter()
+            .filter_map(|(index, member)| {
+                let vlie_item_tree::MemberItem::Method(method) = member else {
+                    return None;
+                };
+                Some((index, method))
             })
             .collect(),
     )

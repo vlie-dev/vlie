@@ -335,8 +335,13 @@ later declarations keep their IDs (`REQ-9103`).
   member names so component synthesis scans each list once. Each
   synthesized member uses the record's `FileAstId`.
 - **Java enums (`synthesize_enum_members`):** `public static E[] values`
-  and `public static E valueOf(String)` (unless explicitly declared with
-  matching signature) reuse the enum's `FileAstId`.
+  and `public static E valueOf(java.lang.String)` reuse the enum's
+  `FileAstId`. Both declarations are collected independently of written
+  overloads. Their parameter names the absolute platform declaration,
+  and their result names the declaring enum itself.
+  `TypeRef::ClassIdentity` records either an exact package and class
+  path or the containing declaration, with nullability, without storing
+  a semantic ID. Resolved signature checks identify conflicts.
 - **Kotlin primary constructors
   (`collect_primary_constructor_properties`):** Each `val` or `var`
   primary-constructor parameter is represented as a

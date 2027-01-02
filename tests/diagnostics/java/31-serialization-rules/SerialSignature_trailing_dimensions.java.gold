@@ -1,0 +1,34 @@
+## Source
+//! tests: J31002 uid-array-declarator
+//! tests: J31005 array-return
+//! tests: J31006 array-parameter
+//! tests: J31007 persistent-fields-array-shape
+//! xlint: serial
+//! verdict: javac 27.0.1.1 accept h=3bceaef4e5fe8aeb compiler.warn.constant.SVUID@9:43 compiler.warn.long.SVUID@9:43 compiler.warn.serial.method.parameter.type@13:18 compiler.warn.serial.method.parameter.type@15:18 compiler.warn.serial.method.unexpected.return.type@17:20 compiler.warn.OSF.array.SPF@22:46
+import java.io.*;
+class SerialShape implements Serializable {
+    private static final long other = 1L, serialVersionUID[] = {};
+//~^ J31002 uid-array-declarator
+//~^^ J31002 uid-array-declarator
+    private static final ObjectStreamField serialPersistentFields[] = {};
+    private void writeObject(ObjectOutputStream stream[]) {}
+//~^ J31006 array-parameter
+    private void readObject(ObjectInputStream... stream) {}
+//~^ J31006 array-parameter
+    private Object readResolve()[] { return null; }
+//~^ J31005 array-return
+}
+class MatrixFields implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private static final ObjectStreamField[] serialPersistentFields[] = {};
+//~^ J31007 persistent-fields-array-shape
+}
+
+## Diagnostics
+  (count: 6)
+J31002    InvalidSerialVersionUid              The 'serialVersionUID' of 'SerialShape' must be a 'static final long' constant. Fix its modifiers, type or value.  9:43..9:59    "serialVersionUID"
+J31002    InvalidSerialVersionUid              The 'serialVersionUID' of 'SerialShape' must be a 'static final long' constant. Fix its modifiers, type or value.  9:43..9:59    "serialVersionUID"
+J31006    SerialMethodParameters               Serialization ignores 'writeObject' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.  13:18..13:29  "writeObject"
+J31006    SerialMethodParameters               Serialization ignores 'readObject' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.  15:18..15:28  "readObject"
+J31005    SerialMethodReturnType               Serialization ignores 'readResolve' with this return type. Return 'void' from a stream method and 'Object' from 'writeReplace' or 'readResolve'.  17:20..17:31  "readResolve"
+J31007    IneffectiveSerialPersistentFields    Serialization ignores this 'serialPersistentFields'. Declare it a 'private static final ObjectStreamField[]' that isn't null.  22:46..22:68  "serialPersistentFields"

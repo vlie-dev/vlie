@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0219559a51b4fe48",
+"files":["InvalidCanonicalConstructor_enclosing_type.java"],
+"records":[
+["6:44-48","e","WrongCtor"],
+["6:44-50","e","Box.Member<Left>{Box<Left>}"],
+["6:44-57","e","Box.Member<Left>{Box<Left>}"],
+["6:53-57","e",":bottom?"],
+["6:53-57","x","Box.Member<Left>{Box<Left>}"]
+]
+}

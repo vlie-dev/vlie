@@ -25,7 +25,6 @@ use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_type_relations::SubtypeChecker;
 
 /// Checks one case label once it is typed, against the selector's type
 /// `selector_ty` (JLS 14.11.1). javac attributes a label against the
@@ -77,7 +76,12 @@ pub fn check_case_label<'db>(
     let value = ctx.constant_value(label);
     let named = named(ctx, label, Some(selector));
     let converts = |ctx: &InferenceContext<'db>, to: Type<'db>| {
-        SubtypeChecker::new(ctx.db, ctx.view).is_subtype(boxed(ctx, label_ty), to)
+        vlie_inference_context::context::is_subtype_in_scope(
+            ctx.db,
+            ctx.view,
+            boxed(ctx, label_ty),
+            to,
+        )
     };
     match selector {
         Selector::Enum(tid) => match named {
@@ -180,8 +184,44 @@ pub fn check_case_label<'db>(
             None => {}
         },
         Selector::Other(selector_ty) => match value {
-            None if named == Named::Variable && converts(ctx, selector_ty) => {
-                push(ctx, DiagnosticKind::PatternOrEnumConstantRequired, label);
+            None if !matches!(named, Named::EnumConstant { .. })
+                && !ctx.in_progress.is_type_name(label) =>
+            {
+                let is_rigid = matches!(
+                    selector_ty.kind(ctx.db),
+                    TypeKind::TypeParam { .. } | TypeKind::Captured { .. }
+                );
+                if converts(ctx, selector_ty) {
+                    if vlie_inference_context::utils::java_switch_selector_unboxes_to_int(
+                        ctx.db,
+                        ctx.view,
+                        selector_ty,
+                    ) {
+                        let args = [SmolStr::new(ctx.type_printer().display_type(selector_ty))];
+                        let range = ctx.expr_diagnostic_range(label);
+                        ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+                            DiagnosticKind::NonConstantCaseLabel,
+                            range,
+                            args,
+                        ));
+                    } else if named == Named::Variable || is_rigid {
+                        push(ctx, DiagnosticKind::PatternOrEnumConstantRequired, label);
+                    }
+                } else if is_rigid && !selector_ty.has_error(ctx.db) {
+                    let printer = ctx.type_printer();
+                    let args = [
+                        SmolStr::new(printer.display_type(label_ty)),
+                        SmolStr::new(printer.display_type(selector_ty)),
+                    ];
+                    let range = ctx.expr_diagnostic_range(label);
+                    ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+                        DiagnosticKind::TypeMismatch,
+                        range,
+                        args,
+                    ));
+                    ctx.in_progress
+                        .record_expr(label, InferTy::Resolved(Type::new_error(ctx.db)));
+                }
             }
             Some(_) => {
                 // A constant of the selector's own boxed type is a pattern
@@ -191,7 +231,16 @@ pub fn check_case_label<'db>(
                 let label_ref = boxed(ctx, label_ty);
                 let same = label_ref.with_nullability_stripped(ctx.db)
                     == selector_ty.with_nullability_stripped(ctx.db);
-                if same || !converts(ctx, selector_ty) || selector_ty.has_error(ctx.db) {
+                if same || selector_ty.has_error(ctx.db) || label_ref.has_error(ctx.db) {
+                    return;
+                }
+                let compatible = converts(ctx, selector_ty);
+                // Primitive-wrapper constants are already attributed by
+                // check_case_constant, including their incompatible values.
+                if !compatible
+                    && matches!(selector_ty.kind(ctx.db),
+                    TypeKind::Applied { base, .. } if vlie_type_relations::boxed_primitive_of(ctx.db, *base).is_some())
+                {
                     return;
                 }
                 let printer = ctx.type_printer();
@@ -200,11 +249,18 @@ pub fn check_case_label<'db>(
                     SmolStr::new(printer.display_type(selector_ty)),
                 ];
                 let range = ctx.expr_diagnostic_range(label);
-                ctx.in_progress.diagnostics.push(Diagnostic::with_args(
-                    DiagnosticKind::CaseConstantIncompatibleWithSelector,
-                    range,
-                    args,
-                ));
+                let kind = if compatible {
+                    DiagnosticKind::CaseConstantIncompatibleWithSelector
+                } else {
+                    DiagnosticKind::TypeMismatch
+                };
+                ctx.in_progress
+                    .diagnostics
+                    .push(Diagnostic::with_args(kind, range, args));
+                if !compatible {
+                    ctx.in_progress
+                        .record_expr(label, InferTy::Resolved(Type::new_error(ctx.db)));
+                }
             }
             None => {}
         },
@@ -241,6 +297,12 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
     let InferTy::Resolved(t) = ty else {
         return None;
     };
+    if matches!(
+        t.kind(ctx.db),
+        TypeKind::TypeParam { .. } | TypeKind::Captured { .. }
+    ) {
+        return Some(Selector::Other(*t));
+    }
     match vlie_inference_type_attribution::operand_attribution::java_operand(ctx.db, ty)? {
         Operand::String => Some(Selector::String),
         Operand::Primitive(p) | Operand::Boxed(p) if integral(p) => Some(Selector::Integral),

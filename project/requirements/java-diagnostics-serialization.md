@@ -13,6 +13,9 @@ revised: 2026-12-31
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_hooks.rs]
 
 When a class that is neither an enum, a record, an interface nor
 anonymous is a subtype of `java.io.Serializable` and its body declares
@@ -28,6 +31,11 @@ javac's lint category `serial`, off by default, because javac 25 reports
 - revised: 2026-11-16
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_hooks.rs,
+  tests/diagnostics/java/31-serialization-rules/SerialFields_local_and_type_bounds.java,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_trailing_dimensions.java]
 
 When a serializable class declares a `serialVersionUID` field that is
 not `static final`, not a constant variable, being not `final` or
@@ -45,6 +53,8 @@ category `serial`, off by default, because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs]
 
 When a serializable class that is neither a record nor `Externalizable`
 declares a method named `writeObject`, `readObject` or
@@ -60,6 +70,8 @@ javac's lint category `serial`, off by default, because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs]
 
 When a serializable class that isn't an enum declares a `static` method
 named `writeObject`, `readObject`, `readObjectNoData`, `writeReplace` or
@@ -78,6 +90,10 @@ SerialMethodNotInstance at the method's name, in javac's lint category
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_receiver_and_type_variables.java,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_trailing_dimensions.java]
 
 When a serializable class that isn't an enum declares a method named
 `writeObject`, `readObject` or `readObjectNoData` whose return type
@@ -96,15 +112,21 @@ because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_hooks.rs,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_receiver_and_type_variables.java,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_trailing_dimensions.java]
 
 When a serializable class that isn't an enum declares a method named
-`writeObject` or `readObject` without exactly one parameter of type
-`java.io.ObjectOutputStream` or `java.io.ObjectInputStream`
+`writeObject` or `readObject` without exactly one value parameter of
+type `java.io.ObjectOutputStream` or `java.io.ObjectInputStream`
 respectively, the semantic analysis MUST report the warning J31006
 SerialMethodParameters at the method's name, and when it declares a
 method named `readObjectNoData`, `writeReplace` or `readResolve` with a
-parameter, at the first parameter's name, in javac's lint category
-`serial`, off by default, because javac 25 reports
+value parameter, at the first value parameter's name, in javac's lint
+category `serial`, off by default. An explicit receiver is excluded from
+the value parameters, because javac 25 reports
 `compiler.warn.serial.method.one.arg`,
 `compiler.warn.serial.method.parameter.type` or
 `compiler.warn.serial.method.no.args` there under `-Xlint:serial`.
@@ -116,6 +138,9 @@ parameter, at the first parameter's name, in javac's lint category
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_trailing_dimensions.java]
 
 When a serializable class that is neither an enum, a record nor
 `Externalizable` declares a `serialPersistentFields` field that lacks
@@ -135,6 +160,9 @@ under `-Xlint:serial`.
 - revised: 2026-11-16
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_hooks.rs]
 
 When an enum declares a field named `serialVersionUID` or
 `serialPersistentFields`, or a method named `writeObject`, `readObject`,
@@ -160,18 +188,23 @@ there under `-Xlint:serial`.
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_hooks.rs,
+  tests/diagnostics/java/31-serialization-rules/SerialFields_local_and_type_bounds.java]
 
 When a serializable class that is neither an enum nor a record and
 declares no field named `serialPersistentFields` declares an instance
-field that isn't `transient` and whose type, the element type of an
-array type, or the first bound of a type variable, `Object` for an
-unbounded one, isn't a subtype of `java.io.Serializable`, the semantic
-analysis MUST report the warning J31009 NonSerializableInstanceField at
-each name the field declaration declares, in javac's lint category
-`serial`, off by default, because javac 25 reports
+field that isn't `transient` and whose type or array element type is not
+a subtype of `java.io.Serializable`, the semantic analysis MUST report
+the warning J31009 NonSerializableInstanceField at each name the field
+declaration declares, in javac's lint category `serial`, off by default,
+because javac 25 reports
 `compiler.warn.non.serializable.instance.field`, or
 `compiler.warn.non.serializable.instance.field.array` for an array,
-there under `-Xlint:serial`.
+there under `-Xlint:serial`. A type variable is serializable if any of
+its upper bounds is serializable, with `Object` as the upper bound of an
+unbounded type variable.
 
 ## REQ-5492
 
@@ -179,6 +212,10 @@ there under `-Xlint:serial`.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_hooks.rs,
+  tests/diagnostics/java/31-serialization-rules/SerialSignature_receiver_and_type_variables.java]
 
 When javac's `serial` lint category is on and a serialization method of
 a serializable class declares a checked exception that is no subtype of
@@ -195,6 +232,8 @@ SerialMethodUnexpectedException once at the method's name, because javac
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs]
 
 When javac's `serial` lint category is on and a serializable interface
 declares `writeObject`, `readObject` or `readObjectNoData` without
@@ -208,6 +247,8 @@ reports `compiler.warn.non.private.method.weaker.access` there.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs]
 
 When javac's `serial` lint category is on and a serializable interface
 declares `writeReplace` or `readResolve` as a default method, the
@@ -221,6 +262,9 @@ reports `compiler.warn.default.ineffective` there.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/diagnostics/java/31-serialization-rules/ExternalizableWithoutPublicNoArgConstructor_receiver.java]
 
 When javac's `serial` lint category is on and an `Externalizable` class
 declares constructors of which none is public and takes no parameter,
@@ -236,7 +280,10 @@ javac 25 reports
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/analysis/vlie-analysis-declarations-java/src/serial.rs]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/serial_superclass_chain.rs,
+  tests/diagnostics/java/31-serialization-rules/SerializableWithInaccessibleSuperConstructor_local_chain.java]
 
 When javac's `serial` lint category is on and the first superclass of a
 serializable ordinary class that is not serializable, other than

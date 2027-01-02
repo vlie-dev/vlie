@@ -352,6 +352,7 @@ fn mentions_through_bounds(
             TypeRef::Primitive(_)
             | TypeRef::Wildcard { bound: None }
             | TypeRef::Annotated { .. }
+            | TypeRef::ClassIdentity { .. }
             | TypeRef::Error => {}
         }
     }

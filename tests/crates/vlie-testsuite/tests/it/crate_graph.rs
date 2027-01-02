@@ -255,7 +255,13 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlied-watch", 60),
     // Layer 61.
     ("vlie-agent-setup-tests", 61),
+    ("vlie-analysis-annotations-java-tests", 61),
+    ("vlie-analysis-declarations-java-tests", 61),
+    ("vlie-analysis-documentation-java-tests", 61),
+    ("vlie-analysis-hir-java-tests", 61),
+    ("vlie-analysis-inheritance-java-tests", 61),
     ("vlie-analysis-tests", 61),
+    ("vlie-analysis-types-java-tests", 61),
     ("vlie-bench-harness-tests", 61),
     ("vlie-bench-interactive-tests", 61),
     ("vlie-bench-tests", 61),

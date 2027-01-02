@@ -91,3 +91,92 @@ fn a_comment_is_keyed_by_its_declaration() {
     assert_eq!(of.len(), 1);
     assert_eq!(&source[of[0].range], "#b");
 }
+
+#[test]
+fn java_doc_scope_keeps_exact_local_and_nested_member_owner_identities() {
+    use vlie_analysis_documentation::documentation::java::JavaDocScope;
+    use vlie_analysis_semantic_context::semantic::SemanticContext;
+    use vlie_parse_queries::doc_comment::{DocItem, attached_comment};
+    use vlie_syntax_kind::SyntaxKind;
+
+    let source = concat!(
+        "class Outer {\n",
+        "    Object anon = new Object() {\n",
+        "        static class SameName {\n",
+        "            static final int K = 1;\n",
+        "            /** {@link #K} */\n",
+        "            int memberField;\n",
+        "        }\n",
+        "        void methodWithLocal() {\n",
+        "            class SameName {\n",
+        "                static int K = 2;\n",
+        "                /** {@link #K} */\n",
+        "                int localField;\n",
+        "                class MemberOfLocal {\n",
+        "                    static int OWN = 9;\n",
+        "                    /** {@link #K} */\n",
+        "                    int innerField;\n",
+        "                    /** {@link #OWN} */\n",
+        "                    int innerOwnField;\n",
+        "                }\n",
+        "            }\n",
+        "        }\n",
+        "    };\n",
+        "}\n",
+    );
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    let (file, _) = db.add_java(source);
+    db.seal_workspace();
+    let cx = SemanticContext::new(db.db(), file);
+    let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
+    let resolve_owner = |marker: &str| {
+        let offset = source.find(marker).expect(marker);
+        let field = root
+            .descendants()
+            .filter(|n| {
+                n.kind() == SyntaxKind::FIELD_DECL
+                    && usize::from(n.text_range().start()) <= offset
+                    && offset < usize::from(n.text_range().end())
+            })
+            .last()
+            .expect("field decl");
+        let doc = attached_comment(&field)
+            .expect("comment")
+            .parse()
+            .expect("parsed");
+        let reference = doc
+            .items()
+            .into_iter()
+            .find_map(|item| match item {
+                DocItem::Reference { reference, .. } => Some(reference),
+                _ => None,
+            })
+            .expect("reference");
+        match JavaDocScope::new(&cx, &field).resolve(reference) {
+            JavaDocTarget::Local {
+                owner: Some(tid),
+                field: true,
+                ..
+            } => tid,
+            other => panic!("expected Local target for {marker}, got {other:?}"),
+        }
+    };
+    let member_same = resolve_owner("memberField");
+    let local_same = resolve_owner("localField");
+    let member_of_local_k = resolve_owner("innerField");
+    let member_of_local_own = resolve_owner("innerOwnField");
+    assert_ne!(
+        member_same, local_same,
+        "method-local SameName must not collide with anonymous member SameName"
+    );
+    assert_eq!(
+        local_same, member_of_local_k,
+        "MemberOfLocal resolves #K to its enclosing method-local SameName, not the anonymous member"
+    );
+    assert_ne!(
+        member_of_local_own, local_same,
+        "MemberOfLocal resolves #OWN to its own exact nested-in-local TypeId"
+    );
+    assert_ne!(member_of_local_own, member_same);
+}

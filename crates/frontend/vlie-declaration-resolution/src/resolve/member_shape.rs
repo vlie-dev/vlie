@@ -213,6 +213,9 @@ fn type_ref_shape_key(
                 .collect::<Vec<_>>()
                 .join("&"),
         ),
+        TypeRef::ClassIdentity { identity, .. } => {
+            named(tr).unwrap_or_else(|| SmolStr::new(identity.display()))
+        }
         TypeRef::Error => SmolStr::new_static("<error>"),
     }
 }

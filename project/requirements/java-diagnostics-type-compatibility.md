@@ -13,7 +13,8 @@ revised: 2027-01-02
 - revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/checked.rs,
+  tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_array.java,
@@ -25,6 +26,7 @@ revised: 2027-01-02
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_incompatible.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_catch_type.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
@@ -468,6 +470,9 @@ Language Specification 14.14.2) and javac 25's parser reports
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs]
 
 When a Java type argument, or a wildcard's bound, is a primitive type,
 as in `List<int>`, the semantic analysis MUST report J08030
@@ -484,7 +489,8 @@ outside the rule.
 - revised: 2026-11-25
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/TypeVariableWithTypeArguments_cyclic_bound_recovery.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeVariableWithTypeArguments_cyclic_bound_recovery.java,
   tests/diagnostics/java/08-type-compatibility/TypeVariableWithTypeArguments_type_variable_with_arguments.java]
 
 When a Java type names a type variable in scope by its simple name and
@@ -501,6 +507,9 @@ there.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/compatibility.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/compatibility_limits.rs]
 
 When the left operand of a Java assignment or compound assignment, or
 the operand of an increment or decrement, is, inside any parentheses, a
@@ -518,15 +527,25 @@ each of those operators requires a variable (Java Language Specification
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/compatibility.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/compatibility_limits.rs,
+  tests/diagnostics/java/08-type-compatibility/TooManyArrayDimensions_method_descriptor.java,
+  tests/diagnostics/java/08-type-compatibility/TooManyArrayDimensions_record_descriptor.java,
+  tests/diagnostics/java/08-type-compatibility/TooManyArrayDimensions_compact_record_descriptor.java]
 
-When a Java field, local variable or parameter declares, or an array
-creation creates, a type of more than 255 array dimensions, counting the
-brackets after a declarator's name and a varargs `...`, the semantic
-analysis MUST report J08033 TooManyArrayDimensions at the declarator,
-parameter or creation, as a finding of javac's code generation that an
-attribution error in the same body suppresses, because a class file
-describes at most 255 dimensions (Java Virtual Machine Specification
-4.3.2) and javac 25 reports `compiler.err.limit.dimensions` there.
+When a Java field, local variable, record component, method descriptor,
+or array creation declares a type of more than 255 array dimensions,
+counting brackets after a declared name or parameter list and a varargs
+`...`, the semantic analysis MUST report J08033 TooManyArrayDimensions.
+Report at the variable name or creation, at the method or constructor
+name for a descriptor, at each over-dimensioned parameter of a generated
+body, and at the record keyword for its implicit descriptors. A compact
+canonical constructor's generated parameters report at the component
+types. These are findings of javac's code generation that an attribution
+error in the same body suppresses, because a class file describes at
+most 255 dimensions (Java Virtual Machine Specification 4.3.2) and javac
+reports `compiler.err.limit.dimensions` there.
 
 ## REQ-5634
 
@@ -739,7 +758,7 @@ lambda, because the lambda makes that candidate inapplicable (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [crates/analysis/vlie-analysis-hir-java/src/java/string_limits.rs,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/constant_pool_string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_beyond_a_megabyte.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
@@ -766,7 +785,7 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [crates/analysis/vlie-analysis-hir-java/src/java/string_limits.rs,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/constant_pool_string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_concatenation_recipe.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_long_operand.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_pattern_switch_label.java,

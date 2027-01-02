@@ -11,13 +11,13 @@
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_item_tree::{TypeRef, Visibility};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::DeclOrigin;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_semantic_context::semantic::common::last_ident;
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-/// J04005 at a qualified Java type reference to an unreadable class file.
+/// J04005 at a Java type reference to a missing, unreadable, or corrupt class
+/// file.
 pub struct ClassFileAccessCheck;
 
 impl SemanticCheck for ClassFileAccessCheck {
@@ -149,7 +149,11 @@ impl SemanticVisitor for InaccessibleTypeUseVisitor {
             .join(".");
         let db = cx.db();
         let fim = cx.import_map();
-        let Some(tid) = vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &type_ref) else {
+        let Some(tid) =
+            vlie_analysis_semantic_context::semantic::common::resolve_class_including_local(
+                cx, node, &type_ref,
+            )
+        else {
             return;
         };
         let fqn = tid.fqn(db);
@@ -157,11 +161,8 @@ impl SemanticVisitor for InaccessibleTypeUseVisitor {
         if fqn.class_path.len() != 1 || fqn.package.as_str() != written_package {
             return;
         }
-        if !matches!(tid.origin(db), DeclOrigin::Source(_) | DeclOrigin::Bytecode) {
-            return;
-        }
         let visibility = cx.type_decl(tid).visibility(db);
-        if visibility != Visibility::PackagePrivate {
+        if !matches!(visibility, Visibility::PackagePrivate | Visibility::Private) {
             return;
         }
         let from_package = fim

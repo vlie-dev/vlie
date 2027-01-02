@@ -19,7 +19,7 @@ use vlie_analysis_hir_context::{HirCheck, HirContext, HirVisitor};
 const KIND: DiagnosticKind = DiagnosticKind::DivisionByConstantZero;
 
 /// The J32002 check.
-pub(super) struct DivisionByZero;
+pub(crate) struct DivisionByZero;
 
 impl HirCheck for DivisionByZero {
     fn name(&self) -> &'static str {

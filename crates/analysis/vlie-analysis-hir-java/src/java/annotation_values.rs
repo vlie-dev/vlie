@@ -10,7 +10,6 @@
 //! local.
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_salsa::WellKnownType;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_annotations_java::annotation_values::{ValueKind, check_annotation};
@@ -18,7 +17,7 @@ use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// See the module documentation.
-pub struct LocalAnnotationValueCheck;
+pub(super) struct LocalAnnotationValueCheck;
 
 impl HirFileCheck for LocalAnnotationValueCheck {
     fn name(&self) -> &'static str {
@@ -35,25 +34,7 @@ impl HirFileCheck for LocalAnnotationValueCheck {
             let ty = *vlie_inference_bodies::inference(db, func)
                 .binding_types
                 .get(binding)?;
-            Some(match ty.kind(db) {
-                vlie_type_model::TypeKind::Primitive(p) => {
-                    use vlie_type_model::PrimitiveType as P;
-                    match p {
-                        P::Boolean => ValueKind::Boolean,
-                        P::Char => ValueKind::Char,
-                        P::Float | P::Double => ValueKind::Floating,
-                        P::Byte | P::Short | P::Int | P::Long => ValueKind::Integral,
-                    }
-                }
-                vlie_type_model::TypeKind::Applied { base, args, .. } if args.is_empty() => {
-                    if base.is(db, WellKnownType::JavaLangString) {
-                        ValueKind::Str
-                    } else {
-                        ValueKind::Other
-                    }
-                }
-                _ => ValueKind::Other,
-            })
+            Some(ValueKind::of_type(db, ty))
         };
         let mut found = Vec::new();
         for annotation in cx

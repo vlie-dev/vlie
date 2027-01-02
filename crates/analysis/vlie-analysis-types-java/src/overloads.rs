@@ -31,6 +31,8 @@ use vlie_analysis_semantic_context::semantic::common::class_item_of;
 use vlie_analysis_semantic_context::semantic::common::declared_class;
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+/// J11009 at a declaration with member overloads that an implicitly typed
+/// lambda cannot disambiguate.
 pub struct PotentiallyAmbiguousOverloadCheck;
 
 impl SemanticCheck for PotentiallyAmbiguousOverloadCheck {
@@ -426,7 +428,7 @@ fn display_method(cx: &SemanticContext<'_>, name: &Name, params: &MemberParamete
             _ => printer.display_type(*t),
         })
         .collect();
-    SmolStr::new(format!("{}({})", name.as_str(), shown.join(", ")))
+    smol_str::format_smolstr!("{}({})", name.as_str(), shown.join(", "))
 }
 
 /// The declaring type of a method, by its class path (`Outer.Inner`), or

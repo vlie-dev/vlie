@@ -866,3 +866,242 @@ fn facade_fallback_uses_qualified_names_indexed_by_package() {
     assert_eq!(index.kotlin_facade_candidates(""), ["DefaultFacade"]);
     assert!(index.kotlin_facade_candidates("absent").is_empty());
 }
+
+#[test]
+fn memory_archives_supply_indexes_stubs_symbols_and_metadata_after_replacement() {
+    use vlie_class_file::class_references::top_level_class_key;
+    use vlie_library_index::jar_symbol_index;
+    use vlie_test_mocks::{
+        ClassFileSpec, ClassMemberSpec, TestDb, class_file_bytes, install_class_archive,
+    };
+
+    let mut db = TestDb::new();
+    let first = class_file_bytes(&ClassFileSpec {
+        internal_name: "lib/First",
+        super_internal: "other/Base",
+        methods: &[ClassMemberSpec {
+            name: "answer",
+            descriptor: "()I",
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let manifest = b"Manifest-Version: 1.0\nAutomatic-Module-Name: lib.memory\n\n";
+    install_class_archive(
+        &mut db,
+        "lib-memory.jar",
+        &[
+            ("lib/First.class", &first),
+            ("META-INF/MANIFEST.MF", manifest),
+            (
+                "META-INF/services/lib.Service",
+                b"lib.First\n# comment\nlib.First\n",
+            ),
+        ],
+    );
+    let cp = db.db().classpath().unwrap();
+    let jar = cp.jars(db.db())[0].jar_id(db.db());
+    let first_hash = jar.hash(db.db());
+    let index = jar_class_index(db.db(), jar);
+    assert!(index.contains("lib.First"));
+    let path = InternedPath::new(db.db(), SmolStr::new("lib/First.class"));
+    let stub = lookup_class_stub(db.db(), jar, path).unwrap();
+    assert_eq!(stub.fqn, "lib.First");
+    assert_eq!(jar_module(db.db(), jar).unwrap().name, "lib.memory");
+    assert_eq!(
+        jar_services(db.db(), jar)["lib.Service"],
+        [SmolStr::new("lib.First")]
+    );
+    assert!(jar_class_references(db.db(), jar).may_name(top_level_class_key("other/Base")));
+    assert!(
+        jar_symbol_index(db.db(), jar)
+            .search(fst::automaton::Str::new("answer"))
+            .any(|entry| entry.name == "answer")
+    );
+
+    let second = class_file_bytes(&ClassFileSpec {
+        internal_name: "lib/Second",
+        ..Default::default()
+    });
+    install_class_archive(&mut db, "lib-memory.jar", &[("lib/Second.class", &second)]);
+    let cp = db.db().classpath().unwrap();
+    assert_eq!(cp.jars(db.db()).len(), 1);
+    let jar = cp.jars(db.db())[0].jar_id(db.db());
+    assert_ne!(jar.hash(db.db()), first_hash);
+    let index = jar_class_index(db.db(), jar);
+    assert!(index.contains("lib.Second"));
+    assert!(!index.contains("lib.First"));
+    assert!(jar_services(db.db(), jar).is_empty());
+    assert!(
+        !jar_symbol_index(db.db(), jar)
+            .search(fst::automaton::Str::new("answer"))
+            .any(|entry| entry.name == "answer")
+    );
+    assert_eq!(stub.fqn, "lib.First");
+}
+
+#[test]
+fn memory_archive_distinguishes_unreadable_wrong_class_and_missing_entries() {
+    use vlie_test_mocks::{ClassFileSpec, TestDb, class_file_bytes, install_class_archive};
+    let mut db = TestDb::new();
+    let class = class_file_bytes(&ClassFileSpec {
+        internal_name: "p/Other",
+        ..Default::default()
+    });
+    install_class_archive(
+        &mut db,
+        "memory-errors.jar",
+        &[
+            ("p/Broken.class", b"not a class"),
+            ("p/Wrong.class", &class),
+        ],
+    );
+    let cp = db.db().classpath().unwrap();
+    let jar = cp.jars(db.db())[0].jar_id(db.db());
+    let index = jar_class_index(db.db(), jar);
+    assert!(index.contains("p.Broken"));
+    assert!(index.contains("p.Wrong"));
+    let read =
+        |name| lookup_class_stub(db.db(), jar, InternedPath::new(db.db(), SmolStr::new(name)));
+    assert!(read("p/Broken.class").unwrap().parse_failed());
+    assert!(read("p/Wrong.class").is_none());
+    assert!(read("p/Missing.class").is_none());
+}
+
+#[test]
+fn memory_archives_with_jdk_basenames_never_read_host_disk_and_revalidate_in_place() {
+    use tempfile::TempDir;
+    use vlie_class_file::class_references::top_level_class_key;
+    use vlie_library_index::{
+        classpath_class_references, jdk_has_class_at, jdk_module_archive_for_platform,
+        jdk_module_archive_for_release, jdk_module_descriptors_for_archive,
+        jdk_proprietary_packages,
+    };
+    use vlie_salsa::PlatformArchive;
+    use vlie_test_mocks::{ClassFileSpec, TestDb, class_file_bytes, install_class_archive};
+
+    let temp = TempDir::new().unwrap();
+    let modules_path = temp.path().join("modules");
+    let ct_sym_path = temp.path().join("ct.sym");
+    let rt_jar_path = temp.path().join("rt.jar");
+    let disk_only = class_file_bytes(&ClassFileSpec {
+        internal_name: "disk/Poison",
+        ..Default::default()
+    });
+    let disk_zip = {
+        use std::io::{Cursor, Write as _};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "disk/Poison.class",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(&disk_only).unwrap();
+        zip.finish().unwrap().into_inner()
+    };
+    std::fs::write(&modules_path, b"not-a-jimage-on-disk").unwrap();
+    std::fs::write(&ct_sym_path, &disk_zip).unwrap();
+    std::fs::write(&rt_jar_path, &disk_zip).unwrap();
+
+    let first = class_file_bytes(&ClassFileSpec {
+        internal_name: "mem/Alpha",
+        super_internal: "ext/SuperAlpha",
+        ..Default::default()
+    });
+    let second = class_file_bytes(&ClassFileSpec {
+        internal_name: "mem/Beta",
+        super_internal: "ext/SuperBeta",
+        ..Default::default()
+    });
+    let third = class_file_bytes(&ClassFileSpec {
+        internal_name: "mem/Gamma",
+        ..Default::default()
+    });
+
+    let mut db = TestDb::new();
+    let modules_name = modules_path.to_string_lossy().into_owned();
+    let ct_sym_name = ct_sym_path.to_string_lossy().into_owned();
+    let rt_jar_name = rt_jar_path.to_string_lossy().into_owned();
+    install_class_archive(&mut db, &modules_name, &[("mem/Alpha.class", &first)]);
+    install_class_archive(&mut db, &ct_sym_name, &[("mem/Beta.class", &second)]);
+    install_class_archive(&mut db, &rt_jar_name, &[("mem/Gamma.class", &third)]);
+
+    let cp = db.db().classpath().unwrap();
+    let entries = cp.jars(db.db()).clone();
+    for entry in entries.iter() {
+        assert!(entry.is_in_memory());
+        assert!(!entry.jdk_platform);
+        assert!(!entry.is_jdk_runtime_image());
+        assert!(!entry.is_jdk_ct_sym());
+        assert_eq!(jdk_has_class_at(entry, &entries, 17, "mem.Alpha"), None);
+        assert_eq!(jdk_has_class_at(entry, &entries, 17, "disk.Poison"), None);
+    }
+
+    assert!(jdk_proprietary_packages(db.db()).is_empty());
+    assert!(jdk_module_archive_for_release(db.db(), None).is_none());
+    assert!(jdk_module_archive_for_release(db.db(), Some(17)).is_none());
+    assert!(
+        jdk_module_archive_for_platform(
+            db.db(),
+            &PlatformArchive {
+                path: modules_path,
+                release: None,
+            },
+            Some(17),
+        )
+        .is_none()
+    );
+    assert!(
+        jdk_module_archive_for_platform(
+            db.db(),
+            &PlatformArchive {
+                path: ct_sym_path,
+                release: Some(17),
+            },
+            Some(17),
+        )
+        .is_none()
+    );
+
+    let modules_jar = entries[0].jar_id(db.db());
+    let ct_sym_jar = entries[1].jar_id_at_release(db.db(), Some(17));
+    assert!(jdk_module_descriptors_for_archive(db.db(), modules_jar).is_empty());
+    assert!(jdk_module_descriptors_for_archive(db.db(), ct_sym_jar).is_empty());
+    assert!(jar_class_index(db.db(), modules_jar).contains("mem.Alpha"));
+    assert!(!jar_class_index(db.db(), modules_jar).contains("disk.Poison"));
+    assert!(jar_class_index(db.db(), ct_sym_jar).contains("mem.Beta"));
+    assert!(!jar_class_index(db.db(), ct_sym_jar).contains("disk.Poison"));
+
+    let refs = classpath_class_references(db.db(), cp);
+    assert!(refs.may_name(top_level_class_key("ext/SuperAlpha")));
+    assert!(refs.may_name(top_level_class_key("ext/SuperBeta")));
+
+    // Replace the `modules` and `ct.sym` memory entries under the exact same logical paths.
+    let replaced_class = class_file_bytes(&ClassFileSpec {
+        internal_name: "mem/Replaced",
+        super_internal: "ext/SuperReplaced",
+        ..Default::default()
+    });
+    install_class_archive(
+        &mut db,
+        &modules_name,
+        &[("mem/Replaced.class", &replaced_class)],
+    );
+    install_class_archive(
+        &mut db,
+        &ct_sym_name,
+        &[("mem/Replaced.class", &replaced_class)],
+    );
+    let replaced_cp = db.db().classpath().unwrap();
+    let replaced_entries = replaced_cp.jars(db.db()).clone();
+
+    let new_modules_jar = replaced_entries[0].jar_id(db.db());
+    let new_ct_sym_jar = replaced_entries[1].jar_id(db.db());
+    assert!(jar_class_index(db.db(), new_modules_jar).contains("mem.Replaced"));
+    assert!(!jar_class_index(db.db(), new_modules_jar).contains("mem.Alpha"));
+    assert!(jar_class_index(db.db(), new_ct_sym_jar).contains("mem.Replaced"));
+    assert!(!jar_class_index(db.db(), new_ct_sym_jar).contains("mem.Beta"));
+    let new_refs = classpath_class_references(db.db(), replaced_cp);
+    assert!(new_refs.may_name(top_level_class_key("ext/SuperReplaced")));
+    assert!(!new_refs.may_name(top_level_class_key("ext/SuperAlpha")));
+}

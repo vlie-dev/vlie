@@ -203,7 +203,7 @@ impl<'db> AliasScope<'_, 'db> {
                     Arc::new(ExpandedAliasType::Error(AliasError::Unresolved))
                 }
             }
-            TypeRef::Wildcard { .. } | TypeRef::Error => {
+            TypeRef::Wildcard { .. } | TypeRef::ClassIdentity { .. } | TypeRef::Error => {
                 Arc::new(ExpandedAliasType::Error(AliasError::Unresolved))
             }
         }

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6dbc2478dd5b6d18",
+"files":["DocValueTagInvalid_anonymous_member.java"],
+"records":[
+["7:24-16:6","e","a(java.lang.Object)"],
+["7:24-16:6","s","f(;;:void)"],
+["7:24-16:6","x","java.lang.Object"],
+["9:30-31","e",":int"],
+["9:30-31","x",":int"],
+["11:27-28","e",":int"],
+["11:27-28","x",":int"]
+]
+}

@@ -169,7 +169,7 @@ in theme `08` and 11 files in other themes target the rule.
   `walk/kind_check.rs`, `walk/func.rs`, `walk/functional.rs`,
   `walk/overload.rs`, `walk/lint.rs`), and
   `vlie-analysis-declarations-java` (`checked.rs`, `generics.rs`),
-  `vlie-analysis-annotations-java` (`compatibility.rs`),
+  `vlie-analysis-types-java` (`compatibility.rs`),
   `vlie-analysis-hir-java` (`java/string_limits.rs`).
 
 ## Scope
@@ -330,7 +330,8 @@ result type instead (`SPC-0580`).
 At the declaration level, `CatchParameterTypeCheck`
 (`crates/analysis/vlie-analysis-declarations-java/src/checked.rs`) also
 emits `J08001` when a `catch` parameter's type is not `Throwable` or a
-subtype of `Throwable` (JLS 14.20).
+subtype of `Throwable` (JLS 14.20). It reads each alternative of a
+multi-catch and resolves local class types with their HIR identity.
 
 For a thrown value the range covers the value, and
 `Diagnostic::reported_at` holds the start of the `throw` statement,
@@ -897,10 +898,10 @@ report from the redeclaration check (SPC-1280).
 - **Message**:
   `"A variable is required here, but this is a value. Assign to a variable, a field or an array element."`
 
-Emitted by `vlie-analysis-annotations-java` (`compatibility.rs`). Fires
-on an assignment, compound assignment, increment, or decrement whose
-operand (unwrapping parentheses) is a non-variable expression: a
-literal, invocation, operator result, object or array creation, cast,
+Emitted by `vlie-analysis-types-java` (`compatibility.rs`). Fires on an
+assignment, compound assignment, increment, or decrement whose operand
+(unwrapping parentheses) is a non-variable expression: a literal,
+invocation, operator result, object or array creation, cast,
 `instanceof`, class literal, or `switch` expression (REQ-5476, JLS
 15.26, 15.14.2, 15.15.1).
 
@@ -911,12 +912,17 @@ literal, invocation, operator result, object or array creation, cast,
 - **Message**:
   `"This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions."`
 
-Emitted by `vlie-analysis-annotations-java` (`compatibility.rs`). Fires
-on a field, local variable, parameter, or array creation whose array
-type exceeds 255 dimensions, counting brackets after a declarator name
-and varargs `...` (REQ-5477, JVMS 4.3.2). Carries `stage = Flow` because
-javac reports it during bytecode generation only when attribution
-succeeds.
+Emitted by `vlie-analysis-types-java` (`compatibility.rs`). Fires on a
+field, local variable, record component, method descriptor, or array
+creation whose array type exceeds 255 dimensions, counting brackets
+after a declared name or parameter list and varargs `...` (REQ-5477,
+JVMS 4.3.2). An over-dimensioned parameter or return type reports once
+at the method or constructor name, and a parameter with a generated body
+also reports at its name. Record component fields report at the
+component name and implicit descriptors at the record keyword, once
+there. A compact constructor's generated parameters report at the
+component type. Carries `stage = Flow` because javac reports it during
+bytecode generation only when attribution succeeds.
 
 ### J08034 MethodReferenceArityMismatch
 
@@ -1326,6 +1332,17 @@ that target under both kinds when it covers both properties.
 | `J08032` | `variables`                                                        | `near-miss`  | near miss: a parenthesized local, a compound assignment, a field, an array element and a chained assignment                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J08033` | `field-type`                                                       | `fires`      | a field of 256 dimensions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J08033` | `array-creation`                                                   | `fires`      | an array creation of 256 dimensions                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `J08033` | `return-type`                                                      | `fires`      | an over-dimensioned return type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `J08033` | `trailing-return-dimensions`                                       | `fires`      | an over-dimensioned return type written after the parameter list                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `J08033` | `abstract-parameter-descriptor`                                    | `fires`      | an abstract method with an over-dimensioned parameter                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `J08033` | `concrete-parameter-descriptor`                                    | `fires`      | a concrete method with an over-dimensioned parameter                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `J08033` | `concrete-parameter-local`                                         | `fires`      | a generated method body with an over-dimensioned parameter                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `J08033` | `record-component-field`                                           | `fires`      | a record component with 256 array dimensions                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `J08033` | `implicit-record-descriptor`                                       | `fires`      | the record component type of its implicit descriptors is over-dimensioned                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `J08033` | `compact-record-field`                                             | `fires`      | the field of a compact record component is over-dimensioned                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `J08033` | `compact-record-implicit-accessor`                                 | `fires`      | an implicit accessor of a compact record has an over-dimensioned return type                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `J08033` | `compact-record-generated-parameter`                               | `fires`      | a compact constructor body receives an over-dimensioned implicit parameter                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `J08033` | `compact-record-descriptor`                                        | `fires`      | a compact canonical constructor descriptor exceeds the dimension limit                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `J08033` | `at-the-limit`                                                     | `near-miss`  | near miss: a field of 255 dimensions split between its type and its declarator                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J08040` | `constant-field-value`                                             | `fires`      | a constant `static` field whose folded value is 81,920 characters                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `J08040` | `once-per-class`                                                   | `near-miss`  | a method's long string after a field's, which javac doesn't report                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -1610,6 +1627,7 @@ that target under both kinds when it covers both properties.
 | `J08005` | `class-of-an-unrelated-array`                                      | `fires`      | `a.getClass() == Integer[].class` for a `String[]`: a `Class<? extends String[]>` is no `Class<Integer[]>`                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J08001` | `exact-capture-reaches-later-parameters`                           | `fires`      | a `<B extends A, A>` class with `? super Object` for both assigned to its `<Object, Object>` type; the same for `<A, B extends A>` is a near miss (REQ-6890)                                                                                                                                                                                                                                                                                                                                                    |
 | `J08001` | `erroneous-operand`                                                | `near-miss`  | operators with an unresolved operand, whatever type the operator gives, as an initializer and as an argument                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `J08001` | `nonthrowable-local-class`                                         | `fires`      | a `catch` parameter whose declared type is a body-local class that does not extend `Throwable`                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Failure paths
 

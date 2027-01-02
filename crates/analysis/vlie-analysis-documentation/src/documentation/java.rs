@@ -55,10 +55,16 @@ pub enum JavaDocTarget<'db> {
         /// Whether it is a field or an enum constant.
         field: bool,
     },
-    /// A member of an anonymous class, which no symbol names.
+    /// A member of an anonymous class, with direct source navigation.
     Local {
         /// The range of its name in the file.
         range: TextRange,
+        /// The class identity when lowering can locate the declaration.
+        owner: Option<TypeId<'db>>,
+        /// Its index among the class's members.
+        index: u32,
+        /// Whether it is a field.
+        field: bool,
     },
     /// The class or package the reference is read in lacks what it names.
     Unresolved,
@@ -328,43 +334,124 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
         vlie_analysis_modules::module_graph::module_exists(db, &graph, self.cx.file(), name)
     }
 
-    /// The innermost named class around the comment.
+    /// The innermost regular (top-level or member) named class around the
+    /// comment, excluding local classes and classes nested inside anonymous or
+    /// enum-constant bodies.
     fn named_class(&self) -> Option<TypeId<'db>> {
+        use vlie_syntax_kind::SyntaxKind::{
+            ANNOTATION_DECL, CLASS_DECL, ENUM_DECL, INTERFACE_DECL, RECORD_DECL,
+        };
+        let regular = self.context.ancestors().find(|node| {
+            matches!(
+                node.kind(),
+                CLASS_DECL | INTERFACE_DECL | ENUM_DECL | RECORD_DECL | ANNOTATION_DECL
+            ) && is_regular_named_class(node)
+        })?;
+        if let Some(tid) =
+            vlie_analysis_semantic_context::semantic::common::declared_class(self.cx, &regular)
+        {
+            return Some(tid);
+        }
         let db = self.cx.db();
-        let path = enclosing_class_path(db, self.cx.file().file_id(db), &self.context);
+        let path = enclosing_class_path(db, self.cx.file().file_id(db), &regular);
         (!path.is_empty())
             .then(|| vlie_name_resolution::class_on_path(db, &self.cx.import_map(), &path))
     }
 
-    /// A member written with no qualifier: of an anonymous class around the
-    /// comment, then of the named class around it.
+    /// A member written with no qualifier: declared members of enclosing
+    /// anonymous, local, and nested-in-anonymous bodies innermost-first,
+    /// declared enclosing fields of surrounding named classes, supertypes of
+    /// those local/anonymous bodies, and then the surrounding named class.
     fn unqualified(&self, name: &str, params: Option<&[SmolStr]>) -> JavaDocTarget<'db> {
-        use vlie_syntax_kind::SyntaxKind::{CLASS_BODY, CLASS_TYPE, ENUM_CONSTANT, NEW_EXPR};
-        // Each anonymous body between the comment and its named class.
-        for body in self.context.ancestors().filter(|n| n.kind() == CLASS_BODY) {
+        use vlie_syntax_kind::SyntaxKind::{
+            ANNOTATION_DECL, CLASS_BODY, CLASS_DECL, CLASS_TYPE, ENUM_BODY, ENUM_CONSTANT,
+            ENUM_DECL, EXTENDS_LIST, IMPLEMENTS_LIST, INTERFACE_DECL, NEW_EXPR, RECORD_DECL,
+            SUPER_CLASS,
+        };
+        let is_named_decl = |kind| {
+            matches!(
+                kind,
+                CLASS_DECL | INTERFACE_DECL | ENUM_DECL | RECORD_DECL | ANNOTATION_DECL
+            )
+        };
+        let mut local_bodies = Vec::new();
+        for body in self
+            .context
+            .ancestors()
+            .filter(|n| matches!(n.kind(), CLASS_BODY | ENUM_BODY))
+        {
             let Some(owner) = body.parent() else {
                 continue;
             };
-            if !matches!(owner.kind(), NEW_EXPR | ENUM_CONSTANT) {
-                continue;
+            if matches!(owner.kind(), NEW_EXPR | ENUM_CONSTANT) {
+                local_bodies.push((body, owner));
+            } else if is_named_decl(owner.kind()) {
+                if is_regular_named_class(&owner) {
+                    break;
+                }
+                local_bodies.push((body, owner));
             }
-            if let Some(found) = self.body_member(&body, name, params) {
+        }
+        for (body, owner) in &local_bodies {
+            if let Some(found) = self.body_member(body, owner, name, params) {
                 return found;
             }
-            if let Some(created) = owner.children().find(|c| c.kind() == CLASS_TYPE) {
-                let supertype = self
-                    .cx
-                    .resolve_type_ref_at(&owner, &vlie_item_tree::java_type_ref(&created));
-                let Some(supertype) = supertype else {
-                    return JavaDocTarget::Unknown;
-                };
-                // The anonymous class extends `Object` also where the type
-                // written is an interface.
-                let object = match self.object() {
-                    Written::Class(object) => Some(object),
-                    _ => None,
-                };
-                for class in std::iter::once(supertype).chain(object) {
+        }
+        if params.is_none()
+            && !local_bodies.is_empty()
+            && let Some(outer) = self.named_class()
+            && let Some((owner, index)) = self.declared_enclosing_field(outer, name)
+        {
+            return JavaDocTarget::Member {
+                owner,
+                index,
+                field: true,
+            };
+        }
+        let object = match self.object() {
+            Written::Class(object) => Some(object),
+            _ => None,
+        };
+        for (_, owner) in &local_bodies {
+            if owner.kind() == NEW_EXPR {
+                if let Some(created) = owner.children().find(|c| c.kind() == CLASS_TYPE) {
+                    let supertype = self
+                        .cx
+                        .resolve_type_ref_at(owner, &vlie_item_tree::java_type_ref(&created));
+                    let Some(supertype) = supertype else {
+                        return JavaDocTarget::Unknown;
+                    };
+                    // The anonymous class extends `Object` also where the type
+                    // written is an interface.
+                    for class in std::iter::once(supertype).chain(object) {
+                        let found = self.member(class, name, params, true);
+                        if found != JavaDocTarget::Unresolved {
+                            return found;
+                        }
+                    }
+                }
+            } else if is_named_decl(owner.kind()) {
+                let mut supertypes = Vec::new();
+                for clause in owner
+                    .children()
+                    .filter(|c| matches!(c.kind(), SUPER_CLASS | EXTENDS_LIST | IMPLEMENTS_LIST))
+                {
+                    for written in clause.children().filter(|c| c.kind() == CLASS_TYPE) {
+                        let Some(supertype) = self.cx.resolve_type_ref_at(
+                            &written,
+                            &vlie_item_tree::java_type_ref(&written),
+                        ) else {
+                            return JavaDocTarget::Unknown;
+                        };
+                        supertypes.push(supertype);
+                    }
+                }
+                if !matches!(owner.kind(), INTERFACE_DECL | ANNOTATION_DECL)
+                    && let Some(obj) = object
+                {
+                    supertypes.push(obj);
+                }
+                for class in supertypes {
                     let found = self.member(class, name, params, true);
                     if found != JavaDocTarget::Unresolved {
                         return found;
@@ -379,44 +466,86 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
         }
     }
 
-    /// The member `name` that the anonymous class body `body` declares, a
-    /// field where no parameter list is written and else a method taking
-    /// them.
+    /// A field declared directly in `owner` or one of its enclosing named
+    /// classes, without descending into supertypes (matching `JavacTrees`
+    /// field precedence).
+    fn declared_enclosing_field(
+        &self,
+        owner: TypeId<'db>,
+        name: &str,
+    ) -> Option<(TypeId<'db>, u32)> {
+        let db = self.cx.db();
+        let needle = Name::new(name);
+        for class in vlie_declarations_kotlin::class_and_enclosing(db, owner) {
+            let decl = self.cx.type_decl(class);
+            if let Some(member) = decl.members_by_name(db, &needle).iter().find(|m| {
+                matches!(
+                    m.kind,
+                    MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant
+                )
+            }) {
+                return Some((class, member.member_index));
+            }
+        }
+        None
+    }
+
+    /// The member `name` that the local, anonymous, or nested-in-anonymous
+    /// class body `body` declares: a field where no parameter list is written,
+    /// and else a method taking them.
     fn body_member(
         &self,
         body: &SyntaxNode,
+        owner_node: &SyntaxNode,
         name: &str,
         params: Option<&[SmolStr]>,
     ) -> Option<JavaDocTarget<'db>> {
         use vlie_syntax_kind::SyntaxKind::{DECLARATOR, FIELD_DECL, METHOD_DECL, NAME};
         let named = |node: &SyntaxNode| {
-            node.children()
-                .find(|c| c.kind() == NAME)
-                .filter(|n| n.text().to_string().trim() == name)
+            node.children().find(|c| c.kind() == NAME).filter(|n| {
+                vlie_analysis_semantic_context::semantic::common::ident_text(n).as_deref()
+                    == Some(name)
+            })
         };
+        let owner =
+            vlie_analysis_semantic_context::semantic::common::java_declared_or_anonymous_class(
+                self.cx, owner_node,
+            );
         // The `NAME` node holds the white space before the name too.
-        let local = |name: SyntaxNode| JavaDocTarget::Local {
+        let local = |name: SyntaxNode, index: usize, field| JavaDocTarget::Local {
             range: name
                 .descendants_with_tokens()
                 .filter_map(rowan::NodeOrToken::into_token)
                 .find(|t| !t.kind().is_trivia())
                 .map_or_else(|| name.text_range(), |t| t.text_range()),
+            owner,
+            index: index as u32,
+            field,
         };
+        let db = self.cx.db();
+        let file = self.cx.file().file_id(db);
+        let members = owner
+            .and_then(|tid| vlie_hir_queries::local_or_anon_members(db, tid))
+            .unwrap_or_else(|| vlie_item_tree::java_anonymous_class_members(file, body));
         if params.is_none()
             && let Some(field) = body
                 .children()
                 .filter(|c| c.kind() == FIELD_DECL)
                 .flat_map(|f| f.children().filter(|c| c.kind() == DECLARATOR))
                 .find_map(|d| named(&d))
+            && let Some(index) = members.iter().position(
+                |member| matches!(member, MemberItem::Field(f) if f.name.as_str() == name),
+            )
         {
-            return Some(local(field));
+            return Some(local(field, index, true));
         }
-        let file = self.cx.file().file_id(self.cx.db());
-        let members = vlie_item_tree::java_anonymous_class_members(file, body);
-        let methods = members.iter().filter_map(|m| match m {
-            MemberItem::Method(f) if f.name.as_str() == name => Some(f),
-            _ => None,
-        });
+        let methods = members
+            .iter()
+            .enumerate()
+            .filter_map(|(index, member)| match member {
+                MemberItem::Method(f) if f.name.as_str() == name => Some((index, f)),
+                _ => None,
+            });
         let nodes = body
             .children()
             .filter(|c| c.kind() == METHOD_DECL)
@@ -424,9 +553,9 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
         let written = params.map(|params| self.written_all(params));
         let methods: Vec<_> = methods.zip(nodes).collect();
         [true, false].into_iter().find_map(|strict| {
-            methods.iter().find_map(|(method, (name, _))| {
+            methods.iter().find_map(|((index, method), (name, _))| {
                 let Some(written) = &written else {
-                    return Some(local(name.clone()));
+                    return Some(local(name.clone(), *index, false));
                 };
                 // The parameter types are read where the method stands, so
                 // its own type variables are in scope.
@@ -442,7 +571,7 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
                     .map(|d| matches!(d, Written::Variable(..)))
                     .collect();
                 self.takes(written, &erased, &variables, strict)
-                    .then(|| local(name.clone()))
+                    .then(|| local(name.clone(), *index, false))
             })
         })
     }
@@ -913,6 +1042,29 @@ fn erased_name(qualifier: &str) -> String {
             c => depth == 0 && !c.is_whitespace(),
         })
         .collect()
+}
+
+/// Whether `node` is a top-level class or a member class through named type
+/// declarations alone (not a local class in a block or a class nested inside
+/// an anonymous class or enum-constant body).
+fn is_regular_named_class(node: &SyntaxNode) -> bool {
+    use vlie_syntax_kind::SyntaxKind::{
+        ANNOTATION_DECL, CLASS_BODY, CLASS_DECL, ENUM_BODY, ENUM_DECL, INTERFACE_DECL, RECORD_DECL,
+        SOURCE_FILE,
+    };
+    node.ancestors().skip(1).all(|ancestor| {
+        matches!(
+            ancestor.kind(),
+            CLASS_BODY
+                | ENUM_BODY
+                | CLASS_DECL
+                | INTERFACE_DECL
+                | ENUM_DECL
+                | RECORD_DECL
+                | ANNOTATION_DECL
+                | SOURCE_FILE
+        )
+    })
 }
 
 /// The state of one walk of a class's supertypes.

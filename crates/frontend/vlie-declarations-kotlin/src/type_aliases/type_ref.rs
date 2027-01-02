@@ -86,6 +86,7 @@ pub(super) fn count_type_ref_nodes(root: &TypeRef, limit: usize) -> Option<usize
             TypeRef::Wildcard { bound: None }
             | TypeRef::Primitive(_)
             | TypeRef::TypeVariable { .. }
+            | TypeRef::ClassIdentity { .. }
             | TypeRef::Error => {}
         }
     }
@@ -183,7 +184,10 @@ fn map_named_bounded(
             inner: Box::new(map_named_bounded(inner, f, remaining)?),
         }),
         TypeRef::Intersection(parts) => Some(TypeRef::Intersection(list(parts, f, remaining)?)),
-        TypeRef::Primitive(_) | TypeRef::TypeVariable { .. } | TypeRef::Error => Some(ty.clone()),
+        TypeRef::Primitive(_)
+        | TypeRef::TypeVariable { .. }
+        | TypeRef::ClassIdentity { .. }
+        | TypeRef::Error => Some(ty.clone()),
     }
 }
 

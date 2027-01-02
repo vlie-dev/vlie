@@ -50,6 +50,52 @@ impl<'db> MemberParameters<'db> {
         !self.bounds.is_empty()
     }
 
+    /// Whether two declarations have an identical Java signature after
+    /// positional type-variable renaming (JLS 8.4.2). Unlike subsignature
+    /// comparison, matching only the erasure of a generic signature is
+    /// insufficient. Missing attribution leaves equality unknown.
+    pub fn same_signature(
+        &self,
+        db: &'db dyn Db,
+        class: TypeId<'db>,
+        other: &Self,
+    ) -> Option<bool> {
+        if !self.matching_bounds(db, other) {
+            return Some(false);
+        }
+        self.same_parameter_types(db, class, other)
+    }
+
+    /// Compare only the value parameter types. javac compares the parameter
+    /// types of a written enum method with its implicit declaration even
+    /// when the written method has additional type variables.
+    pub fn same_parameter_types(
+        &self,
+        db: &'db dyn Db,
+        class: TypeId<'db>,
+        other: &Self,
+    ) -> Option<bool> {
+        if self.types.len() != other.types.len() {
+            return Some(false);
+        }
+        if self
+            .types
+            .iter()
+            .chain(&other.types)
+            .any(|&ty| mentions_error(db, ty))
+        {
+            return None;
+        }
+        let rigid = FxHashSet::from_iter([class].into_iter().chain(self.method_owner));
+        let mut checker = crate::SubtypeChecker::with_distinct_rigid(db, self.view, rigid);
+        Some(
+            self.types
+                .iter()
+                .zip(&other.types)
+                .all(|(&x, &y)| same(db, &mut checker, x, self.rename(db, other, y), 0)),
+        )
+    }
+
     /// Compare a declaration to an inherited method. An unresolved argument
     /// leaves the result unknown unless another position proves a mismatch.
     pub fn subsignature(&self, db: &'db dyn Db, class: TypeId<'db>, other: &Self) -> Option<bool> {

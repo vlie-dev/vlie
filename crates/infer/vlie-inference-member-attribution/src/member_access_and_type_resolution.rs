@@ -987,26 +987,36 @@ pub fn kotlin_property_hidden_for_use<'db>(
     saw_hidden
 }
 
-/// The type of the non-method member at `member_index` of `owner`, a local or
-/// anonymous class: a local class's field or property type. Method returns are
-/// handled by `vlie_inference_overload_applicability::candidate_constraints::declared_method_return`.
+/// The type of a field, property, or enum constant declared by a local or
+/// anonymous class. Method returns are read by invocation attribution.
 pub fn local_or_anon_member_type<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> InferTy<'db> {
-    match vlie_hir_queries::local_or_anon_member_field(ctx.db, owner, member_index) {
-        Some(f) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, &f.type_ref)),
-        None => match vlie_hir_queries::local_or_anon_members(ctx.db, owner)
-            .as_ref()
-            .and_then(|members| members.get(member_index as usize))
-        {
-            Some(vlie_item_tree::MemberItem::Property(p)) => {
-                crate::property_cycles::body_class_property_type(ctx, owner, p)
-                    .map_or_else(|| ctx.error_ty(), InferTy::Resolved)
-            }
-            _ => ctx.error_ty(),
-        },
+    use vlie_item_tree::MemberItem;
+    let members = vlie_hir_queries::local_or_anon_members(ctx.db, owner);
+    match members
+        .as_deref()
+        .and_then(|members| members.get(member_index as usize))
+    {
+        Some(MemberItem::Field(f)) => {
+            InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, &f.type_ref))
+        }
+        Some(MemberItem::Property(p)) => {
+            crate::property_cycles::body_class_property_type(ctx, owner, p)
+                .map_or_else(|| ctx.error_ty(), InferTy::Resolved)
+        }
+        Some(MemberItem::EnumConstant(_)) => {
+            InferTy::Resolved(vlie_type_hierarchy::type_resolve::class_type(
+                ctx.db,
+                owner,
+                Box::new([]),
+                None,
+                Nullability::NotNull,
+            ))
+        }
+        _ => ctx.error_ty(),
     }
 }
 

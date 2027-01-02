@@ -357,12 +357,14 @@ target release.
 ### J22012 PatternOrEnumConstantRequired
 
 In a pattern switch (whose selector is a reference type other than an
-enum, `String`, or a wrapper of `char`, `byte`, `short`, or `int`, or
-with preview enabled a `boolean`, `long`, `float`, or `double`
-selector), a case label naming a non-constant variable that is not an
-enum constant fires `J22012` when the variable's type converts to the
-selector's type (REQ-5388, REQ-9753, JLS 14.11.1); incompatible types
-are reported as type errors.
+enum, `String`, a wrapper of `char`, `byte`, `short`, or `int`, or a
+type variable or capture whose transitive upper bounds unbox to one of
+those four integral primitives, or with preview enabled a `boolean`,
+`long`, `float`, or `double` selector), a case label holding a
+non-constant expression that is not an enum constant fires `J22012` when
+its type converts to the selector's type (REQ-5388, REQ-9753, JLS
+14.11.1); incompatible types on rigid type-variable or captured
+selectors report `J08001` (`TypeMismatch`).
 
 - Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.pattern.or.enum.req`
@@ -385,6 +387,12 @@ are accepted, while `case 0:` over `Object` and `case "x":` over
 - javac ref: `compiler.err.constant.label.not.compatible`
 - Message:
   `"A constant label of type '{0}' can't match a selector of type '{1}'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum."`
+
+The reference-selector conversion is checked before constant-label
+compatibility, with the full attributed type and rigid type variables. A
+constant that cannot convert to the selector reports J08001 and is
+attributed as an error expression. The HIR preview lint uses the same
+scoped subtype relation.
 
 ### J22014 QualifiedEnumCaseLabel
 
@@ -425,13 +433,18 @@ body's flow errors stop.
 ### J22017 NonConstantCaseLabel
 
 A case label in a switch over `char`, `byte`, `short`, `int`, their
-wrapper classes, or `String` naming a non-constant variable fires
-`J22017` when the variable's type matches the selector (integral for an
-integral selector, `String` for a `String` selector) (REQ-5393, JLS
-14.11.1). A constant referenced via a qualified type name (`A.B.F`),
-lowered as field accesses over path `A`, is folded as
+wrapper classes, `String`, or a rigid type variable or captured wildcard
+whose transitive upper bounds unbox to one of those four integral
+primitives fires `J22017` when it is a non-constant expression whose
+type converts to the selector (integral for a concrete integral
+selector, `String` for a `String` selector, or assignable to the rigid
+selector type for a type-variable or captured selector) (REQ-5393, JLS
+14.11.1); labels that cannot convert to the rigid selector type report
+`J08001` (`TypeMismatch`). A constant referenced via a qualified type
+name (`A.B.F`), lowered as field accesses over path `A`, is folded as
 `TypeName.Identifier` (JLS 15.29) and accepted as constant. javac
-reports `compiler.err.const.expr.req` for integral selectors and
+reports `compiler.err.const.expr.req` for integral selectors (including
+unboxable type-variable and captured selectors) and
 `compiler.err.string.const.req` for `String` selectors.
 
 - Level: `Error` | Stage: type inference (`vlie-inference-bodies`)

@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a5eb1b38f2a22130",
+"files":["InheritanceAndOverrides_enclosing_cycle_and_subsignature.java"],
+"records":[
+["30:31-32","e",":int"],
+["30:31-32","x",":int"],
+["34:31-32","e",":int"],
+["34:31-32","x",":int"],
+["56:36-37","e",":int"],
+["56:36-37","x",":int"],
+["62:46-50","e","ReceiverEqualsOnly"],
+["62:75-80","e",":boolean"],
+["62:75-80","x",":boolean"],
+["66:52-57","e",":boolean"],
+["66:52-57","x",":boolean"],
+["79:48-50","e","java.lang.String"],
+["79:48-50","x","java.lang.String"]
+],
+"known_differences":[
+["23:53-56","e",[],["ConflictingEnum"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["62:46-50","e",["ReceiverEqualsOnly"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

@@ -1,20 +1,31 @@
 ## Source
 //! enable: J43001
-//! verdict: javac 27.0.1.1 accept h=c947d94dd9583480
+//! verdict: javac 27.0.1.1 accept h=83b751270b1c9738
 import java.util.Optional;
 
 class Outer {
+    interface Contract {
+        void configure(Optional<Status> value); //~ J43001 optional-field-or-parameter
+    }
+
+    enum Status implements Contract {
+        ;
+
+        public void configure(Status this, Optional<Status> value) {}
+    }
+
     void run() {
         abstract class Base {
             abstract void put(Optional<String> value); //~ J43001 optional-field-or-parameter
         }
 
         class Local extends Base {
-            void put(Optional<String> value) {}
+            void put(Local this, Optional<String> value) {}
         }
     }
 }
 
 ## Diagnostics
-  (count: 1)
-J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  8:31..8:47    "Optional<String>"
+  (count: 2)
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  7:24..7:40    "Optional<Status>"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  18:31..18:47  "Optional<String>"

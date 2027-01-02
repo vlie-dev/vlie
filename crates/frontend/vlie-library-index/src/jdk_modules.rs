@@ -12,7 +12,6 @@
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
-use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, JarEntry, JarId, PlatformArchive};
 
 use vlie_runtime::archive_memo::ArchiveMemo;
@@ -38,28 +37,15 @@ pub fn jdk_module_descriptors_for_archive<'db>(
     db: &'db dyn Db,
     archive: JarId<'db>,
 ) -> Arc<[ModuleDescriptor]> {
+    if archive.memory(db).is_some() {
+        return Arc::default();
+    }
     let path = archive.path(db);
     cached_jdk_module_descriptors(&DescriptorSource {
         path: Path::new(path.as_str()),
         hash: archive.hash(db),
         release: archive.release(db),
     })
-}
-
-/// Whether `path` is a JDK runtime image, `lib/modules`.
-fn is_runtime_image(path: &Path) -> bool {
-    path.file_name().is_some_and(|n| n == "modules")
-}
-
-/// The module archive key of pool entry `entry` read at `release`.
-fn archive_key<'db>(db: &'db dyn Db, entry: &JarEntry, release: Option<u16>) -> JarId<'db> {
-    JarId::new(
-        db,
-        SmolStr::new(entry.path.to_string_lossy()),
-        entry.hash,
-        release,
-        None,
-    )
 }
 
 /// The module archive key of the pool's `ct.sym` beside runtime image
@@ -77,11 +63,9 @@ fn release_view_key<'db>(
     let dir = image.path.parent()?;
     let ct_sym = jars
         .iter()
-        .filter(|e| {
-            vlie_binary_archives::jar::is_ct_sym_path(&e.path) && e.path.parent() == Some(dir)
-        })
+        .filter(|e| e.is_jdk_ct_sym() && e.path.parent() == Some(dir))
         .min_by_key(|e| e.release != Some(release))?;
-    let key = archive_key(db, ct_sym, Some(release));
+    let key = ct_sym.jar_id_at_release(db, Some(release));
     (ct_sym.release == Some(release) || !jdk_module_descriptors_for_archive(db, key).is_empty())
         .then_some(key)
 }
@@ -96,20 +80,23 @@ pub fn jdk_module_archive_for_platform<'db>(
     release: Option<u16>,
 ) -> Option<JarId<'db>> {
     let jars = db.classpath()?.jars(db);
-    let entry = jars.iter().find(|e| e.path == platform.path)?;
-    if vlie_binary_archives::jar::is_ct_sym_path(&entry.path) {
+    let entry = jars
+        .iter()
+        .find(|e| !e.is_in_memory() && e.path == platform.path)?;
+    if entry.is_jdk_ct_sym() {
         let effective = platform.release.or(release)?;
-        return (effective >= 9).then(|| archive_key(db, entry, Some(effective)));
+        return (effective >= 9).then(|| entry.jar_id_at_release(db, Some(effective)));
     }
-    if !is_runtime_image(&entry.path) {
+    if !entry.is_jdk_runtime_image() {
         return None;
     }
     match release {
         Some(r) if r < 9 => None,
         Some(r) => Some(
-            release_view_key(db, jars, entry, r).unwrap_or_else(|| archive_key(db, entry, None)),
+            release_view_key(db, jars, entry, r)
+                .unwrap_or_else(|| entry.jar_id_at_release(db, None)),
         ),
-        None => Some(archive_key(db, entry, None)),
+        None => Some(entry.jar_id_at_release(db, None)),
     }
 }
 
@@ -118,11 +105,13 @@ pub fn jdk_module_archive_for_platform<'db>(
 fn default_jdk_module_archive(db: &dyn Db) -> Option<JarId<'_>> {
     let jars = db.classpath()?.jars(db);
     jars.iter().find_map(|entry| {
-        if vlie_binary_archives::jar::is_ct_sym_path(&entry.path) {
+        if entry.is_jdk_ct_sym() {
             let release = entry.release.filter(|&r| r >= 9)?;
-            Some(archive_key(db, entry, Some(release)))
+            Some(entry.jar_id_at_release(db, Some(release)))
         } else {
-            is_runtime_image(&entry.path).then(|| archive_key(db, entry, None))
+            entry
+                .is_jdk_runtime_image()
+                .then(|| entry.jar_id_at_release(db, None))
         }
     })
 }
@@ -140,17 +129,17 @@ pub fn jdk_module_archive_for_release(db: &dyn Db, release: Option<u16>) -> Opti
     // Prefer an exact `ct.sym` pool entry for `target`.
     if let Some(entry) = jars
         .iter()
-        .find(|e| vlie_binary_archives::jar::is_ct_sym_path(&e.path) && e.release == Some(target))
+        .find(|e| e.is_jdk_ct_sym() && e.release == Some(target))
     {
-        return Some(archive_key(db, entry, Some(target)));
+        return Some(entry.jar_id_at_release(db, Some(target)));
     }
     // Otherwise read a pool `ct.sym` at `target`, if it serves `target`. A
     // `ct.sym` the pool doesn't hold is never probed here, so every archive
     // a query reads carries its own pool hash.
     if let Some(key) = jars
         .iter()
-        .filter(|e| vlie_binary_archives::jar::is_ct_sym_path(&e.path))
-        .map(|e| archive_key(db, e, Some(target)))
+        .filter(|e| e.is_jdk_ct_sym())
+        .map(|e| e.jar_id_at_release(db, Some(target)))
         .find(|&key| !jdk_module_descriptors_for_archive(db, key).is_empty())
     {
         return Some(key);

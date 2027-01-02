@@ -730,13 +730,13 @@ range.
   callee name has a `ValueCall` site at it, and inference decides
   whether the name is a value's.
 - Diagnostic positioning and semantic metadata maps: `report_sites`
-  (where a synthetic node such as enhanced-`for` `next`, implicit
-  `super`, TWR `close`, or the call or access inside a `SafeCall`
-  reports diagnostics), `catch_keywords`, `statement_keywords`,
-  `binding_pattern_heads` (JLS 14.11.1 fall-through into pattern
-  bindings), `member_names`, `conflicting_pattern_variables` (JLS
-  6.3.1), `invocation_sites`, `selection_sites`,
-  `method_selection_sites`, `resource_closes`
+  (where a synthetic node such as enhanced-`for` `hasNext` or `next`,
+  implicit `super`, TWR `close`, or the call or access inside a
+  `SafeCall` reports diagnostics), `catch_keywords`,
+  `statement_keywords`, `binding_pattern_heads` (JLS 14.11.1
+  fall-through into pattern bindings), `member_names`,
+  `conflicting_pattern_variables` (JLS 6.3.1), `invocation_sites`,
+  `selection_sites`, `method_selection_sites`, `resource_closes`
   (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
   `member_names` includes a Kotlin callable reference's selected
   identifier, including when its qualifier is absent; access and
@@ -955,7 +955,8 @@ empty block statement, so flow analysis can report it unreachable.
   `{ let $iter = ForEach(source, Start); loop { if (!ForEach($iter, HasNext)) break; let x = ForEach($iter, Next); body } }`:
   lowering has no types, so the three operations say neither that the
   source is an array nor that it is an `Iterable`, and inference gives
-  `$iter` the array's own type or the iterator's (`REQ-6899`). An
+  `$iter` the array's own type or the iterator's (`REQ-6899`). Both
+  `HasNext` and `Next` have a report site at the written iterable. An
   `assert` stays an `Expr::Assert` instead of an `if` that throws,
   because a run without assertions evaluates neither of its expressions
   (`REQ-6895`).

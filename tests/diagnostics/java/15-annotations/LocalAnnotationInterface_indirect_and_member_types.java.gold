@@ -1,0 +1,56 @@
+## Source
+//! tests: J15009 indirectly-local
+//! tests: J15014 invalid-body-class-member-type
+//! tests: J15010 generic-interface
+//! tests: J15014 invalid-type-variable-member-type
+//! verdict: javac 27.0.1.1 reject h=5ed677cc878be151 compiler.err.annotation.decl.not.allowed.here@9:10 compiler.err.annotation.decl.not.allowed.here@16:14 compiler.err.invalid.annotation.member.type@19:17 compiler.err.invalid.annotation.member.type@21:22 compiler.err.annotation.decl.not.allowed.here@25:18 compiler.err.annotation.decl.not.allowed.here@33:10 compiler.err.intf.annotation.cant.have.type.params@37:20 compiler.err.invalid.annotation.member.type@39:5 compiler.err.invalid.annotation.member.type@41:6
+class Host {
+    @interface Good {}
+    Object field = new Object() {
+        @interface Anonymous {}
+//~^ J15009 indirectly-local
+    };
+    void f() {
+        class Local {
+            enum Choice { X }
+            class Plain {}
+            @interface Mark {
+//~^ J15009 indirectly-local
+                Choice ok();
+                Plain bad();
+//~^ J15014 invalid-body-class-member-type
+                Plain[] alsoBad();
+//~^ J15014 invalid-body-class-member-type
+            }
+            static class Nested {
+                @interface NestedBad {}
+//~^ J15009 indirectly-local
+            }
+        }
+    }
+}
+enum E {
+    X {
+        @interface ConstantBad {}
+//~^ J15009 indirectly-local
+    };
+}
+@interface Generic<T> {
+//~^ J15010 generic-interface
+    T value();
+//~^ J15014 invalid-type-variable-member-type
+    T[] array();
+//~^ J15014 invalid-type-variable-member-type
+}
+
+## Diagnostics
+  (count: 9)
+J15009    LocalAnnotationInterface             An annotation interface cannot be declared locally. Declare it as a member or top-level type.  9:9..9:29     "@interface Anonymous"
+J15009    LocalAnnotationInterface             An annotation interface cannot be declared locally. Declare it as a member or top-level type.  16:13..16:28  "@interface Mark"
+J15014    InvalidAnnotationMemberType          Element 'bad' has a type an annotation element cannot have. Use a primitive, 'String', 'Class', an enum, an annotation or a one-dimensional array of one.  19:17..19:22  "Plain"
+J15014    InvalidAnnotationMemberType          Element 'alsoBad' has a type an annotation element cannot have. Use a primitive, 'String', 'Class', an enum, an annotation or a one-dimensional array of one.  21:17..21:24  "Plain[]"
+J15009    LocalAnnotationInterface             An annotation interface cannot be declared locally. Declare it as a member or top-level type.  25:17..25:37  "@interface NestedBad"
+J15009    LocalAnnotationInterface             An annotation interface cannot be declared locally. Declare it as a member or top-level type.  33:9..33:31   "@interface ConstantBad"
+J15010    AnnotationInterfaceTypeParameters    An annotation interface cannot have type parameters. Remove them.  37:19..37:22  "<T>"
+J15014    InvalidAnnotationMemberType          Element 'value' has a type an annotation element cannot have. Use a primitive, 'String', 'Class', an enum, an annotation or a one-dimensional array of one.  39:5..39:6    "T"
+J15014    InvalidAnnotationMemberType          Element 'array' has a type an annotation element cannot have. Use a primitive, 'String', 'Class', an enum, an annotation or a one-dimensional array of one.  41:5..41:8    "T[]"

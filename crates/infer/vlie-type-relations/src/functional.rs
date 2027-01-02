@@ -55,6 +55,19 @@ pub enum SamTarget {
     Unknown,
 }
 
+/// The declaration kind a SAM reader sees, including interfaces declared
+/// in a Java body whose member identities are supplied by HIR.
+fn sam_kind<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> vlie_declaration_types::DeclKind {
+    if let Some(item) = vlie_hir_queries::local_class_item(db, base) {
+        return vlie_declaration_types::DeclKind::from(item.kind);
+    }
+    vlie_declaration_index::type_decl_in(db, view, base).kind(db)
+}
+
 fn admits_sam_rule<'db>(
     rule: SamRule,
     db: &'db dyn vlie_salsa::Db,
@@ -85,8 +98,7 @@ fn admits_kotlin_fun_interface<'db>(
     view: vlie_declaration_index::ClassViewKey<'db>,
     base: TypeId<'db>,
 ) -> bool {
-    vlie_declaration_index::type_decl_in(db, view, base).kind(db)
-        == vlie_declaration_types::DeclKind::FunInterface
+    sam_kind(db, view, base) == vlie_declaration_types::DeclKind::FunInterface
 }
 
 /// Kotlin's Java SAM conversion accepts a Java interface without a `fun`
@@ -97,7 +109,7 @@ fn admits_java_sam<'db>(
     base: TypeId<'db>,
 ) -> bool {
     matches!(
-        vlie_declaration_index::type_decl_in(db, view, base).kind(db),
+        sam_kind(db, view, base),
         vlie_declaration_types::DeclKind::Interface
             | vlie_declaration_types::DeclKind::FunInterface
     )
@@ -110,10 +122,16 @@ fn is_sealed_in_java<'db>(
     view: vlie_declaration_index::ClassViewKey<'db>,
     base: TypeId<'db>,
 ) -> bool {
-    vlie_declaration_index::declaring_language(db, view, base) == Some(vlie_salsa::Language::Java)
-        && vlie_declaration_index::type_decl_in(db, view, base)
-            .modifiers(db)
-            .contains(vlie_item_tree::Modifiers::SEALED)
+    if vlie_declaration_index::declaring_language(db, view, base)
+        != Some(vlie_salsa::Language::Java)
+    {
+        return false;
+    }
+    let modifiers = vlie_hir_queries::local_class_item(db, base).map_or_else(
+        || vlie_declaration_index::type_decl_in(db, view, base).modifiers(db),
+        |item| item.modifiers,
+    );
+    modifiers.contains(vlie_item_tree::Modifiers::SEALED)
 }
 
 /// Whether `base` is a functional interface (JLS 9.9): `Some(false)` for a
@@ -141,7 +159,7 @@ pub fn sam_target<'db>(
     rule: SamRule,
 ) -> SamTarget {
     if !matches!(
-        vlie_declaration_index::type_decl_in(db, view, base).kind(db),
+        sam_kind(db, view, base),
         vlie_declaration_types::DeclKind::Interface
             | vlie_declaration_types::DeclKind::FunInterface
     ) || !admits_sam_rule(rule, db, view, base)
@@ -194,7 +212,7 @@ pub fn functional_shape<'db>(
     base: TypeId<'db>,
     rule: SamRule,
 ) -> Option<FunctionalShape<'db>> {
-    match vlie_declaration_index::type_decl_in(db, view, base).kind(db) {
+    match sam_kind(db, view, base) {
         vlie_declaration_types::DeclKind::Interface
         | vlie_declaration_types::DeclKind::FunInterface => {
             if !admits_sam_rule(rule, db, view, base) {
@@ -431,36 +449,62 @@ fn abstract_signatures<'db>(
     }
     let mut all_methods: Vec<ClosureMethod<'db>> = Vec::new();
     for (owner_idx, &iface) in interfaces.iter().enumerate() {
-        let decl = vlie_declaration_index::type_decl_in(db, view, iface);
-        for m in decl.members(db).iter() {
-            if !matches!(
-                m.kind,
-                vlie_declaration_types::MemberDeclKind::Method { .. }
-            ) || m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-                || m.visibility == vlie_item_tree::Visibility::Private
-                || redeclares_object_method(db, view, iface, m.name.as_str(), m.member_index)
+        let mut collect = |index,
+                           name: &vlie_item_tree::Name,
+                           modifiers: vlie_item_tree::Modifiers,
+                           visibility: vlie_item_tree::Visibility,
+                           arity: Option<usize>| {
+            if modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+                || visibility == vlie_item_tree::Visibility::Private
             {
-                continue;
+                return Some(());
             }
-            let name = m.name.clone();
-            // A non-abstract override with unreadable arity could override an
-            // inherited abstract method, so any unreadable arity leaves the
-            // functional shape unknown.
-            let arity = decl.member_param_count(db, m.member_index)?;
-            let is_abstract = m.modifiers.contains(vlie_item_tree::Modifiers::ABSTRACT);
-            let suspend = m.modifiers.contains(vlie_item_tree::Modifiers::SUSPEND);
+            // An unreadable arity can hide an override of an inherited
+            // abstract method, so the functional shape remains unknown.
+            let arity = arity?;
+            if redeclares_object_method_with_arity(db, view, iface, name.as_str(), index, arity) {
+                return Some(());
+            }
             all_methods.push(ClosureMethod {
                 method: AbstractMethod {
-                    name,
+                    name: name.clone(),
                     arity,
-                    suspend,
+                    suspend: modifiers.contains(vlie_item_tree::Modifiers::SUSPEND),
                     owner: iface,
-                    member_index: m.member_index,
+                    member_index: index,
                     merged: Vec::new(),
                 },
                 owner_idx,
-                is_abstract,
+                is_abstract: modifiers.contains(vlie_item_tree::Modifiers::ABSTRACT),
             });
+            Some(())
+        };
+        if vlie_hir_queries::is_local_or_anonymous(db, iface) {
+            for (index, method) in vlie_hir_queries::local_or_anon_declared_methods(db, iface)? {
+                collect(
+                    index,
+                    &method.name,
+                    method.modifiers,
+                    method.visibility,
+                    Some(method.params.len()),
+                )?;
+            }
+        } else {
+            let decl = vlie_declaration_index::type_decl_in(db, view, iface);
+            for m in decl.members(db).iter() {
+                if matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Method { .. }
+                ) {
+                    collect(
+                        m.member_index,
+                        &m.name,
+                        m.modifiers,
+                        m.visibility,
+                        decl.member_param_count(db, m.member_index),
+                    )?;
+                }
+            }
         }
     }
 
@@ -586,10 +630,28 @@ pub fn redeclares_object_method<'db>(
     name: &str,
     member_index: u32,
 ) -> bool {
-    let decl = vlie_declaration_index::type_decl_in(db, view, owner);
-    match (name, decl.member_param_count(db, member_index)) {
-        ("hashCode" | "toString", Some(0)) => true,
-        ("equals", Some(1)) => {
+    let arity = if vlie_hir_queries::is_local_or_anonymous(db, owner) {
+        vlie_hir_queries::local_or_anon_member_method(db, owner, member_index)
+            .map(|method| method.params.len())
+    } else {
+        vlie_declaration_index::type_decl_in(db, view, owner).member_param_count(db, member_index)
+    };
+    arity.is_some_and(|arity| {
+        redeclares_object_method_with_arity(db, view, owner, name, member_index, arity)
+    })
+}
+
+fn redeclares_object_method_with_arity<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    name: &str,
+    member_index: u32,
+    arity: usize,
+) -> bool {
+    match (name, arity) {
+        ("hashCode" | "toString", 0) => true,
+        ("equals", 1) => {
             crate::member_parameters::erased_parameter_names(db, view, owner, owner, member_index)
                 .is_none_or(|names| {
                     names

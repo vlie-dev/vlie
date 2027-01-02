@@ -76,17 +76,30 @@ type (Java Language Specification 14.4.1) and javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/redundant.rs,
+  tests/diagnostics/java/29-unused-and-redundant-code-warnings/AnonymousClassCouldBeLambda_generic_sam_and_self_calls_negative.java,
+  tests/diagnostics/java/29-unused-and-redundant-code-warnings/AnonymousClassCouldBeLambda_local_interface.java,
+  tests/diagnostics/java/29-unused-and-redundant-code-warnings/AnonymousClassCouldBeLambda_qualified_super_and_shadowing.java]
 
-When a Java anonymous class of a functional interface, created without
-constructor type arguments, has a body that declares one method and
-nothing else, the method declaring no type parameters and naming neither
-`this` nor `super`, Vlie MUST report the warning J29005
-AnonymousClassCouldBeLambda at the class body, in javac's option
-category `-XDfind=lambda`, off by default, because a lambda can express
-it (Java Language Specification 15.27) and javac 25 reports
-`compiler.warn.potential.lambda.found` there under `-XDfind=lambda`.
+When a Java anonymous class of a functional interface whose selected
+functional descriptor is non-generic, created without constructor type
+arguments, explicit constructor arguments, or enclosing-instance
+qualifiers, has a body that declares one non-generic concrete method
+implementing that descriptor and nothing else, without referencing the
+anonymous instance through `this`, `super`, direct-superinterface
+`I.super`, or an unqualified member call or field access (including
+inside nested lexical scopes) that resolves to the anonymous class or
+its inherited interface or `Object` members (excluding enclosing-class
+`Outer.this`/`Outer.super`, nested-class `Sub.super`/`I.super`, shadowed
+local variables, and nested-class `private` methods), Vlie MUST report
+the warning J29005 AnonymousClassCouldBeLambda at the class body, in
+javac's option category `-XDfind=lambda`, off by default, because a
+lambda can express it (Java Language Specification 9.9, 15.27) and javac
+25 reports `compiler.warn.potential.lambda.found` there under
+`-XDfind=lambda`.
 
 ## REQ-5797
 

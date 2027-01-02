@@ -1,0 +1,18 @@
+## Source
+//! xlint: deprecation
+//! verdict: javac 27.0.1.1 accept h=1856dc36e48f550a compiler.warn.has.been.deprecated@7:5 compiler.warn.has.been.deprecated@7:22 compiler.warn.has.been.deprecated.for.removal@7:46
+// A qualifying class in an annotation's class literal is attributed too.
+@Deprecated class Old { static class Inner {} }
+class Outer { @Deprecated(forRemoval=true) static class Gone {} }
+@interface A { Class<?>[] value(); }
+@A({Old.Inner.class, Old.Inner[].class, Outer.Gone.class})
+//~^ J30002 annotation-class-literal-qualifier
+//~^^ J30002 annotation-class-literal-qualifier
+//~^^^ J30001 annotation-class-literal
+class C {}
+
+## Diagnostics
+  (count: 3)
+J30002    DeprecatedApiUse                     'Old' in '' is deprecated. Move to its replacement.  7:5..7:8      "Old"
+J30002    DeprecatedApiUse                     'Old' in '' is deprecated. Move to its replacement.  7:22..7:25    "Old"
+J30001    ForRemovalApiUse                     'Outer.Gone' in '' is deprecated and marked for removal. Move off it before it is removed.  7:46..7:51    ".Gone"

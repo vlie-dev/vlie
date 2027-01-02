@@ -8,27 +8,23 @@
 //! count against the declaration's type-parameter count. Ranges come from the
 //! CST (`cx.cst_root()`) since the diet item tree does not carry them.
 
+mod selection;
+
+pub use selection::{GenericThrowableCheck, NestedTypeSelectionCheck, TypeArgBoundsCheck};
+
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_inference_bodies::{SubtypeChecker, parameterized_supertypes};
-use vlie_item_tree::{ClassItem, MemberItem, Modifiers, Name, TypeRef};
-use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{TypeId, WellKnownType};
+use vlie_item_tree::TypeRef;
+use vlie_parse_queries::{AstNode, SyntaxNode, ast::java::ClassType};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_type_model::{Nullability, Type, TypeKind};
 
-use crate::semantic::common::{class_item_of, ident_text, significant_text};
+use crate::semantic::common::{
+    ident_text, resolve_class_including_local, resolved_java_class_type, significant_text,
+};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J09004 / J09005 — a parameterized type reference whose type-argument count
 /// does not match the declaration's type-parameter count.
-///
-/// - zero declared parameters + explicit arguments → J09005 TypeDoesNotTakeParameters
-/// - otherwise a count mismatch → J09004 WrongNumberOfTypeArguments
-///
-/// A raw use (no type arguments) and the diamond form are always legal and are
-/// skipped, as is any reference whose base does not resolve from source (a type
-/// variable, an unresolved type — nothing to compare against).
 pub struct GenericsArityCheck;
 
 impl SemanticCheck for GenericsArityCheck {
@@ -56,11 +52,7 @@ impl SemanticVisitor for GenericsArityVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // Count the supplied type arguments straight from the CST — this is the
-        // reliable source for arity (the item-tree `TypeRef` loses
-        // `TYPE_ARG`-wrapped arguments).
         let supplied = count_type_args(node);
-        // Raw use / diamond: no arguments to check.
         if supplied == 0 {
             return;
         }
@@ -68,9 +60,7 @@ impl SemanticVisitor for GenericsArityVisitor {
         let TypeRef::Named { name, .. } = type_ref.unannotated() else {
             return;
         };
-        // A member type of an enclosing class shadows a top-level one of the
-        // same name (JLS 6.4.1), so the name resolves in the class scope.
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+        let Some(tid) = resolve_class_including_local(cx, node, &type_ref) else {
             return;
         };
         let declared = vlie_hir_queries::class_type_params(cx.db(), cx.view(), tid).len();
@@ -96,8 +86,7 @@ impl SemanticVisitor for GenericsArityVisitor {
 }
 
 /// J09009 — a type parameter whose **first** bound is itself a type variable,
-/// followed by additional bounds (`<T extends V & Comparable<T>>`). JLS §4.4
-/// requires a type-variable bound to be the sole bound.
+/// followed by additional bounds (`<T extends V & Comparable<T>>`, JLS 4.4).
 pub struct MalformedBoundsCheck;
 
 impl SemanticCheck for MalformedBoundsCheck {
@@ -133,16 +122,12 @@ impl SemanticVisitor for MalformedBoundsVisitor {
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
                 .collect();
-            // Only a first bound that is itself a type variable, with at least
-            // one more bound after it, is illegal.
             if bounds.len() < 2 {
                 continue;
             }
             let Some(first_name) = class_type_simple_name(&bounds[0]) else {
                 continue;
             };
-            // The bounds from the type variable through the last, as javac
-            // reports at the bound that follows the variable.
             if cx.names_type_variable(&bounds[0], &first_name) {
                 let last = bounds
                     .last()
@@ -158,9 +143,7 @@ impl SemanticVisitor for MalformedBoundsVisitor {
 }
 
 /// J09006 — array creation whose element type is generic (`new Box<String>[5]`)
-/// or a type variable (`new E[3]`). Neither is reifiable, so the JVM cannot
-/// allocate the array. Purely structural: a `TYPE_ARG_LIST` on the element, or
-/// an element name that is a type variable in scope.
+/// or a type variable (`new E[3]`, JLS 4.7, 15.10.1).
 pub struct GenericArrayCreationCheck;
 
 impl SemanticCheck for GenericArrayCreationCheck {
@@ -191,20 +174,14 @@ impl SemanticVisitor for GenericArrayCreationVisitor {
         else {
             return;
         };
-        // JLS §4.7: a parameterized type is reifiable (so an array of it is
-        // legal) when every type argument is an *unbounded* wildcard —
-        // `new Class<?>[n]` erases unambiguously, unlike `new List<String>[n]`
-        // or `new List<? extends Number>[n]`.
-        // javac gives a diamond's class its own type parameters, so an array
-        // of it is generic too.
         let is_diamond = elem
             .children()
             .any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST && c.children().next().is_none());
-        let is_generic =
-            is_diamond || count_type_args(&elem) > 0 && !all_type_args_unbounded_wildcards(&elem);
-        let is_type_var = !is_generic
-            && class_type_simple_name(&elem).is_some_and(|n| cx.names_type_variable(&elem, &n));
-        if is_generic || is_type_var {
+        let is_type_var =
+            class_type_simple_name(&elem).is_some_and(|n| cx.names_type_variable(&elem, &n));
+        let reference = vlie_item_tree::java_type_ref(&elem);
+        let is_generic = is_diamond || is_type_var || non_reifiable_class(cx, &elem, &reference);
+        if is_generic {
             out.push(Diagnostic::new(
                 DiagnosticKind::GenericArrayCreation,
                 new_arr.text_range(),
@@ -213,13 +190,8 @@ impl SemanticVisitor for GenericArrayCreationVisitor {
     }
 }
 
-/// The errors of explicit constructor type arguments and of an anonymous
-/// class's arguments that javac checks on the creation's form: type
-/// arguments on an array creation, `new <A> T[n]` (J09019, JLS 15.10.1); on
-/// an anonymous class of an interface, `new <A> I() {}` (J09018), or with
-/// arguments, `new I(x) {}` (J11010), whose implicit constructor takes
-/// neither (JLS 15.9.5.1); and with a diamond, `new <A> T<>()` (J10001, JLS
-/// 15.9).
+/// Constructor type-argument and anonymous-interface creation form checks
+/// (J09018, J09019, J10001, J11010).
 pub struct CreationFormCheck;
 
 impl SemanticCheck for CreationFormCheck {
@@ -249,7 +221,6 @@ impl SemanticVisitor for CreationFormVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // Constructor type arguments sit between `new` and the type.
         let type_args = node
             .children()
             .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST);
@@ -286,9 +257,6 @@ impl SemanticVisitor for CreationFormVisitor {
         if type_args.is_none() && first_arg.is_none() {
             return;
         }
-        // The name is read in the creating body's scope, where a member type
-        // the enclosing anonymous or local class inherits shadows an import
-        // (JLS 6.4.1): inference resolved it there as the class's supertype.
         let Some(at) = vlie_analysis_semantic_context::semantic::anonymous_class_position(node)
         else {
             return;
@@ -320,16 +288,7 @@ impl SemanticVisitor for CreationFormVisitor {
 }
 
 /// J09001 — a member selected from a type variable (`T.class`, `T.field`,
-/// `T.method()`, `T.Member`) that no bound of the variable has. javac selects
-/// a member through the variable's bounds (JLS §4.9, §15.11), so a non-private
-/// field, method or member type a bound declares or inherits is no selection from
-/// the variable; `vlie-inference-bodies` resolves its qualifier to that bound and checks
-/// it as the bound's own member. A class literal `T.class` has no class to
-/// select from, since a type variable is erased at runtime. The qualifier of
-/// a selection is a bare name that is a type variable in scope. A type
-/// selected from one, `T.Member`, is reported only in the `extends` or
-/// `implements` clause of the class declaring `T`, where javac attributes the
-/// supertypes before `T` has a bound to read the member from.
+/// `T.method()`, `T.Member`) that no bound of the variable has.
 pub struct SelectFromTypeVarCheck;
 
 impl SemanticCheck for SelectFromTypeVarCheck {
@@ -350,10 +309,6 @@ struct SelectFromTypeVarVisitor;
 
 impl SemanticVisitor for SelectFromTypeVarVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        // `T.field` / `T.method()` are FIELD_ACCESS_EXPR (a method call nests the
-        // access inside a CALL_EXPR); `T.class` is CLASS_LITERAL_EXPR.
-        // A type selected from one, `Base<T.Inner>`, is a CLASS_TYPE whose
-        // first name segment is the type variable.
         &[
             SyntaxKind::FIELD_ACCESS_EXPR,
             SyntaxKind::CLASS_LITERAL_EXPR,
@@ -367,13 +322,10 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::NAME_REF)
                 .collect();
-            // Anywhere else javac reads `T.Member` through `T`'s bounds, and a
-            // member they lack is a type that resolves to nothing (J06007).
             if let [first, selected, ..] = segments.as_slice()
                 && let Some(name) = ident_text(first)
                 && in_own_supertype_clause(node, &name)
             {
-                // The selection `T.Member`, whose `.` javac reports at.
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::CannotSelectFromTypeVariable,
                     rowan::TextRange::new(first.text_range().start(), selected.text_range().end()),
@@ -382,26 +334,20 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
             }
             return;
         }
-        // The qualifier is the selection's first child node; only a bare name can
-        // be a type variable.
         let Some(qualifier) = node.children().next() else {
             return;
         };
         if qualifier.kind() != SyntaxKind::NAME_EXPR {
             return;
         }
-        // The bare name lives at `NAME_EXPR > NAME_REF > IDENT`, a grandchild —
-        // reach it via a descendant-token search rather than `ident_text`.
         let Some(name) = qualifier
             .descendants_with_tokens()
             .filter_map(|e| e.into_token())
             .find(|t| t.kind() == SyntaxKind::IDENT)
-            .map(|t| t.text().to_string())
+            .map(|t| t.text().to_owned())
         else {
             return;
         };
-        // The selection `T.class` or `T.field`, whose `.` javac reports at
-        //.
         if cx.names_type_variable(node, &name) && !selects_bound_member(node, &name, cx) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::CannotSelectFromTypeVariable,
@@ -412,11 +358,6 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
     }
 }
 
-/// Whether the selection `node`, `T.name` or the callee of `T.name(..)`, names
-/// a method, or a field or member type, that a bound of the type variable `T`
-/// declares or inherits. javac reads the member through the bounds (`Attr.selectSym`) and
-/// reports `type.var.cant.be.deref` only when none has it; a class literal
-/// `T.class` is no such member.
 fn selects_bound_member(node: &SyntaxNode, var: &str, cx: &SemanticContext<'_>) -> bool {
     if node.kind() != SyntaxKind::FIELD_ACCESS_EXPR {
         return false;
@@ -427,7 +368,7 @@ fn selects_bound_member(node: &SyntaxNode, var: &str, cx: &SemanticContext<'_>) 
         .skip(1)
         .find_map(|e| match e {
             rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                Some(t.text().to_string())
+                Some(t.text().to_owned())
             }
             rowan::NodeOrToken::Node(n) => ident_text(&n),
             rowan::NodeOrToken::Token(_) => None,
@@ -460,10 +401,8 @@ fn selects_bound_member(node: &SyntaxNode, var: &str, cx: &SemanticContext<'_>) 
     )
 }
 
-/// The type references whose form only a reference type of a class or
-/// interface can take: a primitive type argument, `List<int>` (J08030, JLS
-/// 4.5.1), and type arguments on a type variable, `T<Integer>` (J08031, JLS
-/// 4.5).
+/// Primitive type-argument (`List<int>`, J08030) and parameterized
+/// type-variable (`T<Integer>`, J08031) checks.
 pub struct TypeFormCheck;
 
 impl SemanticCheck for TypeFormCheck {
@@ -499,8 +438,6 @@ impl SemanticVisitor for TypeFormVisitor {
                 )
             });
             if argument {
-                // The type argument, a wildcard whose bound is primitive
-                // included, as javac reports it at the `?`.
                 let range = node
                     .parent()
                     .filter(|p| p.kind() == SyntaxKind::WILDCARD_TYPE)
@@ -533,372 +470,8 @@ impl SemanticVisitor for TypeFormVisitor {
     }
 }
 
-/// J09007 — a generic class whose supertype chain reaches `java.lang.Throwable`.
-/// The JVM cannot type-check `catch` against an erased parameterized exception,
-/// so the language forbids it (JLS §8.1.2). Detection resolves the superclass and
-/// walks its transitive supertypes for `java.lang.Throwable`.
-pub struct GenericThrowableCheck;
-
-impl SemanticCheck for GenericThrowableCheck {
-    fn name(&self) -> &'static str {
-        "GenericThrowableCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::GenericThrowable]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(GenericThrowableVisitor)
-    }
-}
-
-struct GenericThrowableVisitor;
-
-impl SemanticVisitor for GenericThrowableVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_DECL]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // Only a class that declares type parameters can be a *generic* throwable.
-        let is_generic = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-            .is_some_and(|l| l.children().any(|c| c.kind() == SyntaxKind::TYPE_PARAM));
-        if !is_generic {
-            return;
-        }
-        // The declared superclass (a class can only reach Throwable via `extends`).
-        let Some(class_type) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::SUPER_CLASS)
-            .and_then(|sc| sc.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
-        else {
-            return;
-        };
-        let type_ref = vlie_item_tree::java_type_ref(&class_type);
-        let Some(tid) = cx.resolve_type_ref_at(&class_type, &type_ref) else {
-            return;
-        };
-        if extends_throwable(cx.db(), cx.view(), tid) {
-            out.push(Diagnostic::new(
-                DiagnosticKind::GenericThrowable,
-                class_type.text_range(),
-            ));
-        }
-    }
-}
-
-/// Whether `tid` is `java.lang.Throwable` or has it in its transitive supertype
-/// chain.
-fn extends_throwable<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    tid: TypeId<'db>,
-) -> bool {
-    if tid.is(db, WellKnownType::JavaLangThrowable) {
-        return true;
-    }
-    let ty = Type::new(
-        db,
-        TypeKind::Applied {
-            base: tid,
-            args: Box::new([]),
-            outer: None,
-        },
-        Nullability::NotNull,
-    );
-    parameterized_supertypes(db, view, ty).iter().any(|sup| {
-        matches!(sup.kind(db), TypeKind::Applied { base, .. } if base.is(db, WellKnownType::JavaLangThrowable))
-    })
-}
-
-/// J09002 / J09008 — a nested-type reference whose outer/inner parameterization
-/// is malformed:
-///
-/// - `Outer<Args>.S` where `S` is a **static** nested type → J09002
-///   StaticClassFromParameterizedType (a static member does not depend on the
-///   outer's type arguments, so parameterizing the outer is meaningless).
-/// - `Outer.Inner<Args>` where `Outer` is a **generic** type used raw and
-///   `Inner` is a **non-static** inner type → J09008 ImproperlyFormedType (a
-///   member of a raw type cannot carry type arguments).
-///
-/// Nested source types are not in the workspace type index, so static-ness is
-/// read from the outer type's item tree rather than by resolving the member.
-pub struct NestedTypeSelectionCheck;
-
-impl SemanticCheck for NestedTypeSelectionCheck {
-    fn name(&self) -> &'static str {
-        "NestedTypeSelectionCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[
-            DiagnosticKind::StaticClassFromParameterizedType,
-            DiagnosticKind::ImproperlyFormedType,
-        ]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(NestedTypeSelectionVisitor)
-    }
-}
-
-struct NestedTypeSelectionVisitor;
-
-impl SemanticVisitor for NestedTypeSelectionVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_TYPE]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // The name segments and argument lists of this type reference, in order.
-        let seq: Vec<SyntaxNode> = node
-            .children()
-            .filter(|c| matches!(c.kind(), SyntaxKind::NAME_REF | SyntaxKind::TYPE_ARG_LIST))
-            .collect();
-        let name_positions: Vec<usize> = seq
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| n.kind() == SyntaxKind::NAME_REF)
-            .map(|(i, _)| i)
-            .collect();
-        // A nested selection needs at least two name segments (`Outer.Member`).
-        let [outer_idx, .., member_idx] = name_positions[..] else {
-            return;
-        };
-        let args_on_outer = seq
-            .iter()
-            .enumerate()
-            .any(|(i, n)| n.kind() == SyntaxKind::TYPE_ARG_LIST && i < member_idx);
-        let args_on_member = seq
-            .iter()
-            .enumerate()
-            .any(|(i, n)| n.kind() == SyntaxKind::TYPE_ARG_LIST && i > member_idx);
-        let (Some(outer_name), Some(member_name)) =
-            (ident_text(&seq[outer_idx]), ident_text(&seq[member_idx]))
-        else {
-            return;
-        };
-
-        let outer_ref = TypeRef::named([], Name::new(outer_name.as_str()));
-        let Some(outer_tid) = cx.resolve_type_ref_at(node, &outer_ref) else {
-            return;
-        };
-        let Some(outer_item) = class_item_of(cx, outer_tid) else {
-            return;
-        };
-        let Some((member_static, member_generic)) = nested_shape(outer_item, &member_name) else {
-            return;
-        };
-
-        if args_on_outer && member_static {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::StaticClassFromParameterizedType,
-                node.text_range(),
-                [SmolStr::new(&member_name)],
-            ));
-        } else if !args_on_outer
-            && args_on_member
-            && !member_static
-            && !outer_item.type_params.is_empty()
-        {
-            out.push(Diagnostic::new(
-                DiagnosticKind::ImproperlyFormedType,
-                node.text_range(),
-            ));
-        } else if args_on_outer && !args_on_member && !member_static && member_generic {
-            // `Outer<?>.Inner` parameterizes the outer type but leaves the
-            // generic inner one raw, which no type can be (JLS 4.5).
-            out.push(Diagnostic::new(
-                DiagnosticKind::ImproperlyFormedType,
-                node.text_range(),
-            ));
-        }
-    }
-}
-
-/// J09003 — an explicit type argument that violates its type parameter's declared
-/// bound (`Box<String>` for `class Box<T extends Number>`). Resolves each argument
-/// and each bound to a type and checks assignability with the subtype checker.
-pub struct TypeArgBoundsCheck;
-
-impl SemanticCheck for TypeArgBoundsCheck {
-    fn name(&self) -> &'static str {
-        "TypeArgBoundsCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::TypeArgumentNotWithinBounds]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(TypeArgBoundsVisitor)
-    }
-}
-
-struct TypeArgBoundsVisitor;
-
-impl SemanticVisitor for TypeArgBoundsVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_TYPE]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let supplied = count_type_args(node);
-        if supplied == 0 {
-            return;
-        }
-        let type_ref = vlie_item_tree::java_type_ref(node);
-        if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
-            return;
-        }
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
-            return;
-        };
-        let Some(item) = class_item_of(cx, tid) else {
-            return;
-        };
-        // A count mismatch is J09004/J09005's concern; only bound-check aligned
-        // arguments.
-        if item.type_params.len() != supplied {
-            return;
-        }
-        let arg_nodes = type_arg_type_nodes(node);
-        if arg_nodes.len() != supplied {
-            return;
-        }
-
-        let mut checker = SubtypeChecker::new(cx.db(), cx.view());
-        for (i, tp) in item.type_params.iter().enumerate() {
-            // Flatten `T extends A & B` (stored as one `Intersection`) into
-            // individual named bounds.
-            let mut bound_refs: Vec<&TypeRef> = Vec::new();
-            for b in tp.bounds.iter() {
-                match b {
-                    TypeRef::Intersection(inner) => bound_refs.extend(inner.iter()),
-                    other => bound_refs.push(other),
-                }
-            }
-            if bound_refs.is_empty() {
-                continue;
-            }
-            let arg_ref = vlie_item_tree::java_type_ref(&arg_nodes[i]);
-            let TypeRef::Named { name: arg_name, .. } = arg_ref.unannotated() else {
-                continue;
-            };
-            let Some(arg_tid) = cx.resolve_type_ref_at(&arg_nodes[i], &arg_ref) else {
-                continue;
-            };
-            let arg_ty = applied(cx.db(), arg_tid);
-            let bounds: Vec<(TypeId<'_>, Type<'_>)> = bound_refs
-                .into_iter()
-                .filter_map(|bound_ref| {
-                    vlie_name_resolution::resolve_type_ref_in_class_in(
-                        cx.db(),
-                        cx.view(),
-                        tid,
-                        bound_ref,
-                    )
-                })
-                .map(|bound_tid| (bound_tid, applied(cx.db(), bound_tid)))
-                .collect();
-            let bound_tys: Vec<Type<'_>> = bounds.iter().map(|(_, ty)| *ty).collect();
-            // javac checks no argument against a bound it attributes as
-            // erroneous.
-            if vlie_inference_bodies::bound_is_erroneous(cx.db(), cx.view(), tid, &bound_tys) {
-                continue;
-            }
-            for (bound_tid, bound_ty) in bounds {
-                if !checker.is_subtype(arg_ty, bound_ty) {
-                    let bound_name = bound_tid
-                        .fqn(cx.db())
-                        .class_path
-                        .last()
-                        .map(|s| s.as_str().to_string())
-                        .unwrap_or_default();
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::TypeArgumentNotWithinBounds,
-                        arg_nodes[i].text_range(),
-                        [
-                            SmolStr::new(arg_name.as_str()),
-                            SmolStr::new(tp.name.as_str()),
-                            SmolStr::new(&bound_name),
-                        ],
-                    ));
-                    break;
-                }
-            }
-        }
-    }
-}
-
-/// A raw `Applied` type over `tid` with no arguments — enough for nominal
-/// subtype checks against a declared bound.
-fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> Type<'db> {
-    Type::new(
-        db,
-        TypeKind::Applied {
-            base: tid,
-            args: Box::new([]),
-            outer: None,
-        },
-        Nullability::NotNull,
-    )
-}
-
-/// Whether the outer class declares a nested type named `member`, and if so
-/// whether it is static and whether it declares type parameters. `None` if no
-/// such nested type is found.
-///
-/// The item tree already carries every implicit `static` a member type gets
-/// (JLS §8.5.1/§8.9/§8.10.1 by its own kind, §9.5/§9.6 by its owner's), so
-/// this reads the modifier rather than re-deriving the rule from the kinds.
-fn nested_shape(outer: &ClassItem, member: &str) -> Option<(bool, bool)> {
-    outer.members.iter().find_map(|m| match m {
-        MemberItem::Nested(n) if n.name.as_ref().map(|nm| nm.as_str()) == Some(member) => Some((
-            n.modifiers.contains(Modifiers::STATIC),
-            !n.type_params.is_empty(),
-        )),
-        _ => None,
-    })
-}
-
-/// The type node of each argument in a `CLASS_TYPE`'s `TYPE_ARG_LIST`, in order
-/// (unwrapping the `TYPE_ARG` wrapper), for per-argument resolution and ranges.
-fn type_arg_type_nodes(class_type: &SyntaxNode) -> Vec<SyntaxNode> {
-    let Some(list) = type_args_on_last_segment(class_type) else {
-        return Vec::new();
-    };
-    fn is_type_node(kind: SyntaxKind) -> bool {
-        matches!(
-            kind,
-            SyntaxKind::CLASS_TYPE
-                | SyntaxKind::PRIMITIVE_TYPE
-                | SyntaxKind::ARRAY_TYPE
-                | SyntaxKind::WILDCARD_TYPE
-                | SyntaxKind::VAR_TYPE
-        )
-    }
-    list.children()
-        .filter_map(|c| match c.kind() {
-            SyntaxKind::TYPE_ARG => c.children().find(|g| is_type_node(g.kind())),
-            k if is_type_node(k) => Some(c),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Whether `node` lies in the `extends` or `implements` clause of the class
-/// or interface that declares the type variable `var`. javac attributes those
-/// supertypes before the type variable has a bound, so `T.Member` there names
-/// nothing to select from (`type.var.cant.be.deref`), whatever the bound
-/// declares. The class's members are not yet in scope in its header (JLS
-/// 6.3), so no member type of the name can shadow `var` there. A type
-/// parameter's own bound, a member's signature and a nested class's header
-/// all read `T` with its bound. A class's `extends` is its `SUPER_CLASS`,
-/// an interface's its `EXTENDS_LIST`.
+/// or interface that declares the type variable `var`.
 pub(crate) fn in_own_supertype_clause(node: &SyntaxNode, var: &str) -> bool {
     node.ancestors()
         .find(|a| {
@@ -922,74 +495,43 @@ pub(crate) fn in_own_supertype_clause(node: &SyntaxNode, var: &str) -> bool {
         })
 }
 
-/// The declared name of a `TYPE_PARAM` (its `NAME` child's identifier).
-fn type_param_name(tp: &vlie_parse_queries::SyntaxNode) -> Option<String> {
+fn type_param_name(tp: &SyntaxNode) -> Option<String> {
     tp.children()
         .find(|c| c.kind() == SyntaxKind::NAME)
         .and_then(|name| ident_text(&name))
 }
 
-/// The name of the `CLASS_TYPE` `class_type` when it is a simple one, which a
-/// type variable can have. `Outer.T` names a member type, whatever `T` is.
-fn class_type_simple_name(class_type: &vlie_parse_queries::SyntaxNode) -> Option<String> {
+fn class_type_simple_name(class_type: &SyntaxNode) -> Option<String> {
     match vlie_item_tree::java_type_ref(class_type).unannotated() {
         TypeRef::Named {
             qualifier, name, ..
-        } if qualifier.is_empty() && !name.as_str().is_empty() => Some(name.as_str().to_string()),
+        } if qualifier.is_empty() && !name.as_str().is_empty() => Some(name.as_str().to_owned()),
         _ => None,
     }
 }
 
-/// Count the type arguments in a `CLASS_TYPE`'s direct `TYPE_ARG_LIST`, robust
-/// to both the `TYPE_ARG`-wrapped and bare-type-node CST shapes.
-/// Whether every type argument of `class_type` is an unbounded wildcard
-/// (`?`, not `? extends T` / `? super T`) — the JLS §4.7 condition for a
-/// parameterized type to be reifiable.
-fn all_type_args_unbounded_wildcards(class_type: &vlie_parse_queries::SyntaxNode) -> bool {
-    let Some(list) = class_type
-        .children()
-        .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
-    else {
-        return false;
+fn non_reifiable_class(cx: &SemanticContext<'_>, node: &SyntaxNode, reference: &TypeRef) -> bool {
+    let Some((_, ty)) = resolved_java_class_type(cx, node, reference) else {
+        return cx.lexical_type_declaration(node, reference).is_some()
+            && matches!(reference.unannotated(), TypeRef::Named { type_args, .. }
+                if type_args.iter().any(|arg| !matches!(arg.unannotated(), TypeRef::Wildcard { bound: None })));
     };
-    let args: Vec<_> = list
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
-        .collect();
-    !args.is_empty()
-        && args.iter().all(|arg| {
-            arg.children()
-                .find(|c| c.kind() == SyntaxKind::WILDCARD_TYPE)
-                .is_some_and(|w| w.children().next().is_none())
-        })
+    if ty.is_reifiable(cx.db()) {
+        return false;
+    }
+    let mut invalid = Vec::new();
+    selection::nested_type_selection_errors(node, cx, reference.clone(), &mut invalid);
+    invalid.is_empty()
 }
 
-/// The direct-child `TYPE_ARG_LIST` of a `CLASS_TYPE` that is attached to the
-/// **referenced** segment — the last name segment, matching how
-/// [`vlie_item_tree::java_type_ref`] resolves `name`.
-///
-/// A qualified/nested reference like `Outer<Args>.Inner` stores every
-/// segment's `NAME_REF` and `TYPE_ARG_LIST` as flat direct-child siblings of
-/// the same `CLASS_TYPE` node (see `NestedTypeSelectionVisitor`'s `seq`
-/// build), so blindly taking the *first* `TYPE_ARG_LIST` child grabs the
-/// outer segment's arguments instead of the referenced type's own.
-fn type_args_on_last_segment(class_type: &vlie_parse_queries::SyntaxNode) -> Option<SyntaxNode> {
-    let seq: Vec<SyntaxNode> = class_type
-        .children()
-        .filter(|c| matches!(c.kind(), SyntaxKind::NAME_REF | SyntaxKind::TYPE_ARG_LIST))
-        .collect();
-    let last_name_idx = seq.iter().rposition(|n| n.kind() == SyntaxKind::NAME_REF)?;
-    seq[last_name_idx..]
-        .iter()
-        .find(|n| n.kind() == SyntaxKind::TYPE_ARG_LIST)
-        .cloned()
-}
-
-fn count_type_args(class_type: &vlie_parse_queries::SyntaxNode) -> usize {
-    let Some(list) = type_args_on_last_segment(class_type) else {
+pub(super) fn count_type_args(class_type: &SyntaxNode) -> usize {
+    let Some(list) =
+        ClassType::cast(class_type.clone()).and_then(|ty| ty.referenced_type_arguments())
+    else {
         return 0;
     };
-    list.children()
+    list.syntax()
+        .children()
         .filter(|c| {
             matches!(
                 c.kind(),

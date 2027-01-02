@@ -8,7 +8,7 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_item_tree::{Name, TypeRef};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
 /// The `IDENT` text of a `NAME_REF` node.
@@ -116,6 +116,70 @@ pub fn annotation_type_ref(node: &SyntaxNode) -> Option<TypeRef> {
     ))
 }
 
+/// Whether an annotation names `java.lang.annotation.<simple>` in the
+/// source file where it is written. When the platform cannot be read, keep
+/// recognizing an unresolved platform spelling, but never a resolved
+/// annotation of another type or a differently qualified spelling.
+pub fn is_platform_meta_annotation(
+    db: &dyn Db,
+    file: FileId,
+    annotation: &SyntaxNode,
+    simple: &str,
+) -> bool {
+    let Some(reference) = annotation_type_ref(annotation) else {
+        return false;
+    };
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = &reference
+    else {
+        return false;
+    };
+    if name.as_str() != simple {
+        return false;
+    }
+    let Some(source) = db.lookup_file(file) else {
+        return false;
+    };
+    let imports = vlie_name_resolution::file_import_map(db, source);
+    let path = crate::scope_helpers::enclosing_class_path(db, file, annotation);
+    if let Some(tid) =
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(db, &imports, &reference, &path)
+    {
+        return tid.fqn(db).is_named("java.lang.annotation", &[simple]);
+    }
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, file);
+    if vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang.annotation", simple)
+        .is_some()
+    {
+        return false;
+    }
+    qualifier.is_empty()
+        || qualifier
+            .iter()
+            .map(Name::as_str)
+            .eq(["java", "lang", "annotation"])
+}
+
+/// The platform meta-annotation named `simple` on a source annotation
+/// declaration, resolved in the file that declares the interface.
+pub fn source_meta_annotation(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    annotation_decl: &SyntaxNode,
+    simple: &str,
+) -> Option<SyntaxNode> {
+    let DeclOrigin::Source(file) = owner.origin(db) else {
+        return None;
+    };
+    annotation_decl
+        .children()
+        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)?
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
+        .find(|a| is_platform_meta_annotation(db, file, a, simple))
+}
+
 const ELEMENT_TYPES: &[&str] = &[
     "TYPE",
     "FIELD",
@@ -132,15 +196,14 @@ const ELEMENT_TYPES: &[&str] = &[
 ];
 
 /// The `ElementType` constants listed by an `@interface`'s `@Target`
-/// meta-annotation. `None` when the type declares no `@Target`.
-pub fn target_element_types(annotation_decl: &SyntaxNode) -> Option<FxHashSet<String>> {
-    let modifiers = annotation_decl
-        .children()
-        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)?;
-    let target = modifiers
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
-        .find(|a| annotation_type_name(a).as_deref() == Some("Target"))?;
+/// meta-annotation. `None` when it is absent or unreadable; an explicit
+/// empty list is `Some` of an empty set (JLS 9.6.4.1).
+pub fn target_element_types(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    annotation_decl: &SyntaxNode,
+) -> Option<FxHashSet<String>> {
+    let target = source_meta_annotation(db, owner, annotation_decl, "Target")?;
     let set: FxHashSet<String> = target
         .descendants_with_tokens()
         .filter_map(|c| c.into_token())
@@ -148,7 +211,10 @@ pub fn target_element_types(annotation_decl: &SyntaxNode) -> Option<FxHashSet<St
         .filter(|t| ELEMENT_TYPES.contains(&t.text()))
         .map(|t| t.text().to_string())
         .collect();
-    if set.is_empty() { None } else { Some(set) }
+    let explicit_empty = element_values(&target)
+        .iter()
+        .any(|pair| pair.name == "value" && pair.braces.is_some() && pair.values.is_empty());
+    (!set.is_empty() || explicit_empty).then_some(set)
 }
 
 /// The `@interface` declaration of the source annotation interface `tid`,
@@ -176,7 +242,7 @@ pub fn annotation_decl_node(db: &dyn Db, tid: TypeId<'_>) -> Option<SyntaxNode> 
 /// (JLS 9.6.4.1). `None` when its declaration can't be read.
 pub fn annotation_applies_to(db: &dyn Db, tid: TypeId<'_>, element: &str) -> Option<bool> {
     let targets: Option<FxHashSet<String>> = match tid.origin(db) {
-        DeclOrigin::Source(_) => target_element_types(&annotation_decl_node(db, tid)?),
+        DeclOrigin::Source(_) => target_element_types(db, tid, &annotation_decl_node(db, tid)?),
         _ => vlie_declaration_index::type_decl(db, tid)
             .class_file_targets(db)
             .map(|targets| targets.iter().map(|t| t.to_string()).collect()),

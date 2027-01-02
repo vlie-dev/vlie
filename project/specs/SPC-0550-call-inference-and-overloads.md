@@ -639,6 +639,10 @@ lowering facts does not affect this comparison. Receiver specificity
 compares the declared extension receiver types, using the receiver
 classifier when its declared type is unresolved.
 
+Compiler-provided enum signatures use exact declaration identities for
+the platform String parameter and the enum result, including arrays. The
+local enum constant's expression type is its declaring enum.
+
 Kotlin specificity compares parameter types by subtyping, reading a
 platform subtype at its non-null bound. On the JVM a flexible primitive
 wrapper is nevertheless less specific than a rigid non-null primitive,
@@ -1129,9 +1133,12 @@ source function of another file is no candidate.
   extended class (`diagnose_constructor_call` with `diamond = true`)
   followed by `check_anonymous_diamond`, which verifies denotability
   (`Solution::denotable`) and reports `J10001` on capture or
-  intersection arguments. `infer_anonymous_diamond` returns the
-  anonymous class's supertype, which is raw and has no argument to
-  verify when the creation is unchecked.
+  intersection arguments. `Type::is_java_denotable` walks the type
+  structure and optionally follows solver instantiations; qualified
+  anonymous enclosing-type checks use the same predicate.
+  `infer_anonymous_diamond` returns the anonymous class's supertype,
+  which is raw and has no argument to verify when the creation is
+  unchecked.
 - Legacy `TypeVariableOccursMoreThanOnce` is not modeled (REQ-2304).
 
 ### Method references (`walk/func.rs`)

@@ -112,12 +112,21 @@ fn pattern_variables<'db>(
     bindings.sort_by_key(|&(b, _)| written_at(b));
     for (binding, declaring) in bindings {
         let name = &bwsm.body.bindings[binding].name;
-        if name == "_" || name.starts_with('$') {
+        // JLS 3.8 allows `$` in a written identifier. The source map, not
+        // the spelling of a name, distinguishes compiler-introduced bindings.
+        if name == "_"
+            || bwsm
+                .source_map
+                .binding_name_start_in_body(binding)
+                .is_none()
+        {
             continue;
         }
         // Only a binding declared earlier can be in scope where this one is.
         let named_alike = |other: BindingId<'db>| {
-            written_at(other) < written_at(binding) && bwsm.body.bindings[other].name == *name
+            bwsm.source_map.binding_name_start_in_body(other).is_some()
+                && written_at(other) < written_at(binding)
+                && bwsm.body.bindings[other].name == *name
         };
         let Some(own) = scopes.get(declaring) else {
             continue;

@@ -37,7 +37,7 @@ pub fn jdk_proprietary_packages(db: &dyn Db) -> Arc<FxHashSet<SmolStr>> {
     classpath
         .jars(db)
         .iter()
-        .find(|entry| entry.path.file_name().is_some_and(|n| n == "modules"))
+        .find(|entry| entry.is_jdk_runtime_image())
         .map(|entry| read_once(&entry.path, entry.hash))
         .unwrap_or_default()
 }

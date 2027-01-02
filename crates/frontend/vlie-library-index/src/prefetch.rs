@@ -236,8 +236,13 @@ impl Default for Prefetch {
         // The result is discarded: the point is the memo it leaves behind,
         // which the demand path will find.
         Prefetch::with_cache(Some(crate::default_cache_dir(None)), |archive| {
-            let _ =
-                crate::queries::warm_archive_index(&archive.path, archive.hash, archive.release);
+            if !archive.is_in_memory() {
+                let _ = crate::queries::warm_archive_index(
+                    &archive.path,
+                    archive.hash,
+                    archive.release,
+                );
+            }
         })
     }
 }

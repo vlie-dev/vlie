@@ -1,0 +1,54 @@
+{
+  "schema": 2,
+  "compilers": {
+    "javac": "27.0.1.1"
+  },
+  "source_hash": "231b486718a0d84b",
+  "files": [
+    "NameClashSameErasure_enum_implicit_method.java"
+  ],
+  "records": [
+    [
+      "6:55-59",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "6:55-59",
+      "x",
+      "E"
+    ],
+    [
+      "13:77-81",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "13:77-81",
+      "x",
+      "Local"
+    ]
+  ],
+  "known_differences": [
+    [
+      "5:5-8",
+      "e",
+      [],
+      [
+        "E"
+      ],
+      3801,
+      "Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."
+    ],
+    [
+      "12:13-16",
+      "e",
+      [],
+      [
+        "Local"
+      ],
+      3801,
+      "Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."
+    ]
+  ]
+}

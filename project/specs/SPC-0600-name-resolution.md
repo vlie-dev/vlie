@@ -231,6 +231,14 @@ The first name of a qualified type resolves this way, and the rest
 follow member types. A type in scope obscures a package of its name (JLS
 6.4.2), so a member that the type lacks names nothing.
 
+Semantic checks of written Java class types resolve the first name in
+its lexical scope, including a member inherited by a local class. The
+scoped type attribution reads local declarations from HIR and asks the
+type hierarchy for the declaring enclosing instance type. The resolved
+class identity, when known from syntax-based lookup, must agree with the
+attributed type's class. Generic member selection, array reifiability
+and written raw-type diagnostics share this attribution.
+
 `HeaderScope` holds the imports as the file writes them and resolves the
 one that binds the name in question. It shares the path walks and the
 on-demand tiers with `FileImportMap` through `TypeImports`. A header
@@ -1505,6 +1513,10 @@ arms.
   `TypeParameterScope::for_qualifier` in `vlie-declaration-index` states
   the rule for signatures, class headers and bodies, for the typealiases
   reached through a class, and for navigation.
+- Compiler-supplied `TypeRef::ClassIdentity` references are resolved by
+  `vlie-declaration-index::resolve_class_identity` in the reading view.
+  Written Java member signature qualifiers consult the lexical class
+  scope before a package path, including the scope of a body class.
 - **`resolve_type_ref_to_id(db, file_import_map, type_ref)`**: Handles
   `TypeRef::Named` (simple or qualified) and lives in `type_imports.rs`.
   A qualified name resolves its first segment as a type and walks

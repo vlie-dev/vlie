@@ -13,7 +13,9 @@ revised: 2026-12-22
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable.java,
   tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_002.java,
   tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_003.java,
   tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_staticCallThroughRawEnumBound_negative.java,
@@ -40,8 +42,13 @@ its bounds and an absent member reports `J06007`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/StaticClassFromParameterizedType.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/LocalGenericMemberArgumentErrors.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/StaticClassFromParameterizedType.java,
   tests/diagnostics/java/09-generics-and-type-arguments/StaticClassFromParameterizedType_002.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/StaticClassFromParameterizedType_qualified_member.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/StaticClassFromParameterizedType_intermediate_member.java,
   tests/diagnostics/java/09-generics-and-type-arguments/StaticClassFromParameterizedType_003.java]
 
 When a `static` member type is selected through an outer type that
@@ -55,7 +62,9 @@ StaticClassFromParameterizedType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_binary_and_local.java,
   tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_002.java]
 
 When an explicit type argument does not satisfy the declared bound of
@@ -69,7 +78,9 @@ TypeArgumentNotWithinBounds.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/LocalGenericMemberArgumentErrors.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments.java,
   tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments_002.java]
 
 When a type reference that is not a legal raw or diamond form supplies a
@@ -84,7 +95,9 @@ WrongNumberOfTypeArguments.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/LocalGenericMemberArgumentErrors.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters.java,
   tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_002.java,
   tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_003.java]
 
@@ -99,11 +112,16 @@ TypeDoesNotTakeParameters.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation_enclosing_type.java,
   tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation_003.java]
 
-When an array creation's element type is a parameterized type or a type
-variable, the semantic analysis MUST report J09006 GenericArrayCreation.
+When an array creation's element type is non-reifiable, including a type
+variable or a class with arguments other than unbounded wildcards at any
+enclosing instance level, the semantic analysis MUST report J09006
+GenericArrayCreation. The wildcard `? extends Object` is unbounded.
 
 ## REQ-4556
 
@@ -112,7 +130,9 @@ variable, the semantic analysis MUST report J09006 GenericArrayCreation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable.java,
   tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable_002.java]
 
 When a class that declares type parameters has `java.lang.Throwable` in
@@ -126,7 +146,12 @@ GenericThrowable.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_parameterized_owner_raw_inner.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/LocalGenericMemberArgumentErrors.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType_inherited_raw_outer.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType.java]
 
 When a nested generic type omits its inner type parameters, or type
 arguments are given on a member of a raw outer type, the semantic
@@ -143,7 +168,9 @@ reports `compiler.err.improperly.formed.type.param.missing` there.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/MalformedTypeParameterBounds.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics_bounds.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/MalformedTypeParameterBounds.java,
   tests/diagnostics/java/09-generics-and-type-arguments/MalformedTypeParameterBounds_003.java]
 
 When a type-parameter declaration's first bound resolves to a type
@@ -262,18 +289,22 @@ category `unchecked`, off by default, because javac 25 reports
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/raw_types.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_local_and_inherited_members.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_parameterized_owner_raw_inner.java]
 
 When a Java class type names a raw type (JLS 4.8)—a generic class or
-interface without type arguments, or a non-static member class whose
-enclosing type is raw—outside the type a class literal names, an
-`instanceof` with no pattern tests, a cast converts to, an `import`
-names, a `permits` clause lists (JLS 8.1.6), an array of one of those,
-or the qualifier of another class type, or when an unbound method
-reference searches a raw type for the instance method it denotes (JLS
-15.13.1), Vlie MUST report the warning J09010 RawTypeUse at the last `.`
-of a qualified name and at the name of a simple one, in javac's lint
-category `rawtypes`, off by default, because javac 25 reports
-`compiler.warn.raw.class.use` there under `-Xlint:rawtypes`.
+interface without type arguments on its own name segment, or a
+non-static member class whose enclosing type is raw—outside the type a
+class literal names, an `instanceof` with no pattern tests, a cast
+converts to, an `import` names, a `permits` clause lists (JLS 8.1.6), an
+array of one of those, or the qualifier of another class type, or when
+an unbound method reference searches a raw type for the instance method
+it denotes (JLS 15.13.1), Vlie MUST report the warning J09010 RawTypeUse
+at the last `.` of a qualified name and at the name of a simple one, in
+javac's lint category `rawtypes`, off by default, because javac 25
+reports `compiler.warn.raw.class.use` there under `-Xlint:rawtypes`.
 
 Vlie MUST NOT report J09010 for a generic class named in a `permits`
 clause (for example,
@@ -357,6 +388,8 @@ its erasure (for example, `box.plain("x")` taking a `String`), whereas
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs]
 
 When a Java class instance creation with a class body names an interface
 and writes explicit constructor type arguments after `new`, the semantic
@@ -371,6 +404,8 @@ constructor with no type parameters and javac 25 reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs]
 
 When a Java array creation writes type arguments after `new`,
 `new <A> T[n]`, the semantic analysis MUST report J09019
@@ -423,7 +458,9 @@ value unchecked (Java Language Specification 4.8) and javac 25 reports
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/PossibleHeapPollutionVarargs.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/PossibleHeapPollutionVarargs.java,
   tests/diagnostics/java/09-generics-and-type-arguments/PossibleHeapPollutionVarargs_annotation_after_type_parameters_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/PossibleHeapPollutionVarargs_anonymous_constructor.java]
 
@@ -447,7 +484,8 @@ javac 25's `Check.checkVarargsMethodDecl` reports
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/raw_types.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_annotated_constructor_reference_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_argument_of_class.java]
 

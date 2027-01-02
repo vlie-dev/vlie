@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7f091f99c5023827",
+"files":["SealedHierarchy_local_and_permits_subtypes.java"],
+"records":[
+["24:30-32","e","a(LocalKind)"],
+["24:30-32","s","f(;;:void)"],
+["24:30-32","x","LocalKind"]
+],
+"known_differences":[
+["24:26-29","e",[],["a(LocalKind)"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["24:30-32","e",["a(LocalKind)"],[],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["24:30-32","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["24:30-32","x",["LocalKind"],[],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["28:31-34","e",[],["PlainLocalKind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

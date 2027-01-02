@@ -1,0 +1,31 @@
+## Source
+//! enable: J54003
+//! verdict: javac 27.0.1.1 accept h=638f0cac5d8c8933
+class ManualPrimitiveHashCodeFieldIdentity {
+    long value;
+    volatile long volatileValue;
+
+    int ownField() {
+        return (int) (value ^ (this.value >>> 32)); //~ J54003 long-hash
+    }
+
+    int otherReceivers(ManualPrimitiveHashCodeFieldIdentity a, ManualPrimitiveHashCodeFieldIdentity b) {
+        return (int) (a.value ^ (b.value >>> 32));
+    }
+
+    int shadowed(long value) {
+        return (int) (value ^ (this.value >>> 32));
+    }
+
+    int volatileMixed() {
+        return (int) (volatileValue ^ (this.volatileValue >>> 32));
+    }
+
+    int volatileSame() {
+        return (int) (volatileValue ^ (volatileValue >>> 32));
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J54003    ManualPrimitiveHashCode              This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.  8:16..8:51    "(int) (value ^ (this.value >>> 32))"

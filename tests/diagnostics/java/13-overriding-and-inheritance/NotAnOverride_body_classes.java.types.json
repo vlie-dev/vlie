@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e8db945143f6e345",
+"files":["NotAnOverride_body_classes.java"],
+"records":[
+["12:20-16:10","e","a(Base)"],
+["12:20-16:10","s","f(;;:void)"],
+["12:20-16:10","x","java.lang.Object"],
+["17:20-20:10","e","a(Box<java.lang.Object>)"],
+["17:20-20:10","t","t(java.lang.Object)"],
+["17:20-20:10","s","f(;;:void)"],
+["17:20-20:10","x","java.lang.Object"],
+["22:47-48","e",":int"],
+["22:47-48","x",":int"],
+["28:13-31:10","e","a(C.E)"],
+["28:13-31:10","s","f(;;:void)"],
+["28:13-31:10","x","C.E"]
+],
+"known_differences":[
+["12:20-16:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:20-20:10","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["17:20-20:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["28:9-12","e",[],["a(C.E)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["28:13-31:10","e",["a(C.E)"],[],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["28:13-31:10","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["28:13-31:10","x",["C.E"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

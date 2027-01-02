@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b932ac7a60a6dbad",
+"files":["LocalClassFromStaticContext_inherited_member_shadowing.java"],
+"records":[
+["21:17-24","e","LocalClassShadowing.Base.L"],
+["21:17-24","s","f(;;:void)"],
+["28:21-28","e","LocalClassShadowing.IBase.L"],
+["28:21-28","s","f(;;:void)"],
+["33:23-37:10","e","a(LocalClassShadowing.Base)"],
+["33:23-37:10","s","f(;;:void)"],
+["33:23-37:10","x","java.lang.Object"],
+["35:17-24","e","LocalClassShadowing.Base.L"],
+["35:17-24","s","f(;;:void)"],
+["41:17-24","e","L{LocalClassShadowing}"],
+["41:17-24","s","f(;;:void)"]
+],
+"known_differences":[
+["21:17-24","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["28:21-28","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["33:23-37:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["35:17-24","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["41:17-24","e",["L{LocalClassShadowing}"],["L"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["41:17-24","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

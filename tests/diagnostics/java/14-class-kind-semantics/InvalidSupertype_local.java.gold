@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=9d07f1dc46838af0 compiler.err.invalid.supertype.record@4:9 compiler.err.enum.no.subclassing@6:9
+class Use {
+    void body() {
+        class LocalRecord extends java.lang.Record {}
+        //~^ J14021 local-explicit-record-superclass
+        class LocalEnum extends java.lang.Enum<LocalEnum> {}
+        //~^ J14021 local-explicit-enum-superclass
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J14021    JInvalidSupertype                    'Record' is extended only implicitly, by record declarations. Declare one instead, or extend another class.  4:9..4:14     "class"
+J14021    JInvalidSupertype                    'Enum' is extended only implicitly, by enum declarations. Declare one instead, or extend another class.  6:9..6:14     "class"

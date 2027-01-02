@@ -319,3 +319,26 @@ pub fn companion_type_id_in<'db>(
     let name = type_decl_in(db, view, tid).companion_object_name(db)?;
     declared_nested_type_id_in(db, view, tid, name.as_str())
 }
+
+/// Read an exact compiler-supplied class identity in `view`. Absolute
+/// paths walk declared member types, and the declaring-class form reads
+/// the member's owner without looking up its spelling.
+pub fn resolve_class_identity<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    identity: &vlie_item_tree::ClassIdentity,
+    owner: Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    match identity {
+        vlie_item_tree::ClassIdentity::Absolute { package, path } => {
+            let (head, rest) = path.split_first()?;
+            let mut class =
+                crate::resolve_type_id_in_view(db, view, package.as_str(), head.as_str())?;
+            for part in rest {
+                class = declared_nested_type_id_in(db, view, class, part.as_str())?;
+            }
+            Some(class)
+        }
+        vlie_item_tree::ClassIdentity::Declaring(_) => owner,
+    }
+}

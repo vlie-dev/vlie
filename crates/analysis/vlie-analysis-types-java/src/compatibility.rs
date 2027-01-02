@@ -5,12 +5,16 @@
 //! (theme `J08`), and the class-file limits a declaration must stay within
 //! (themes `J08` and `J11`).
 
+use std::borrow::Cow;
+
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::common::source_text;
+use vlie_analysis_semantic_context::semantic::common::{
+    class_item_of, declared_class, source_text,
+};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J08032 — an assignment, compound assignment, increment or decrement whose
@@ -129,7 +133,7 @@ impl SemanticVisitor for ClassFileLimitsVisitor {
         ]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         match node.kind() {
             SyntaxKind::FIELD_DECL | SyntaxKind::LOCAL_VAR_DECL => {
                 let type_dims = node
@@ -145,44 +149,122 @@ impl SemanticVisitor for ClassFileLimitsVisitor {
                     }
                 }
             }
-            SyntaxKind::PARAM | SyntaxKind::NEW_ARRAY_EXPR => {
+            SyntaxKind::PARAM => {
+                if dimensions(node) > CLASS_FILE_LIMIT && !is_receiver(node) {
+                    // A method's descriptor is checked even when it has no
+                    // body. Parameters themselves are checked when code is
+                    // generated for the body.
+                    let owner = node.parent().and_then(|list| list.parent());
+                    if owner.is_none_or(|owner| {
+                        !matches!(
+                            owner.kind(),
+                            SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
+                        ) || owner.children().any(|c| c.kind() == SyntaxKind::BLOCK)
+                    }) {
+                        report_dimensions_at_name(node, out);
+                    }
+                }
+            }
+            SyntaxKind::NEW_ARRAY_EXPR => {
                 if dimensions(node) > CLASS_FILE_LIMIT {
                     report_dimensions(node, out);
                 }
             }
             SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL => {
-                let Some(list) = node.children().find(|c| c.kind() == SyntaxKind::PARAM_LIST)
-                else {
-                    return;
-                };
+                let params = node.children().find(|c| c.kind() == SyntaxKind::PARAM_LIST);
+                let compact_record = (node.kind() == SyntaxKind::CONSTRUCTOR_DECL
+                    && params.is_none())
+                .then(|| node.parent().and_then(|body| body.parent()))
+                .flatten()
+                .filter(|record| record.kind() == SyntaxKind::RECORD_DECL);
+                let return_dims = node
+                    .children()
+                    .find(|c| is_type_node(c.kind()))
+                    .map_or(0, |ty| dimensions(&ty))
+                    + own_dimensions(node);
+                let param_overflow = params.iter().flat_map(|list| list.children()).any(|p| {
+                    p.kind() == SyntaxKind::PARAM
+                        && !is_receiver(&p)
+                        && dimensions(&p) > CLASS_FILE_LIMIT
+                });
+                let compact_overflow = compact_record
+                    .iter()
+                    .flat_map(record_components)
+                    .any(|component| dimensions(&component) > CLASS_FILE_LIMIT);
+                if return_dims > CLASS_FILE_LIMIT || param_overflow || compact_overflow {
+                    report_dimensions_at_name(node, out);
+                }
+                // The compact constructor's implicit parameters use the
+                // component type positions in javac's generated body.
+                if let Some(record) = &compact_record {
+                    for component in
+                        record_components(record).filter(|c| dimensions(c) > CLASS_FILE_LIMIT)
+                    {
+                        if let Some(ty) = component.children().find(|c| is_type_node(c.kind())) {
+                            report_dimensions(&ty, out);
+                        }
+                    }
+                }
                 let Some(implicit) = implicit_slots(node) else {
                     return;
                 };
-                let slots = implicit
-                    + list
-                        .children()
-                        .filter(|c| c.kind() == SyntaxKind::PARAM)
-                        .filter(|p| !is_receiver(p))
-                        .map(|p| param_slots(&p))
-                        .sum::<usize>();
+                let slots = if let Some(list) = params {
+                    implicit
+                        + list
+                            .children()
+                            .filter(|c| c.kind() == SyntaxKind::PARAM)
+                            .filter(|p| !is_receiver(p))
+                            .map(|p| param_slots(&p))
+                            .sum::<usize>()
+                } else if let Some(record) = compact_record {
+                    // A compact canonical constructor receives the components
+                    // as its formal parameters (JLS 8.10.4.2).
+                    implicit + record_component_slots(&record)
+                } else {
+                    return;
+                };
                 if slots > CLASS_FILE_LIMIT {
                     report_parameters(node, out);
                 }
             }
             SyntaxKind::RECORD_DECL => {
-                // The canonical constructor takes one parameter per
-                // component, which the record declares implicitly unless its
-                // body declares one, which is weighed as a constructor.
-                if record_declares_canonical(node) || is_local(node) {
+                // The item tree owns whether the canonical constructor is
+                // implicit. Its synthesized member carries the record's AST
+                // ID; a delegating overload has its own ID (JLS 8.10.4).
+                let Some(id) = declared_class(cx, node) else {
                     return;
-                }
-                let slots = 1 + vlie_parse_queries::ast::java::RecordDecl::cast(node.clone())
-                    .into_iter()
-                    .flat_map(|record| record.components())
-                    .map(|c| param_slots(&c))
-                    .sum::<usize>();
-                if slots > CLASS_FILE_LIMIT {
+                };
+                let Some(record) = class_item_of(cx, id)
+                    .map(Cow::Borrowed)
+                    .or_else(|| vlie_hir_queries::local_class_item(cx.db(), id).map(Cow::Owned))
+                else {
+                    return;
+                };
+                let implicit = record.members.iter().any(|member| {
+                    matches!(member, vlie_item_tree::MemberItem::Constructor(c) if c.ast_id == record.ast_id)
+                });
+                if implicit && 1 + record_component_slots(node) > CLASS_FILE_LIMIT {
                     report_parameters(node, out);
+                }
+                let mut implicit_descriptor_overflow = false;
+                for component in
+                    record_components(node).filter(|c| dimensions(c) > CLASS_FILE_LIMIT)
+                {
+                    report_dimensions_at_name(&component, out);
+                    let name = component
+                        .children()
+                        .find(|c| c.kind() == SyntaxKind::NAME)
+                        .map(|n| source_text(&n));
+                    implicit_descriptor_overflow |= implicit || record.members.iter().any(|member| {
+                        matches!(member, vlie_item_tree::MemberItem::Method(m)
+                            if m.ast_id == record.ast_id && name.as_deref() == Some(m.name.as_str()))
+                    });
+                }
+                if implicit_descriptor_overflow && let Some(keyword) = record_keyword(node) {
+                    out.push(Diagnostic::new(
+                        DiagnosticKind::TooManyArrayDimensions,
+                        keyword.text_range(),
+                    ));
                 }
             }
             _ => {}
@@ -197,6 +279,20 @@ fn report_dimensions(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     ));
 }
 
+fn report_dimensions_at_name(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+    if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::NAME) {
+        report_dimensions(&name, out);
+    } else {
+        report_dimensions(node, out);
+    }
+}
+
+fn record_keyword(node: &SyntaxNode) -> Option<vlie_parse_queries::SyntaxToken> {
+    node.children_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| token.text() == "record")
+}
+
 fn report_parameters(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let at = node
         .children()
@@ -207,11 +303,14 @@ fn report_parameters(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         .find(|c| c.kind() == SyntaxKind::NAME)
         .map(|n| SmolStr::new(source_text(&n)))
         .unwrap_or_default();
-    out.push(Diagnostic::with_args(
-        DiagnosticKind::TooManyParameters,
-        at,
-        [name],
-    ));
+    let mut diagnostic = Diagnostic::with_args(DiagnosticKind::TooManyParameters, at, [name]);
+    if node.kind() == SyntaxKind::RECORD_DECL
+        && let Some(keyword) = record_keyword(node)
+    {
+        // javac reports the synthesized constructor at the record keyword.
+        diagnostic = diagnostic.with_reported_at(keyword.text_range().start());
+    }
+    out.push(diagnostic);
 }
 
 fn is_type_node(kind: SyntaxKind) -> bool {
@@ -309,7 +408,7 @@ fn param_slots(param: &SyntaxNode) -> usize {
 /// takes no slot.
 fn is_receiver(param: &SyntaxNode) -> bool {
     param
-        .descendants_with_tokens()
+        .children_with_tokens()
         .any(|t| t.kind() == SyntaxKind::THIS_KW)
 }
 
@@ -328,7 +427,7 @@ fn is_local(node: &SyntaxNode) -> bool {
 /// one for the instance of an instance method or a constructor, and one more
 /// for the enclosing instance of an inner member class's constructor. `None`
 /// for a constructor whose class also takes synthetic parameters Vlie
-/// doesn't count, an enum's or a local or anonymous class's.
+/// doesn't count, an enum's or an ordinary local or anonymous class's.
 fn implicit_slots(decl: &SyntaxNode) -> Option<usize> {
     let is_static = decl
         .children()
@@ -349,6 +448,10 @@ fn implicit_slots(decl: &SyntaxNode) -> Option<usize> {
                 | SyntaxKind::INTERFACE_DECL
         )
     })?;
+    // Records are implicitly static even in a method body (JLS 8.10).
+    if class.kind() == SyntaxKind::RECORD_DECL {
+        return Some(1);
+    }
     if class.kind() == SyntaxKind::ENUM_DECL || is_local(&class) {
         return None;
     }
@@ -383,14 +486,15 @@ fn implicit_slots(decl: &SyntaxNode) -> Option<usize> {
     Some(1 + usize::from(inner))
 }
 
-/// Whether the record `record` declares its canonical constructor in its
-/// body, in the compact form or with the components' parameters.
-fn record_declares_canonical(record: &SyntaxNode) -> bool {
-    record
-        .children()
-        .find(|c| c.kind() == SyntaxKind::CLASS_BODY)
-        .is_some_and(|body| {
-            body.children()
-                .any(|m| m.kind() == SyntaxKind::CONSTRUCTOR_DECL)
-        })
+/// The formal parameter slots contributed by a record's components.
+fn record_component_slots(record: &SyntaxNode) -> usize {
+    record_components(record)
+        .map(|component| param_slots(&component))
+        .sum()
+}
+
+fn record_components(record: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    vlie_parse_queries::ast::java::RecordDecl::cast(record.clone())
+        .into_iter()
+        .flat_map(|record| record.components())
 }

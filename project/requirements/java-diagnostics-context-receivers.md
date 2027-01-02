@@ -13,11 +13,14 @@ revised: 2026-12-20
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/context_enclosing.rs,
+  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_002.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_static_initializers.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super_negative.java,
+  tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired_body_local_and_static_classes.java,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
 
 When a Java instance member, `this`, or `super` requires a receiver
@@ -33,7 +36,10 @@ even when the class is created in static code.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/context_enclosing.rs,
+  tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired.java,
+  tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired_body_local_and_static_classes.java,
   tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired_003.java]
 
 Semantic analysis MUST report J07002 EnclosingInstanceRequired whenever
@@ -43,7 +49,9 @@ whose superclass is an inner class of `O` calling the superclass
 constructor without a qualifying instance occurs where no lexically
 enclosing class is `O` or a subclass of `O`, reporting at the `class`
 keyword, the constructor's `super` call or body, or the creation's `new`
-keyword.
+keyword. For an unqualified creation, an enclosing class across a static
+boundary also supplies no enclosing instance. A static type attribution
+error on the written class name takes precedence over this diagnostic.
 
 This matches javac 25's `compiler.err.encl.class.required` checks for
 missing enclosing instances (JLS 8.8.7.1, 15.9.2).
@@ -149,6 +157,9 @@ reports `compiler.err.anon.class.impl.intf.no.qual.for.new` for it.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/context_enclosing.rs]
 
 When a Java assignment, compound assignment, increment or decrement
 writes `this`, plain, qualified or in parentheses, the semantic analysis
@@ -162,6 +173,8 @@ and not a variable (JLS 15.8.3, 15.26) and javac 25 reports
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs]
 
 When a constructor of a Java top-level class declares a receiver
 parameter, the semantic analysis MUST report J07010
@@ -178,19 +191,22 @@ for it.
 - revised: 2026-11-25
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/context_enclosing.rs,
+  tests/diagnostics/java/01-syntax/IncorrectReceiverType_generic_identity.java,
+  tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver.java,
   tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver_enclosing_class_negative.java,
   tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver_same_simple_name_from_class_file.java,
   tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver_unresolved_receiver_type.java]
 
 When the receiver parameter of a constructor of a Java class nested in
 another class has a resolved type other than the immediately enclosing
-class `C`, or a name other than `C.this`, the semantic analysis MUST
-report J07011 IncorrectConstructorReceiver at the type and at the name,
-each that is wrong, because the parameter stands for the enclosing
-instance (JLS 8.4) and javac 25 reports
-`compiler.err.incorrect.constructor.receiver.type` and
-`compiler.err.incorrect.constructor.receiver.name` for them. An
+class `C` applied to its own type variables and enclosing instance type,
+or a name other than `C.this`, the semantic analysis MUST report J07011
+IncorrectConstructorReceiver at the type and at the name, each that is
+wrong, because the parameter stands for the enclosing instance (JLS 8.4)
+and javac 25 reports `compiler.err.incorrect.constructor.receiver.type`
+and `compiler.err.incorrect.constructor.receiver.name` for them. An
 unresolved receiver type MUST NOT report a type mismatch under J07011.
 The receiver name is checked independently.
 
@@ -200,6 +216,8 @@ The receiver name is checked independently.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs]
 
 When a Java method's receiver parameter is named `Q.this` with a
 qualifier `Q` that doesn't name the class declaring the method, the
@@ -226,6 +244,10 @@ parameter has a qualified name (JLS 8.4) and javac 25 reports
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/context_enclosing.rs,
+  tests/diagnostics/java/07-context-and-receivers/LocalClassFromStaticContext_inherited_member_shadowing.java]
 
 When an unqualified Java class instance creation names a local class
 from a static method, a static initializer, a static field initializer
@@ -284,13 +306,17 @@ through its interface (JLS 15.12.3) and javac 25 reports
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/diagnostics/java/07-context-and-receivers/NonDenotableEnclosingType.java,
+  tests/diagnostics/java/07-context-and-receivers/NonDenotableEnclosingType_qualified_expressions.java]
 
-When a Java class instance creation with a class body is qualified by a
-parameter or local variable declared with a wildcard type argument of
-its own, the semantic analysis MUST report J07018
-NonDenotableEnclosingType at the qualifier, because reading the variable
-captures the wildcard (JLS 5.1.10), so the anonymous class's enclosing
-instance has a type no signature can write, and javac 25 reports
+When a Java qualified class instance creation with an anonymous class
+body has a non-denotable instantiated enclosing type, the HIR analysis
+MUST report J07018 NonDenotableEnclosingType at the qualifier. Capture
+conversion (JLS 5.1.10) and the enclosing-supertype substitution
+determine this type, because javac reports
 `compiler.err.enclosing.class.type.non.denotable` for it.
 
 ## REQ-5445

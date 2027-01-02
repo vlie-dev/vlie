@@ -44,7 +44,9 @@ UndefinedLabel.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/AmbiguousReference.java,
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/resolution.rs,
+  tests/diagnostics/java/06-resolution/AmbiguousReference.java,
   tests/diagnostics/java/06-resolution/AmbiguousReference_003.java,
   tests/diagnostics/java/06-resolution/AmbiguousReference_unequal_depth.java,
   tests/diagnostics/java/06-resolution/AmbiguousReference_qualified_member_type.java,
@@ -121,7 +123,8 @@ supertypes, the inference MUST report J06006 UnresolvedField.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/resolution.rs,
+  tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 When a named type in a cast, `new`, or `instanceof` position resolves to
 no source or classpath type, is not an in-scope type parameter, and
@@ -168,7 +171,9 @@ attributes the declaration.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/lambda_params.rs,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_local_type_names.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java]
 
 When a lambda's parameter list mixes typed and untyped parameters and an
@@ -297,7 +302,12 @@ at that name, reported at the `.` before it, as javac reports
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_folding.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_scopes.rs,
+  tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_field_negative.java,
@@ -326,7 +336,14 @@ can start with a package.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/06-resolution/UnresolvedField.java,
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_constants.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_scopes.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedField.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_callable_and_local_fields.java,
   tests/diagnostics/java/06-resolution/UnresolvedField_002.java]
 
 When a qualified name in an element value of an annotation outside a
@@ -415,9 +432,16 @@ type, reporting `compiler.err.cant.resolve.location` with
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_constants.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_folding.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_scopes.rs,
+  tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_in_body.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_in_body_negative.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_callable_and_local_fields.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_method_negative.java]
 
 A name in an element value of an annotation on a local variable or a
@@ -438,7 +462,11 @@ doesn't find there.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_uses.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]
 
@@ -461,7 +489,10 @@ selection.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/06-resolution/ClassFileUnreadable.java,
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/diagnostics/java/06-resolution/ClassFileUnreadable.java,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_constant_out_of_range.java,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_invalid_utf8_from_release_22.java]
 
@@ -513,7 +544,12 @@ superclass `AbstractLifeCycle` declares a private `LOG`.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_folding.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_scopes.rs,
+  tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
 
 The names in the element values of an annotation whose own type resolves
 to no type MUST be resolved and reported as those of any other
@@ -581,7 +617,9 @@ reads a primitive type there as a type.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/resolution.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/raw_types.rs,
+  tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 A qualified Java type name written in a body MUST resolve its first
 segment as a simple type name in the body's scope, so a member type an

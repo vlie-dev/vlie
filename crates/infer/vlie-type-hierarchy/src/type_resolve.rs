@@ -10,6 +10,20 @@ use vlie_type_model::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 pub use vlie_type_views::owner_subst::{rename_owner_type_params, substitute_owner_type_params};
 pub use vlie_type_views::platform_reading::canonicalize_type_in_view;
 
+fn resolve_class_identity_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    identity: &vlie_item_tree::ClassIdentity,
+    owner: Option<vlie_salsa::TypeId<'db>>,
+    nullable: Nullability,
+) -> Type<'db> {
+    let Some(class) = vlie_declaration_index::resolve_class_identity(db, view, identity, owner)
+    else {
+        return Type::new_error(db);
+    };
+    class_type(db, class, Box::new([]), None, nullable)
+}
+
 /// Enclosing type of.
 pub fn enclosing_type_of<'db>(
     db: &'db dyn Db,
@@ -18,7 +32,7 @@ pub fn enclosing_type_of<'db>(
     qualifier: Option<Type<'db>>,
     lexical: Option<vlie_salsa::TypeId<'db>>,
 ) -> Option<Type<'db>> {
-    let enclosing = vlie_declaration_index::enclosing_instance_class_in(db, view, tid)?;
+    let enclosing = crate::supertypes::enclosing_member_instance_class(db, view, tid)?;
     if let Some(qualifier) = qualifier {
         return enclosing_type_through(db, view, tid, enclosing, qualifier);
     }
@@ -36,11 +50,7 @@ pub fn enclosing_type_of<'db>(
     let args = scope_start
         .map(|lexical| enclosing_args_seen_from(db, view, lexical, enclosing))
         .unwrap_or_default();
-    if args.is_empty()
-        && !vlie_declaration_index::type_decl_in(db, view, enclosing)
-            .type_params(db)
-            .is_empty()
-    {
+    if args.is_empty() && !vlie_hir_queries::class_type_params(db, view, enclosing).is_empty() {
         return crate::supertypes::erased_enclosing(db, view, tid);
     }
     if args.is_empty() && outer.is_none() {
@@ -87,7 +97,7 @@ fn enclosing_type_through<'db>(
         };
         // An inner supertype's own enclosing type comes from the clause that
         // names it, which the parameterized supertype chain reads.
-        let outer = vlie_declaration_index::enclosing_instance_class_in(db, view, enclosing)
+        let outer = crate::supertypes::enclosing_member_instance_class(db, view, enclosing)
             .and_then(|_| {
                 crate::supertypes::parameterized_supertypes(db, view, qualifier)
                     .iter()
@@ -127,7 +137,7 @@ fn written_qualifier<'db>(
     tid: vlie_salsa::TypeId<'db>,
     type_ref: &vlie_item_tree::TypeRef,
 ) -> Option<vlie_item_tree::TypeRef> {
-    vlie_declaration_index::enclosing_instance_class_in(db, view, tid)?;
+    crate::supertypes::enclosing_member_instance_class(db, view, tid)?;
     type_ref.qualifier_type_ref()
 }
 
@@ -158,8 +168,7 @@ pub fn enclosing_type_of_ref<'db>(
             let is_raw_generic = matches!(
                 type_ref.unannotated(),
                 vlie_item_tree::TypeRef::Named { type_args, .. } if type_args.is_empty()
-            ) && !vlie_declaration_index::type_decl_in(db, view, tid)
-                .type_params(db)
+            ) && !vlie_hir_queries::class_type_params(db, view, tid)
                 .is_empty();
             if is_raw_generic {
                 crate::supertypes::erased_enclosing(db, view, tid)
@@ -489,6 +498,14 @@ fn resolve_type_ref_impl_bounded<'db>(
         return Type::new_error(db);
     };
     match type_ref {
+        TypeRef::ClassIdentity { identity, nullable } => resolve_class_identity_type(
+            db,
+            view_of_import_map(db, file_import_map),
+            identity,
+            None,
+            *nullable,
+        ),
+
         TypeRef::Primitive(p) => primitive_type(db, *p),
         TypeRef::Named {
             nullable,
@@ -629,6 +646,10 @@ fn resolve_type_ref_with_owner_bounded<'db>(
     };
     let view = view_of_import_map(db, file_import_map);
     match type_ref {
+        TypeRef::ClassIdentity { identity, nullable } => {
+            resolve_class_identity_type(db, view, identity, owner, *nullable)
+        }
+
         TypeRef::Primitive(p) => primitive_type(db, *p),
         TypeRef::Named {
             qualifier,
@@ -720,23 +741,42 @@ fn resolve_type_ref_with_owner_bounded<'db>(
                 guard_leave_alias(guard);
                 return resolved;
             }
-            let type_id = nested
-                .or_else(|| {
-                    vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref)
-                })
-                .or_else(|| {
-                    owner.and_then(|o| {
-                        resolve_qualified_in_lexical_scope(
-                            db,
-                            file_import_map,
-                            view,
-                            o,
-                            type_ref,
-                            qualifier,
-                            name,
-                        )
+            let type_id = if !file_import_map.language.is_kotlin()
+                && let Some(o) = owner
+                && let Some(head) = qualifier.first()
+            {
+                if let Some(start) = resolve_nested_in_lexical_scope(db, view, o, head.as_str()) {
+                    member_type_path(db, view, start, qualifier[1..].iter().chain([name]))
+                } else {
+                    resolve_qualified_in_lexical_scope(
+                        db,
+                        file_import_map,
+                        view,
+                        o,
+                        type_ref,
+                        qualifier,
+                        name,
+                    )
+                }
+            } else {
+                nested
+                    .or_else(|| {
+                        vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref)
                     })
-                });
+                    .or_else(|| {
+                        owner.and_then(|o| {
+                            resolve_qualified_in_lexical_scope(
+                                db,
+                                file_import_map,
+                                view,
+                                o,
+                                type_ref,
+                                qualifier,
+                                name,
+                            )
+                        })
+                    })
+            };
             match type_id {
                 Some(tid) => {
                     let resolve_arg = |a: &TypeRef| {
@@ -974,9 +1014,8 @@ fn resolve_nested_in_lexical_scope<'db>(
 /// Every call chained onto that method (`builder().id(1L).build()`) then loses
 /// its receiver.
 ///
-/// Applied only after ordinary resolution has already failed, so an
-/// `a.b.Named` that a package prefix or an import already resolves keeps
-/// exactly the type it had.
+/// For Java, lexical qualifiers take precedence over package paths.
+/// The Kotlin scope continues to resolve classifiers through its own rules.
 fn resolve_qualified_in_lexical_scope<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -1201,6 +1240,10 @@ fn resolve_signature_type_ref<'db>(
         .filter(|&o| is_class_owner(o))
         .or(lexical);
     match type_ref {
+        TypeRef::ClassIdentity { identity, nullable } => {
+            resolve_class_identity_type(db, view, identity, lexical.or(tp_scope_owner), *nullable)
+        }
+
         TypeRef::Named {
             qualifier,
             name,
@@ -1301,22 +1344,53 @@ fn resolve_signature_type_ref<'db>(
                     guard_leave_alias(scope.alias_guard);
                     return resolved;
                 }
-                let qualified_local = (!qualifier.is_empty())
-                    .then(|| {
-                        let head = qualifier.first()?;
-                        match local_lookup?(head.as_str())? {
-                            BodyTypeName::Class(start) => member_type_path(
-                                db,
-                                view,
-                                start,
-                                qualifier[1..].iter().chain([name]),
-                            ),
-                            BodyTypeName::TypeVariable { .. } => None,
-                        }
+                let qualified_local = qualifier.first().and_then(|head| {
+                    match local_lookup.and_then(|lookup| lookup(head.as_str())) {
+                        Some(BodyTypeName::Class(start)) => Some(member_type_path(
+                            db,
+                            view,
+                            start,
+                            qualifier[1..].iter().chain([name]),
+                        )),
+                        _ => None,
+                    }
+                });
+                if let Some(local) = qualified_local
+                    .filter(|local| local.is_some() || !file_import_map.language.is_kotlin())
+                {
+                    local
+                } else if !file_import_map.language.is_kotlin()
+                    && let Some(start) = qualifier.first().and_then(|head| {
+                        lexical.and_then(|owner| {
+                            resolve_nested_in_lexical_scope(db, view, owner, head.as_str())
+                        })
                     })
-                    .flatten();
-                nested.or(qualified_local).or_else(|| {
-                    vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref)
+                {
+                    member_type_path(db, view, start, qualifier[1..].iter().chain([name]))
+                } else if !file_import_map.language.is_kotlin()
+                    && !qualifier.is_empty()
+                    && lexical.is_some()
+                {
+                    lexical.and_then(|o| {
+                        resolve_qualified_in_lexical_scope(
+                            db,
+                            file_import_map,
+                            view,
+                            o,
+                            type_ref,
+                            qualifier,
+                            name,
+                        )
+                    })
+                } else {
+                    nested
+                        .or_else(|| {
+                            vlie_name_resolution::resolve_type_ref_to_id(
+                                db,
+                                file_import_map,
+                                type_ref,
+                            )
+                        })
                         .or_else(|| {
                             lexical.and_then(|o| {
                                 resolve_qualified_in_lexical_scope(
@@ -1330,7 +1404,7 @@ fn resolve_signature_type_ref<'db>(
                                 )
                             })
                         })
-                })
+                }
             } else {
                 if qualifier.is_empty()
                     && type_args.is_empty()

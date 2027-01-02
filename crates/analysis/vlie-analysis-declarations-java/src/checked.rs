@@ -13,14 +13,17 @@
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::SubtypeChecker;
-use vlie_item_tree::{DeclarationNodeTable, Name, TypeRef};
+use vlie_item_tree::{DeclarationNodeTable, FunctionItem, MemberItem, Name, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_parse_queries::positioning::declaration_header;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
-use crate::semantic::common::{class_item_of, declared_class};
+use crate::semantic::common::{
+    class_item_of, java_declared_methods, java_declared_or_anonymous_class,
+    resolved_java_class_type,
+};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// Resolve a fully-qualified name (`java.lang` / `Throwable`) to a `TypeId`.
@@ -54,7 +57,8 @@ pub(super) fn is_checked_exception<'db>(
     Some(!unchecked)
 }
 
-pub fn subtype<'db>(
+/// Whether `sub` is equal to or a nominal raw subtype of `sup`.
+pub(crate) fn subtype<'db>(
     db: &'db dyn vlie_salsa::Db,
     checker: &mut SubtypeChecker<'db>,
     sub: TypeId<'db>,
@@ -77,10 +81,10 @@ pub fn subtype<'db>(
     checker.is_subtype(mk(sub), mk(sup))
 }
 
-fn typeref_simple_name(tr: &TypeRef) -> Option<SmolStr> {
+fn typeref_simple_name(tr: &TypeRef) -> SmolStr {
     match tr.unannotated() {
-        TypeRef::Named { name, .. } => Some(SmolStr::new(name.as_str())),
-        _ => None,
+        TypeRef::Named { name, .. } => SmolStr::new(name.as_str()),
+        _ => SmolStr::new_inline("?"),
     }
 }
 
@@ -123,13 +127,13 @@ impl SemanticVisitor for CatchParameterTypeVisitor {
             .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
         {
             let type_ref = vlie_item_tree::java_type_ref(&ty);
-            let Some(tid) = cx.resolve_type_ref_at(&ty, &type_ref) else {
+            let Some((tid, _)) = resolved_java_class_type(cx, &ty, &type_ref) else {
                 continue;
             };
             if subtype(cx.db(), &mut checker, tid, throwable) {
                 continue;
             }
-            let name = typeref_simple_name(&type_ref).unwrap_or_else(|| SmolStr::new_inline("?"));
+            let name = typeref_simple_name(&type_ref);
             out.push(Diagnostic::with_args(
                 DiagnosticKind::TypeMismatch,
                 ty.text_range(),
@@ -172,15 +176,39 @@ impl SemanticVisitor for OverrideThrowsVisitor {
             SyntaxKind::INTERFACE_DECL,
             SyntaxKind::ENUM_DECL,
             SyntaxKind::RECORD_DECL,
+            SyntaxKind::NEW_EXPR,
+            SyntaxKind::ENUM_CONSTANT,
         ]
     }
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(this_tid) = declared_class(cx, node) else {
+        let Some(this_tid) = java_declared_or_anonymous_class(cx, node) else {
             return;
         };
-        let Some(this_item) = class_item_of(cx, this_tid) else {
-            return;
-        };
+        let methods: Vec<(u32, FunctionItem, Option<SyntaxNode>)> =
+            if vlie_hir_queries::is_local_or_anonymous(cx.db(), this_tid) {
+                let Some(methods) = java_declared_methods(cx, this_tid, node) else {
+                    return;
+                };
+                methods
+                    .into_iter()
+                    .filter(|(_, method, _)| !method.throws.is_empty())
+                    .map(|(index, method, syntax)| (index, method, Some(syntax)))
+                    .collect()
+            } else {
+                let Some(item) = class_item_of(cx, this_tid) else {
+                    return;
+                };
+                item.members
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, member)| {
+                        let MemberItem::Method(method) = member else {
+                            return None;
+                        };
+                        (!method.throws.is_empty()).then(|| (index as u32, method.clone(), None))
+                    })
+                    .collect()
+            };
         let db = cx.db();
         let fim = cx.import_map();
         let view = cx.view();
@@ -188,13 +216,7 @@ impl SemanticVisitor for OverrideThrowsVisitor {
         // read once for the class and only when one declares a `throws`.
         let mut overridden = None;
 
-        for (index, member) in this_item.members.iter().enumerate() {
-            let vlie_item_tree::MemberItem::Method(m) = member else {
-                continue;
-            };
-            if m.throws.is_empty() {
-                continue;
-            }
+        for (index, m, syntax) in methods {
             let overridden = overridden.get_or_insert_with(|| {
                 vlie_inference_bodies::overridden_methods(
                     cx.db(),
@@ -204,28 +226,19 @@ impl SemanticVisitor for OverrideThrowsVisitor {
             });
             let Some(targets) = overridden
                 .as_ref()
-                .and_then(|o| o.get(&(index as u32)))
+                .and_then(|o| o.get(&index))
                 .filter(|t| !t.is_empty())
             else {
                 continue; // overrides nothing, or can't be judged
             };
-            let Some(own) = vlie_inference_bodies::member_parameters(
-                db,
-                &fim,
-                this_tid,
-                this_tid,
-                index as u32,
-            ) else {
+            let Some(own) =
+                vlie_inference_bodies::member_parameters(db, &fim, this_tid, this_tid, index)
+            else {
                 continue;
             };
-            let Some(thrown) = vlie_inference_bodies::member_throws(
-                db,
-                &fim,
-                this_tid,
-                &own,
-                this_tid,
-                index as u32,
-            ) else {
+            let Some(thrown) =
+                vlie_inference_bodies::member_throws(db, &fim, this_tid, &own, this_tid, index)
+            else {
                 continue;
             };
             let allowed: Vec<_> = targets
@@ -279,14 +292,16 @@ impl SemanticVisitor for OverrideThrowsVisitor {
                 }
                 // An earlier overload or a nested class can share both the
                 // name and the throws clause. Resolve the member by its ID.
-                let Some(method) = self
-                    .declarations
-                    .get_or_insert_with(|| DeclarationNodeTable::new(&cx.cst_root(), cx.language()))
-                    .get(m.ast_id)
-                else {
+                let Some(method) = syntax.as_ref().or_else(|| {
+                    self.declarations
+                        .get_or_insert_with(|| {
+                            DeclarationNodeTable::new(&cx.cst_root(), cx.language())
+                        })
+                        .get(m.ast_id)
+                }) else {
                     continue;
                 };
-                let name = typeref_simple_name(thr).unwrap_or_else(|| SmolStr::new_inline("?"));
+                let name = typeref_simple_name(thr);
                 if erased {
                     // JLS 8.4.8.3: an unchecked override may throw what the
                     // overridden method's erased clause allows; javac warns

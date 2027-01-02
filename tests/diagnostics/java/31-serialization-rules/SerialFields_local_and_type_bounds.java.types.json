@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2a0ae48b745d49f7",
+"files":["SerialFields_local_and_type_bounds.java"],
+"records":[
+["8:33-34","e",":int"],
+["8:33-34","x",":long"],
+["12:58-64","e",":long"],
+["12:58-64","s","f(;;:long)"],
+["12:58-64","x",":long"],
+["23:50-51","e",":int"],
+["23:50-51","x",":long"]
+]
+}

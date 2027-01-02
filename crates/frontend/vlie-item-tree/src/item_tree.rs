@@ -923,6 +923,33 @@ impl MemberItem {
     }
 }
 
+/// A class fixed by a compiler-provided declaration rather than a name
+/// looked up in source scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+pub enum ClassIdentity {
+    /// An exact package and declaration path, resolved in the reading view.
+    Absolute { package: Name, path: Box<[Name]> },
+    /// The class that declares the member carrying this reference. The name
+    /// is retained for presentation; resolution uses the declaring identity.
+    Declaring(Name),
+}
+
+impl ClassIdentity {
+    /// The source spelling of this identity for display.
+    pub fn display(&self) -> String {
+        match self {
+            Self::Absolute { package, path } => {
+                let mut segments: Vec<&str> = path.iter().map(Name::as_str).collect();
+                if !package.as_str().is_empty() {
+                    segments.insert(0, package.as_str());
+                }
+                segments.join(".")
+            }
+            Self::Declaring(name) => name.to_string(),
+        }
+    }
+}
+
 /// Unresolved type reference (text-level; not yet resolved to a `TypeId`).
 ///
 /// Resolution is a semantic-layer concern and must not happen inside ItemTree
@@ -1012,6 +1039,12 @@ pub enum TypeRef {
     },
     /// Unresolvable (source error or elided type).
     Error,
+    /// A compiler-supplied class reference with no lexical name lookup.
+    ClassIdentity {
+        identity: ClassIdentity,
+        #[rkyv(with = WireNullability)]
+        nullable: Nullability,
+    },
 }
 
 impl TypeRef {
@@ -1022,7 +1055,9 @@ impl TypeRef {
             let mut ty = &mut self;
             loop {
                 match ty {
-                    TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. } => {
+                    TypeRef::Named { nullable, .. }
+                    | TypeRef::Function { nullable, .. }
+                    | TypeRef::ClassIdentity { nullable, .. } => {
                         *nullable = Nullability::Nullable;
                         break;
                     }

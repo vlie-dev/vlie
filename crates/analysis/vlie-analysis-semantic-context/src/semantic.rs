@@ -182,6 +182,9 @@ pub struct SemanticContext<'db> {
     java_bodies: OnceCell<Vec<FunctionLoc<'db>>>,
     /// Anonymous declarations for this check pass. No inferred types.
     anonymous: OnceCell<AnonymousClasses<'db>>,
+    /// Annotation value bodies, indexed by the declaration whose header
+    /// owns them.
+    annotation_bodies: OnceCell<FxHashMap<(TextRange, SyntaxKind), FunctionLoc<'db>>>,
 }
 
 pub type StatementScope<'db> = (FunctionLoc<'db>, vlie_hir_queries::ScopeIdx<'db>);
@@ -243,10 +246,10 @@ struct LocalType {
     declaration: SyntaxNode,
 }
 
-/// A declaration found in a body scope, with an indexed identity when one exists.
+/// A declaration found in a body scope, with a resolved identity for an inherited member.
 enum BodyTypeHead<'db> {
     Local(SyntaxNode),
-    Indexed(TypeId<'db>),
+    Resolved(TypeId<'db>),
 }
 
 impl BodyTypeScopes {
@@ -257,12 +260,13 @@ impl BodyTypeScopes {
             .filter(|n| is_java_type_decl(n.kind()) || n.kind() == SyntaxKind::ANNOTATION_DECL)
         {
             let Some(scope) = decl.parent().filter(|p| {
-                p.kind() == SyntaxKind::BLOCK
+                matches!(p.kind(), SyntaxKind::BLOCK | SyntaxKind::SWITCH_CASE)
                     || (p.kind() == SyntaxKind::CLASS_BODY
                         && p.ancestors().skip(1).any(|c| {
                             matches!(
                                 c.kind(),
                                 SyntaxKind::BLOCK
+                                    | SyntaxKind::SWITCH_CASE
                                     | SyntaxKind::NEW_EXPR
                                     | SyntaxKind::ENUM_CONSTANT
                             )
@@ -321,6 +325,7 @@ impl<'db> SemanticContext<'db> {
             body_sites: OnceCell::new(),
             java_bodies: OnceCell::new(),
             anonymous: OnceCell::new(),
+            annotation_bodies: OnceCell::new(),
         }
     }
 
@@ -385,9 +390,19 @@ impl<'db> SemanticContext<'db> {
             if let Some(found) = scopes.declared_in(&scope).find(|local| {
                 local.name == name
                     && is_java_type_decl(local.kind)
-                    && (scope.kind() != SyntaxKind::BLOCK || local.at <= before)
+                    && (!matches!(scope.kind(), SyntaxKind::BLOCK | SyntaxKind::SWITCH_CASE)
+                        || local.at <= before)
             }) {
                 return Some(BodyTypeHead::Local(found.declaration.clone()));
+            }
+            if is_java_type_decl(scope.kind())
+                && matches!(child.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY)
+                && !common::is_member_or_top_level(&scope)
+                && let Some(tid) = common::declared_class(self, &scope)
+                && let Some(member) =
+                    vlie_inference_bodies::nested_type_in(self.db, self.view, tid, name)
+            {
+                return Some(BodyTypeHead::Resolved(member));
             }
             if scope.kind() == SyntaxKind::NEW_EXPR
                 && child.kind() == SyntaxKind::CLASS_BODY
@@ -397,7 +412,7 @@ impl<'db> SemanticContext<'db> {
                 )
                 .type_id()
             {
-                return Some(BodyTypeHead::Indexed(member));
+                return Some(BodyTypeHead::Resolved(member));
             }
             child = scope;
         }
@@ -493,6 +508,19 @@ impl<'db> SemanticContext<'db> {
     /// [`vlie_hir_queries::file_functions`]).
     pub fn functions(&self) -> Vec<FunctionLoc<'db>> {
         vlie_hir_queries::file_functions(self.db, self.file)
+    }
+
+    /// The annotation-value body associated with the declaration containing
+    /// `node`, for annotations on indexed declarations.
+    pub fn annotation_body_at(&self, node: &SyntaxNode) -> Option<FunctionLoc<'db>> {
+        let sites = self.annotation_bodies.get_or_init(|| {
+            vlie_hir_queries::annotation_sites(self.db, self.file, &self.cst_root())
+                .into_iter()
+                .map(|(func, decl)| ((decl.text_range(), decl.kind()), func))
+                .collect()
+        });
+        node.ancestors()
+            .find_map(|decl| sites.get(&(decl.text_range(), decl.kind())).copied())
     }
 
     /// The file's concrete syntax tree root (from `full_cst`), for checks that
@@ -632,7 +660,7 @@ impl<'db> SemanticContext<'db> {
             // and import lookup. Local declarations carry their syntax
             // identity, while inherited members retain their TypeId.
             if let Some(found) = self.body_type_head(node, head) {
-                let BodyTypeHead::Indexed(head_tid) = found else {
+                let BodyTypeHead::Resolved(head_tid) = found else {
                     return None;
                 };
                 if qualifier.is_empty() {
@@ -641,13 +669,12 @@ impl<'db> SemanticContext<'db> {
                 return qualifier[1..].iter().chain(std::iter::once(name)).try_fold(
                     head_tid,
                     |owner, seg| {
-                        vlie_name_resolution::resolve_nested_type_in(
+                        vlie_inference_bodies::nested_type_in(
                             self.db,
                             self.view,
                             owner,
                             seg.as_str(),
                         )
-                        .type_id()
                     },
                 );
             }

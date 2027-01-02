@@ -1,0 +1,11 @@
+## Source
+//! tests: J09002 package-qualified-static-member
+//! verdict: javac 27.0.1.1 reject h=5c498dd47417f497 compiler.err.cant.select.static.class.from.param.type@5:25
+package p;
+class Outer<T> { static class Member {} }
+class Use { p.Outer<Use>.Member value; }
+//~^ J09002 package-qualified-static-member
+
+## Diagnostics
+  (count: 1)
+J09002    StaticClassFromParameterizedType     Cannot select the static nested type 'Member' from a parameterized type. Drop the type arguments on the outer type and use the raw form.  5:13..5:32    "p.Outer<Use>.Member"

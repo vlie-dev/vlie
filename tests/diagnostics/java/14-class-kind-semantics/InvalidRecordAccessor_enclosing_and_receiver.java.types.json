@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c370a260b44786ac",
+"files":["InvalidRecordAccessor_enclosing_and_receiver.java"],
+"records":[
+["7:49-53","e",":bottom?"],
+["7:49-53","x","Box.Member<Left>{Box<Right>}"],
+["11:42-46","e",":bottom?"],
+["11:42-46","x","Box.Plain{Box<Right>}"],
+["15:38-42","e",":bottom?"],
+["15:38-42","x","Box.Plain{Box<'U>}"],
+["19:36-40","e","ReceiverAccessor"],
+["19:51-52","e",":int"],
+["19:51-52","x",":long"]
+],
+"known_differences":[
+["19:36-40","e",["ReceiverAccessor"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

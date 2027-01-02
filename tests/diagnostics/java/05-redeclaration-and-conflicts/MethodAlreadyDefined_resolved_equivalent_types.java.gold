@@ -1,0 +1,48 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=835137bf977530e1 compiler.err.already.defined(-,kindname.method)@7:10 compiler.err.already.defined(-,kindname.method)@10:46 compiler.err.already.defined(-,kindname.method)@13:10 compiler.err.array.and.varargs@16:10 compiler.err.already.defined(-,kindname.constructor)@19:5 compiler.err.already.defined(-,kindname.constructor)@24:13 compiler.err.already.defined(-,kindname.method)@27:18 compiler.err.already.defined(-,kindname.method)@32:18
+// Resolved types determine method identity even with different spellings.
+class Box<T> {}
+class C {
+    static class Item {}
+    void f(Item a) {}
+    void f(C.Item b) {}
+//~^ J05007 duplicate-resolved-type
+    <T extends Comparable<T>> void h(T a) {}
+    <U extends java.lang.Comparable<U>> void h(U b) {}
+//~^ J05007 duplicate-resolved-bound
+    void w(Box<?> a) {}
+    void w(Box<? extends Object> b) {}
+//~^ J05007 duplicate-resolved-wildcard
+    void q(String... a) {}
+    void q(java.lang.String[] b) {}
+//~^ J05012 duplicate-resolved-varargs
+    C(String a) {}
+    C(java.lang.String b) {}
+//~^ J05007 duplicate-resolved-constructor
+    void local() {
+        class Local {
+            Local(String a) {}
+            Local(java.lang.String b) {}
+//~^ J05007 duplicate-local-constructor
+            void f(String a) {}
+            void f(java.lang.String b) {}
+//~^ J05007 duplicate-local-method
+        }
+        Object o = new Object() {
+            void f(String a) {}
+            void f(java.lang.String b) {}
+//~^ J05007 duplicate-anonymous-method
+        };
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J05007    MethodAlreadyDefined                 This class already declares 'f' with the same parameter types. Remove one, or change its parameters.  7:10..7:11    "f"
+J05007    MethodAlreadyDefined                 This class already declares 'h' with the same parameter types. Remove one, or change its parameters.  10:46..10:47  "h"
+J05007    MethodAlreadyDefined                 This class already declares 'w' with the same parameter types. Remove one, or change its parameters.  13:10..13:11  "w"
+J05012    ArrayAndVarargs                      'q' is declared both with an array parameter and with a varargs parameter of the same type, which is one signature. Remove one, or change its parameters.  16:10..16:11  "q"
+J05007    MethodAlreadyDefined                 This class already declares 'C' with the same parameter types. Remove one, or change its parameters.  19:5..19:6    "C"
+J05007    MethodAlreadyDefined                 This class already declares 'Local' with the same parameter types. Remove one, or change its parameters.  24:13..24:18  "Local"
+J05007    MethodAlreadyDefined                 This class already declares 'f' with the same parameter types. Remove one, or change its parameters.  27:18..27:19  "f"
+J05007    MethodAlreadyDefined                 This class already declares 'f' with the same parameter types. Remove one, or change its parameters.  32:18..32:19  "f"

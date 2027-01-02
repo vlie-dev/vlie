@@ -84,9 +84,9 @@ or `Object`, while inference bound conflicts are covered by
 - Emission spans three stages:
 - `vlie-syntax-check-java` (`poly_context.rs`) emits `J10005` and
   `J10006`.
-- `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`)
-  emits `J10001` for diamond creations that also write explicit
-  constructor type arguments (`new <A> Box<>`).
+- `vlie-analysis` (`vlie-analysis-declarations-java/src/generics.rs`,
+  `CreationFormCheck`) emits `J10001` for diamond creations that also
+  write explicit constructor type arguments (`new <A> Box<>`).
 - `vlie-inference-bodies` emits `J10001` (`walk/call.rs`,
   `walk/expr.rs`), `J10002` and `J10003` (constraint solving and bound
   checking), `J10004` (`walk/flow.rs`), `J10007` (`walk/func.rs`,

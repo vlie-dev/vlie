@@ -66,8 +66,8 @@ disjointness, and try-with-resources rules across 10 implemented codes
   resource variables). Because `J23001`, `J23003`, `J23005`, and
   `J23007` carry `stage = Flow`, an attribution `Error` in the body
   drops them.
-- Semantic analysis (`vlie-analysis`, `semantic/java/exceptions.rs`):
-  `J23004` (`ExceptionOrderCheck`) and `J23010`
+- Semantic analysis (`vlie-analysis-declarations-java`,
+  `exceptions.rs`): `J23004` (`ExceptionOrderCheck`) and `J23010`
   (`InterruptibleCloseCheck` on type declarations, anonymous classes,
   and intersection types).
 - **Severities and lint categories**:
@@ -203,7 +203,8 @@ Over each `TRY_STMT`, `ExceptionOrderCheck` resolves every `catch`
 clause's caught types in order and fires `J23004` when a caught
 type—whether a whole single-type clause or an alternative in a
 multi-catch (REQ-5103)—is a subtype (`SubtypeChecker`) of a type caught
-by an earlier clause (REQ-5103). Compares only the caught types, not
+by an earlier clause (REQ-5103). The resolved class identity includes
+classes declared inside bodies. Compares only the caught types, not
 checkedness, so it needs no JDK stubs. Single-type clauses report over
 `catch (T e)` (keyword through `)`); multi-catch alternatives report at
 the covered alternative.
@@ -306,17 +307,18 @@ Fires in javac's `try` lint category (off by default) when an
 `AutoCloseable`'s `close` may throw `InterruptedException`, which
 try-with-resources would suppress.
 
-For declarations and intersections (`vlie-analysis`,
-`InterruptibleCloseCheck`), a class, interface, enum, record, or
-anonymous class subtype of `AutoCloseable` (excluding `AutoCloseable`
-itself) whose parameterless `close` (declared or first inherited,
-superclasses before interfaces) declares `InterruptedException` or a
-supertype fires at its declaration keyword or anonymous body `{`
-(REQ-5110). The declaration check visits enum bodies as well as ordinary
-class bodies. Intersection types (type parameter bounds or intersection
-casts) with at least one `AutoCloseable` bound are checked similarly at
-the type parameter name or cast `(`, skipping intersections where a
-non-`AutoCloseable` bound declares `close` (REQ-5728).
+For declarations and intersections (`vlie-analysis-declarations-java`,
+`InterruptibleCloseCheck`), the effective parameterless instance
+`close()` methods are read as members of the actual class, using the
+shared inherited method closure and substituted signatures. An
+overriding method replaces its inherited contract; unrelated inherited
+interface contracts must all permit the interrupt. An unchanged
+`AutoCloseable.close` does not warn at declaration sites with javac 27.
+The declaration range is its keyword or anonymous body brace; with javac
+27 a directly declared method supplies the preferred position at its
+name (REQ-5110). Intersection bounds and casts apply the same effective
+contracts and concrete bound arguments at the parameter name or cast
+`(`, skipping a non-`AutoCloseable` bound declaring `close` (REQ-5728).
 
 For resource variables (`vlie-inference-bodies`, `walk/checked.rs`),
 each try-with-resources variable whose resolved implicit `close` throws
@@ -410,6 +412,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J23004` | `multi-catch-alternative-already-caught`                   | a multi-catch alternative is a subtype of a type an earlier clause catches                                                                                                                                                                                                      |
 | `J23004` | `subclass-before-superclass`                               | near miss: the subtype's catch comes before the supertype's                                                                                                                                                                                                                     |
 | `J23004` | `unrelated-types`                                          | near miss: two catches of unrelated types                                                                                                                                                                                                                                       |
+| `J23004` | `local-subclass-after-superclass`                          | catching a body-local exception subclass after catching its superclass                                                                                                                                                                                                          |
 | `J23005` | `close-throws-checked`                                     | the only resource's `close()` throws a checked type, neither caught nor declared                                                                                                                                                                                                |
 | `J23005` | `second-resource-close-throws`                             | the second of two resources has the throwing `close()`                                                                                                                                                                                                                          |
 | `J23005` | `close-exception-caught`                                   | near miss: the try's own catch handles the `close()` exception                                                                                                                                                                                                                  |
@@ -445,6 +448,11 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J23010` | `type-argument-close-throws-other`                         | near miss: `Generic<IOException>` and `Generic<RuntimeException>` resources                                                                                                                                                                                                     |
 | `J23010` | `intersection-close-throws-exception`                      | with `-Xlint:try`, a class's and a method's `<T extends Object & AutoCloseable>` and an `(Object & AutoCloseable)` cast (REQ-5728)                                                                                                                                              |
 | `J23010` | `intersection-close-not-interruptible`                     | near miss: `Object & Closeable`, `AutoCloseable & Closeable`, a lone `AutoCloseable` bound, `Plain & AutoCloseable` whose `Plain` declares its own `close()`, and `Runner & Closeable`                                                                                          |
+| `J23010` | `local-close-throws`                                       | a `try`-with-resources variable typed by a local `AutoCloseable` class whose `close()` throws `InterruptedException`                                                                                                                                                            |
+| `J23010` | `anonymous-local-base`                                     | a `try`-with-resources variable initialized to an anonymous subclass of a local interruptible `AutoCloseable`                                                                                                                                                                   |
+| `J23010` | `effective-inherited-close`                                | a resource inheriting multiple `close()` declarations whose effective intersection `throws` contract still includes `InterruptedException`                                                                                                                                      |
+| `J23010` | `substituted-inherited-close`                              | a generic resource whose substituted type argument instantiates `close() throws E` to `InterruptedException`                                                                                                                                                                    |
+| `J23010` | `substituted-intersection-close`                           | a resource typed by a type variable with intersection bounds whose substituted `close()` contract throws `InterruptedException`                                                                                                                                                 |
 | `J23001` | `throws-of-a-receiver-type-argument`                       | `close() throws E` called on a `Generic<IOException>`, on a subclass of it, and unqualified in that subclass                                                                                                                                                                    |
 | `J23001` | `enum-constant-constructor`                                | enum constants, without arguments, after an annotation and with a class body, whose constructor throws a checked exception, which no enum constant may throw (JLS 8.9.3, 11.2.3)                                                                                                |
 | `J23001` | `anonymous-superclass-constructor`                         | anonymous class creations, in a field initializer and in a method, whose superclass constructor throws a checked exception their anonymous constructor throws too (JLS 15.9.5.1)                                                                                                |

@@ -7133,3 +7133,174 @@ fn body_class_array_creations_keep_inherited_member_component_types() {
     }
     assert!(arrays >= 2, "both array creation shapes must be attributed");
 }
+
+#[test]
+fn enum_implicit_value_of_resolves_beside_shadowing_string_overload() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    db.add_java("package java.lang; public final class String {}");
+    db.add_java("package java.lang; public abstract class Enum<E> {}");
+    let (sf,_) = db.add_java("enum E { ONE; static class String {} static E valueOf(String x){return ONE;} } class Client { void m(java.lang.String s, E.String t){ E a=E.valueOf(s); E b=E.valueOf(t); E[] c=E.values(); } }");
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
+    let result = inference(db.db(), func);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn enum_fixed_signatures_keep_absolute_parameter_and_declaring_result_identity() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    db.add_java("package java.lang; public final class String {}");
+    db.add_java("package java.lang; public abstract class Enum<E> {}");
+    let (sf,_) = db.add_java("interface Parent { class E {} } enum E implements Parent { ONE; static class java { static class lang { static class String {} } } static E valueOf(java.lang.String x){return null;} } class Use { void m(java.lang.String s, E.java.lang.String t){ E a=E.valueOf(s); E[] c=E.values(); E.valueOf(t); enum L { ONE; static class java { static class lang { static class String {} } } static L valueOf(java.lang.String x){return ONE;} } L l=L.valueOf(s); L.java.lang.String local=null; L n=L.valueOf(local); L[] m=L.values(); } }");
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
+    let result = inference(db.db(), func);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn java_constant_case_labels_check_reference_selector_conversion_before_label_kind() {
+    use vlie_diagnostics::DiagnosticKind as K;
+    let (mut db, file) = TestDb::single_java(
+        "class C { int a(Comparable<String> v){return switch(v){case 1L->1; default->0;};} int b(Comparable<Long> v){return switch(v){case 1L->1; default->0;};} int c(Comparable<?> v){return switch(v){case 1L->1; default->0;};} <T extends Long> int d(T v){return switch(v){case 1L->1; default->0;};} }",
+    );
+    for stub in [
+        "package java.lang; public class Object {}",
+        "package java.lang; public final class String {}",
+        "package java.lang; public interface Comparable<T> {}",
+        "package java.lang; public class Long implements Comparable<Long> {}",
+    ] {
+        db.add_java(stub);
+    }
+    db.seal_workspace();
+    let versions = vlie_salsa::LanguageVersions::new(
+        db.db(),
+        Default::default(),
+        vlie_core::TargetVersions {
+            java_preview: true,
+            ..Default::default()
+        },
+    );
+    db.db_mut().set_language_versions(versions);
+    for (func, expected) in file_functions(db.db(), file).into_iter().zip([
+        K::TypeMismatch,
+        K::CaseConstantIncompatibleWithSelector,
+        K::TypeMismatch,
+        K::TypeMismatch,
+    ]) {
+        let result = inference(db.db(), func);
+        let found: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    K::TypeMismatch | K::CaseConstantIncompatibleWithSelector
+                )
+            })
+            .map(|d| d.kind)
+            .collect();
+        assert_eq!(found, [expected], "{:?}", result.diagnostics);
+    }
+}
+
+#[test]
+fn java_unboxable_captured_and_typevar_switch_labels_report_exact_rigid_diagnostics() {
+    use vlie_diagnostics::DiagnosticKind as K;
+    let source = concat!(
+        "class C {\n",
+        "    interface Holder<T> { T get(); }\n",
+        "    interface Self<S extends Self<S>> { S self(); }\n",
+        "    interface Foo<A extends Foo<A, B>, B extends Bar<A, B>> { A a(); }\n",
+        "    interface Bar<A extends Foo<A, B>, B extends Bar<A, B>> { B b(); }\n",
+        "    int k() { return 1; }\n",
+        "    Integer box() { return 1; }\n",
+        "    <T extends Integer> T getT() { return null; }\n",
+        "    <T extends String> T getS() { return null; }\n",
+        "    void capConstAndVar(Holder<? extends Integer> h, int k) { switch (h.get()) { case 1: break; case \"bad\": break; case k: break; case this.k(): break; default: break; } }\n",
+        "    void varProjected(Holder<? extends Integer> h, int k) { var v = h.get(); switch (v) { case 1: break; case v: break; case k: break; default: break; } }\n",
+        "    <U extends Integer, T extends U> void tvInt(T x, T y) { switch (x) { case 1: break; case y: break; case (y): break; case this.<T>getT(): break; case this.k(): break; case this.box(): break; case this.k() + 1: break; default: break; } }\n",
+        "    <T extends String> void tvStr(T x, T y) { switch (x) { case \"a\": break; case y: break; case this.<T>getS(): break; case y + \"\": break; default: break; } }\n",
+        "    void capArrayAndRecursive(Holder<? extends String[]> h, Self<?> s, Foo<?, ?> f) {\n",
+        "        switch (h.get()) { case \"bad\": break; default: break; }\n",
+        "        switch (s.self()) { case \"bad\": break; default: break; }\n",
+        "        switch (f.a()) { case \"bad\": break; default: break; }\n",
+        "    }\n",
+        "}\n",
+    );
+    let (mut db, file) = TestDb::single_java(source);
+    for stub in [
+        "package java.lang; public class Object {}",
+        "package java.lang; public final class String {}",
+        "package java.lang; public final class Integer {}",
+    ] {
+        db.add_java(stub);
+    }
+    db.seal_workspace();
+    let expected: &[&[K]] = &[
+        &[
+            K::TypeMismatch,
+            K::TypeMismatch,
+            K::TypeMismatch,
+            K::TypeMismatch,
+        ],
+        &[K::NonConstantCaseLabel, K::NonConstantCaseLabel],
+        &[
+            K::TypeMismatch,
+            K::NonConstantCaseLabel,
+            K::NonConstantCaseLabel,
+            K::NonConstantCaseLabel,
+            K::TypeMismatch,
+            K::TypeMismatch,
+            K::TypeMismatch,
+        ],
+        &[
+            K::TypeMismatch,
+            K::PatternOrEnumConstantRequired,
+            K::PatternOrEnumConstantRequired,
+            K::TypeMismatch,
+        ],
+        &[K::TypeMismatch, K::TypeMismatch, K::TypeMismatch],
+    ];
+    let funcs: Vec<_> = file_functions(db.db(), file)
+        .into_iter()
+        .filter(|func| {
+            vlie_hir_queries::function_body(db.db(), *func)
+                .body
+                .exprs
+                .iter()
+                .any(|(_, e)| matches!(e, vlie_hir_queries::Expr::Match { .. }))
+        })
+        .collect();
+    assert_eq!(funcs.len(), expected.len());
+    for (func, want) in funcs.into_iter().zip(expected) {
+        let result = inference(db.db(), func);
+        let found: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    K::TypeMismatch
+                        | K::NonConstantCaseLabel
+                        | K::PatternOrEnumConstantRequired
+                        | K::CaseConstantIncompatibleWithSelector
+                )
+            })
+            .map(|d| d.kind)
+            .collect();
+        assert_eq!(found.as_slice(), *want, "{:?}", result.diagnostics);
+    }
+}

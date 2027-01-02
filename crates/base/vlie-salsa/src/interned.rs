@@ -4,6 +4,7 @@
 //! Interned handles: `Name`, `InternedPath`, `JarId` and `TypeId`.
 
 use smol_str::SmolStr;
+use std::sync::Arc;
 
 use crate::core_types::{DeclOrigin, FqName};
 
@@ -23,7 +24,7 @@ pub struct InternedPath {
 
 /// Interned identity of one classpath archive view (path, content hash,
 /// optional multi-release target, and optional KMP source set).
-#[salsa::interned]
+#[salsa::interned(constructor = new_raw)]
 pub struct JarId {
     /// JAR path as a UTF-8 string. Using [`SmolStr`] avoids a `PathBuf` heap
     /// allocation per interning call; small paths are stored inline.
@@ -40,6 +41,23 @@ pub struct JarId {
     /// identity, so each source set gets its own index.
     #[returns(ref)]
     pub source_set: Option<SmolStr>,
+    /// Immutable bytes of an in-memory archive, otherwise absent for a
+    /// filesystem entry.
+    #[returns(ref)]
+    pub memory: Option<Arc<[u8]>>,
+}
+
+impl<'db> JarId<'db> {
+    /// Intern a filesystem archive identity.
+    pub fn new(
+        db: &'db dyn crate::Db,
+        path: SmolStr,
+        hash: [u8; 16],
+        release: Option<u16>,
+        source_set: Option<SmolStr>,
+    ) -> Self {
+        Self::new_raw(db, path, hash, release, source_set, None)
+    }
 }
 
 /// Interned identity of a declared type, pairing its [`DeclOrigin`] with its

@@ -194,6 +194,16 @@ pub fn check_case_constant<'db>(
     let Some(value) = ctx.constant_value(label) else {
         return;
     };
+    // Rigid type variables and captured wildcards are attributed directly
+    // against their rigid selector type in `switch_check_case_label`, never as
+    // a concrete wrapper box.
+    if matches!(
+        selector,
+        InferTy::Resolved(t)
+            if matches!(t.kind(ctx.db), TypeKind::TypeParam { .. } | TypeKind::Captured { .. })
+    ) {
+        return;
+    }
     let Some(selector_operand) = java_operand(ctx.db, selector) else {
         return;
     };

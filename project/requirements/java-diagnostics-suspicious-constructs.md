@@ -31,6 +31,7 @@ there (JLS 14.19).
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests: [tests/crates/vlie-analysis-hir-java-tests/tests/it/divzero.rs]
 
 When an integral `/`, `%`, `/=` or `%=` has a divisor that is a constant
 expression equal to zero, type inference MUST report the warning J32002
@@ -73,7 +74,8 @@ reported.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/32-suspicious-construct-warnings/ValueBasedWhereIdentityExpected_argument.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/identity.rs,
+  tests/diagnostics/java/32-suspicious-construct-warnings/ValueBasedWhereIdentityExpected_argument.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/ValueBasedWhereIdentityExpected_class_header.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/ValueBasedWhereIdentityExpected_declared_type.java]
 

@@ -232,18 +232,30 @@ package-independent descriptor catalog (see `SPC-0630`).
   `crates/analysis/vlie-analysis-hir-kotlin/src/hir/`) runs once per
   file with the `SemanticContext` for the declarations it reads and
   calls `vlie_inference_bodies::inference` itself; it carries the rules
-  that aggregate across bodies or report a file's first use of a
-  feature: the type-dependent Java version gates and preview use
-  (`J27006`, `J27011`, `J27013`, `J27014`, `J27022`), synthetic-name
-  conflicts (`J05016`), possible `this` escape (`J24011`), varargs of an
-  anonymous class's constructor (`J09015`), deprecation of the
-  constructor an anonymous class calls (`J30001`, `J30002`), the limits
-  of the constant strings a class writes (`J08040`, `J08041`), and the
-  initializer forward references and early construction-context member
-  uses (`J24001`, `J24002`). Kotlin's file checks are the unused-import
-  rule (`K50001`, `SPC-1950`), which reads what every body of the file
-  calls by convention, and the outer-class receiver rule (`K07004`,
-  `SPC-1580`), which reads the receivers inference found for lambdas.
+  that read body inference (which the semantic tier never reads),
+  aggregate across bodies, or report a file's first use of a feature:
+  the type-dependent Java version gates and preview use (`J27006`,
+  `J27011`, `J27013`, `J27014`, `J27022`), annotation element values
+  that read local variables or inferred lambda parameters (`J15028`),
+  pattern-variable redeclaration across body scopes (`J05005`,
+  `J05014`), synthetic-name conflicts (`J05016`), non-denotable captured
+  enclosing types of anonymous classes (`J07018`), possible `this`
+  escape (`J24011`), varargs of an anonymous class's constructor
+  (`J09015`), deprecation of the constructor an anonymous class calls
+  (`J30001`, `J30002`), the limits of the constant strings a class
+  writes (`J08040`, `J08041`), and the construction and initializer
+  checks: field forward, self, and qualified-self references (`J24001`,
+  `J24012`, `J24015`), illegal enum static field references (`J24013`),
+  early construction-context instance member uses and initialized-field
+  assignments (`J24002`, `J24003`), and recursive constructor
+  invocations (`J24004`). Purely declaration- and CST-scoped Java rules
+  stay in the semantic tier (`vlie-analysis-*-java`), while rules that
+  require inferred expression or binding types or body call/name
+  resolutions live in `vlie-analysis-hir-java`. Kotlin's file checks are
+  the unused-import rule (`K50001`, `SPC-1950`), which reads what every
+  body of the file calls by convention, and the outer-class receiver
+  rule (`K07004`, `SPC-1580`), which reads the receivers inference found
+  for lambdas.
 
 **Multiplexed pass-query invariant (`REQ-2904`)**: Each built-in tier
 driver (`syntax_check_diagnostics`, `semantic_diagnostics`,

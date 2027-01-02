@@ -1,0 +1,72 @@
+## Source
+//! xlint: overrides
+//! verdict: javac 27.0.1.1 reject h=725b586721b15d68 compiler.err.override.meth(compiler.misc.cant.override,-)@16:18 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@18:18 compiler.err.override.weaker.access(compiler.misc.cant.override,-)@20:18 compiler.err.override.meth(compiler.misc.cant.override,-)@22:18 compiler.err.override.static(compiler.misc.cant.override,-)@24:25 compiler.warn.override.varargs.extra(compiler.misc.varargs.override,-)@26:18 compiler.err.override.meth(compiler.misc.cant.override,-)@30:18 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@32:18 compiler.err.override.weaker.access(compiler.misc.cant.override,-)@34:18 compiler.err.override.meth(compiler.misc.cant.override,-)@36:18 compiler.err.override.static(compiler.misc.cant.override,-)@38:25 compiler.warn.override.varargs.extra(compiler.misc.varargs.override,-)@40:18
+// Local and anonymous classes use the inherited signatures of their
+// actual superclass, like an indexed source class.
+class Base {
+    final void closed() {}
+    int result() { return 0; }
+    public void visible() {}
+    static void staticMethod() {}
+    void instanceMethod() {}
+    void variable(int... values) {}
+}
+class C {
+    void m() {
+        class Local extends Base {
+            void closed() {}
+//~^ J13007 body-class-final-method
+            long result() { return 0; }
+//~^ J13004 body-class-incompatible-return
+            void visible() {}
+//~^ J13005 body-class-weaker-access
+            void staticMethod() {}
+//~^ J13013 body-class-static-method
+            static void instanceMethod() {}
+//~^ J13029 body-class-instance-method
+            void variable(int[] values) {}
+//~^ J13017 body-class-varargs
+        }
+        Object a = new Base() {
+            void closed() {}
+//~^ J13007 body-class-final-method
+            long result() { return 0; }
+//~^ J13004 body-class-incompatible-return
+            void visible() {}
+//~^ J13005 body-class-weaker-access
+            void staticMethod() {}
+//~^ J13013 body-class-static-method
+            static void instanceMethod() {}
+//~^ J13029 body-class-instance-method
+            void variable(int[] values) {}
+//~^ J13017 body-class-varargs
+        };
+    }
+}
+
+## Diagnostics
+  (count: 12)
+J13007    OverridesFinalStaticOrPrivate        Cannot override the final method 'closed' from the supertype. Remove 'final' on the base, or rename the method.  16:18..16:24  "closed"
+          related  6:16..6:22  "overridden method"
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  18:18..18:24  "result"
+          related  7:9..7:15  "overridden method"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('package-private') than the overridden 'public' method. Widen the override's visibility.  20:18..20:25  "visible"
+          related  8:17..8:24  "overridden method"
+J13013    InstanceMethodOverridesStatic        'staticMethod' cannot override the static method of the supertype. Make both methods static or both instance methods.  22:18..22:30  "staticMethod"
+          related  9:17..9:29  "overridden method"
+J13029    StaticMethodHidesInstance            'instanceMethod' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  24:25..24:39  "instanceMethod"
+          related  10:10..10:24  "overridden method"
+J13017    OverrideDropsVarargs                 'variable' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does.  26:18..26:26  "variable"
+          related  11:10..11:18  "overridden method"
+J13007    OverridesFinalStaticOrPrivate        Cannot override the final method 'closed' from the supertype. Remove 'final' on the base, or rename the method.  30:18..30:24  "closed"
+          related  6:16..6:22  "overridden method"
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  32:18..32:24  "result"
+          related  7:9..7:15  "overridden method"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('package-private') than the overridden 'public' method. Widen the override's visibility.  34:18..34:25  "visible"
+          related  8:17..8:24  "overridden method"
+J13013    InstanceMethodOverridesStatic        'staticMethod' cannot override the static method of the supertype. Make both methods static or both instance methods.  36:18..36:30  "staticMethod"
+          related  9:17..9:29  "overridden method"
+J13029    StaticMethodHidesInstance            'instanceMethod' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  38:25..38:39  "instanceMethod"
+          related  10:10..10:24  "overridden method"
+J13017    OverrideDropsVarargs                 'variable' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does.  40:18..40:26  "variable"
+          related  11:10..11:18  "overridden method"

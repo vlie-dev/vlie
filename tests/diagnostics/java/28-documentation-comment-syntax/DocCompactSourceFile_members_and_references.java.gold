@@ -1,0 +1,40 @@
+## Source
+//! tests: J28019 compact-source-and-annotation-decl
+//! tests: J28021 record-static-field-tags-only
+//! tests: J28023 compact-source-first-member
+//! xlint: -Xdoclint
+//! verdict: javac 27.0.1.1 reject h=f783df9db48cba7d compiler.err.dc.ref.not.found@9:9 compiler.warn.dc.missing.comment@14:6 compiler.warn.dc.missing.comment@18:2 compiler.warn.dc.empty.main.description@26:9
+/**
+ * Entry helper.
+ * @see #main()
+ * @see #missingEntry()
+ */
+//~^^ J28023 compact-source-first-member
+void helper() {}
+
+void undocumentedTopLevel() {}
+//~^ J28019 compact-source-and-annotation-decl
+
+@Deprecated
+@interface UndocumentedAnnotation {}
+//~^ J28019 compact-source-and-annotation-decl
+
+/**
+ * Sample record.
+ * @param count value
+ */
+record Sample(int count) {
+    /** @since 1.0 */
+    //~^ J28021 record-static-field-tags-only
+    static final int TAG_ONLY = 1;
+}
+
+/** Main entry. */
+void main() {}
+
+## Diagnostics
+  (count: 4)
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  9:9..9:24     "#missingEntry()"
+J28019    DocMissingComment                    This declaration has no documentation comment. Add one.  14:6..14:26   "undocumentedTopLevel"
+J28019    DocMissingComment                    This declaration has no documentation comment. Add one.  18:2..18:11   "interface"
+J28021    DocEmptyMainDescription              This documentation comment has tags but no main description. Describe the declaration before the first tag.  26:9..26:10   "@"

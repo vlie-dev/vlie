@@ -99,12 +99,17 @@ flowchart LR
 
 Classpath entries are represented in `vlie-salsa` by `JarEntry` (path,
 16-byte content hash, optional target Java release, optional Kotlin
-source set) and interned as `JarId<'db>` keyed on
-`(path, hash, release, source_set)`. Bootstrap registers a Kotlin
-Multiplatform composite metadata archive as one entry per source set it
-holds a klib component of (`JarEntry::source_set_of`), most specific
-first (`SPC-0730`), and every other archive as entries with no source
-set.
+source set, and optional immutable in-memory archive bytes) and interned
+as `JarId<'db>` keyed on `(path, hash, release, source_set, memory)`.
+The `memory: Option<Arc<[u8]>>` component is `None` for filesystem
+archives and `Some(bytes)` for immutable in-memory archives, so a
+filesystem entry and an immutable in-memory entry with the same logical
+path, content hash, release, and source set intern to distinct `JarId`
+identities and never alias each other's Salsa memos or reader paths.
+Bootstrap registers a Kotlin Multiplatform composite metadata archive as
+one entry per source set it holds a klib component of
+(`JarEntry::source_set_of`), most specific first (`SPC-0730`), and every
+other archive as entries with no source set.
 
 Vlie parses stubs on demand from each project's own dependencies rather
 than shipping prebuilt third-party stub bundles, because dependency
@@ -134,6 +139,26 @@ which return the selected archive's `JarId`):
 | `jar_module`                         | `(db, jar: JarId<'db>) -> Option<Arc<JarModule>>`                                | Reads the descriptor or automatic module name. Verified archive answers include absence. Directories are read fresh and runtime images have no single module                                                                                                                                                                                    |
 | `jar_services`                       | `(db, jar: JarId<'db>) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>>`                 | Reads service lists. Verified archives share a memo. Directories are read fresh and runtime images return empty                                                                                                                                                                                                                                 |
 | `jdk_module_descriptors_for_archive` | `(db, archive: JarId<'db>) -> Arc<[ModuleDescriptor]>`                           | Returns decoded JDK module descriptors for one `lib/modules` image or `lib/ct.sym` at `archive.release(db)`, backed by a single-flight process memo and persistent LMDB `Table::DeclIndex` cache (`REQ-9779`)                                                                                                                                   |
+
+### Immutable archive input
+
+A classpath entry may supply an immutable ZIP archive as `Arc<[u8]>`
+bytes (`JarEntry::memory`). The content hash is derived from these
+bytes, the logical path provides the archive name, and the byte buffer
+is part of the interned `JarId<'db>` key
+`(path, hash, release, source_set, memory)`. Because `memory` is stored
+on the interned `JarId`, the bytes live for the lifetime of that Salsa
+database revision (until the database drops or the interned entry is
+reclaimed), and an immutable in-memory entry stays distinct from any
+filesystem archive sharing the same logical path and content hash. The
+library indexes, class-file decoding, symbol and reference collection,
+module discovery, and service lists use the same archive readers as
+filesystem JARs, including release and source-set selection, reading
+directly from the in-memory buffer and caching only in Salsa's
+per-database query memos without publishing to the process-wide archive
+memos or the persistent LMDB filesystem caches (`Table::DeclIndex`,
+`Table::Stubs`). Replacing bytes under the same logical path interns a
+new `JarId` and invalidates consumers of the old classpath entry.
 
 ### Parsed stub sharing
 

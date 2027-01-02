@@ -638,6 +638,133 @@ pub fn unboxed_primitive<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Opt
     vlie_type_relations::castability::boxed_primitive_of(db, *base)
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum BoundSwitchStatus {
+    UnboxesToInt,
+    NeedsPatternSwitch,
+    Incomplete,
+}
+
+fn is_switchable_integral_box(db: &dyn vlie_salsa::Db, base: vlie_salsa::TypeId<'_>) -> bool {
+    matches!(
+        vlie_type_relations::castability::boxed_primitive_of(db, base),
+        Some(PrimitiveType::Char | PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Int)
+    )
+}
+
+/// Iteratively classify a type variable, capture, or intersection selector's
+/// transitive upper bounds for classic Java switch unboxing (`intSwitch`),
+/// safely handling unresolved or cyclic bounds without recursion.
+fn switch_selector_bound_status<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> BoundSwitchStatus {
+    let mut pending = vec![ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut saw_resolved = false;
+    while let Some(cur) = pending.pop() {
+        if !seen.insert(cur) {
+            continue;
+        }
+        match cur.kind(db) {
+            TypeKind::Primitive(
+                PrimitiveType::Char
+                | PrimitiveType::Byte
+                | PrimitiveType::Short
+                | PrimitiveType::Int,
+            ) => return BoundSwitchStatus::UnboxesToInt,
+            TypeKind::Captured { upper, .. } => {
+                pending.push(cur.captured_upper(db).unwrap_or(*upper));
+            }
+            TypeKind::TypeParam { owner, index } => {
+                let Some(bounds) = vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
+                    db, view, *owner, *index,
+                ) else {
+                    return BoundSwitchStatus::Incomplete;
+                };
+                // No explicit bound means `java.lang.Object` (JLS 4.4).
+                saw_resolved |= bounds.is_empty();
+                pending.extend(bounds);
+            }
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::Array(_) if !cur.has_error(db) => {
+                saw_resolved = true;
+            }
+            TypeKind::Applied { base, .. } if !cur.has_error(db) => {
+                if is_switchable_integral_box(db, *base) {
+                    return BoundSwitchStatus::UnboxesToInt;
+                }
+                saw_resolved = true;
+            }
+            _ => return BoundSwitchStatus::Incomplete,
+        }
+    }
+    if saw_resolved {
+        BoundSwitchStatus::NeedsPatternSwitch
+    } else {
+        BoundSwitchStatus::Incomplete
+    }
+}
+
+/// Whether a Java switch selector of type `ty` unboxes to one of the classic
+/// integral switch primitives (`char`, `byte`, `short`, or `int`), matching
+/// javac's `Attr.visitSwitch` (`intSwitch = types.isAssignable(seltype, syms.intType)`).
+pub fn java_switch_selector_unboxes_to_int<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> bool {
+    matches!(
+        switch_selector_bound_status(db, view, ty),
+        BoundSwitchStatus::UnboxesToInt
+    )
+}
+
+/// Whether a Java switch selector of type `ty` requires pattern matching for
+/// switch (Java 21+, JEP 441). Classic pre-21 selectors are `char`, `byte`,
+/// `short`, `int`, any type (including a capture or type variable through
+/// transitive bounds) that unboxes to one of them, concrete `java.lang.String`,
+/// and concrete enum classes. Primitive, unresolved, error, or cyclic-bound
+/// selectors return `false` for recovery or separate primitive-pattern gating.
+pub fn java_switch_selector_needs_pattern_switch<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> bool {
+    match ty.kind(db) {
+        TypeKind::Array(_) => true,
+        TypeKind::TypeParam { .. } | TypeKind::Captured { .. } | TypeKind::Intersection(_) => {
+            matches!(
+                switch_selector_bound_status(db, view, ty),
+                BoundSwitchStatus::NeedsPatternSwitch
+            )
+        }
+        TypeKind::Applied { base, .. } => {
+            match base.origin(db) {
+                vlie_salsa::DeclOrigin::Local { .. } => {
+                    return vlie_hir_queries::local_class_item(db, *base)
+                        .is_some_and(|class| class.kind != vlie_item_tree::ClassKind::Enum);
+                }
+                vlie_salsa::DeclOrigin::Anonymous { .. } => return true,
+                vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode => {}
+                _ => return false,
+            }
+            if matches!(
+                vlie_declaration_index::type_decl_in(db, view, *base).kind(db),
+                vlie_declaration_types::DeclKind::Enum
+            ) {
+                return false;
+            }
+            let fqn = base.fqn(db);
+            let switchable = fqn.is(vlie_salsa::WellKnownType::JavaLangString)
+                || is_switchable_integral_box(db, *base);
+            !switchable
+        }
+        _ => false,
+    }
+}
+
 /// Primitive type denoted by `ty`, including numeric literals and Java boxed
 /// wrappers (`java.lang.Integer` -> `Int`, `InferTy::IntLiteral` -> `Int`).
 pub fn unboxed_primitive_infer<'db>(

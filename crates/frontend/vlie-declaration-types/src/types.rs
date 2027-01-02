@@ -509,6 +509,9 @@ fn type_ref_is_non_inlinable(
                 || (qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name))
         }
         TypeRef::DefinitelyNonNull(inner) => type_ref_is_non_inlinable(inner, type_params),
+        TypeRef::ClassIdentity { nullable, .. } => {
+            *nullable == vlie_type_model::Nullability::Nullable
+        }
         TypeRef::Error | TypeRef::Annotated { .. } => false,
     }
 }

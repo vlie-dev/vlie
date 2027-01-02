@@ -212,7 +212,7 @@ pub fn java_target<'db>(
                 vlie_analysis_symbols::symbol::declared_symbol(db, view, &symbol),
             ))
         }
-        JavaDocTarget::Local { range } => Some(DocTarget::Local(navigation::NavTarget {
+        JavaDocTarget::Local { range, .. } => Some(DocTarget::Local(navigation::NavTarget {
             file: file.file_id(db),
             full_range: *range,
             focus_range: *range,

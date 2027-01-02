@@ -169,7 +169,8 @@ produce mandatory warnings. `Check.checkDeprecatedAnnotation` logs
 - verification: behavioural
 - elaborates: [REQ-1289]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_build_doclint_narrower_access_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_build_doclint_options.java]
 
