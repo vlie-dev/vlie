@@ -6,12 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Shared in-memory test substitutes and contract tests for Vlie outside-system ports."
+description = "Shared in-memory test substitutes for Vlie outside-system ports."
 
 # Tools for tests, which the coverage of the product doesn't count.
 [package.metadata.vlie]
 test-crate = true
-test-tools = ["jdk"]
 
 [lints]
 workspace = true
@@ -54,22 +53,3 @@ vlie-mcp = { path = "../../../crates/app/vlie-mcp", optional = true }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script-execution = { path = "../../../crates/ext/vlie-script-execution", optional = true }
-
-[dev-dependencies]
-vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
-vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
-vlied-check = { path = "../../../crates/app/vlied-check" }
-vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
-serde_json = { workspace = true }
-tempfile = "3"
-vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
-vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
-vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-script = { path = "../../../crates/ext/vlie-script" }
-vlie-store = { path = "../../../crates/base/vlie-store" }
-vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
-vlie-test-support = { path = "../vlie-test-support" }
-vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
-vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
-vlied = { path = "../../../crates/app/vlied" }
-zip = { workspace = true }

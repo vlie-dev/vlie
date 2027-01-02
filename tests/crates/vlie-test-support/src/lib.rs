@@ -22,16 +22,20 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A written program runs while other threads start processes | concurrency or cancellation | — | `tests/it/programs.rs::a_written_program_runs_while_other_threads_start_processes` |
-//! | Writing and copying don't depend on the caller's `PATH` | unit | — | `tests/it/programs.rs::a_program_is_written_and_copied_with_an_empty_path` |
-//! | A copied program replaces one that is still open for writing | concurrency or cancellation | — | `tests/it/programs.rs::a_copy_replaces_a_file_still_open_for_writing` |
-//! | Seeding a Gradle home copies read-only store files as writable without mutating the store | unit | — | `tests::seeding_copies_read_only_store_as_writable_and_preserves_existing_home` |
-//! | A store variable that names no directory fails instead of leaving the home unseeded | error path that no source file can reach | — | `tests::a_variable_that_names_no_directory_fails_and_an_unset_one_seeds_nothing` |
-//! | A seeding that fails, as on a link in the store, leaves no home and no copy behind | error path that no source file can reach | — | `tests::a_failed_seed_leaves_no_home_behind` |
-//! | A caller that finds a home another thread seeds finds all of it | concurrency or cancellation | — | `tests::concurrent_seeds_of_one_home_each_return_a_complete_home` |
-//! | Each test process has an empty configuration root of its own, whatever root its caller has, and removes it at its end | configuration | — | `tests/it/config_home.rs::a_test_process_leaves_the_configuration_root_of_its_caller` |
-//! | A test may give its own executable a configuration root | configuration | — | `tests/it/config_home.rs::a_test_run_again_by_a_test_keeps_the_root_it_is_given` |
-//! | Tools that mise manages keep their versions when the root changes | configuration | — | `config_home::tests::mise_keeps_the_configuration_the_caller_had` |
+//! | A written program runs while other threads start processes. | concurrency or cancellation | — | `tests/it/programs.rs::a_written_program_runs_while_other_threads_start_processes` |
+//! | Writing and copying do not depend on the caller's `PATH`. | a pure data structure or algorithm | — | `tests/it/programs.rs::a_program_is_written_and_copied_with_an_empty_path` |
+//! | A copied program replaces one that is still open for writing. | concurrency or cancellation | — | `tests/it/programs.rs::a_copy_replaces_a_file_still_open_for_writing` |
+//! | Seeding a Gradle home copies read-only store files as writable without mutating the store. | a pure data structure or algorithm | — | `tests/it/gradle_store.rs::seeding_copies_read_only_store_as_writable_and_preserves_existing_home` |
+//! | A store variable that names no directory fails instead of leaving the home unseeded. | error path that no source file can reach | — | `tests/it/gradle_store.rs::seed_gradle_user_home_honors_store_env_variable` |
+//! | A seeding that fails on a symlink leaves no home or staging directory behind. | error path that no source file can reach | — | `tests/it/gradle_store.rs::a_failed_seed_on_a_symlink_leaves_no_home_or_staging_behind` |
+//! | Concurrent callers seeding one home each observe a complete home. | concurrency or cancellation | — | `tests/it/gradle_store.rs::concurrent_seeds_of_one_home_each_return_a_complete_home` |
+//! | Each test process receives an isolated configuration root and removes it at exit. | configuration, project-model or command-line parsing | — | `tests/it/config_home.rs::a_test_process_leaves_the_configuration_root_of_its_caller_and_cleans_up_on_exit` |
+//! | A child test process spawned by a test keeps the configuration root it is given. | configuration, project-model or command-line parsing | — | `tests/it/config_home.rs::a_test_run_again_by_a_test_keeps_the_root_it_is_given` |
+//! | Tools managed by mise keep their caller configuration across `XDG_CONFIG_HOME` isolation. | configuration, project-model or command-line parsing | — | `tests/it/config_home.rs::mise_global_config_preservation_handles_all_caller_env_combinations` |
+//! | `isolate_cargo_environment` removes coverage and wrapper variables and sets `CARGO_TARGET_DIR`. | configuration, project-model or command-line parsing | — | `tests/it/workspace_and_env.rs::isolate_cargo_environment_strips_coverage_and_build_vars_and_sets_target_dir` |
+//! | `workspace_bin` honors nextest/cargo env vars, exact-build siblings, and once-per-process Cargo refresh. | configuration, project-model or command-line parsing | — | `tests/it/workspace_and_env.rs::workspace_bin_refreshes_stale_local_binary_once_per_process` |
+//! | `installed_jdk` prefers explicit env vars before `JAVA_HOME` siblings and canonicalizes results. | configuration, project-model or command-line parsing | — | `tests/it/workspace_and_env.rs::installed_jdk_prefers_explicit_env_then_java_home_siblings_and_canonicalizes` |
+//! | `lacks` skips off CI and panics on CI when a prerequisite is missing. | error path that no source file can reach | — | `tests/it/workspace_and_env.rs::lacks_returns_false_when_present_skips_off_ci_and_panics_on_ci` |
 
 mod config_home;
 #[cfg(feature = "prerequisites")]
@@ -437,217 +441,4 @@ fn verified_workspace_binary(
     );
     verified.insert(key);
     path
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn an_existing_binary_is_refreshed_by_cargo() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("target/debug");
-        fs::create_dir_all(&target).unwrap();
-        let bin = target.join("example");
-        fs::write(&bin, b"\x7fELF stale").unwrap();
-        let cargo = dir.path().join("cargo");
-        write_executable(
-            &cargo,
-            r#"#!/bin/sh
-[ "$1" = build ] && [ "$2" = --locked ] && [ "$3" = --offline ] || exit 1
-while [ "$#" -gt 0 ]; do
-    if [ "$1" = --target-dir ]; then
-        printf current > "$2/debug/example"
-        printf call >> "$2/calls"
-        exit 0
-    fi
-    shift
-done
-exit 1
-"#,
-        )
-        .unwrap();
-        for _ in 0..2 {
-            assert_eq!(
-                verified_workspace_binary(
-                    cargo.as_os_str(),
-                    dir.path(),
-                    &target,
-                    "fixture",
-                    "example"
-                ),
-                bin
-            );
-        }
-        assert_eq!(fs::read(bin).unwrap(), b"current");
-        assert_eq!(fs::read(dir.path().join("target/calls")).unwrap(), b"call");
-    }
-
-    #[test]
-    fn an_exact_build_uses_its_external_executable() {
-        const CHILD: &str = "VLIE_TEST_BUILD_PROBE";
-        let executable = std::env::current_exe().unwrap();
-        let name = format!("example{}", std::env::consts::EXE_SUFFIX);
-        if std::env::var_os(CHILD).is_some() {
-            let profile = executable.parent().unwrap().parent().unwrap();
-            assert_eq!(workspace_bin("fixture", "example"), profile.join(&name));
-            assert!(std::panic::catch_unwind(|| workspace_bin("fixture", "missing")).is_err());
-            return;
-        }
-        let directory = tempfile::tempdir().unwrap();
-        let profile = directory.path().join("target/debug");
-        let deps = profile.join("deps");
-        fs::create_dir_all(&deps).unwrap();
-        let probe = deps.join(executable.file_name().unwrap());
-        if fs::hard_link(&executable, &probe).is_err() {
-            fs::copy(&executable, &probe).unwrap();
-        }
-        fs::write(profile.join(&name), b"exact executable").unwrap();
-        let output = std::process::Command::new(probe)
-            .args([
-                "--exact",
-                "tests::an_exact_build_uses_its_external_executable",
-            ])
-            .env(CHILD, "1")
-            .env("VLIE_TEST_EXACT_BUILD", "1")
-            .env("CARGO", directory.path().join("no-cargo"))
-            .env_remove("NEXTEST_BIN_EXE_example")
-            .env_remove("CARGO_BIN_EXE_example")
-            .env_remove("NEXTEST_BIN_EXE_missing")
-            .env_remove("CARGO_BIN_EXE_missing")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-            "{output:?}"
-        );
-    }
-
-    #[test]
-    fn seeding_copies_read_only_store_as_writable_and_preserves_existing_home() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let store = dir.path().join("store");
-        let nested = store.join("caches/9.9.3/groovy-dsl");
-        fs::create_dir_all(&nested).expect("store dir");
-        let cached = nested.join("compiled.class");
-        fs::write(&cached, b"bytecode").expect("store file");
-
-        // Mark store file read-only, matching the prepared store.
-        let mut perms = fs::metadata(&cached).expect("metadata").permissions();
-        perms.set_readonly(true);
-        fs::set_permissions(&cached, perms).expect("readonly");
-
-        let home_a = dir.path().join("home-a");
-        seed_gradle_user_home_from(&store, &home_a).expect("seed home a");
-        let copied = home_a.join("caches/9.9.3/groovy-dsl/compiled.class");
-        assert_eq!(fs::read(&copied).expect("copied"), b"bytecode");
-        assert!(
-            !fs::metadata(&copied)
-                .expect("copied meta")
-                .permissions()
-                .readonly(),
-            "copied file must be writable in the test home"
-        );
-        // Mutating the test's own home does not affect the store or another home.
-        fs::write(&copied, b"mutated-a").expect("mutate copy");
-        assert_eq!(fs::read(&cached).expect("store intact"), b"bytecode");
-
-        // Re-seeding an existing home leaves its state intact.
-        seed_gradle_user_home_from(&store, &home_a).expect("second seed is a no-op");
-        assert_eq!(fs::read(&copied).expect("kept"), b"mutated-a");
-
-        // A second home seeded from the same store sees the original store bytes.
-        let home_b = dir.path().join("home-b");
-        seed_gradle_user_home_from(&store, &home_b).expect("seed home b");
-        assert_eq!(
-            fs::read(home_b.join("caches/9.9.3/groovy-dsl/compiled.class")).expect("home b"),
-            b"bytecode"
-        );
-    }
-
-    /// Every entry below `dir`, as a path from it.
-    fn entries(dir: &Path) -> Vec<PathBuf> {
-        let mut found = Vec::new();
-        let mut stack = vec![dir.to_path_buf()];
-        while let Some(current) = stack.pop() {
-            for entry in fs::read_dir(&current).expect("a readable directory") {
-                let path = entry.expect("a readable entry").path();
-                if path.is_dir() {
-                    stack.push(path.clone());
-                }
-                found.push(path.strip_prefix(dir).expect("below").to_path_buf());
-            }
-        }
-        found.sort();
-        found
-    }
-
-    #[test]
-    fn a_variable_that_names_no_directory_fails_and_an_unset_one_seeds_nothing() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let home = dir.path().join("home");
-        let missing = dir.path().join("missing-store");
-        let error = seed_from_named_store(Some(missing.clone().into_os_string()), &home)
-            .expect_err("a store that isn't there must not pass as a seeded home")
-            .to_string();
-        assert!(error.contains(STORE_VAR), "{error}");
-        assert!(error.contains(&missing.display().to_string()), "{error}");
-        seed_from_named_store(None, &home).expect("no store is set");
-        assert_eq!(entries(dir.path()), Vec::<PathBuf>::new());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_seed_leaves_no_home_behind() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let store = dir.path().join("store");
-        fs::create_dir_all(store.join("caches")).expect("store dir");
-        fs::write(store.join("caches/a.bin"), b"a").expect("store file");
-        std::os::unix::fs::symlink("a.bin", store.join("caches/link")).expect("link");
-        let before = entries(dir.path());
-
-        let error = seed_gradle_user_home_from(&store, &dir.path().join("home"))
-            .expect_err("a link the copy leaves out must not pass as a seeded home")
-            .to_string();
-        assert!(error.contains("caches/link"), "{error}");
-        assert_eq!(entries(dir.path()), before);
-    }
-
-    #[test]
-    fn concurrent_seeds_of_one_home_each_return_a_complete_home() {
-        const FILES: usize = 200;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let store = dir.path().join("store");
-        for file in 0..FILES {
-            let parent = store.join(format!("caches/{}", file % 10));
-            fs::create_dir_all(&parent).expect("store dir");
-            fs::write(parent.join(format!("{file}.bin")), b"cached").expect("store file");
-        }
-        let expected = entries(&store);
-        let home = dir.path().join("homes/home");
-        let ended = std::sync::atomic::AtomicBool::new(false);
-        std::thread::scope(|threads| {
-            for _ in 0..2 {
-                threads.spawn(|| {
-                    let seeded = seed_gradle_user_home_from(&store, &home);
-                    ended.store(true, Ordering::Release);
-                    seeded.expect("seeded");
-                    assert_eq!(entries(&home), expected);
-                });
-            }
-            for _ in 0..4 {
-                threads.spawn(|| {
-                    // This caller finds the home of another one.
-                    while !home.exists() && !ended.load(Ordering::Acquire) {
-                        std::thread::yield_now();
-                    }
-                    seed_gradle_user_home_from(&store, &home).expect("seeded");
-                    assert_eq!(entries(&home), expected);
-                });
-            }
-        });
-        assert_eq!(entries(&dir.path().join("homes")).len(), expected.len() + 1);
-    }
 }

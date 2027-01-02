@@ -35,7 +35,7 @@ enum AllowMatch {
 
 impl AllowMatch {
     /// The `match` value as an entry key for messages: the exact path, or `prefix:<prefix>`.
-    pub fn describe(&self) -> String {
+    fn describe(&self) -> String {
         match self {
             Self::Exact(path) => path.clone(),
             Self::Prefix(AllowPrefix { prefix }) => format!("prefix:{prefix}"),

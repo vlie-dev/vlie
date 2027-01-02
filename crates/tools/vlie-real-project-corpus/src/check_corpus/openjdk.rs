@@ -28,6 +28,8 @@ use settings::{BuildSettings, read_build_settings};
 /// no longer exists. The earlier model goes first, so a failure leaves the
 /// tree without one.
 pub fn ensure_model(tree: &Path, feature: u8) -> Result<()> {
+    let home = std::env::var_os("HOME").context("HOME isn't set, so mise's JDKs can't be found")?;
+    let installs = Path::new(&home).join(".local/share/mise/installs/java");
     let tree = tree
         .canonicalize()
         .with_context(|| format!("resolving {}", tree.display()))?;
@@ -38,8 +40,6 @@ pub fn ensure_model(tree: &Path, feature: u8) -> Result<()> {
         }
         _ => {}
     }
-    let home = std::env::var_os("HOME").context("HOME isn't set, so mise's JDKs can't be found")?;
-    let installs = Path::new(&home).join(".local/share/mise/installs/java");
     let Some(jdk) = installed_jdk(&installs, feature) else {
         bail!(
             "no JDK {feature} is installed under {}, so the tree has no JDK to compile on",

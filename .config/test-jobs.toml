@@ -6,7 +6,7 @@ packages = ["vlie-core-tests", "vlie-compiler-options-tests", "vlie-config-tests
 
 [[group]]
 name = "Runtime, storage and Salsa"
-packages = ["vlie-runtime-tests", "vlie-store-tests", "vlie-salsa-tests", "vlie-ipc-tests", "vlie-test-support", "vlie-test-mocks"]
+packages = ["vlie-runtime-tests", "vlie-store-tests", "vlie-salsa-tests", "vlie-ipc-tests", "vlie-test-support-tests", "vlie-test-mocks-tests"]
 
 [[group]]
 name = "Parsers and syntax"
@@ -172,7 +172,7 @@ targets = ["allocator_contract", "confined_commands"]
 
 [[group]]
 name = "Compiler oracle and source corpus"
-packages = ["vlie-oracle-tests", "vlie-corpus-tests"]
+packages = ["vlie-fixtures-tests", "vlie-oracle-tests", "vlie-corpus-tests"]
 
 [[group]]
 name = "Benchmark and release tooling contracts"
@@ -184,7 +184,7 @@ packages = ["vlie-xtask-core-tests", "vlie-xtask-editor-checks-tests", "vlie-xta
 
 [[group]]
 name = "Verification and repository contracts"
-packages = ["vlie-xtask-tests", "vlie-testsuite", "vlie-gold"]
+packages = ["vlie-xtask-tests", "vlie-testsuite", "vlie-gold-tests"]
 
 # A fixture topic is assigned by the stable directory number, independently
 # of the fixture count or which files the change selects.

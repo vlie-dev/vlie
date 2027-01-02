@@ -185,7 +185,7 @@ fn measure(
         // Under a peak-RSS reporter when this machine has one — see
         // [`vlie_real_project_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
         // work here, and why the reporter is optional.
-        let mut command = vlie_real_project_corpus::rusage::command_reporting_peak_rss(binary);
+        let mut command = vlie_real_project_corpus::rusage::command_reporting_peak_rss(binary)?;
         command
             .args(["check", "--all", "--project"])
             .arg(&project.dir)

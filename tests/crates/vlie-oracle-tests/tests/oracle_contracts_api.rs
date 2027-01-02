@@ -9,6 +9,8 @@ use vlie_test_support as _;
 mod annotation;
 #[path = "oracle_contracts/examples.rs"]
 mod examples;
+#[path = "oracle_contracts/examples_and_report.rs"]
+mod examples_and_report;
 #[path = "oracle_contracts/files.rs"]
 mod files;
 #[path = "oracle_contracts/javac.rs"]
@@ -19,6 +21,8 @@ mod jdk;
 mod kotlinc;
 #[path = "oracle_contracts/oracle.rs"]
 mod oracle;
+#[path = "oracle_contracts/oracle_modes.rs"]
+mod oracle_modes;
 #[path = "oracle_contracts/pair.rs"]
 mod pair;
 #[path = "oracle_contracts/parse.rs"]
@@ -39,5 +43,9 @@ mod testdata;
 mod type_records;
 #[path = "oracle_contracts/verdict.rs"]
 mod verdict;
+#[path = "oracle_contracts/verdict_compact.rs"]
+mod verdict_compact;
 #[path = "oracle_contracts/verdict_kotlin.rs"]
 mod verdict_kotlin;
+#[path = "oracle_contracts/verdict_runner.rs"]
+mod verdict_runner;

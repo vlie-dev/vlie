@@ -152,7 +152,20 @@ impl Subjects {
             "a package has both whole and split subjects"
         );
         for (dir, package) in graph.crate_dirs() {
-            if dir.starts_with("tests/crates/") || graph.integration_targets.contains_key(package) {
+            // A shared test-tool library (`test-crate = true`) without its own
+            // integration targets is exempt only when its companion `<package>-tests`
+            // crate exists and is owned by a configured test subject.
+            let companion = format!("{package}-tests");
+            let covered_by_companion = graph.test_crates.contains(package)
+                && !graph.integration_targets.contains_key(package)
+                && graph.all_packages.contains(&companion)
+                && self
+                    .group
+                    .iter()
+                    .any(|group| group.owns_package(&companion));
+            if (dir.starts_with("tests/crates/") && !covered_by_companion)
+                || graph.integration_targets.contains_key(package)
+            {
                 ensure!(
                     self.group.iter().any(|group| group.owns_package(package)),
                     "{package} has no test subject"

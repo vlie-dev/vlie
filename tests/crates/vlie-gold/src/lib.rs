@@ -37,32 +37,44 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Explicit older javac releases supply the platform image and the fixture archive compiler. | configuration, project-model or command-line parsing | — | `tests::explicitly_pinned_compiler_supplies_the_platform_and_fixture_archives` |
-//! | Each recorded error needs a Vlie error of its own codes on its line. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::each_recorded_error_of_a_shared_key_is_checked_on_its_own` |
-//! | A missed or extra error line disagrees. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_rejected_fixture_fails_on_a_missed_or_extra_error_line` |
-//! | Rejected options leave Vlie's errors in the files uncompared, and no others. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::rejected_options_say_nothing_of_the_files` |
-//! | A withheld key is recorded with its requirement, and another still fails. | a pure data structure or algorithm | REQ-5351 | `agreement::tests::a_withheld_key_is_recorded_and_another_still_fails` |
-//! | Reachability is withheld in a body with a recovery node, and in no other. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::reachability_is_withheld_only_in_the_body_with_a_recovery_node` |
-//! | An error that follows from a missing operand is withheld, and one at a whole construct isn't. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_construct_without_its_operand_is_withheld` |
-//! | A diagnostic over two lines answers the recorded errors of one of them. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_diagnostic_answers_one_line` |
-//! | An error at a reported name is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_reported_name_is_withheld` |
-//! | An error of a descriptor is withheld only without its module declaration. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_of_a_descriptor_is_withheld_only_without_its_module` |
-//! | A check of a type that isn't resolved is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_check_of_an_unresolved_type_is_withheld` |
-//! | A module-dependent error is withheld when a module it compares is unknown. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_module_dependent_error_is_withheld_when_a_module_is_unknown` |
-//! | An unresolved name is withheld under an incomplete class path. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_unresolved_name_is_withheld_under_an_incomplete_class_path` |
-//! | An error in a file Vlie doesn't analyze is withheld by no requirement. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_outside_the_analyzed_files_is_not_withheld` |
-//! | An illegal character is withheld where its bytes are undecodable. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_illegal_character_is_withheld_where_it_is_undecodable` |
-//! | A key outside the comparison disagrees with nothing. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::a_key_outside_the_comparison_disagrees_with_nothing` |
-//! | A recorded key no descriptor maps is named. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::an_unmapped_recorded_key_is_named_whatever_its_level` |
-//! | An update writes no gold for a fixture that breaks a rule of its own. | an error path that no source file can reach | REQ-9405 | `layer::tests::an_update_writes_no_gold_for_a_fixture_with_a_problem` |
-//! | Only a gold that holds the rendered text to the byte passes. | an error path that no source file can reach | REQ-9406 | `layer::tests::a_missing_empty_or_malformed_gold_fails` |
-//! | A header key without a value fails. | configuration, project-model or command-line parsing | — | `header::tests::a_key_that_states_nothing_is_rejected` |
-//! | A repeated single-valued header key fails. | configuration, project-model or command-line parsing | — | `header::tests::a_repeated_single_valued_key_is_rejected` |
-//! | A processor header names a loaded bundled extension. | configuration, project-model or command-line parsing | — | `header::tests::processor_header_names_a_loaded_bundled_extension` |
-//! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `worker::tests::a_panic_is_reported_with_its_message_and_place` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Lexer dump printer renders aligned, lossless token rows and lexical diagnostics. | a pure data structure or algorithm | REQ-8931 | `tests/layers/lexer/` |
+//! | CST dump printer renders full and diet parse trees and parser diagnostics. | a pure data structure or algorithm | REQ-9407 | `tests/layers/cst/` |
+//! | Item-tree layer trials render per-file `ItemTree` dumps through `layer_trials`. | a pure data structure or algorithm | REQ-9407 | `tests/layers/items/` |
+//! | HIR and scope dump printers render every lowered function body and its scope tree. | a pure data structure or algorithm | REQ-9407 | `tests/layers/items/` |
+//! | Resolution dump printers render import maps, path and field resolutions, visible names, and Kotlin type aliases. | a pure data structure or algorithm | REQ-9407 | `tests/layers/resolve/` |
+//! | Type-inference dump printer renders expression types and validates compiler type-record snapshots. | a pure data structure or algorithm | REQ-9407 | `tests/layers/types/` |
+//! | Flow layer trials render control-flow skeletons and CFG dumps through `layer_trials`. | a pure data structure or algorithm | REQ-9407 | `tests/layers/flow/` |
+//! | Semantic layer trials render semantic dumps through `layer_trials`. | a pure data structure or algorithm | REQ-9407 | `tests/layers/semantic/` |
+//! | Lexer snapshots render aligned `KIND  LEN  "text"` rows and preserve every source byte in one call. | a pure data structure or algorithm | REQ-8931 | `tests/it/module_path_and_layers.rs::lexer_section_renders_aligned_rows_and_preserves_lossless_source` |
+//! | A module-path JAR built under another JDK home or updated `release` file is not reused. | configuration, project-model or command-line parsing | — | `tests/it/module_path_and_layers.rs::a_jar_built_by_another_jdk_is_not_reused` |
+//! | Explicit older javac releases supply the platform image and the fixture archive compiler. | configuration, project-model or command-line parsing | — | `tests/it/writer_and_decoding.rs::explicitly_pinned_compiler_supplies_the_platform_and_fixture_archives` |
+//! | Fixture decoding honors UTF-8 BOM, last `-encoding`, non-UTF-8 bytes, and `read_fixture` errors. | configuration, project-model or command-line parsing | — | `tests/it/writer_and_decoding.rs::decode_fixture_and_read_fixture_cover_utf8_bom_last_encoding_and_errors` |
+//! | Diagnostic `LineCol` clamps past EOF and mid-UTF-8 boundaries and formats reported/related rows. | a pure data structure or algorithm | REQ-9406 | `tests/it/annotations_and_diag.rs::diag_line_col_clamps_past_end_and_mid_utf8_character_and_respects_first_line` |
+//! | Caret annotations and diagnostic positions count columns identically across tabs, non-BMP characters, and CRLF. | a pure data structure or algorithm | REQ-9406 | `tests/it/annotations_and_diag.rs::caret_annotations_and_diagnostics_count_columns_identically_across_tabs_non_bmp_and_crlf` |
+//! | Each recorded error needs a Vlie error of its own codes on its line. | a pure data structure or algorithm | REQ-9424 | `tests/it/agreement.rs::each_recorded_error_of_a_shared_key_is_checked_on_its_own` |
+//! | A missed or extra error line disagrees. | a pure data structure or algorithm | REQ-9424 | `tests/it/agreement.rs::a_rejected_fixture_fails_on_a_missed_or_extra_error_line` |
+//! | Rejected options leave Vlie's errors in the files uncompared, and no others. | a pure data structure or algorithm | REQ-9424 | `tests/it/agreement.rs::rejected_options_say_nothing_of_the_files` |
+//! | A withheld key is recorded with its requirement, and another still fails. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::a_withheld_key_is_recorded_and_another_still_fails` |
+//! | Reachability is withheld in a body with a recovery node, and in no other. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::reachability_is_withheld_only_in_the_body_with_a_recovery_node` |
+//! | An error that follows from a missing operand is withheld, and one at a whole construct isn't. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::an_error_at_a_construct_without_its_operand_is_withheld` |
+//! | A diagnostic over two lines answers the recorded errors of one of them. | a pure data structure or algorithm | REQ-9424 | `tests/it/agreement.rs::a_diagnostic_answers_one_line` |
+//! | An error at a reported name is withheld. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::an_error_at_a_reported_name_is_withheld` |
+//! | An error of a descriptor is withheld only without its module declaration. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::an_error_of_a_descriptor_is_withheld_only_without_its_module` |
+//! | A check of a type that isn't resolved is withheld. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::a_check_of_an_unresolved_type_is_withheld` |
+//! | A module-dependent error is withheld when a module it compares is unknown. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::a_module_dependent_error_is_withheld_when_a_module_is_unknown` |
+//! | An unresolved name is withheld under an incomplete class path. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::an_unresolved_name_is_withheld_under_an_incomplete_class_path` |
+//! | An error in a file Vlie doesn't analyze is withheld by no requirement. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::an_error_outside_the_analyzed_files_is_not_withheld` |
+//! | An illegal character is withheld where its bytes are undecodable. | a pure data structure or algorithm | REQ-5351 | `tests/it/agreement.rs::an_illegal_character_is_withheld_where_it_is_undecodable` |
+//! | A key outside the comparison disagrees with nothing. | a pure data structure or algorithm | REQ-9428 | `tests/it/agreement.rs::a_key_outside_the_comparison_disagrees_with_nothing` |
+//! | A recorded key no descriptor maps is named. | a pure data structure or algorithm | REQ-9428 | `tests/it/agreement.rs::an_unmapped_recorded_key_is_named_whatever_its_level` |
+//! | An update writes no gold for a fixture that breaks a rule of its own, and writes clean updates under `UPDATE_EXPECT=1`. | an error path that no source file can reach | REQ-9405 | `tests/it/layer_and_worker.rs::an_update_writes_no_gold_for_a_fixture_with_a_problem` |
+//! | Only a gold that holds the rendered text to the byte passes. | an error path that no source file can reach | REQ-9406 | `tests/it/layer_and_worker.rs::a_missing_empty_or_malformed_gold_fails` |
+//! | A header key without a value fails. | configuration, project-model or command-line parsing | — | `tests/it/header.rs::a_key_that_states_nothing_is_rejected` |
+//! | A repeated single-valued header key fails. | configuration, project-model or command-line parsing | — | `tests/it/header.rs::a_repeated_single_valued_key_is_rejected` |
+//! | A processor header names a loaded bundled extension. | configuration, project-model or command-line parsing | — | `tests/it/header.rs::processor_header_names_a_loaded_bundled_extension` |
+//! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `tests/it/layer_and_worker.rs::a_panic_is_reported_with_its_message_and_place` |
+//! | A timed-out fixture fails its trial and spawns a fresh worker so the next trial cannot be blocked. | concurrency or cancellation | REQ-9431 | `tests/it/layer_and_worker.rs::a_timed_out_fixture_cannot_block_the_next_trial` |
+//! | Strict compiler type-record comparison rejects missing, stale, legacy, and differing snapshots. | a pure data structure or algorithm | REQ-9423 | `tests/it/type_records.rs::type_records_fail_on_a_type_only_difference` |
 
 pub mod agreement;
 pub mod annotations;
@@ -98,7 +110,7 @@ pub use agreement::{Agreement, LocatedDiagnostic, compare_with_verdict};
 pub use annotations::{AnnotationError, Expectation};
 pub use diag::{FileText, LineCol};
 pub use header::{FixtureHeader, HeaderError};
-pub use worker::fixture_trial;
+pub use worker::{fixture_trial, fixture_trial_with_limit};
 
 /// A fixture's text, decoded from its bytes as Vlie reads a source file, and
 /// the byte sequences its encoding couldn't map.
@@ -638,6 +650,20 @@ impl GoldWriter {
         // compilation patches into that module.
         let (archive_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
             embedded.into_iter().partition(FixtureFile::in_archive);
+        let (class_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(module_path::is_class_file);
+        let (jars, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(|f| f.prebuilt_jar().is_some());
+        let (source_path_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(FixtureFile::on_source_path);
+        let (project_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(FixtureFile::is_project_file);
+        test_modules::check(
+            &header,
+            &files,
+            !vlie_fixtures::patch_archives(&archive_files).is_empty(),
+        )
+        .map_err(|message| HeaderError { line: 1, message })?;
         let module_path = module_path::build_jars_with_jdk(&archive_files, selected_jdk)
             .map_err(|message| HeaderError { line: 1, message })?;
         let mut class_path =
@@ -646,28 +672,12 @@ impl GoldWriter {
         let patch_archives =
             module_path::build_patch_archives_with_jdk(&archive_files, selected_jdk)
                 .map_err(|message| HeaderError { line: 1, message })?;
-        // A `classfiles/<path>.class` file is a class file put on the class
-        // path as its bytes are, which no source of the fixture compiles.
-        let (class_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
-            files.into_iter().partition(module_path::is_class_file);
         let class_files = module_path::class_directory(&class_files)
             .map_err(|message| HeaderError { line: 1, message })?;
-        // A `classpath/<name>.jar` file is a JAR put on the class path as its
-        // bytes are.
-        let (jars, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
-            files.into_iter().partition(|f| f.prebuilt_jar().is_some());
         class_path.extend(
             module_path::prebuilt_jars(&jars)
                 .map_err(|message| HeaderError { line: 1, message })?,
         );
-        // ADR-0570: a file under `sourcepath/` lies on the source path,
-        // which javac reads on demand and compiles nothing of as given.
-        let (source_path_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
-            files.into_iter().partition(FixtureFile::on_source_path);
-        // ADR-0687: a project file, such as a `lombok.config`, is one an
-        // extension may read, as the bootstrap reads it from the project.
-        let (project_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
-            files.into_iter().partition(FixtureFile::is_project_file);
         let mut db = TestDb::new();
         if !project_files.is_empty() {
             let config = project_config_files(&project_files)?;
@@ -873,8 +883,6 @@ impl GoldWriter {
                 std::sync::Arc::new(options_of(&args)),
             );
         }
-        test_modules::check(&header, &files, !patch_archives.is_empty())
-            .map_err(|message| HeaderError { line: 1, message })?;
         for module in &header.no_stdlib_modules {
             if !files
                 .iter()
@@ -1376,8 +1384,10 @@ impl GoldWriter {
     }
 
     fn diagnostics_block(&self, heading: &str, mut diags: Vec<GoldDiag>) -> String {
+        use std::fmt::Write as _;
+
         let mut out = format!("\n## {heading}\n");
-        out.push_str(&format!("  (count: {})\n", diags.len()));
+        let _ = writeln!(out, "  (count: {})", diags.len());
         diags.sort_by_cached_key(|d| {
             self.file_text(d.file)
                 .line_col(u32::from(d.diag.range.start()) as usize)
@@ -1428,282 +1438,5 @@ impl GoldWriter {
             out.push_str(section);
         }
         out
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::*;
-
-    #[test]
-    fn cst_header_strips_an_empty_body() {
-        let source = "//! cst: full";
-        let writer = GoldWriter::try_new(source, "Empty.java", Language::Java).unwrap();
-        assert_eq!(writer.files().len(), 1);
-        assert_eq!(writer.files()[0].content, "");
-        assert_eq!(writer.files()[0].first_line, 1);
-        assert_eq!(writer.source_section(), "## Source\n//! cst: full\n");
-    }
-
-    #[test]
-    fn cst_header_preserves_embedded_file_line_offsets() {
-        let source = "\
-//! cst: both
-//! varies: embedded files
-// ===== file: A.java =====
-class A {}
-// ===== file: B.kt =====
-class B
-";
-        let writer = GoldWriter::try_new(source, "Fixture.java", Language::Java).unwrap();
-        let files = writer.files();
-        assert_eq!(files.len(), 2);
-        assert_eq!(files[0].name.as_deref(), Some("A.java"));
-        assert_eq!(files[0].content, "class A {}\n");
-        assert_eq!(files[0].first_line, 3);
-        assert_eq!(files[1].name.as_deref(), Some("B.kt"));
-        assert_eq!(files[1].content, "class B\n");
-        assert_eq!(files[1].first_line, 5);
-        assert_eq!(writer.source_section(), format!("## Source\n{source}"));
-    }
-
-    #[test]
-    fn java_target_uses_only_javac_verdict_versions() {
-        use vlie_core::JavaVersion;
-        let mixed = "// ===== file: J.java =====\nclass J {}\n// ===== file: K.kt =====\nclass K\n";
-        let latest = JavaVersion::LATEST;
-        for (verdict, extra, source, target, compiler) in [
-            ("kotlinc 2.4.20", "", mixed, latest, latest),
-            (
-                "kotlinc 2.4.20",
-                "//! release: 17\n",
-                mixed,
-                JavaVersion::V17,
-                latest,
-            ),
-            (
-                "javac 25.0.5",
-                "",
-                "class J {}\n",
-                JavaVersion::V25,
-                JavaVersion::V25,
-            ),
-            (
-                "javac 26.0.2.1",
-                "//! release: 26\n",
-                "class J {}\n",
-                JavaVersion::V26,
-                JavaVersion::V26,
-            ),
-            (
-                "javac 27.0.1.1",
-                "",
-                "class J {}\n",
-                JavaVersion::V27,
-                JavaVersion::V27,
-            ),
-        ] {
-            let fixture = format!("//! verdict: {verdict} accept h=00\n{extra}{source}");
-            let (name, language) = if verdict.starts_with("kotlinc") {
-                ("K.kt", Language::Kotlin)
-            } else {
-                ("J.java", Language::Java)
-            };
-            let writer = GoldWriter::try_new(&fixture, name, language).unwrap();
-            let db = writer.test_db().db();
-            for i in 0..writer.files().len() {
-                let file = writer.source_file(i);
-                let versions = vlie_salsa::resolve_target_versions(db, file.file_id(db));
-                assert_eq!(versions.java, target, "{verdict}");
-                assert_eq!(versions.java_compiler, compiler, "{verdict}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_kotlin_compiler_selects_its_language_version() {
-        use vlie_core::{KotlinCompilerVersion, KotlinVersion};
-        for (header, language) in [
-            ("//! kotlin-compiler: 2.1.21\n", KotlinVersion::V2_1),
-            (
-                "//! kotlin-compiler: 2.1.21\n//! language-version: 2.0\n",
-                KotlinVersion::V2_0,
-            ),
-        ] {
-            let fixture = format!("{header}class K\n");
-            let writer = GoldWriter::try_new(&fixture, "K.kt", Language::Kotlin).unwrap();
-            let db = writer.test_db().db();
-            let file = writer.source_file(0).file_id(db);
-            let versions = vlie_salsa::resolve_target_versions(db, file);
-            assert_eq!(versions.kotlin, language, "{header}");
-            assert_eq!(
-                versions.kotlin_compiler,
-                Some(KotlinCompilerVersion::new(2, 1, 21))
-            );
-        }
-    }
-
-    #[test]
-    fn explicitly_pinned_compiler_supplies_the_platform_and_fixture_archives() {
-        let source = "//! source: 25\n\
-                      //! verdict: javac 25.0.5 accept h=00\n\
-                      // ===== file: classpath/helper/Helper.java =====\n\
-                      public class Helper {}\n\
-                      // ===== file: A.java =====\n\
-                      class A { Helper helper; }\n";
-        let writer = GoldWriter::try_new(source, "A.java", Language::Java).unwrap();
-        let db = writer.test_db().db();
-        let classpath = db.classpath().unwrap().jars(db);
-        let platform = classpath.iter().find(|jar| jar.jdk_platform).unwrap();
-        let home = platform.path.parent().unwrap().parent().unwrap();
-        assert_eq!(vlie_runtime::jdk_feature_version(home), Some(25));
-        let archive = classpath
-            .iter()
-            .find(|jar| jar.path.file_name().unwrap() == "helper.jar")
-            .unwrap();
-        let mut jar = vlie_binary_archives::JarReader::from_path(&archive.path).unwrap();
-        let helper = jar.read_class_bytes("Helper.class").unwrap();
-        assert_eq!(u16::from_be_bytes([helper[6], helper[7]]), 69);
-    }
-
-    fn rejection(source: &str) -> String {
-        GoldWriter::try_new(source, "A.java", Language::Java)
-            .err()
-            .map(|e| e.message)
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn a_javac_verdict_without_a_version_is_rejected() {
-        let message = rejection("//! verdict: javac newest accept h=00\nclass A {}\n");
-        assert!(message.contains("\"newest\""), "{message}");
-    }
-
-    /// What a fixture embeds has one meaning, the one the verdict command
-    /// compiles, or the fixture is refused.
-    #[test]
-    fn an_ambiguous_or_unreadable_embedded_file_is_rejected() {
-        for (source, reason) in [
-            (
-                "// ===== file: A.java =====\nclass A {}\n\
-                 // ===== file: A.java =====\nclass A { int x; }\n",
-                "\"A.java\" twice",
-            ),
-            (
-                "// ===== file: A.java =====\n// MODULE: :a -> :b\nclass A {}\n\
-                 // ===== file: B.java =====\n// MODULE: :b ->\nclass B {}\n\
-                 // ===== file: C.java =====\n// MODULE: :a ->\nclass C {}\n",
-                "different dependencies",
-            ),
-            (
-                "// ===== file: A.java =====\n// MODULE: :a -> deps::b\nclass A {}\n\
-                 // ===== file: B.java =====\n// MODULE: :b ->\nclass B {}\n",
-                "\"deps::b\", which no file belongs to",
-            ),
-            (
-                "// ===== file: classfiles/p/B.class =====\ncafebabg\n\
-                 // ===== file: A.java =====\nclass A {}\n",
-                "no hexadecimal bytes",
-            ),
-        ] {
-            let message = rejection(source);
-            assert!(message.contains(reason), "input: {source}\ngot: {message}");
-        }
-    }
-
-    /// The offsets of undecodable bytes count from the start of the fixture,
-    /// so a file that starts after a marker can't take them.
-    #[test]
-    fn only_a_fixture_that_is_one_file_takes_undecodable_bytes() {
-        let bytes = |head: &str| [head.as_bytes(), b"class A { } // \xff\n"].concat();
-        for (head, taken) in [("", true), ("// ===== file: A.java =====\n", false)] {
-            let decoded = decode_fixture(&bytes(head));
-            let mut writer = GoldWriter::try_new(&decoded.text, "A.java", Language::Java).unwrap();
-            let outcome = writer.set_undecodable(decoded.undecodable.unwrap());
-            assert_eq!(outcome.is_ok(), taken, "{head:?}");
-        }
-    }
-
-    #[test]
-    fn module_options_output_dir_preserves_compilations_and_overrides_default() {
-        let source = "\
-//! options: -d out/default
-//! module-options: :a -d out/a
-//! expect: none
-// ===== file: a/A.java =====
-// MODULE: :a
-class A {}
-// ===== file: b/B.java =====
-// MODULE: :b -> :a
-class B {}
-";
-        let writer = GoldWriter::try_new(source, "MultiOut.java", Language::Java)
-            .expect("valid multi-module fixture with -d");
-        let db = writer.db.db();
-        let fc = vlie_salsa::Db::file_compilations(db)
-            .expect("multi-module fixture with -d populates FileCompilations");
-        let id_a = vlie_salsa::CompilationId {
-            module: ":a".into(),
-            name: "main".into(),
-        };
-        let id_b = vlie_salsa::CompilationId {
-            module: ":b".into(),
-            name: "main".into(),
-        };
-        let comp_a = fc.compilations(db).get(&id_a).expect("compilation for :a");
-        let comp_b = fc.compilations(db).get(&id_b).expect("compilation for :b");
-        assert_eq!(comp_a.class_output_dir.as_deref(), Some(Path::new("out/a")));
-        assert_eq!(
-            comp_b.class_output_dir.as_deref(),
-            Some(Path::new("out/default"))
-        );
-        assert_eq!(comp_b.depends_on, vec![id_a]);
-    }
-
-    #[test]
-    fn global_output_dir_preserves_kotlin_module_compilations_and_edges() {
-        let source = "\
-//! options: -d out/shared
-//! expect: none
-// ===== file: common/Common.kt =====
-// MODULE: :common
-class Common
-// ===== file: jvm/Jvm.kt =====
-// MODULE: :jvm -> friend::common, refines::common
-class Jvm
-";
-        let writer = GoldWriter::try_new(source, "KotlinOut.kt", Language::Kotlin)
-            .expect("valid multi-module Kotlin fixture with -d");
-        let db = writer.db.db();
-        let fc = vlie_salsa::Db::file_compilations(db)
-            .expect("Kotlin multi-module fixture populates FileCompilations");
-        let id_common = vlie_salsa::CompilationId {
-            module: ":common".into(),
-            name: "main".into(),
-        };
-        let id_jvm = vlie_salsa::CompilationId {
-            module: ":jvm".into(),
-            name: "main".into(),
-        };
-        let comp_common = fc
-            .compilations(db)
-            .get(&id_common)
-            .expect("compilation for :common");
-        let comp_jvm = fc
-            .compilations(db)
-            .get(&id_jvm)
-            .expect("compilation for :jvm");
-        assert_eq!(
-            comp_common.class_output_dir.as_deref(),
-            Some(Path::new("out/shared"))
-        );
-        assert_eq!(
-            comp_jvm.class_output_dir.as_deref(),
-            Some(Path::new("out/shared"))
-        );
-        assert_eq!(comp_jvm.friend_compilations, vec![id_common.clone()]);
-        assert_eq!(comp_jvm.kmp_depends_on, vec![id_common]);
     }
 }

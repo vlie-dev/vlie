@@ -8,7 +8,7 @@
 //! `tests/crates/` rather than `crates/*/tests/`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use vlie_gold::layer::workspace_root;
 
@@ -270,8 +270,10 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-extension-abi-tests", 61),
     ("vlie-extension-starlark-tests", 61),
     ("vlie-extension-wasm-tests", 61),
+    ("vlie-fixtures-tests", 61),
     ("vlie-format-document-tests", 61),
     ("vlie-formatter-tests", 61),
+    ("vlie-gold-tests", 61),
     ("vlie-hir-tests", 61),
     ("vlie-ide-tests", 61),
     ("vlie-ide-text-search-tests", 61),
@@ -302,6 +304,8 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-syntax-check-java-tests", 61),
     ("vlie-syntax-check-kotlin-tests", 61),
     ("vlie-syntax-kind-tests", 61),
+    ("vlie-test-mocks-tests", 61),
+    ("vlie-test-support-tests", 61),
     ("vlie-tests", 61),
     ("vlie-type-tests", 61),
     ("vlie-vfs-tests", 61),
@@ -400,6 +404,31 @@ fn dependencies(sections: &[&str], include_optional: bool) -> BTreeMap<String, V
     graph
 }
 
+fn layer_order_violations(
+    graph: &BTreeMap<String, Vec<String>>,
+    layers: &BTreeMap<&str, i8>,
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (krate, named) in graph {
+        let Some(&krate_layer) = layers.get(krate.as_str()) else {
+            violations.push(format!("{krate} has no layer"));
+            continue;
+        };
+        for dependency in named {
+            let Some(&dep_layer) = layers.get(dependency.as_str()) else {
+                violations.push(format!("{dependency} has no layer"));
+                continue;
+            };
+            if dep_layer >= krate_layer {
+                violations.push(format!(
+                    "{krate} (layer {krate_layer}) depends on {dependency} (layer {dep_layer})"
+                ));
+            }
+        }
+    }
+    violations
+}
+
 /// REQ-1000: no crate depends on a crate of its own layer or a higher one.
 #[test]
 fn dependencies_flow_to_lower_layers_only() {
@@ -410,16 +439,61 @@ fn dependencies_flow_to_lower_layers_only() {
     for (krate, _) in LAYERS {
         assert!(graph.contains_key(*krate), "LAYERS names no crate {krate}");
     }
-    for (krate, named) in &graph {
-        for dependency in named {
-            assert!(
-                layer_of(dependency) < layer_of(krate),
-                "{krate} (layer {}) depends on {dependency} (layer {})",
-                layer_of(krate),
-                layer_of(dependency),
-            );
+    let layers: BTreeMap<&str, i8> = LAYERS.iter().copied().collect();
+    let violations = layer_order_violations(&graph, &layers);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn layer_order_and_inline_test_scanners_reject_violations() {
+    let layers = BTreeMap::from([("low", 1), ("mid", 2), ("high", 3)]);
+    let bad_graph = BTreeMap::from([
+        ("low".to_string(), vec!["high".to_string()]),
+        ("mid".to_string(), vec!["mid".to_string()]),
+        ("high".to_string(), vec!["low".to_string()]),
+    ]);
+    let violations = layer_order_violations(&bad_graph, &layers);
+    assert_eq!(violations.len(), 2, "{violations:?}");
+
+    assert!(is_test_attr("#[test]"));
+    assert!(is_test_attr("#[core::prelude::v1::test]"));
+    assert!(is_test_attr("#[tokio::test]"));
+    assert!(is_test_attr("#[tokio::test(flavor = \"multi_thread\")]"));
+    assert!(!is_test_attr("#[cfg(test)]"));
+    assert!(!is_test_attr("#[tokio::test_helper]"));
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("clean.rs"), "pub fn a() {}\n").unwrap();
+    assert_eq!(count_inline_tests(dir.path()), 0);
+    std::fs::write(dir.path().join("dirty.rs"), "#[test]\nfn stray() {}\n").unwrap();
+    assert_eq!(count_inline_tests(dir.path()), 1);
+}
+
+fn reader_writer_violations(
+    graph: &BTreeMap<String, Vec<String>>,
+    readers: &BTreeSet<String>,
+    writers: &[&str],
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    for reader in readers {
+        let mut pending = vec![reader.as_str()];
+        let mut seen = BTreeSet::new();
+        while let Some(package) = pending.pop() {
+            if !seen.insert(package) {
+                continue;
+            }
+            if writers.contains(&package) {
+                violations.push(format!(
+                    "reader {reader} reaches source-writing crate {package}"
+                ));
+            }
+            match graph.get(package) {
+                Some(deps) => pending.extend(deps.iter().map(String::as_str)),
+                None => violations.push(format!("{package} missing from dependency graph")),
+            }
         }
     }
+    violations
 }
 
 /// The source-editing owners and the readers of the language model. Readers
@@ -479,20 +553,54 @@ fn reading_crates_do_not_depend_on_source_writers() {
         ]
         .map(str::to_owned),
     );
-    for reader in readers {
-        let mut pending = vec![reader.as_str()];
-        let mut seen = BTreeSet::new();
-        while let Some(package) = pending.pop() {
-            if !seen.insert(package) {
-                continue;
-            }
-            assert!(
-                !WRITERS.contains(&package),
-                "reader {reader} reaches source-writing crate {package}"
-            );
-            pending.extend(graph[package].iter().map(String::as_str));
+    let violations = reader_writer_violations(&graph, &readers, WRITERS);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn reader_writer_check_rejects_direct_and_transitive_writer_dependencies() {
+    let graph = BTreeMap::from([
+        ("reader-direct".to_owned(), vec!["writer".to_owned()]),
+        ("reader-transitive".to_owned(), vec!["middle".to_owned()]),
+        ("middle".to_owned(), vec!["writer".to_owned()]),
+        ("reader-clean".to_owned(), vec!["helper".to_owned()]),
+        ("helper".to_owned(), vec![]),
+        ("writer".to_owned(), vec![]),
+    ]);
+    let readers = BTreeSet::from([
+        "reader-direct".to_owned(),
+        "reader-transitive".to_owned(),
+        "reader-clean".to_owned(),
+        "reader-missing".to_owned(),
+    ]);
+    let violations = reader_writer_violations(&graph, &readers, &["writer"]);
+    assert_eq!(violations.len(), 3, "{violations:?}");
+    assert!(violations.iter().any(|v| v.contains("reader-direct")));
+    assert!(violations.iter().any(|v| v.contains("reader-transitive")));
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("reader-missing missing from dependency graph"))
+    );
+    assert!(!violations.iter().any(|v| v.contains("reader-clean")));
+}
+
+fn lsp_protocol_disk_access_violations(src_dir: &Path) -> Vec<String> {
+    let mut violations = Vec::new();
+    for file in sources::rust_files(src_dir, |_| false) {
+        let text = sources::read(&file);
+        if text.contains("std::fs::")
+            || text.contains("use std::fs")
+            || text.contains("rewrite_workspace_file")
+            || text.contains("tempfile::")
+        {
+            violations.push(format!(
+                "{} accesses the filesystem from the protocol",
+                file.display()
+            ));
         }
     }
+    violations
 }
 
 /// The protocol owns codecs and conversions; file paths and file content
@@ -500,17 +608,34 @@ fn reading_crates_do_not_depend_on_source_writers() {
 #[test]
 fn lsp_protocol_has_no_disk_access() {
     let root = workspace_root().join("crates/app/vlie-lsp-protocol/src");
-    for file in sources::rust_files(&root, |_| false) {
-        let text = sources::read(&file);
-        assert!(
-            !text.contains("std::fs::")
-                && !text.contains("use std::fs")
-                && !text.contains("rewrite_workspace_file")
-                && !text.contains("tempfile::"),
-            "{} accesses the filesystem from the protocol",
-            file.display()
-        );
-    }
+    let violations = lsp_protocol_disk_access_violations(&root);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn lsp_protocol_disk_access_check_rejects_filesystem_usage() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("clean.rs"), "pub fn codec() {}\n").unwrap();
+    assert!(lsp_protocol_disk_access_violations(dir.path()).is_empty());
+
+    std::fs::write(
+        dir.path().join("fs_call.rs"),
+        "pub fn bad() { let _ = std::fs::read(\"a\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("fs_use.rs"), "use std::fs;\n").unwrap();
+    std::fs::write(
+        dir.path().join("rewrite.rs"),
+        "pub fn bad() { rewrite_workspace_file(); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("tmp.rs"),
+        "pub fn bad() { let _ = tempfile::tempdir(); }\n",
+    )
+    .unwrap();
+    let violations = lsp_protocol_disk_access_violations(dir.path());
+    assert_eq!(violations.len(), 4, "{violations:?}");
 }
 
 /// Parsed dependency metadata for feature-aware closure resolution.
@@ -752,6 +877,59 @@ fn resolve_feature_closure(
     (visited_pkgs, active_features)
 }
 
+fn shipped_binary_leak_violations(
+    binary: &str,
+    manifests: &BTreeMap<String, PackageManifest>,
+    forbidden: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    let (seen, active_features) = resolve_feature_closure(binary, manifests);
+    let leaked: Vec<&String> = seen.intersection(forbidden).collect();
+    if !leaked.is_empty() {
+        violations.push(format!(
+            "shipped binary `{binary}` transitively depends on test/dev crates: {leaked:?}"
+        ));
+    }
+    let test_utils_leaks: Vec<String> = active_features
+        .iter()
+        .filter(|(_, feat)| feat == "test-utils")
+        .map(|(pkg, feat)| format!("{pkg}/{feat}"))
+        .collect();
+    if !test_utils_leaks.is_empty() {
+        violations.push(format!(
+            "shipped binary `{binary}` transitively enables `test-utils`: {test_utils_leaks:?}"
+        ));
+    }
+    violations
+}
+
+fn production_test_utils_violations(root: &Path, package_dirs: &[PathBuf]) -> Vec<String> {
+    let mut feature_leaks = Vec::new();
+    for dir in package_dirs {
+        let rel = dir
+            .strip_prefix(root)
+            .unwrap_or(dir.as_path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.starts_with("tests/crates/") || rel.starts_with("crates/tools/") {
+            continue;
+        }
+        let table: toml::Table = sources::read(&dir.join("Cargo.toml"))
+            .parse()
+            .expect("package Cargo.toml");
+        if let Some(deps) = table.get("dependencies").and_then(toml::Value::as_table) {
+            for (dep, spec) in deps {
+                if let Some(features) = spec.get("features").and_then(toml::Value::as_array)
+                    && features.iter().any(|f| f.as_str() == Some("test-utils"))
+                {
+                    feature_leaks.push(format!("{rel}: [dependencies].{dep} enables test-utils"));
+                }
+            }
+        }
+    }
+    feature_leaks
+}
+
 /// Shipped binaries (`vlie`, `vlied`) never depend transitively on any test
 /// crate (`tests/crates/*`), any development tool (`crates/tools/*`), or any
 /// `test-utils` feature — including optional dependencies enabled through
@@ -780,49 +958,15 @@ fn shipped_binaries_depend_on_no_test_or_dev_tools() {
         "expected test/dev crates under tests/crates/ and crates/tools/"
     );
 
+    let mut violations = Vec::new();
     for binary in ["vlie", "vlied"] {
-        let (seen, active_features) = resolve_feature_closure(binary, &manifests);
-        let leaked: Vec<&String> = seen.intersection(&forbidden).collect();
-        assert!(
-            leaked.is_empty(),
-            "shipped binary `{binary}` transitively depends on test/dev crates: {leaked:?}"
-        );
-        let test_utils_leaks: Vec<String> = active_features
-            .iter()
-            .filter(|(_, feat)| feat == "test-utils")
-            .map(|(pkg, feat)| format!("{pkg}/{feat}"))
-            .collect();
-        assert!(
-            test_utils_leaks.is_empty(),
-            "shipped binary `{binary}` transitively enables `test-utils`: {test_utils_leaks:?}"
-        );
+        violations.extend(shipped_binary_leak_violations(
+            binary, &manifests, &forbidden,
+        ));
     }
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
 
-    // Also verify no production crate under crates/ (excluding crates/tools/)
-    // enables a `test-utils` feature in its `[dependencies]`.
-    let mut feature_leaks = Vec::new();
-    for dir in sources::all_package_dirs() {
-        let rel = dir
-            .strip_prefix(root)
-            .unwrap_or(&dir)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("tests/crates/") || rel.starts_with("crates/tools/") {
-            continue;
-        }
-        let table: toml::Table = sources::read(&dir.join("Cargo.toml"))
-            .parse()
-            .expect("package Cargo.toml");
-        if let Some(deps) = table.get("dependencies").and_then(toml::Value::as_table) {
-            for (dep, spec) in deps {
-                if let Some(features) = spec.get("features").and_then(toml::Value::as_array)
-                    && features.iter().any(|f| f.as_str() == Some("test-utils"))
-                {
-                    feature_leaks.push(format!("{rel}: [dependencies].{dep} enables test-utils"));
-                }
-            }
-        }
-    }
+    let feature_leaks = production_test_utils_violations(root, &sources::all_package_dirs());
     assert!(
         feature_leaks.is_empty(),
         "production crates must not enable `test-utils`:\n    {}",
@@ -830,23 +974,153 @@ fn shipped_binaries_depend_on_no_test_or_dev_tools() {
     );
 }
 
+#[test]
+fn shipped_binary_check_rejects_test_crates_and_test_utils_features() {
+    let manifests = BTreeMap::from([
+        (
+            "vlie".to_owned(),
+            PackageManifest {
+                deps: vec![DepSpec {
+                    key: "mid".to_owned(),
+                    package: "mid".to_owned(),
+                    optional: false,
+                    default_features: true,
+                    features: vec![],
+                }],
+                features: BTreeMap::from([(
+                    "default".to_owned(),
+                    vec!["mid/test-utils".to_owned()],
+                )]),
+            },
+        ),
+        (
+            "mid".to_owned(),
+            PackageManifest {
+                deps: vec![DepSpec {
+                    key: "vlie-test-support".to_owned(),
+                    package: "vlie-test-support".to_owned(),
+                    optional: true,
+                    default_features: true,
+                    features: vec![],
+                }],
+                features: BTreeMap::from([(
+                    "test-utils".to_owned(),
+                    vec!["dep:vlie-test-support".to_owned()],
+                )]),
+            },
+        ),
+        (
+            "vlie-test-support".to_owned(),
+            PackageManifest {
+                deps: vec![],
+                features: BTreeMap::new(),
+            },
+        ),
+        (
+            "clean-bin".to_owned(),
+            PackageManifest {
+                deps: vec![],
+                features: BTreeMap::new(),
+            },
+        ),
+    ]);
+    let forbidden = BTreeSet::from(["vlie-test-support".to_owned()]);
+    let leaks = shipped_binary_leak_violations("vlie", &manifests, &forbidden);
+    assert_eq!(leaks.len(), 2, "{leaks:?}");
+    assert!(shipped_binary_leak_violations("clean-bin", &manifests, &forbidden).is_empty());
+
+    let dir = tempfile::tempdir().unwrap();
+    let prod = dir.path().join("crates/app/demo");
+    let tool = dir.path().join("crates/tools/demo-tool");
+    std::fs::create_dir_all(&prod).unwrap();
+    std::fs::create_dir_all(&tool).unwrap();
+    let bad_toml = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n\
+                    [dependencies]\nhelper = { path = \"../h\", features = [\"test-utils\"] }\n";
+    std::fs::write(prod.join("Cargo.toml"), bad_toml).unwrap();
+    std::fs::write(tool.join("Cargo.toml"), bad_toml).unwrap();
+    let feature_leaks = production_test_utils_violations(dir.path(), &[prod, tool]);
+    assert_eq!(feature_leaks.len(), 1, "{feature_leaks:?}");
+    assert!(feature_leaks[0].contains("crates/app/demo"));
+}
+
+fn client_dependency_violations(graph: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    const EXPECTED: &[(&str, &[&str])] = &[
+        (
+            "vlie",
+            &[
+                "vlie-agent-setup",
+                "vlie-config",
+                "vlie-ipc",
+                "vlie-release-check",
+            ],
+        ),
+        ("vlie-agent-setup", &["vlie-ipc"]),
+        ("vlie-config", &["vlie-core"]),
+        ("vlie-ipc", &[]),
+    ];
+    let mut violations = Vec::new();
+    for &(krate, expected) in EXPECTED {
+        let actual = graph.get(krate).map(Vec::as_slice);
+        let matches = actual.is_some_and(|deps| {
+            deps.len() == expected.len() && deps.iter().zip(expected).all(|(a, b)| a == b)
+        });
+        if !matches {
+            violations.push(format!(
+                "{krate}: expected dependencies {expected:?}, got {actual:?}"
+            ));
+        }
+    }
+    violations
+}
+
 /// REQ-0762: the client links only lightweight CLI/transport crates and never
 /// links the analysis engine.
 #[test]
 fn the_client_depends_on_transport_and_configuration() {
     let graph = dependencies(&["dependencies", "build-dependencies"], false);
-    assert_eq!(
-        graph["vlie"],
-        [
-            "vlie-agent-setup",
-            "vlie-config",
-            "vlie-ipc",
-            "vlie-release-check"
-        ]
-    );
-    assert_eq!(graph["vlie-agent-setup"], ["vlie-ipc"]);
-    assert_eq!(graph["vlie-config"], ["vlie-core"]);
-    assert_eq!(graph["vlie-ipc"], Vec::<String>::new());
+    let violations = client_dependency_violations(&graph);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn client_dependency_check_rejects_forbidden_dependencies() {
+    let mut graph = BTreeMap::from([
+        (
+            "vlie".to_owned(),
+            vec![
+                "vlie-agent-setup".to_owned(),
+                "vlie-config".to_owned(),
+                "vlie-ipc".to_owned(),
+                "vlie-release-check".to_owned(),
+            ],
+        ),
+        ("vlie-agent-setup".to_owned(), vec!["vlie-ipc".to_owned()]),
+        ("vlie-config".to_owned(), vec!["vlie-core".to_owned()]),
+        ("vlie-ipc".to_owned(), vec![]),
+    ]);
+    assert!(client_dependency_violations(&graph).is_empty());
+
+    graph
+        .get_mut("vlie")
+        .unwrap()
+        .push("vlie-analysis".to_owned());
+    let violations = client_dependency_violations(&graph);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(violations[0].contains("vlie-analysis"));
+}
+
+fn vfs_salsa_coupling_violations(graph: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (krate, other) in [("vlie-vfs", "vlie-salsa"), ("vlie-salsa", "vlie-vfs")] {
+        let Some(deps) = graph.get(krate) else {
+            violations.push(format!("{krate} missing from dependency graph"));
+            continue;
+        };
+        if deps.iter().any(|d| d == other) {
+            violations.push(format!("{krate} must not depend on {other}"));
+        }
+    }
+    violations
 }
 
 /// REQ-1000: the VFS and the Salsa database stay independent of each other,
@@ -857,25 +1131,81 @@ fn vfs_and_salsa_do_not_depend_on_each_other() {
         &["dependencies", "build-dependencies", "dev-dependencies"],
         true,
     );
-    for (krate, other) in [("vlie-vfs", "vlie-salsa"), ("vlie-salsa", "vlie-vfs")] {
-        assert!(
-            !graph[krate].iter().any(|d| d == other),
-            "{krate} must not depend on {other}"
-        );
+    let violations = vfs_salsa_coupling_violations(&graph);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn vfs_salsa_coupling_check_rejects_mutual_dependencies() {
+    let clean = BTreeMap::from([
+        ("vlie-vfs".to_owned(), vec!["vlie-core".to_owned()]),
+        ("vlie-salsa".to_owned(), vec!["vlie-core".to_owned()]),
+    ]);
+    assert!(vfs_salsa_coupling_violations(&clean).is_empty());
+
+    let vfs_to_salsa = BTreeMap::from([
+        ("vlie-vfs".to_owned(), vec!["vlie-salsa".to_owned()]),
+        ("vlie-salsa".to_owned(), vec![]),
+    ]);
+    assert_eq!(vfs_salsa_coupling_violations(&vfs_to_salsa).len(), 1);
+
+    let salsa_to_vfs = BTreeMap::from([
+        ("vlie-vfs".to_owned(), vec![]),
+        ("vlie-salsa".to_owned(), vec!["vlie-vfs".to_owned()]),
+    ]);
+    assert_eq!(vfs_salsa_coupling_violations(&salsa_to_vfs).len(), 1);
+}
+
+fn workspace_bridge_violations(graph: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let Some(bridge) = graph.get("vlie-workspace") else {
+        return vec!["vlie-workspace missing from dependency graph".to_owned()];
+    };
+    let mut violations = Vec::new();
+    for side in ["vlie-vfs", "vlie-salsa", "vlie-project-model"] {
+        if !bridge.iter().any(|d| d == side) {
+            violations.push(format!("vlie-workspace must depend on {side}"));
+        }
     }
+    violations
 }
 
 /// REQ-1000: the bridge sits above both of its sides.
 #[test]
 fn workspace_bridge_sits_above_both_inputs() {
     let graph = dependencies(&["dependencies"], false);
-    let bridge = &graph["vlie-workspace"];
-    for side in ["vlie-vfs", "vlie-salsa", "vlie-project-model"] {
-        assert!(
-            bridge.iter().any(|d| d == side),
-            "vlie-workspace must depend on {side}"
-        );
-    }
+    let violations = workspace_bridge_violations(&graph);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn workspace_bridge_check_rejects_missing_inputs() {
+    let complete = BTreeMap::from([(
+        "vlie-workspace".to_owned(),
+        vec![
+            "vlie-project-model".to_owned(),
+            "vlie-salsa".to_owned(),
+            "vlie-vfs".to_owned(),
+        ],
+    )]);
+    assert!(workspace_bridge_violations(&complete).is_empty());
+
+    let missing_vfs = BTreeMap::from([(
+        "vlie-workspace".to_owned(),
+        vec!["vlie-project-model".to_owned(), "vlie-salsa".to_owned()],
+    )]);
+    assert_eq!(
+        workspace_bridge_violations(&missing_vfs),
+        vec!["vlie-workspace must depend on vlie-vfs"]
+    );
+
+    let missing_salsa = BTreeMap::from([(
+        "vlie-workspace".to_owned(),
+        vec!["vlie-project-model".to_owned(), "vlie-vfs".to_owned()],
+    )]);
+    assert_eq!(
+        workspace_bridge_violations(&missing_salsa),
+        vec!["vlie-workspace must depend on vlie-salsa"]
+    );
 }
 
 /// Counts non-comment `#[test]` and `#[tokio::test]` attributes under `src_dir`.
@@ -937,17 +1267,13 @@ fn is_test_attr(trimmed: &str) -> bool {
     false
 }
 
-/// Every shipped test is held by a companion crate.
-#[test]
-fn no_tests_directories_under_crates_or_root_it() {
-    let root = workspace_root();
-    assert!(
-        !root.join("tests/it").exists(),
-        "root integration tests belong under tests/crates"
-    );
+fn stray_test_location_violations(root: &Path, package_dirs: &[PathBuf]) -> Vec<String> {
     let mut stray = Vec::new();
-    for dir in sources::all_package_dirs() {
-        let is_root = dir == root;
+    if root.join("tests/it").exists() {
+        stray.push("root integration tests belong under tests/crates".to_owned());
+    }
+    for dir in package_dirs {
+        let is_root = dir.as_path() == root;
         if !is_root && !dir.starts_with(root.join("crates")) {
             continue;
         }
@@ -962,11 +1288,46 @@ fn no_tests_directories_under_crates_or_root_it() {
             }
         }
     }
+    stray
+}
+
+/// Every shipped test is held by a companion crate.
+#[test]
+fn no_tests_directories_under_crates_or_root_it() {
+    let root = workspace_root();
+    let stray = stray_test_location_violations(root, &sources::all_package_dirs());
     assert!(
         stray.is_empty(),
         "all test code belongs under tests/crates:\n{}",
         stray.join("\n")
     );
+}
+
+#[test]
+fn stray_test_location_check_rejects_crate_tests_dirs_root_it_and_inline_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let clean = root.join("crates/clean");
+    let companion = root.join("tests/crates/clean-tests");
+    std::fs::create_dir_all(clean.join("src")).unwrap();
+    std::fs::create_dir_all(companion.join("tests")).unwrap();
+    std::fs::write(clean.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+    assert!(
+        stray_test_location_violations(
+            root,
+            &[root.to_path_buf(), clean.clone(), companion.clone()]
+        )
+        .is_empty()
+    );
+
+    let bad_crate = root.join("crates/dirty");
+    std::fs::create_dir_all(bad_crate.join("tests")).unwrap();
+    std::fs::create_dir_all(bad_crate.join("src")).unwrap();
+    std::fs::write(bad_crate.join("src/lib.rs"), "#[test]\nfn inline() {}\n").unwrap();
+    std::fs::create_dir_all(root.join("tests/it")).unwrap();
+    let violations =
+        stray_test_location_violations(root, &[root.to_path_buf(), clean, bad_crate, companion]);
+    assert_eq!(violations.len(), 3, "{violations:?}");
 }
 
 /// The part of a source file above its test module. Tests write fixtures and
@@ -987,23 +1348,14 @@ fn a_test_module_in_its_own_file_hides_no_code_below_it() {
     assert!(!code.contains("fn fixture()"), "{code}");
 }
 
-/// REQ-1008: `vlie-workspace` reads no source file from the filesystem itself:
-/// source text arrives through the VFS `TextLoader` / `DiskReader`.
-#[test]
-fn workspace_reads_source_text_through_the_vfs_only() {
-    let source = workspace_root().join("crates/workspace/vlie-workspace/src");
-    let files = sources::rust_files(&source, |_| false);
-    // Each sentinel must be reached by the production-code scan in its
-    // source-relative stage, even when a test-only item precedes it.
-    let mut stages = [
-        ("bootstrap/model.rs", "fn synced_model(", false),
-        ("bootstrap/discovery.rs", "fn discover_workspace(", false),
-        ("bootstrap/apply.rs", "fn apply_workspace_scan(", false),
-        ("bootstrap/synced.rs", "fn synced_modules(", false),
-        ("bootstrap/walk.rs", "fn walk_source_files(", false),
-    ];
+fn direct_fs_read_violations(source_dir: &Path, required_stages: &[(&str, &str)]) -> Vec<String> {
+    let files = sources::rust_files(source_dir, |_| false);
+    let mut visited = vec![false; required_stages.len()];
+    let mut violations = Vec::new();
     for file in files {
-        let relative = file.strip_prefix(&source).expect("a workspace source path");
+        let relative = file
+            .strip_prefix(source_dir)
+            .expect("a workspace source path");
         if relative
             .file_name()
             .and_then(|n| n.to_str())
@@ -1013,57 +1365,114 @@ fn workspace_reads_source_text_through_the_vfs_only() {
         }
         let text = sources::read(&file);
         let code = above_the_tests(&text);
-        for (stage, sentinel, visited) in &mut stages {
+        for (idx, (stage, sentinel)) in required_stages.iter().enumerate() {
             if relative == Path::new(*stage) {
-                assert!(
-                    code.contains(*sentinel),
-                    "the scan must reach {sentinel} in {stage}"
-                );
-                *visited = true;
+                if !code.contains(*sentinel) {
+                    violations.push(format!("the scan must reach {sentinel} in {stage}"));
+                }
+                visited[idx] = true;
             }
         }
         for call in ["fs::read(", "fs::read_to_string(", "File::open("] {
-            assert!(
-                !code.contains(call),
-                "{} reads a file with {call} instead of vlie_vfs::DiskReader",
-                file.display()
-            );
+            if code.contains(call) {
+                violations.push(format!(
+                    "{} reads a file with {call} instead of vlie_vfs::DiskReader",
+                    file.display()
+                ));
+            }
         }
     }
-    for (stage, _, visited) in stages {
-        assert!(visited, "the scan must visit {stage}");
+    for ((stage, _), was_visited) in required_stages.iter().zip(visited) {
+        if !was_visited {
+            violations.push(format!("the scan must visit {stage}"));
+        }
     }
+    violations
 }
 
-/// The package description, crate documentation and architecture record use
-/// the same responsibility sentence for each workspace package.
+/// REQ-1008: `vlie-workspace` reads no source file from the filesystem itself:
+/// source text arrives through the VFS `TextLoader` / `DiskReader`.
 #[test]
-fn every_crate_has_one_responsibility_description() {
-    let specification =
-        sources::read(&workspace_root().join("project/specs/SPC-0100-vlie-architecture.md"));
-    let (_, section) = specification
-        .split_once("### Workspace crates\n")
-        .expect("workspace crate inventory");
-    let (inventory, _) = section
-        .split_once("### Crate naming rule\n")
-        .expect("crate naming rule follows inventory");
+fn workspace_reads_source_text_through_the_vfs_only() {
+    let source = workspace_root().join("crates/workspace/vlie-workspace/src");
+    // Each sentinel must be reached by the production-code scan in its
+    // source-relative stage, even when a test-only item precedes it.
+    let stages = [
+        ("bootstrap/model.rs", "fn synced_model("),
+        ("bootstrap/discovery.rs", "fn discover_workspace("),
+        ("bootstrap/apply.rs", "fn apply_workspace_scan("),
+        ("bootstrap/synced.rs", "fn synced_modules("),
+        ("bootstrap/walk.rs", "fn walk_source_files("),
+    ];
+    let violations = direct_fs_read_violations(&source, &stages);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn direct_fs_read_check_rejects_fs_reads_above_test_module() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("clean.rs"),
+        "fn stage() {}\n\n#[cfg(test)]\nmod tests {\n    fn ok() { let _ = std::fs::read(\"x\"); }\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("extra_tests.rs"),
+        "fn ok() { let _ = std::fs::read_to_string(\"x\"); }\n",
+    )
+    .unwrap();
+    assert!(direct_fs_read_violations(root, &[("clean.rs", "fn stage(")]).is_empty());
+
+    std::fs::write(
+        root.join("bad_read.rs"),
+        "fn a() { let _ = fs::read(\"x\"); }\n\
+         fn b() { let _ = fs::read_to_string(\"y\"); }\n\
+         fn c() { let _ = File::open(\"z\"); }\n",
+    )
+    .unwrap();
+    let violations = direct_fs_read_violations(root, &[("missing.rs", "fn nope(")]);
+    assert_eq!(violations.len(), 4, "{violations:?}");
+    assert!(violations.iter().any(|v| v.contains("fs::read(")));
+    assert!(violations.iter().any(|v| v.contains("fs::read_to_string(")));
+    assert!(violations.iter().any(|v| v.contains("File::open(")));
+    assert!(violations.iter().any(|v| v.contains("missing.rs")));
+}
+
+fn responsibility_description_violations(
+    specification: &str,
+    package_dirs: &[PathBuf],
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    let Some((_, section)) = specification.split_once("### Workspace crates\n") else {
+        return vec!["missing `### Workspace crates` section".to_owned()];
+    };
+    let Some((inventory, _)) = section.split_once("### Crate naming rule\n") else {
+        return vec!["missing `### Crate naming rule` section".to_owned()];
+    };
     let mut descriptions = BTreeMap::new();
     for line in inventory.lines() {
         let Some(row) = line.strip_prefix("| `") else {
             continue;
         };
-        let (name, rest) = row.split_once('`').expect("crate name in a purpose row");
-        let (_, description) = rest.split_once(" | ").expect("crate purpose column");
-        let description = description
-            .strip_suffix(" |")
-            .expect("end of purpose row")
-            .trim();
-        assert!(
-            descriptions.insert(name, description).is_none(),
-            "duplicate purpose for {name}"
-        );
+        let Some((name, rest)) = row.split_once('`') else {
+            violations.push(format!("malformed crate name row: {line}"));
+            continue;
+        };
+        let Some((_, description)) = rest.split_once(" | ") else {
+            violations.push(format!("malformed purpose column: {line}"));
+            continue;
+        };
+        let Some(description) = description.strip_suffix(" |") else {
+            violations.push(format!("missing end of purpose row: {line}"));
+            continue;
+        };
+        let description = description.trim();
+        if descriptions.insert(name, description).is_some() {
+            violations.push(format!("duplicate purpose for {name}"));
+        }
     }
-    for directory in sources::all_package_dirs() {
+    for directory in package_dirs {
         let manifest: toml::Table = sources::read(&directory.join("Cargo.toml"))
             .parse()
             .expect("valid package manifest");
@@ -1072,11 +1481,12 @@ fn every_crate_has_one_responsibility_description() {
         let description = package["description"]
             .as_str()
             .expect("package description");
-        assert_eq!(
-            descriptions.remove(name),
-            Some(description),
-            "{name}: manifest and SPC-0100"
-        );
+        let spec_description = descriptions.remove(name);
+        if spec_description != Some(description) {
+            violations.push(format!(
+                "{name}: manifest {description:?} disagrees with SPC-0100 {spec_description:?}"
+            ));
+        }
         // Binary-only and integration-test-only packages document their
         // responsibility at the executable or integration target root.
         let source_root = ["src/lib.rs", "src/main.rs", "tests/it/main.rs"]
@@ -1108,8 +1518,11 @@ fn every_crate_has_one_responsibility_description() {
                     .collect();
                 roots.sort();
                 roots.into_iter().next()
-            })
-            .unwrap_or_else(|| panic!("{name} has no crate or integration target root"));
+            });
+        let Some(source_root) = source_root else {
+            violations.push(format!("{name} has no crate or integration target root"));
+            continue;
+        };
         let source = sources::read(&source_root);
         let documented = source
             .lines()
@@ -1120,17 +1533,65 @@ fn every_crate_has_one_responsibility_description() {
             .take_while(|line| !line.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
-        assert_eq!(
-            documented,
-            description,
-            "{name}: {} and Cargo.toml",
-            source_root.display()
-        );
+        if documented != description {
+            violations.push(format!(
+                "{name}: {} doc {documented:?} disagrees with Cargo.toml {description:?}",
+                source_root.display()
+            ));
+        }
     }
+    if !descriptions.is_empty() {
+        violations.push(format!("SPC-0100 names absent crates: {descriptions:?}"));
+    }
+    violations
+}
+
+/// The package description, crate documentation and architecture record use
+/// the same responsibility sentence for each workspace package.
+#[test]
+fn every_crate_has_one_responsibility_description() {
+    let specification =
+        sources::read(&workspace_root().join("project/specs/SPC-0100-vlie-architecture.md"));
+    let violations =
+        responsibility_description_violations(&specification, &sources::all_package_dirs());
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn responsibility_description_check_rejects_mismatched_manifest_spec_or_doc() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg = dir.path().join("demo");
+    std::fs::create_dir_all(pkg.join("src")).unwrap();
+    std::fs::write(
+        pkg.join("Cargo.toml"),
+        "[package]\nname = \"vlie-demo\"\nversion = \"0.1.0\"\n\
+         description = \"One clear sentence.\"\n",
+    )
+    .unwrap();
+    std::fs::write(pkg.join("src/lib.rs"), "//! One clear sentence.\n").unwrap();
+
+    let matching_spec = "### Workspace crates\n\
+                         | Crate | Purpose |\n\
+                         | `vlie-demo` | One clear sentence. |\n\
+                         ### Crate naming rule\n";
     assert!(
-        descriptions.is_empty(),
-        "SPC-0100 names absent crates: {descriptions:?}"
+        responsibility_description_violations(matching_spec, std::slice::from_ref(&pkg)).is_empty()
     );
+
+    let wrong_spec = "### Workspace crates\n\
+                      | `vlie-demo` | Different SPC sentence. |\n\
+                      | `vlie-ghost` | Absent crate. |\n\
+                      ### Crate naming rule\n";
+    let spec_violations =
+        responsibility_description_violations(wrong_spec, std::slice::from_ref(&pkg));
+    assert_eq!(spec_violations.len(), 2, "{spec_violations:?}");
+    assert!(spec_violations.iter().any(|v| v.contains("SPC-0100")));
+    assert!(spec_violations.iter().any(|v| v.contains("vlie-ghost")));
+
+    std::fs::write(pkg.join("src/lib.rs"), "//! Drifted doc sentence.\n").unwrap();
+    let doc_violations = responsibility_description_violations(matching_spec, &[pkg]);
+    assert_eq!(doc_violations.len(), 1, "{doc_violations:?}");
+    assert!(doc_violations[0].contains("Drifted doc sentence."));
 }
 
 /// SPC-0340: formatting reads a CST outside Salsa and defines no queries.

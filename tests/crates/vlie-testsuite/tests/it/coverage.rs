@@ -416,3 +416,44 @@ fn a_row_without_a_quoted_code_or_condition_is_reported() {
     let conditions: Vec<_> = listed.iter().map(|row| row.condition.as_deref()).collect();
     assert_eq!(conditions, [Some("trigger")]);
 }
+
+#[test]
+fn unknown_codes_and_unlisted_fixture_conditions_are_rejected() {
+    let text = "### Conditions
+| Code | Condition | What the fixture shows |
+| `J00001` | `trigger` | an illegal character |
+| `J99999` | `ghost` | unknown descriptor code |
+";
+    let listed: Vec<_> = parse_conditions(text)
+        .expect("well-formed table")
+        .into_iter()
+        .map(|row| (PathBuf::from("theme.md"), row))
+        .collect();
+    let targeted = BTreeMap::from([
+        (
+            ("J00001".to_owned(), "trigger".to_owned()),
+            vec![PathBuf::from("a.java")],
+        ),
+        (
+            ("J00001".to_owned(), "unlisted".to_owned()),
+            vec![PathBuf::from("b.java")],
+        ),
+        (
+            ("J99999".to_owned(), "ghost".to_owned()),
+            vec![PathBuf::from("c.java")],
+        ),
+    ]);
+    let problems = coverage_problems(&listed, &targeted, &BTreeSet::new());
+    assert!(
+        problems
+            .iter()
+            .any(|p| p == "theme.md lists J99999, which no descriptor defines"),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(
+            |p| p == "b.java names J00001 unlisted, which its theme specification doesn't list"
+        ),
+        "{problems:?}"
+    );
+}

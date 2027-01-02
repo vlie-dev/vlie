@@ -135,12 +135,14 @@ fn shift_inference_ranges(
         if !rest.starts_with('"') && !rest.starts_with("<?>") {
             return Err("malformed inference gold snippet".into());
         }
+        use std::fmt::Write as _;
+
         let range = format!(
             "{}..{}",
             start - old_header + new_header,
             end - old_header + new_header
         );
-        shifted.push_str(&format!("  {range:<10}  {rest}"));
+        let _ = write!(shifted, "  {range:<10}  {rest}");
     }
     Ok(shifted)
 }
@@ -306,37 +308,4 @@ pub fn run_full_comparison(report: &Path) -> (usize, usize, usize) {
         );
     }
     (paths.len(), errors, disagreements)
-}
-
-#[cfg(test)]
-#[test]
-fn type_records_renew_gold_header_preserves_diagnostics() {
-    let temp = tempfile::tempdir().expect("temporary fixture directory");
-    let path = temp.path().join("Types.java");
-    let old = "//! verdict: javac 27.0.1.1 accept h=old\nclass Types {}\n";
-    let new = "//! verdict: javac 27.0.1.1 accept h=new\nclass Types {}\n";
-    let diagnostics = "\n## Diagnostics\n  (count: 1)\nJ00000 Sample 2:1..2:6  \"class\"\n";
-    let gold = sidecar(&path, ".gold");
-    std::fs::write(&gold, format!("## Source\n{old}{diagnostics}")).unwrap();
-    let writer = GoldWriter::new(new, "Types.java", Language::Java);
-    assert!(renew_gold_header(&path, new, &writer).unwrap());
-    assert_eq!(
-        std::fs::read_to_string(&gold).unwrap(),
-        format!("## Source\n{new}{diagnostics}")
-    );
-    let edited = new.replace("class Types", "class Edited");
-    let writer = GoldWriter::new(&edited, "Types.java", Language::Java);
-    assert!(renew_gold_header(&path, &edited, &writer).is_err());
-    assert_eq!(
-        std::fs::read_to_string(&gold).unwrap(),
-        format!("## Source\n{new}{diagnostics}")
-    );
-}
-
-#[test]
-fn type_records_renew_gold_header_shifts_only_inference_offsets() {
-    let old = "\n## Inference: func\n  30..32      \" 1\"                  Literal             Int\n  <no range>  <?>                   Missing             Error\n";
-    let new = old.replace("30..32", "34..36");
-    assert_eq!(shift_inference_ranges(old, 20, 24).unwrap(), new);
-    assert!(shift_inference_ranges(old, 31, 35).is_err());
 }

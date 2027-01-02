@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod compact;
 
 /// The current compiler type sidecar format.
-pub const TYPE_SCHEMA: u32 = 2;
+pub(crate) const TYPE_SCHEMA: u32 = 2;
 /// File name suffix appended to the source fixture's name.
 pub const TYPE_SIDECAR_SUFFIX: &str = ".types.json";
 /// Prefix of a JSON observation on the reference compiler helper's output.

@@ -149,7 +149,7 @@ impl KotlinTestBundle {
 
     /// Whether any module in the bundle refines another module (`dependsOn`
     /// edge in the third parenthesized group of `// MODULE:`).
-    pub fn has_refines(&self) -> bool {
+    fn has_refines(&self) -> bool {
         self.modules.iter().any(|m| !m.refines.is_empty())
     }
 
@@ -481,7 +481,7 @@ fn sanitize_file_name(name: &str) -> String {
 }
 
 /// Whether a stripped module body contains a nonblank line other than a line comment.
-pub fn has_non_comment_code(text: &str) -> bool {
+fn has_non_comment_code(text: &str) -> bool {
     text.lines().any(|line| {
         let trimmed = line.trim();
         !trimmed.is_empty() && !trimmed.starts_with("//")

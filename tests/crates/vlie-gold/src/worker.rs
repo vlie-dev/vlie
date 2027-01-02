@@ -56,13 +56,23 @@ thread_local! {
     static WORKER: WorkerSlot = const { std::cell::RefCell::new(None) };
 }
 
-/// Runs a named fixture on the analysis stack with a five-minute deadline.
+/// Runs a named fixture on the analysis stack with a thirty-minute deadline.
 /// A panic or timeout fails this trial and leaves the runner free for the next one.
 pub fn fixture_trial(
     name: String,
     check: impl FnOnce() -> Result<(), Failed> + Send + 'static,
 ) -> Trial {
-    Trial::test(name, move || within_limit(FIXTURE_LIMIT, check))
+    fixture_trial_with_limit(name, FIXTURE_LIMIT, check)
+}
+
+/// Runs a named fixture on the analysis stack with the caller's `limit`.
+/// A panic or timeout fails this trial and leaves the runner free for the next one.
+pub fn fixture_trial_with_limit(
+    name: String,
+    limit: Duration,
+    check: impl FnOnce() -> Result<(), Failed> + Send + 'static,
+) -> Trial {
+    Trial::test(name, move || within_limit(limit, check))
 }
 
 fn within_limit(
@@ -96,58 +106,4 @@ fn within_limit(
             }
         }
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    use super::{FIXTURE_LIMIT, within_limit};
-
-    #[test]
-    fn a_timed_out_fixture_cannot_block_the_next_trial() {
-        let (release, blocked) = mpsc::channel();
-        let result = within_limit(Duration::ZERO, move || {
-            blocked.recv().unwrap();
-            Ok(())
-        });
-        assert!(result.is_err());
-        // Keep the first job blocked until its replacement has returned.
-        within_limit(FIXTURE_LIMIT, || Ok(())).unwrap();
-        release.send(()).unwrap();
-    }
-
-    fn failure(check: impl FnOnce() -> Result<(), super::Failed> + Send + 'static) -> String {
-        let failed = within_limit(FIXTURE_LIMIT, check).unwrap_err();
-        failed.message().unwrap().to_owned()
-    }
-
-    #[test]
-    fn a_panic_is_reported_with_its_message_and_place() {
-        let line = line!() + 1;
-        let formatted = failure(|| panic!("no type for {}", "x"));
-        let place = format!("the fixture panicked at {}:{line}:", file!());
-        assert!(formatted.starts_with(&place), "{formatted}");
-        assert!(formatted.ends_with(":\nno type for x"), "{formatted}");
-
-        assert!(failure(|| panic!("no type")).ends_with(":\nno type"));
-    }
-
-    #[test]
-    fn a_gold_mismatch_is_no_panic() {
-        // The place of an earlier panic on the worker says nothing of it.
-        failure(|| panic!("no type"));
-        let message = failure(|| std::panic::resume_unwind(Box::new(())));
-        assert_eq!(message, "the gold file differs; its diff is printed above");
-    }
-
-    #[test]
-    fn an_unwind_past_the_panic_hook_has_no_place() {
-        failure(|| panic!("no type"));
-        let message = failure(|| std::panic::resume_unwind(Box::new("cancelled")));
-        assert_eq!(message, "the fixture panicked: cancelled");
-        let message = failure(|| std::panic::resume_unwind(Box::new(42_u32)));
-        assert_eq!(message, "the fixture panicked with no message");
-    }
 }

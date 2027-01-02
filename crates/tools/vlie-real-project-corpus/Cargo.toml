@@ -24,6 +24,7 @@ vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-fixtures = { path = "../vlie-fixtures" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-xtask-core = { path = "../vlie-xtask-core" }
 walkdir = "2"
 xxhash-rust = { workspace = true }
 

@@ -4,6 +4,8 @@
 //! A fixture's recorded compiler verdict: its header grammar and the hash
 //! that tells whether it was captured from the current compiler inputs.
 
+use std::fmt::Write as _;
+
 use vlie_core::ContentHash;
 
 /// A reference compiler's recorded verdict on one fixture, the value of its
@@ -62,13 +64,14 @@ impl Verdict {
             out.push(' ');
             out.push_str(&d.key);
             if d.fragment.is_some() || d.kind.is_some() {
-                out.push_str(&format!(
+                let _ = write!(
+                    out,
                     "({},{})",
                     d.fragment.as_deref().unwrap_or("-"),
                     d.kind.as_deref().unwrap_or("-")
-                ));
+                );
             }
-            out.push_str(&format!("@{}:{}", d.line, d.column));
+            let _ = write!(out, "@{}:{}", d.line, d.column);
         }
         out
     }
@@ -91,6 +94,7 @@ impl Verdict {
         };
         let source_hash = next("a source hash")?
             .strip_prefix("h=")
+            .filter(|hash| !hash.is_empty())
             .map(str::to_string)
             .ok_or_else(|| format!("a verdict's fourth word is `h=<hash>`, in {value:?}"))?;
         let mut diagnostics = Vec::new();
@@ -112,6 +116,13 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
         || format!("expected `<key>[(<fragment>,<kind>)]@<line>:<column>`, found {entry:?}");
     let (head, position) = entry.rsplit_once('@').ok_or_else(malformed)?;
     let (line, column) = position.split_once(':').ok_or_else(malformed)?;
+    if line.is_empty()
+        || column.is_empty()
+        || !line.bytes().all(|b| b.is_ascii_digit())
+        || !column.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(malformed());
+    }
     let line = line.parse().map_err(|_| malformed())?;
     let column = column.parse().map_err(|_| malformed())?;
     let (key, fragment, kind) = match head.split_once('(') {
@@ -119,10 +130,16 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
         Some((key, rest)) => {
             let inner = rest.strip_suffix(')').ok_or_else(malformed)?;
             let (fragment, kind) = inner.split_once(',').ok_or_else(malformed)?;
+            if fragment.is_empty() || kind.is_empty() || kind.contains(',') {
+                return Err(malformed());
+            }
             let present = |s: &str| (s != "-").then(|| s.to_string());
             (key.to_string(), present(fragment), present(kind))
         }
     };
+    if key.is_empty() {
+        return Err(malformed());
+    }
     Ok(VerdictDiagnostic {
         line,
         column,

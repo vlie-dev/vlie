@@ -143,7 +143,9 @@ pub fn ensure_snapshot(dir: &Path, repository: &str, commit: &str, model: Model)
                 Snapshot::Archive => "an archive with no repository",
                 Snapshot::OtherPaths => "a checkout of other paths",
                 Snapshot::Stale(Some(found)) => found,
-                _ => "an unrecorded revision",
+                Snapshot::Stale(None) | Snapshot::Current | Snapshot::Missing => {
+                    "an unrecorded revision"
+                }
             };
             let _ = writeln!(
                 std::io::stdout(),

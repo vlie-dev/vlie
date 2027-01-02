@@ -29,14 +29,12 @@ pub enum ProbeLanguage {
     Mixed,
 }
 
-/// Locate the Vlie workspace root relative to this crate's manifest directory.
+/// Locate the active Vlie workspace root via
+/// [`vlie_xtask_core::workspace::workspace_root`], preferring the caller's
+/// checkout from the current working directory, then the running executable,
+/// and falling back to the compile-time manifest directory.
 pub fn workspace_root() -> Result<PathBuf> {
-    Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .context("locating workspace root from CARGO_MANIFEST_DIR")?
-        .to_path_buf())
+    vlie_xtask_core::workspace::workspace_root()
 }
 
 /// The `release` build of `vlie`, which the nightly gates measure.

@@ -146,7 +146,7 @@ trips.
 - tests: [tests/crates/vlie-script-execution-tests/tests/it/run.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
-  tests/crates/vlie-test-mocks/tests/ports.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs]
 

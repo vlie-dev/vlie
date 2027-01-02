@@ -67,6 +67,37 @@ fn production_slice(path: &Path, text: &str) -> Option<String> {
     Some(slice.to_owned())
 }
 
+fn manifest_port_violations(root: &Path, rules: &[(&str, &[&str])]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for &(scope, banned) in rules {
+        let base = root.join(scope);
+        let manifests: Vec<_> = if base.join("Cargo.toml").is_file() {
+            vec![base.join("Cargo.toml")]
+        } else {
+            std::fs::read_dir(&base)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", base.display()))
+                .map(|entry| entry.expect("dir entry").path().join("Cargo.toml"))
+                .filter(|p| p.is_file())
+                .collect()
+        };
+        assert!(!manifests.is_empty(), "no manifests matched under {scope}");
+        for manifest in manifests {
+            let deps = non_optional_deps(&manifest);
+            for dep in deps {
+                if banned.contains(&dep.as_str()) {
+                    let rel = manifest
+                        .strip_prefix(root)
+                        .unwrap_or(&manifest)
+                        .display()
+                        .to_string();
+                    violations.push(format!("{rel} depends directly on `{dep}` past a port"));
+                }
+            }
+        }
+    }
+    violations
+}
+
 /// Core crates never link outside-system adapters directly in `[dependencies]`:
 /// - Core engine layers (`syntax`, `frontend`, `infer`, `analysis`, `ide`)
 ///   never depend on HTTP (`ureq`), user settings (`vlie-config`), or concrete
@@ -162,39 +193,37 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
         ),
     ];
 
-    let mut violations = Vec::new();
-    for &(scope, banned) in rules {
-        let base = root.join(scope);
-        let manifests: Vec<_> = if base.join("Cargo.toml").is_file() {
-            vec![base.join("Cargo.toml")]
-        } else {
-            std::fs::read_dir(&base)
-                .unwrap_or_else(|e| panic!("cannot read {}: {e}", base.display()))
-                .map(|entry| entry.expect("dir entry").path().join("Cargo.toml"))
-                .filter(|p| p.is_file())
-                .collect()
-        };
-        assert!(!manifests.is_empty(), "no manifests matched under {scope}");
-        for manifest in manifests {
-            let deps = non_optional_deps(&manifest);
-            for dep in deps {
-                if banned.contains(&dep.as_str()) {
-                    let rel = manifest
-                        .strip_prefix(root)
-                        .unwrap_or(&manifest)
-                        .display()
-                        .to_string();
-                    violations.push(format!("{rel} depends directly on `{dep}` past a port"));
-                }
-            }
-        }
-    }
-
+    let violations = manifest_port_violations(root, rules);
     assert!(
         violations.is_empty(),
         "core crates reached outside systems past chosen ports:\n    {}",
         violations.join("\n    ")
     );
+}
+
+fn find_forbidden_calls(code: &str, check_fs: bool) -> Vec<(usize, &'static str)> {
+    let mut found = Vec::new();
+    for (line_no, line) in code.lines().enumerate() {
+        let trimmed = line.split("//").next().unwrap_or("");
+        for forbidden in ["Command::new(", "ureq::"] {
+            if trimmed.contains(forbidden) {
+                found.push((line_no + 1, forbidden));
+            }
+        }
+        if check_fs {
+            for fs_call in [
+                "std::fs::",
+                "fs::read(",
+                "fs::read_to_string(",
+                "File::open(",
+            ] {
+                if trimmed.contains(fs_call) {
+                    found.push((line_no + 1, fs_call));
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Core crates never spawn child processes (`Command::new`) or open raw HTTP
@@ -219,35 +248,12 @@ fn core_crates_do_not_call_os_process_or_http_directly() {
                 let Some(code) = production_slice(&file, &text) else {
                     continue;
                 };
-                for (line_no, line) in code.lines().enumerate() {
-                    let trimmed = line.split("//").next().unwrap_or("");
-                    for forbidden in ["Command::new(", "ureq::"] {
-                        if trimmed.contains(forbidden) {
-                            let rel = file.strip_prefix(root).unwrap_or(&file);
-                            violations.push(format!(
-                                "{}:{}: calls `{forbidden}` directly",
-                                rel.display(),
-                                line_no + 1
-                            ));
-                        }
-                    }
-                    if group == "infer" {
-                        for fs_call in [
-                            "std::fs::",
-                            "fs::read(",
-                            "fs::read_to_string(",
-                            "File::open(",
-                        ] {
-                            if trimmed.contains(fs_call) {
-                                let rel = file.strip_prefix(root).unwrap_or(&file);
-                                violations.push(format!(
-                                    "{}:{}: calls `{fs_call}` in pure inference crate",
-                                    rel.display(),
-                                    line_no + 1
-                                ));
-                            }
-                        }
-                    }
+                for (line_no, call) in find_forbidden_calls(&code, group == "infer") {
+                    let rel = file.strip_prefix(root).unwrap_or(&file);
+                    violations.push(format!(
+                        "{}:{line_no}: calls `{call}` directly",
+                        rel.display()
+                    ));
                 }
             }
         }
@@ -258,6 +264,87 @@ fn core_crates_do_not_call_os_process_or_http_directly() {
         "core crates bypassed process/HTTP/FS port boundaries:\n    {}",
         violations.join("\n    ")
     );
+}
+
+fn library_sources_port_violations(sources_prod: &str) -> Vec<String> {
+    let mut violations = Vec::new();
+    if !sources_prod.contains("archive: Box<dyn SourceArchive>") {
+        violations.push(
+            "Sources must hold an injected `Box<dyn SourceArchive>`, not a concrete ZipArchive"
+                .to_owned(),
+        );
+    }
+    if sources_prod.contains("archive: ZipArchive") {
+        violations.push("Sources must not hold a concrete `ZipArchive` field".to_owned());
+    }
+    if sources_prod.contains("read_source_entry_with_reader") {
+        violations
+            .push("test-only `read_source_entry_with_reader` shim must stay removed".to_owned());
+    }
+    violations
+}
+
+fn sync_core_port_violations(root: &Path, sync_src: &Path) -> Vec<String> {
+    let mut sync_violations = Vec::new();
+    for file in sources::rust_files(sync_src, |_| false) {
+        let rel = file.strip_prefix(root).unwrap_or(&file);
+        let text = sources::read(&file);
+        let Some(code) = production_slice(&file, &text) else {
+            continue;
+        };
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if rel_str.ends_with("/tool.rs") {
+            if !code.contains("impl vlie_core::ProcessRunner for TimedProcessRunner") {
+                sync_violations.push(
+                    "tool.rs must expose TimedProcessRunner implementing `vlie_core::ProcessRunner`"
+                        .to_owned(),
+                );
+            }
+            continue;
+        }
+        let check_slice = if rel_str.ends_with("/environment.rs") {
+            if !code.contains("login_shell_variables_with") {
+                sync_violations.push(
+                    "SyncEnvironment must route login-shell probing through `login_shell_variables_with(&dyn ProcessRunner)`"
+                        .to_owned(),
+                );
+            }
+            if !code.contains("impl vlie_core::ProcessRunner for TimedLoginShellRunner") {
+                sync_violations.push(
+                    "TimedLoginShellRunner must implement `vlie_core::ProcessRunner`".to_owned(),
+                );
+            }
+            // Ensure `Command::new` only appears inside TimedLoginShellRunner.
+            match code.split_once("struct TimedLoginShellRunner") {
+                Some((before, _)) => before,
+                None => {
+                    sync_violations.push(
+                        "environment.rs must define `struct TimedLoginShellRunner`".to_owned(),
+                    );
+                    code.as_str()
+                }
+            }
+        } else {
+            if rel_str.ends_with("/jdk.rs") && !code.contains("reported_jdk_with") {
+                sync_violations.push(
+                    "jdk.rs must route JDK probing through `reported_jdk_with(&dyn ProcessRunner)`"
+                        .to_owned(),
+                );
+            }
+            code.as_str()
+        };
+        for (line_no, line) in check_slice.lines().enumerate() {
+            let trimmed = line.split("//").next().unwrap_or("");
+            if trimmed.contains("Command::new(") {
+                sync_violations.push(format!(
+                    "{}:{}: invokes `Command::new(` past the ProcessRunner port",
+                    rel.display(),
+                    line_no + 1
+                ));
+            }
+        }
+    }
+    sync_violations
 }
 
 /// `vlie-ide-declaration-rendering::library::Sources` must read library source archives through
@@ -276,71 +363,132 @@ fn library_sources_and_sync_env_honor_their_ports() {
         &sources_rs,
     )
     .expect("production slice of sources.rs");
+    let sources_violations = library_sources_port_violations(&sources_prod);
     assert!(
-        sources_prod.contains("archive: Box<dyn SourceArchive>"),
-        "Sources must hold an injected `Box<dyn SourceArchive>`, not a concrete ZipArchive"
-    );
-    assert!(
-        !sources_prod.contains("archive: ZipArchive"),
-        "Sources must not hold a concrete `ZipArchive` field"
-    );
-    assert!(
-        !sources_prod.contains("read_source_entry_with_reader"),
-        "test-only `read_source_entry_with_reader` shim must stay removed"
+        sources_violations.is_empty(),
+        "{}",
+        sources_violations.join("\n")
     );
 
     let sync_src = root.join("crates/workspace/vlie-sync-core/src");
-    let mut sync_violations = Vec::new();
-    for file in sources::rust_files(&sync_src, |_| false) {
-        let rel = file.strip_prefix(root).unwrap_or(&file);
-        let text = sources::read(&file);
-        let Some(code) = production_slice(&file, &text) else {
-            continue;
-        };
-        let rel_str = rel.to_string_lossy();
-        if rel_str.ends_with("/tool.rs") {
-            assert!(
-                code.contains("impl vlie_core::ProcessRunner for TimedProcessRunner"),
-                "tool.rs must expose TimedProcessRunner implementing `vlie_core::ProcessRunner`"
-            );
-            continue;
-        }
-        let check_slice = if rel_str.ends_with("/environment.rs") {
-            assert!(
-                code.contains("login_shell_variables_with"),
-                "SyncEnvironment must route login-shell probing through `login_shell_variables_with(&dyn ProcessRunner)`"
-            );
-            assert!(
-                code.contains("impl vlie_core::ProcessRunner for TimedLoginShellRunner"),
-                "TimedLoginShellRunner must implement `vlie_core::ProcessRunner`"
-            );
-            // Ensure `Command::new` only appears inside TimedLoginShellRunner.
-            code.split("struct TimedLoginShellRunner")
-                .next()
-                .expect("TimedLoginShellRunner section")
-        } else {
-            if rel_str.ends_with("/jdk.rs") {
-                assert!(
-                    code.contains("reported_jdk_with"),
-                    "jdk.rs must route JDK probing through `reported_jdk_with(&dyn ProcessRunner)`"
-                );
-            }
-            code.as_str()
-        };
-        for (line_no, line) in check_slice.lines().enumerate() {
-            let trimmed = line.split("//").next().unwrap_or("");
-            if trimmed.contains("Command::new(") {
-                sync_violations.push(format!(
-                    "{}:{}: invokes `Command::new(` past the ProcessRunner port",
-                    rel.display(),
-                    line_no + 1
-                ));
-            }
-        }
-    }
+    let sync_violations = sync_core_port_violations(root, &sync_src);
     assert!(
         sync_violations.is_empty(),
         "vlie-sync-core production files bypassed ProcessRunner:\n    {}",
         sync_violations.join("\n    ")
     );
+}
+
+#[test]
+fn port_boundary_scanners_reject_direct_adapters_and_skip_test_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("Cargo.toml");
+    std::fs::write(
+        &manifest,
+        r#"
+[package]
+name = "demo"
+version = "0.1.0"
+
+[dependencies]
+ureq = "2"
+opt_cfg = { package = "vlie-config", optional = true, path = "../cfg" }
+
+[target.'cfg(unix)'.dependencies]
+renamed = { package = "vlie-store", path = "../store" }
+"#,
+    )
+    .unwrap();
+    assert_eq!(non_optional_deps(&manifest), vec!["ureq", "vlie-store"]);
+
+    // Manifest rule checker rejects a core crate depending on ureq / vlie-store
+    // while permitting optional dependencies.
+    let ws = tempfile::tempdir().unwrap();
+    let infer_crate = ws.path().join("crates/infer/vlie-infer-demo");
+    let clean_crate = ws.path().join("crates/analysis/vlie-analysis-clean");
+    std::fs::create_dir_all(&infer_crate).unwrap();
+    std::fs::create_dir_all(&clean_crate).unwrap();
+    std::fs::write(
+        infer_crate.join("Cargo.toml"),
+        "[package]\nname = \"vlie-infer-demo\"\nversion = \"0.1.0\"\n\n\
+         [dependencies]\nureq = \"2\"\nvlie-store = { path = \"../store\" }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        clean_crate.join("Cargo.toml"),
+        "[package]\nname = \"vlie-analysis-clean\"\nversion = \"0.1.0\"\n\n\
+         [dependencies]\nvlie-core = { path = \"../core\" }\n\
+         ureq = { version = \"2\", optional = true }\n",
+    )
+    .unwrap();
+    let manifest_errs = manifest_port_violations(
+        ws.path(),
+        &[
+            ("crates/infer", &["ureq", "vlie-store"]),
+            ("crates/analysis", &["ureq", "vlie-store"]),
+        ],
+    );
+    assert_eq!(manifest_errs.len(), 2, "{manifest_errs:?}");
+    assert!(manifest_errs.iter().any(|v| v.contains("`ureq`")));
+    assert!(manifest_errs.iter().any(|v| v.contains("`vlie-store`")));
+
+    assert!(production_slice(Path::new("src/foo_tests.rs"), "Command::new(\"x\")").is_none());
+    assert!(production_slice(Path::new("src/tests/a.rs"), "Command::new(\"x\")").is_none());
+    let src = "fn prod() {\n    // Command::new(\"commented\")\n    ureq::get(\"x\");\n    std::fs::read(\"p\");\n}\n#[cfg(test)]\nmod tests {\n    fn t() { Command::new(\"ok\"); }\n}\n";
+    let slice = production_slice(Path::new("src/lib.rs"), src).unwrap();
+    assert!(!slice.contains("Command::new(\"ok\")"));
+    assert_eq!(find_forbidden_calls(&slice, false), vec![(3, "ureq::")]);
+    assert_eq!(
+        find_forbidden_calls(&slice, true),
+        vec![(3, "ureq::"), (4, "std::fs::"), (4, "fs::read(")]
+    );
+
+    // Library sources port checker rejects concrete ZipArchive and removed shims.
+    assert!(
+        library_sources_port_violations("struct Sources { archive: Box<dyn SourceArchive> }")
+            .is_empty()
+    );
+    let zip_errs = library_sources_port_violations(
+        "struct Sources { archive: ZipArchive<File> }\nfn read_source_entry_with_reader() {}\n",
+    );
+    assert_eq!(zip_errs.len(), 3, "{zip_errs:?}");
+
+    // Sync-core port checker accepts Command::new inside TimedLoginShellRunner
+    // and rejects Command::new outside it.
+    let sync_ws = tempfile::tempdir().unwrap();
+    let sync_src = sync_ws.path().join("src");
+    std::fs::create_dir_all(&sync_src).unwrap();
+    std::fs::write(
+        sync_src.join("tool.rs"),
+        "impl vlie_core::ProcessRunner for TimedProcessRunner {}\nfn run() { Command::new(\"ok\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(sync_src.join("jdk.rs"), "pub fn reported_jdk_with() {}\n").unwrap();
+    std::fs::write(
+        sync_src.join("environment.rs"),
+        "pub fn login_shell_variables_with() {}\n\
+         struct TimedLoginShellRunner;\n\
+         impl vlie_core::ProcessRunner for TimedLoginShellRunner {\n\
+             fn run() { Command::new(\"sh\"); }\n\
+         }\n",
+    )
+    .unwrap();
+    assert!(sync_core_port_violations(sync_ws.path(), &sync_src).is_empty());
+
+    std::fs::write(
+        sync_src.join("environment.rs"),
+        "pub fn login_shell_variables_with() { Command::new(\"sh\"); }\n\
+         struct TimedLoginShellRunner;\n\
+         impl vlie_core::ProcessRunner for TimedLoginShellRunner {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        sync_src.join("other.rs"),
+        "pub fn probe() { Command::new(\"git\"); }\n",
+    )
+    .unwrap();
+    let sync_errs = sync_core_port_violations(sync_ws.path(), &sync_src);
+    assert_eq!(sync_errs.len(), 2, "{sync_errs:?}");
+    assert!(sync_errs.iter().any(|v| v.contains("environment.rs")));
+    assert!(sync_errs.iter().any(|v| v.contains("other.rs")));
 }

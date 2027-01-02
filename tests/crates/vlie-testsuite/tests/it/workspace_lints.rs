@@ -7,6 +7,7 @@
 mod scan;
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use vlie_gold::layer::workspace_root;
 
@@ -72,121 +73,254 @@ const REQUIRED_DISALLOWED_TYPES: &[&str] = &[
     "std::sync::RwLock",
 ];
 
-fn read_toml(rel: &str) -> toml::Table {
-    let path = workspace_root().join(rel);
-    let raw = std::fs::read_to_string(&path)
+fn read_toml_at(path: &Path) -> toml::Table {
+    let raw = std::fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
     toml::from_str(&raw).unwrap_or_else(|e| panic!("failed to parse {}: {e}", path.display()))
+}
+
+fn read_toml(rel: &str) -> toml::Table {
+    read_toml_at(&workspace_root().join(rel))
+}
+
+fn missing_denied_clippy_lints(manifest: &toml::Table) -> Vec<String> {
+    let Some(clippy) = manifest
+        .get("workspace")
+        .and_then(|v| v.get("lints"))
+        .and_then(|v| v.get("clippy"))
+        .and_then(toml::Value::as_table)
+    else {
+        return vec!["[workspace.lints.clippy] table must exist in root Cargo.toml".to_owned()];
+    };
+    let mut violations = Vec::new();
+    for &lint in REQUIRED_DENIED_LINTS {
+        if clippy.get(lint).and_then(toml::Value::as_str) != Some("deny") {
+            violations.push(format!("[workspace.lints.clippy].{lint} must be \"deny\""));
+        }
+    }
+    violations
 }
 
 #[test]
 fn workspace_manifest_denies_required_clippy_lints() {
     let manifest = read_toml("Cargo.toml");
-    let clippy = manifest
-        .get("workspace")
-        .and_then(|v| v.get("lints"))
-        .and_then(|v| v.get("clippy"))
-        .and_then(toml::Value::as_table)
-        .expect("[workspace.lints.clippy] table must exist in root Cargo.toml");
-
-    for &lint in REQUIRED_DENIED_LINTS {
-        assert_eq!(
-            clippy.get(lint).and_then(toml::Value::as_str),
-            Some("deny"),
-            "[workspace.lints.clippy].{lint} must be \"deny\""
-        );
-    }
+    let violations = missing_denied_clippy_lints(&manifest);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 
-#[test]
-fn every_workspace_package_inherits_workspace_lints() {
-    let root = read_toml("Cargo.toml");
-    let has_workspace_lints = |doc: &toml::Table| {
-        doc.get("lints")
-            .and_then(|v| v.get("workspace"))
-            .and_then(toml::Value::as_bool)
-            == Some(true)
-    };
-    assert!(
-        has_workspace_lints(&root),
-        "root Cargo.toml must declare `[lints] workspace = true`"
-    );
+fn has_workspace_lints(doc: &toml::Table) -> bool {
+    doc.get("lints")
+        .and_then(|v| v.get("workspace"))
+        .and_then(toml::Value::as_bool)
+        == Some(true)
+}
 
-    let members = root
+fn missing_workspace_lint_inheritance(root: &Path) -> Vec<String> {
+    let mut violations = Vec::new();
+    let root_doc = read_toml_at(&root.join("Cargo.toml"));
+    if !has_workspace_lints(&root_doc) {
+        violations.push("root Cargo.toml must declare `[lints] workspace = true`".to_owned());
+    }
+    let Some(members) = root_doc
         .get("workspace")
         .and_then(|v| v.get("members"))
         .and_then(toml::Value::as_array)
-        .expect("[workspace].members must be an array");
-
+    else {
+        violations.push("[workspace].members must be an array".to_owned());
+        return violations;
+    };
     for member in members {
         let rel = member
             .as_str()
             .expect("workspace member entry must be a string");
-        let manifest = read_toml(&format!("{rel}/Cargo.toml"));
-        assert!(
-            has_workspace_lints(&manifest),
-            "{rel}/Cargo.toml must declare `[lints] workspace = true`"
-        );
+        let manifest = read_toml_at(&root.join(rel).join("Cargo.toml"));
+        if !has_workspace_lints(&manifest) {
+            violations.push(format!(
+                "{rel}/Cargo.toml must declare `[lints] workspace = true`"
+            ));
+        }
     }
+    violations
+}
+
+#[test]
+fn every_workspace_package_inherits_workspace_lints() {
+    let violations = missing_workspace_lint_inheritance(workspace_root());
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+fn clippy_toml_violations(config: &toml::Table) -> Vec<String> {
+    let mut violations = Vec::new();
+    if config
+        .get("allow-unwrap-in-tests")
+        .and_then(toml::Value::as_bool)
+        != Some(true)
+    {
+        violations.push("clippy.toml must set allow-unwrap-in-tests = true".to_owned());
+    }
+    if config
+        .get("allow-print-in-tests")
+        .and_then(toml::Value::as_bool)
+        != Some(true)
+    {
+        violations.push("clippy.toml must set allow-print-in-tests = true".to_owned());
+    }
+    if config
+        .get("enum-variant-size-threshold")
+        .and_then(toml::Value::as_integer)
+        != Some(128)
+    {
+        violations.push("clippy.toml must set enum-variant-size-threshold = 128".to_owned());
+    }
+
+    match config
+        .get("disallowed-methods")
+        .and_then(toml::Value::as_array)
+    {
+        None => violations.push("clippy.toml must define disallowed-methods".to_owned()),
+        Some(entries) => {
+            let methods: BTreeSet<&str> = entries
+                .iter()
+                .filter_map(|entry| entry.get("path").and_then(toml::Value::as_str))
+                .collect();
+            if !methods.contains("vlie_type_model::kind::Type::new_raw") {
+                violations
+                    .push("clippy.toml must keep Type::new_raw in disallowed-methods".to_owned());
+            }
+            if !methods.contains("vlie_salsa::interned::TypeId::new_raw") {
+                violations
+                    .push("clippy.toml must keep TypeId::new_raw in disallowed-methods".to_owned());
+            }
+            for &path in REQUIRED_DISALLOWED_METHODS {
+                if !methods.contains(path) {
+                    violations.push(format!("clippy.toml disallowed-methods must ban {path}"));
+                }
+            }
+        }
+    }
+
+    match config
+        .get("disallowed-types")
+        .and_then(toml::Value::as_array)
+    {
+        None => violations.push("clippy.toml must define disallowed-types".to_owned()),
+        Some(entries) => {
+            let types: BTreeSet<&str> = entries
+                .iter()
+                .filter_map(|entry| entry.get("path").and_then(toml::Value::as_str))
+                .collect();
+            for &path in REQUIRED_DISALLOWED_TYPES {
+                if !types.contains(path) {
+                    violations.push(format!("clippy.toml disallowed-types must ban {path}"));
+                }
+            }
+        }
+    }
+
+    violations
 }
 
 #[test]
 fn clippy_toml_configures_thresholds_and_disallowed_types() {
     let config = read_toml("clippy.toml");
-    assert_eq!(
-        config
-            .get("allow-unwrap-in-tests")
-            .and_then(toml::Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        config
-            .get("allow-print-in-tests")
-            .and_then(toml::Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        config
-            .get("enum-variant-size-threshold")
-            .and_then(toml::Value::as_integer),
-        Some(128)
+    let violations = clippy_toml_violations(&config);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn workspace_lint_and_clippy_config_checks_reject_missing_settings() {
+    let empty: toml::Table = toml::from_str("").unwrap();
+    assert_eq!(missing_denied_clippy_lints(&empty).len(), 1);
+
+    let mut full_lints = toml::Table::new();
+    for &lint in REQUIRED_DENIED_LINTS {
+        full_lints.insert(lint.to_owned(), toml::Value::String("deny".to_owned()));
+    }
+    let mut lints_section = toml::Table::new();
+    lints_section.insert("clippy".to_owned(), toml::Value::Table(full_lints));
+    let mut ws_section = toml::Table::new();
+    ws_section.insert("lints".to_owned(), toml::Value::Table(lints_section));
+    let mut full_manifest = toml::Table::new();
+    full_manifest.insert("workspace".to_owned(), toml::Value::Table(ws_section));
+    assert!(missing_denied_clippy_lints(&full_manifest).is_empty());
+
+    // Lowering a required lint from "deny" to "warn" is rejected.
+    full_manifest
+        .get_mut("workspace")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|t| t.get_mut("lints"))
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|t| t.get_mut("clippy"))
+        .and_then(toml::Value::as_table_mut)
+        .unwrap()
+        .insert(
+            "unwrap_used".to_owned(),
+            toml::Value::String("warn".to_owned()),
+        );
+    let lowered = missing_denied_clippy_lints(&full_manifest);
+    assert_eq!(lowered.len(), 1, "{lowered:?}");
+    assert!(lowered[0].contains("unwrap_used"));
+
+    // Workspace lint inheritance rejects missing `[lints] workspace = true`.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("crates/good")).unwrap();
+    std::fs::create_dir_all(root.join("crates/bad")).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/good\", \"crates/bad\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("crates/good/Cargo.toml"),
+        "[package]\nname = \"good\"\nversion = \"0.1.0\"\n\n[lints]\nworkspace = true\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("crates/bad/Cargo.toml"),
+        "[package]\nname = \"bad\"\nversion = \"0.1.0\"\n\n[lints]\nworkspace = false\n",
+    )
+    .unwrap();
+    let inherit_errs = missing_workspace_lint_inheritance(root);
+    assert_eq!(inherit_errs.len(), 2, "{inherit_errs:?}");
+    assert!(inherit_errs.iter().any(|v| v.contains("root Cargo.toml")));
+    assert!(
+        inherit_errs
+            .iter()
+            .any(|v| v.contains("crates/bad/Cargo.toml"))
     );
 
-    let methods: BTreeSet<&str> = config
-        .get("disallowed-methods")
-        .and_then(toml::Value::as_array)
-        .expect("clippy.toml must define disallowed-methods")
-        .iter()
-        .filter_map(|entry| entry.get("path").and_then(toml::Value::as_str))
-        .collect();
+    // clippy.toml check rejects wrong threshold and missing disallowed entries.
+    let bad_clippy: toml::Table = toml::from_str(
+        "allow-unwrap-in-tests = false\n\
+         allow-print-in-tests = true\n\
+         enum-variant-size-threshold = 256\n\
+         disallowed-methods = []\n\
+         disallowed-types = []\n",
+    )
+    .unwrap();
+    let clippy_errs = clippy_toml_violations(&bad_clippy);
     assert!(
-        methods.contains("vlie_type_model::kind::Type::new_raw"),
-        "clippy.toml must keep Type::new_raw in disallowed-methods"
+        clippy_errs
+            .iter()
+            .any(|v| v.contains("allow-unwrap-in-tests"))
     );
     assert!(
-        methods.contains("vlie_salsa::interned::TypeId::new_raw"),
-        "clippy.toml must keep TypeId::new_raw in disallowed-methods"
+        clippy_errs
+            .iter()
+            .any(|v| v.contains("enum-variant-size-threshold"))
     );
-    for &path in REQUIRED_DISALLOWED_METHODS {
-        assert!(
-            methods.contains(path),
-            "clippy.toml disallowed-methods must ban {path}"
-        );
-    }
-
-    let types: BTreeSet<&str> = config
-        .get("disallowed-types")
-        .and_then(toml::Value::as_array)
-        .expect("clippy.toml must define disallowed-types")
-        .iter()
-        .filter_map(|entry| entry.get("path").and_then(toml::Value::as_str))
-        .collect();
-    for &path in REQUIRED_DISALLOWED_TYPES {
-        assert!(
-            types.contains(path),
-            "clippy.toml disallowed-types must ban {path}"
-        );
-    }
+    assert!(clippy_errs.iter().any(|v| v.contains("Type::new_raw")));
+    assert!(
+        clippy_errs
+            .iter()
+            .any(|v| v.contains("slice::get_unchecked"))
+    );
+    assert!(
+        clippy_errs
+            .iter()
+            .any(|v| v.contains("std::collections::HashMap"))
+    );
 }
 
 /// The workspace members' directory paths, relative to the workspace root.

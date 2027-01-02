@@ -13,25 +13,32 @@ use vlie_gold::layer::workspace_root;
 
 use crate::sources;
 
+fn find_fixpoint_lru_offenders(text: &str) -> (usize, Vec<String>) {
+    let mut offenders = Vec::new();
+    let mut fixpoints = 0;
+    for (at, _) in text.match_indices("#[salsa::tracked(") {
+        let attribute = &text[at..];
+        let end = attribute.find(")]\n").map_or(attribute.len(), |e| e + 2);
+        let attribute = &attribute[..end];
+        let fixpoint = attribute.contains("cycle_fn") || attribute.contains("cycle_initial");
+        fixpoints += usize::from(fixpoint);
+        if fixpoint && attribute.contains("lru") {
+            offenders.push(attribute.replace('\n', " "));
+        }
+    }
+    (fixpoints, offenders)
+}
+
 #[test]
 fn a_fixpoint_query_declares_no_lru() {
     let mut offenders = Vec::new();
     let mut fixpoints = 0;
     for file in &sources::crate_sources(|_| false) {
         let text = sources::read(file);
-        for (at, _) in text.match_indices("#[salsa::tracked(") {
-            let attribute = &text[at..];
-            let end = attribute.find(")]\n").map_or(attribute.len(), |e| e + 2);
-            let attribute = &attribute[..end];
-            let fixpoint = attribute.contains("cycle_fn") || attribute.contains("cycle_initial");
-            fixpoints += usize::from(fixpoint);
-            if fixpoint && attribute.contains("lru") {
-                offenders.push(format!(
-                    "{}: {}",
-                    file.display(),
-                    attribute.replace('\n', " ")
-                ));
-            }
+        let (count, found) = find_fixpoint_lru_offenders(&text);
+        fixpoints += count;
+        for attr in found {
+            offenders.push(format!("{}: {attr}", file.display()));
         }
     }
     assert!(fixpoints > 0, "no source declares a fixpoint query");
@@ -40,6 +47,26 @@ fn a_fixpoint_query_declares_no_lru() {
         "fixpoint queries that declare lru:\n{}",
         offenders.join("\n")
     );
+}
+
+#[test]
+fn a_fixpoint_query_with_lru_is_rejected() {
+    let source = "\
+#[salsa::tracked(lru = 64)]
+fn ok_lru() {}
+#[salsa::tracked(cycle_fn = recover)]
+fn ok_cycle() {}
+#[salsa::tracked(lru = 64, cycle_fn = recover)]
+fn bad_cycle_fn() {}
+#[salsa::tracked(
+    cycle_initial = init,
+    lru = 32
+)]
+fn bad_cycle_initial() {}
+";
+    let (fixpoints, offenders) = find_fixpoint_lru_offenders(source);
+    assert_eq!(fixpoints, 3);
+    assert_eq!(offenders.len(), 2, "{offenders:?}");
 }
 
 /// Whether a line of Rust source, its `//` comment dropped, names the

@@ -243,12 +243,8 @@ fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> 
             .replace('\n', "\\n")
             .replace('\r', "\\r")
             .replace('\t', "\\t");
-        s.push_str(&format!(
-            "{:<24} {:>5}  \"{}\"\n",
-            format!("{:?}", token.kind),
-            token.len,
-            text
-        ));
+        let kind = format!("{:?}", token.kind);
+        let _ = writeln!(s, "{kind:<24} {:>5}  \"{text}\"", token.len);
         offset += len;
     }
     assert_eq!(offset, content.len(), "the lexer must keep every byte");

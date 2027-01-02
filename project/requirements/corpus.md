@@ -198,6 +198,7 @@ Neither fails the run.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 An `excluded_paths` prefix MUST match whole path segments only, so
 `src/test` never captures `src/testing`.
@@ -220,6 +221,9 @@ mismodeled directory stays counted.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_corpus_cache_and_run.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_corpus_sync_and_jdk.rs]
 
 Baseline `file` paths and `prefix` values MUST be relative to the
 project's cache directory, so a baseline is portable across machines
@@ -411,7 +415,8 @@ time.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_corpus_cache_and_run.rs]
 
 When any project crashes, the harness MUST exit with code 2, and when no
 project crashes but any project regresses, it exits with code 1,
@@ -892,6 +897,8 @@ which moved `J33002` of `:spring-core` to `:framework-api`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 `cargo xtask oracle --project` MUST count each diagnostic that the
 build's annotation processors reported—as recorded in

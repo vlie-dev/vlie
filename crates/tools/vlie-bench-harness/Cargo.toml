@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 vlie-core = { path = "../../base/vlie-core" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-xtask-core = { path = "../vlie-xtask-core" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 parking_lot = { workspace = true }
