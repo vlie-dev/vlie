@@ -9,7 +9,7 @@ use super::*;
 /// stand for, a nested call's or a referenced method's, each with its
 /// `declared_bounds` (JLS 18.1.3) and the `throws` bound where `throws` names
 /// it, as the types that stand for them.
-pub fn fresh_vars<'db>(
+pub(super) fn fresh_vars<'db>(
     ctx: &InferenceContext<'db>,
     policy: &dyn InferencePolicy<'db>,
     sess: &mut InferenceSession<'db>,
@@ -254,7 +254,7 @@ pub(super) fn join_call<'db>(
 /// (`Class<? extends α>`) stays uncaptured so `reduce_type_argument` matches
 /// javac's `Infer.generateReturnConstraints` (`g(toClass(c))` with
 /// `<T> Class<? extends T> toClass(Class<T>)`).
-pub fn capture_propagated_return<'db>(
+pub(super) fn capture_propagated_return<'db>(
     ctx: &InferenceContext<'db>,
     sess: &InferenceSession<'db>,
     ret: Type<'db>,
@@ -339,7 +339,7 @@ pub fn resolves_eagerly<'db>(
 /// instantiation fixed, and the constraint that remains is its capture
 /// against `target`. `None` leaves the return type to meet `target` as it
 /// is, `‹R θ → T›`.
-pub fn eager_return<'db>(
+pub(super) fn eager_return<'db>(
     ctx: &InferenceContext<'db>,
     policy: &dyn InferencePolicy<'db>,
     sess: &mut InferenceSession<'db>,
@@ -382,7 +382,7 @@ pub fn eager_return<'db>(
 /// Whether `t`, an instantiation in `sess`, is a type a program could write
 /// (javac's `Check.checkDenotable`): no capture (JLS 5.1.10) and no
 /// intersection appears in it, read through each variable it is fixed to.
-pub fn is_denotable<'db>(
+pub(super) fn is_denotable<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     t: Type<'db>,
@@ -438,7 +438,7 @@ pub fn is_denotable<'db>(
 /// meets its target as `G<β1, ..., βn>`, each wildcard's `β` a fresh variable
 /// of the bound `G<β1, ..., βn> = capture(G<A1, ..., An>)`, so the target
 /// bounds the capture and not the wildcard. Any other return type is `ret`.
-pub fn capture_bound<'db>(
+pub(super) fn capture_bound<'db>(
     ctx: &InferenceContext<'db>,
     sess: &mut InferenceSession<'db>,
     ret: Type<'db>,
@@ -514,7 +514,7 @@ pub fn capture_bound<'db>(
 /// What `t` is fixed to, through any chain of variables fixed to variables;
 /// a variable met again on the chain, which two variables fixed to each
 /// other form, ends it at `t`.
-pub fn fixed_through<'db>(
+fn fixed_through<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     t: Type<'db>,
@@ -535,7 +535,7 @@ pub fn fixed_through<'db>(
 }
 
 /// The capture `t` is, or is fixed to.
-pub fn resolved_capture<'db>(
+fn resolved_capture<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     t: Type<'db>,
@@ -546,7 +546,11 @@ pub fn resolved_capture<'db>(
 
 /// Every capture `t` mentions, at any depth. Iterative and DAG-memoized so
 /// shared or deeply nested types never blow the stack or repeat subtrees.
-pub fn collect_captures<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>, out: &mut Vec<Type<'db>>) {
+pub(super) fn collect_captures<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    t: Type<'db>,
+    out: &mut Vec<Type<'db>>,
+) {
     let mut work = vec![t];
     let mut visited = rustc_hash::FxHashSet::default();
     while let Some(cur) = work.pop() {
@@ -597,7 +601,7 @@ pub fn collect_captures<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>, out: &mu
 /// Whether a capture minted at `site` outlives the invocation being solved:
 /// an expression's own capture is part of that expression's type, which the
 /// body's result keeps (ADR-0610).
-pub fn outlives_invocation(site: vlie_type_model::CaptureSite) -> bool {
+fn outlives_invocation(site: vlie_type_model::CaptureSite) -> bool {
     matches!(site, vlie_type_model::CaptureSite::Expression(_))
 }
 
@@ -666,7 +670,7 @@ pub struct Kept<'a, 'db> {
 }
 
 /// Whether `t` is a capture an expression's type carries.
-pub fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
+fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
     matches!(t.kind(db), TypeKind::Captured { site, .. } if outlives_invocation(*site))
 }
 
@@ -688,7 +692,7 @@ pub fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> 
 /// invocation made, stays itself, also where the bound of another leads to
 /// it. A capture whose bound leads back to it projects there as JLS 4.10.5
 /// has it: to `?` as a type argument and to `Object` elsewhere.
-pub enum AppliedArgPlan<'db> {
+enum AppliedArgPlan<'db> {
     Fixed(TypeArg<'db>),
     KeptCapture,
     ProjectedCapture {
@@ -702,7 +706,7 @@ pub enum AppliedArgPlan<'db> {
 }
 
 /// Closeframe.
-pub enum CloseFrame<'db> {
+enum CloseFrame<'db> {
     Enter(Type<'db>),
     FinishVar {
         orig: Type<'db>,
@@ -1141,7 +1145,7 @@ pub fn as_function_type<'db>(
 /// `TypeKind::Function` form when meeting a `TypeKind::Function` parameter so
 /// SAM conversion of function/reflection values relates their parameter and
 /// return types directly.
-pub fn lift_function_arg<'db>(
+pub(super) fn lift_function_arg<'db>(
     ctx: &InferenceContext<'db>,
     param: Type<'db>,
     arg: Type<'db>,
@@ -1176,7 +1180,7 @@ pub fn lift_function_arg<'db>(
 /// plain `kotlin.FunctionN`) passed to a `suspend` function type, only as the
 /// argument itself, so a function type nested in either side keeps its own.
 /// Java has no `suspend` function types.
-pub fn suspend_converted<'db>(
+pub(super) fn suspend_converted<'db>(
     ctx: &InferenceContext<'db>,
     param: Type<'db>,
     arg: Type<'db>,

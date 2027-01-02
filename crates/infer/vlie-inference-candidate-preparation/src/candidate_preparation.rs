@@ -235,7 +235,7 @@ pub fn check_completed_call_method_refs<'db>(ctx: &mut InferenceContext<'db>, ca
         _ => return,
     };
     for (index, arg) in refs {
-        let Some(target) = target_of(ctx, index, true) else {
+        let Some(target) = target_of(ctx, index) else {
             continue;
         };
         let Some((sam_params, _)) =
@@ -261,17 +261,7 @@ pub fn check_completed_call_method_refs<'db>(ctx: &mut InferenceContext<'db>, ca
         if site.name == "new" {
             continue;
         }
-        let variable_arity = site.candidates.iter().any(|c| match c {
-            ResolvedName::Member {
-                owner,
-                member_index,
-            } => ctx
-                .type_decl(*owner)
-                .member(ctx.db, *member_index)
-                .is_some_and(|m| m.modifiers.contains(vlie_item_tree::Modifiers::VARARG)),
-            _ => false,
-        });
-        if site.candidates.is_empty() || variable_arity {
+        if site.candidates.is_empty() || site.any_variable_arity() {
             continue;
         }
         let declaration = site.declaration(ctx, &sam_params);
@@ -1491,7 +1481,7 @@ pub fn record_unchecked_inferred_args<'db>(
 /// source extension likewise counts only on a receiver it takes. Every other
 /// candidate shape still counts on sight, since under-reporting is the safe
 /// direction here.
-pub fn scope_has_convention_candidate<'db>(
+fn scope_has_convention_candidate<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     target_t: Option<Type<'db>>,
@@ -1557,7 +1547,7 @@ pub fn scope_has_convention_candidate<'db>(
 /// declares none, its default one; when none is accessible the creation's
 /// diagnosis reports the access, and every constructor stays a candidate
 /// so the creation is still typed.
-pub fn select_diamond<'db>(
+fn select_diamond<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     tid: TypeId<'db>,
@@ -1571,6 +1561,10 @@ pub fn select_diamond<'db>(
         .iter()
         .filter(|c| matches!(c.name, ResolvedName::Type(_)) || accessible.contains(&c.name))
         .cloned()
+        .map(|mut c| {
+            c.accessible = true;
+            c
+        })
         .collect();
     let lists = if invocable.is_empty() {
         lists
@@ -1614,22 +1608,21 @@ pub fn select_through_receiver<'db>(
 }
 
 /// The proper target type the selected member gives each argument position,
-/// as a closure over `(ctx, index, element)`: the formal parameter at
-/// `index`, or the varargs element type at or past the last parameter when
-/// `element` says the argument is one element of the varargs array. `None`
-/// for the whole member when it is reached through a raw site, whose
-/// erased parameters are no target, and for a position whose parameter
-/// still names the member's own type parameters, or its class's when the
-/// site didn't substitute them, so that only inference could give it.
-/// `instantiation`, the member's own type parameters as the invocation's
+/// as a closure over `(ctx, index)`: the formal parameter at `index`, or the
+/// varargs element type at or past the last parameter when the member is
+/// variable-arity. `None` for the whole member when it is reached through a
+/// raw site, whose erased parameters are no target, and for a position whose
+/// parameter still names the member's own type parameters, or its class's
+/// when the site didn't substitute them, so that only inference could give
+/// it. `instantiation`, the member's own type parameters as the invocation's
 /// inference solved them, substitutes them first.
-pub fn selected_parameter_targets<'db>(
+fn selected_parameter_targets<'db>(
     ctx: &mut InferenceContext<'db>,
     selected: (TypeId<'db>, u32),
     is_implicit_self: bool,
     site: Option<Type<'db>>,
     instantiation: Option<&(TypeId<'db>, Vec<Type<'db>>)>,
-) -> Option<impl Fn(&InferenceContext<'db>, usize, bool) -> Option<Type<'db>> + use<'db>> {
+) -> Option<impl Fn(&InferenceContext<'db>, usize) -> Option<Type<'db>> + use<'db>> {
     let selected_owner = selected.0;
     let selected = ResolvedName::Member {
         owner: selected.0,
@@ -1656,25 +1649,23 @@ pub fn selected_parameter_targets<'db>(
     let cls_unsubstituted = !is_implicit_self && candidate.cls_subst.is_none();
     let is_vararg = candidate.varargs;
     let params = instantiated_parameters(ctx, method_owner, candidate.params, instantiation);
-    Some(
-        move |ctx: &InferenceContext<'db>, index: usize, element: bool| {
-            let last = params.len().checked_sub(1);
-            let target = match params.get(index) {
-                Some(p) if !(is_vararg && element && Some(index) == last) => *p,
-                _ if is_vararg && element => {
-                    last.and_then(|l| params.get(l))
-                        .and_then(|p| match p.kind(ctx.db) {
-                            TypeKind::Array(element) => Some(*element),
-                            _ => None,
-                        })?
-                }
-                _ => return None,
-            };
-            let open = method_owner.is_some_and(|m| target.mentions_type_param_of(ctx.db, m))
-                || (cls_unsubstituted && target.mentions_type_param_of(ctx.db, selected_owner));
-            (!open).then_some(target)
-        },
-    )
+    Some(move |ctx: &InferenceContext<'db>, index: usize| {
+        let last = params.len().checked_sub(1);
+        let target = match params.get(index) {
+            Some(p) if !(is_vararg && Some(index) == last) => *p,
+            _ if is_vararg => {
+                last.and_then(|l| params.get(l))
+                    .and_then(|p| match p.kind(ctx.db) {
+                        TypeKind::Array(element) => Some(*element),
+                        _ => None,
+                    })?
+            }
+            _ => return None,
+        };
+        let open = method_owner.is_some_and(|m| target.mentions_type_param_of(ctx.db, m))
+            || (cls_unsubstituted && target.mentions_type_param_of(ctx.db, selected_owner));
+        (!open).then_some(target)
+    })
 }
 
 /// Substitutes `tp_owner`'s type parameters in `ret_ty` from `solved`,

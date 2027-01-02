@@ -266,7 +266,7 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
 
 /// The member the property access `target` resolved to, with the class that
 /// declares it; an extension property's is the class holding it.
-pub fn written_member<'db>(
+pub(crate) fn written_member<'db>(
     ctx: &InferenceContext<'db>,
     target: ExprId<'db>,
 ) -> Option<(TypeId<'db>, u32)> {
@@ -289,7 +289,7 @@ pub fn written_member<'db>(
 /// Whether no code but an initializer may assign `member`: a Kotlin `val`,
 /// a `final` Java field or an enum constant. A `lateinit val` is its
 /// declaration's own error.
-pub fn is_read_only(member: &MemberDecl) -> bool {
+pub(crate) fn is_read_only(member: &MemberDecl) -> bool {
     match member.kind {
         MemberDeclKind::Property { is_var, .. } => {
             !is_var && !member.modifiers.contains(Modifiers::LATEINIT)
@@ -401,18 +401,14 @@ fn write_java_property<'db>(
 ) {
     let Some((owner, member_index)) = property.setter(ctx, target) else {
         // A supertype that doesn't resolve may declare the setter.
-        if vlie_type_hierarchy::supertypes::hierarchy_resolved(
-            ctx.db,
-            ctx.view,
-            property.receiver(),
-        ) {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_diagnostics::Diagnostic::with_args(
-                    vlie_diagnostics::DiagnosticKind::KValReassignment,
-                    ctx.selected_name_range(target),
-                    [property.name()],
-                ));
+        if write != Write::Undecided
+            && vlie_type_hierarchy::supertypes::hierarchy_resolved(
+                ctx.db,
+                ctx.view,
+                property.receiver(),
+            )
+        {
+            report_read_only(ctx, target, property.name());
         }
         return;
     };

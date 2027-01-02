@@ -5,52 +5,7 @@
 
 use crate::prelude::*;
 use vlie_hir_queries::FunctionLoc;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_type_model::{CaptureBounds, Nullability};
-
-use crate::infer_compat::walk::captured_type::*;
-
-#[test]
-fn bare_receiver_terminates_on_mutually_bounded_captures() {
-    let mut fixture = TestDb::new();
-    let (sf, file) = fixture.add_kotlin("class Box<A : B, B : A>\nfun f() {}\n");
-    fixture.seal_workspace();
-    let db = fixture.db();
-    let func = FunctionLoc::of_member(db, file, vlie_declaration_types::ItemLoc::top_level(1), 0);
-    let bwsm = vlie_hir_queries::function_body(db, func);
-    let fim = vlie_name_resolution::file_import_map(db, sf);
-    let ctx = InferenceContext::new(db, func, bwsm, fim);
-
-    let box_id = TypeId::new(
-        db,
-        DeclOrigin::Source(file),
-        FqName::from_segments("", &["Box"]),
-    );
-    let self_a = Type::capture_self_placeholder(db, box_id, 0);
-    let self_b = Type::capture_self_placeholder(db, box_id, 1);
-    let cap_a = Type::new(
-        db,
-        TypeKind::Captured {
-            owner: box_id,
-            index: 0,
-            upper: self_b,
-            lower: None,
-            site: CaptureSite::Receiver,
-            siblings: Box::new([CaptureBounds {
-                index: 1,
-                upper: self_a,
-                lower: None,
-            }]),
-        },
-        Nullability::NotNull,
-    );
-    // Confirm the captures really cycle (`A -> B -> A`) before invoking `bare_receiver`.
-    let cap_b = cap_a.captured_upper(db).unwrap();
-    assert_eq!(cap_b.captured_upper(db), Some(cap_a));
-
-    let result = bare_receiver(&ctx, cap_a);
-    assert!(matches!(result.kind(db), TypeKind::Captured { .. }));
-}
+use vlie_salsa::TestDb;
 
 #[test]
 fn ordinary_block_before_when_is_not_captured_subject() {

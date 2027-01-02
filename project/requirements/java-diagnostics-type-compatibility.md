@@ -628,10 +628,11 @@ promotes to `int`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_body_reaches_its_end.java,
+  [tests/crates/vlie-inference-invocation-checks-tests/tests/it/functional_argument_checks/lambda_congruence.rs,
+  tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_body_reaches_its_end.java,
   tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_kotlin_unit_callback.java]
 
 When a Java lambda's body doesn't give the result its target's function

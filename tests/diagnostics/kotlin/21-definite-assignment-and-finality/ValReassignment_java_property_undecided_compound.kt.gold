@@ -1,0 +1,31 @@
+## Source
+//! tests: K21002 java-property-undecided-compound
+//! verdict: kotlinc 2.5.0 reject h=18d13dc498f059a0 NONE_APPLICABLE@19:11 VAL_REASSIGNMENT@24:7
+// ===== file: p/ReadOnlyBeans.java =====
+package p;
+
+public class ReadOnlyBeans {
+    public interface Box {}
+    public interface Holder {
+        Box getBox();
+        int getCount();
+    }
+}
+// ===== file: q/Use.kt =====
+package q
+
+import p.ReadOnlyBeans.Holder
+
+fun undecidedCompoundDoesNotReportValReassignment(h: Holder) {
+    h.box += 1 //~ K06004
+    val done = 0
+}
+
+fun definiteWriteReportsValReassignment(h: Holder) {
+    h.count = 2 //~ K21002 java-property-without-setter
+}
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'plusAssign'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  19:11..19:13  "+="
+K21002    KValReassignment                     'count' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  24:7..24:12   "count"

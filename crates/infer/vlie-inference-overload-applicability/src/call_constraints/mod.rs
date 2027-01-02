@@ -38,6 +38,7 @@ pub use vlie_inference_context::state::{
 
 /// Capture propagation, eager resolution and closing expressions.
 mod capture_and_completion;
+use capture_and_completion::is_denotable;
 pub use capture_and_completion::*;
 
 /// One call's inference problem, in terms of the callee's placeholders.
@@ -195,7 +196,7 @@ impl<'db> Influence<'db> {
 /// the bounds, so a variable no root reaches can't decide the enclosing
 /// inference.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Minimize {
+enum Minimize {
     /// The whole context: eager resolution's test reads it so.
     Whole,
     /// What the return type reaches: a candidate's applicability.
@@ -540,7 +541,7 @@ pub fn retry_for<'db>(
 /// invocation or an explicitly typed lambda, adds its own constraints for the
 /// candidate under test (JLS 18.5.1), in a bound set of the candidate's own;
 /// a nested invocation's context minimized to what its return type reaches.
-pub fn solve_for_applicability<'db>(
+pub(crate) fn solve_for_applicability<'db>(
     ctx: &InferenceContext<'db>,
     p: &Problem<'db>,
     joined: &[Joined<'db>],
@@ -631,18 +632,18 @@ pub fn callback_exceptions<'db>(
 
 /// Solveconfig.
 #[derive(Copy, Clone)]
-pub struct SolveConfig<'a, 'db> {
-    pub use_target: bool,
-    pub rel: Rel,
-    pub capture_star_arguments: bool,
-    pub minimize: Minimize,
-    pub return_type: Option<Type<'db>>,
-    pub postponed_outputs: &'a [u16],
-    pub kotlin_call_mode: Option<KotlinCallMode>,
+struct SolveConfig<'a, 'db> {
+    use_target: bool,
+    rel: Rel,
+    capture_star_arguments: bool,
+    minimize: Minimize,
+    return_type: Option<Type<'db>>,
+    postponed_outputs: &'a [u16],
+    kotlin_call_mode: Option<KotlinCallMode>,
 }
 
 /// Solve with.
-pub fn solve_with<'db>(
+fn solve_with<'db>(
     ctx: &InferenceContext<'db>,
     p: &Problem<'db>,
     joined: &[Joined<'db>],
@@ -1355,7 +1356,7 @@ pub fn solve_with<'db>(
 
 /// The variables a solve gave each nested invocation it joined, by the
 /// nested invocation.
-pub type JoinedVars<'db> = Vec<(vlie_hir_queries::ExprId<'db>, Vec<InferVarId>)>;
+type JoinedVars<'db> = Vec<(vlie_hir_queries::ExprId<'db>, Vec<InferVarId>)>;
 
 /// The enclosing bound set and bookkeeping that a nested argument joins.
 struct JoinState<'a, 'db> {
@@ -1371,7 +1372,7 @@ struct JoinState<'a, 'db> {
 /// between two uninformed variables cannot make either one informed. A
 /// declared bound is no evidence of its own, and one that names another
 /// variable, as `S : T?` does, passes on the evidence of either side.
-pub fn kotlin_joint_evidence<'db>(
+fn kotlin_joint_evidence<'db>(
     ctx: &InferenceContext<'db>,
     session: &InferenceSession<'db>,
     roots: &[InferVarId],
@@ -1467,7 +1468,7 @@ pub fn kotlin_joint_evidence<'db>(
 /// In particular, two lower bounds `Pair<K, V>` and `Pair<A, B>` for an
 /// enclosing vararg element variable can inform both `A` and `B` when the
 /// chosen common type is `Pair<K, V>`. A default such as `Any?` cannot do so.
-pub fn extend_kotlin_joint_evidence<'db>(
+fn extend_kotlin_joint_evidence<'db>(
     ctx: &InferenceContext<'db>,
     policy: &dyn InferencePolicy<'db>,
     solved: &InferenceSession<'db>,
@@ -1818,7 +1819,7 @@ fn join_argument<'db>(
 /// Capture a Kotlin argument or extension receiver's top-level projections
 /// (`*`, `out`, `in`) into fresh [`TypeKind::Captured`] variables at `site` so
 /// the constraint solver can relate and approximate them as K2 does.
-pub fn capture_kotlin_argument<'db>(
+fn capture_kotlin_argument<'db>(
     ctx: &InferenceContext<'db>,
     arg: Type<'db>,
     param: Type<'db>,
@@ -1834,7 +1835,7 @@ pub fn capture_kotlin_argument<'db>(
 /// return type of an exact method reference, the one argument met by a
 /// function type (JLS 18.2.1): `handler::apply` returning `Future<?>` meets
 /// `Function<T, Future<α>>` with `capture(Future<?>)`.
-pub fn capture_java_argument<'db>(
+fn capture_java_argument<'db>(
     ctx: &InferenceContext<'db>,
     arg: Type<'db>,
     param: Type<'db>,
@@ -1880,7 +1881,7 @@ pub fn capture_java_argument<'db>(
 /// wildcard-parameterized one makes the variable it bounds resolve before
 /// the invocation's target is read (JLS 18.5.2.1), so there the capture's
 /// site keeps that it stands for a wildcard.
-pub fn captured_reference_result<'db>(
+fn captured_reference_result<'db>(
     ctx: &InferenceContext<'db>,
     ret: Type<'db>,
     result: Type<'db>,
@@ -1899,7 +1900,7 @@ pub fn captured_reference_result<'db>(
 }
 
 /// The capture conversion site associated with an invocation's argument.
-pub fn argument_capture_site(source: BoundSource) -> CaptureSite {
+fn argument_capture_site(source: BoundSource) -> CaptureSite {
     match source {
         BoundSource::Argument(k) => CaptureSite::Argument(k),
         _ => CaptureSite::Argument(u16::MAX),
@@ -1907,7 +1908,7 @@ pub fn argument_capture_site(source: BoundSource) -> CaptureSite {
 }
 
 /// `‹lhs → rhs›` (JLS 18.2.2), attributed to `source`.
-pub fn compatible<'db>(lhs: Type<'db>, rhs: Type<'db>, source: BoundSource) -> Constraint<'db> {
+fn compatible<'db>(lhs: Type<'db>, rhs: Type<'db>, source: BoundSource) -> Constraint<'db> {
     Constraint {
         lhs,
         rhs,

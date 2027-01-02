@@ -1,0 +1,35 @@
+[package]
+name = "vlie-inference-callback-attribution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public lambda target, deferred callback compatibility, implicit `it`, throws, and method-reference attribution tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-callback-attribution = { path = "../../../crates/infer/vlie-inference-callback-attribution" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

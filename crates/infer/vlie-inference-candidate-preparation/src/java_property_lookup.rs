@@ -171,7 +171,7 @@ pub fn accessors<'db>(
 }
 
 /// Accessors from lookup.
-pub fn accessors_from_lookup<'db>(
+fn accessors_from_lookup<'db>(
     ctx: &InferenceContext<'db>,
     lookup: &SelectionLookup<'_, 'db>,
     name: &str,
@@ -252,7 +252,7 @@ pub fn find<'db>(
 /// Whether a supertype of `receiver` has a property of the getter `getter`
 /// overrides and of the setter that `setter` is or overrides, as
 /// `getPart(): String` narrows the `Object` that `setPart(Object)` takes.
-pub fn paired_above<'db>(
+fn paired_above<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     supertypes: &[Type<'db>],
@@ -312,7 +312,7 @@ pub fn read<'db>(
 
 /// The setter `name` of the class type `receiver` that kotlinc pairs with
 /// `getter` (`setterTypeIsConsistentWithGetterType`).
-pub fn setter_for<'db>(
+fn setter_for<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     receiver: Type<'db>,

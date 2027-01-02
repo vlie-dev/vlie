@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e25ecc22163b12ce",
+"files":["b/Use.java"],
+"records":[
+["7:36-55","e","a(a.Base<java.lang.String>)"],
+["7:36-55","t","t(java.lang.String)"],
+["7:36-55","s","f(;java.lang.String;:void)"],
+["7:36-55","x","a.Base<java.lang.String>"],
+["7:47-51","e","java.lang.String"],
+["7:47-51","x","java.lang.String"],
+["8:43-60","e","a.Base<java.lang.String>"],
+["8:43-60","t","t(java.lang.String)"],
+["8:43-60","s","f(;java.lang.String;:void)"],
+["8:43-60","x","a.Base<java.lang.String>"],
+["8:54-59","e","java.lang.String"],
+["8:54-59","x","java.lang.String"]
+],
+"known_differences":[
+["7:36-55","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["7:36-55","s",["f(;java.lang.String;:void)"],["f(;:error;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["8:43-60","s",["f(;java.lang.String;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

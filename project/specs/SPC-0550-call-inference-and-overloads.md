@@ -1520,7 +1520,10 @@ compiled declarations.
   Passing an existing instance of the interface is an ordinary argument.
   For specificity, a converted SAM parameter is compared as its function
   type, including the function types of JVM function classes, using
-  flexible platform nullability. If the converted comparison yields no
+  flexible platform nullability. When two member candidates have equal
+  active specificity parameter slices (converted or declared) or
+  equivalent generic signatures, a more specific dispatch receiver
+  breaks the tie (`Sub <: Base`). If the converted comparison yields no
   unique winner, selection first tries the non-generic declarations. If
   they supply no unique winner, selection retains candidates without SAM
   conversions when any apply and compares the remaining declared types.
@@ -1549,10 +1552,18 @@ compiled declarations.
   calls through a lambda receiver and constructor calls, and the typing
   path can recover through an applicable candidate. Error-typed
   effective parameters or receivers suppress the ambiguity diagnosis.
-  When no candidate applies, `KotlinSelection::typed_candidate` prefers
-  a mapped candidate whose argument types all matched and that failed
-  solely on a declared type-parameter bound (accessible first) before
-  falling back to the first mapped candidate.
+  When no candidate applies, `KotlinSelection::has_mapped_candidate`,
+  `KotlinSelection::typed_candidate`, and every Kotlin call-application,
+  nullability, refused-Java-name, and mapping-error diagnostic path
+  share one mapped-recovery predicate requiring a `Mapped` or `Unmapped`
+  outcome with a resolved effective parameter list
+  (`effective_params.is_some()`). Candidates lacking `effective_params`
+  are not counted as valid mapped recoveries and fall through to
+  `diagnose_kt_mapping_errors`. `KotlinSelection::typed_candidate`
+  prefers a mapped candidate whose argument types all matched and that
+  failed solely on a declared type-parameter bound (accessible first)
+  before falling back to the first mapped candidate and then an
+  arity-matching candidate.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters

@@ -110,8 +110,9 @@ impl<'db> KotlinCandidate<'db> {
         let (mapping, effective_params) = map_candidate_arguments(
             ctx,
             &mut signature,
-            parameters.as_deref(),
-            vararg_is_element,
+            parameters
+                .as_deref()
+                .map(|params| (params, vararg_is_element)),
             call,
             args,
             arity,
@@ -257,7 +258,7 @@ impl<'db> KotlinCandidate<'db> {
         }
         let equivalent_generics = self.equivalent_generic_parameters(ctx, other, a, b);
         if let (Some(recv_a), Some(recv_b)) = (self.dispatch_receiver, other.dispatch_receiver)
-            && (self.effective_params == other.effective_params || equivalent_generics)
+            && (a == b || equivalent_generics)
             && !checker.is_subtype(recv_a, recv_b)
         {
             return false;
@@ -470,14 +471,14 @@ fn declaration_metadata<'db>(
     (dispatch_receiver, context_parameters, modifiers)
 }
 
-pub struct GenericSignature<'a, 'db> {
-    pub owner: vlie_salsa::TypeId<'db>,
-    pub bounds: &'a [Vec<Type<'db>>],
-    pub receiver: Option<Type<'db>>,
-    pub params: &'a [Type<'db>],
+struct GenericSignature<'a, 'db> {
+    owner: vlie_salsa::TypeId<'db>,
+    bounds: &'a [Vec<Type<'db>>],
+    receiver: Option<Type<'db>>,
+    params: &'a [Type<'db>],
 }
 
-pub fn equivalent_generic_signatures<'db>(
+fn equivalent_generic_signatures<'db>(
     db: &'db dyn vlie_salsa::Db,
     left: &GenericSignature<'_, 'db>,
     right: &GenericSignature<'_, 'db>,

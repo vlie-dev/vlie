@@ -36,21 +36,18 @@ pub fn takes_receiver<'db>(
     candidate: &Reached<'db>,
     actual: Option<Type<'db>>,
 ) -> bool {
-    let formal = match extension_receiver(ctx, candidate) {
+    let (formal, actual) = match extension_receiver(ctx, candidate) {
         ExtensionReceiver::NotAFunction => return true,
         ExtensionReceiver::Library(formal) => match (formal, actual) {
             (None, _) => return actual.is_none(),
             (Some(_), None) => return false,
-            (Some(formal), Some(_)) => formal,
+            (Some(formal), Some(actual)) => (formal, actual),
         },
         ExtensionReceiver::Source(formal) => match (formal, actual) {
             (_, None) => return true,
             (None, Some(_)) => return false,
-            (Some(formal), Some(_)) => formal,
+            (Some(formal), Some(actual)) => (formal, actual),
         },
-    };
-    let Some(actual) = actual else {
-        return true;
     };
     if formal.is_empty() {
         return takes_receiver_arguments(ctx, candidate, actual);
@@ -105,7 +102,7 @@ pub fn takes_receiver<'db>(
 /// type `actual`, takes its type arguments too: `Iterable<Int>.sum()` has no
 /// receiver in a `List<Double>`. An inner class also takes the arguments of
 /// its enclosing instance. A type argument that isn't known yet fits.
-pub fn takes_receiver_arguments<'db>(
+fn takes_receiver_arguments<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &Reached<'db>,
     actual: Type<'db>,

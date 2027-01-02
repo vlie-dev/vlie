@@ -140,7 +140,7 @@ impl<'db> ReceiverSelectionOps<'db> for vlie_inference_context::state::ReceiverS
 
 /// The [`AccessVerdict`] on `lists`, or `None` when an argument or parameter
 /// type is unknown.
-pub fn access_verdict<'db>(
+fn access_verdict<'db>(
     ctx: &InferenceContext<'db>,
     lists: &[Candidate<'db>],
     args: &[ExprId<'db>],
@@ -186,7 +186,7 @@ pub fn access_verdict<'db>(
 /// class's type parameters (JLS 15.9.3), the constructor it names as a
 /// member of the class type the diamond's inference made. `None` for a
 /// diamond's default constructor, which no member declares.
-pub fn as_created<'db>(
+fn as_created<'db>(
     ctx: &InferenceContext<'db>,
     sig: &Candidate<'db>,
     created: Option<Type<'db>>,
@@ -593,9 +593,6 @@ pub fn diagnose_call_application<'db>(
         && !single.varargs
     {
         let params = &single.params;
-        if params.len() != arg_len {
-            return CallDiagnosis::applies(None);
-        }
         let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
         let uncaptured = arguments_stay_uncaptured(ctx, &single.name);
         for (i, (arg, param)) in arg_types.iter().zip(params.iter()).enumerate() {
@@ -699,7 +696,7 @@ pub fn diagnose_call_application<'db>(
 /// only constructor rejecting an argument whose parameter mentions no type
 /// parameter at all, which javac's compact form reports as that argument,
 /// as it does a generic method's (J11003, J11004).
-pub fn diagnose_diamond_selection<'db>(
+fn diagnose_diamond_selection<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
@@ -764,7 +761,7 @@ pub fn erased_member_return<'db>(
 /// The first exact method reference argument whose method doesn't take the
 /// parameters of the function type of its parameter in `params`, with its
 /// index and that parameter (JLS 15.12.2.2, 18.2.1).
-pub fn exact_method_ref_fault<'db>(
+fn exact_method_ref_fault<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
     shapes: &[Option<LambdaShape<'db>>],
@@ -789,7 +786,7 @@ pub fn exact_method_ref_fault<'db>(
 /// parameter, which makes the candidate not potentially applicable (JLS
 /// 15.12.2.1). A lambda with a parameter the parser couldn't read is never
 /// judged, as javac leaves an erroneous lambda unchecked.
-pub fn lambda_arity_fault<'db>(
+fn lambda_arity_fault<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
     shapes: &[Option<LambdaShape<'db>>],
@@ -819,7 +816,7 @@ pub fn lambda_arity_fault<'db>(
 }
 
 /// Record diamond invocation.
-pub fn record_diamond_invocation<'db>(
+fn record_diamond_invocation<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     sig: &Candidate<'db>,
@@ -968,8 +965,8 @@ pub fn record_invocation<'db>(
 /// invocation for a lone candidate and `cant.apply.symbols` (J11002) for an
 /// overload set (`Resolve.MethodResolutionDiagHelper`, ADR-0586). The
 /// argument comes as its index, its parameter and how it fails, from
-/// [`exact_method_ref_fault`].
-pub fn report_exact_method_ref_fault<'db>(
+/// `exact_method_ref_fault`.
+fn report_exact_method_ref_fault<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
@@ -1034,7 +1031,7 @@ pub fn report_exact_method_ref_fault<'db>(
 /// accessible, when the access error is folded ([`AccessVerdict`]). The
 /// access error already recorded for the call is withdrawn, as javac's is
 /// replaced. Whether this reported.
-pub fn report_inaccessible_beside_inapplicable<'db>(
+fn report_inaccessible_beside_inapplicable<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
@@ -1148,7 +1145,7 @@ pub fn report_inaccessible_creation<'db>(
 /// as `invalid.mref`, J08010. A lambda argument's fault is the congruence
 /// check's (ADR-0539), so a lambda alone reports nothing here. Returns
 /// whether it reported.
-pub fn report_no_potentially_applicable<'db>(
+fn report_no_potentially_applicable<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,

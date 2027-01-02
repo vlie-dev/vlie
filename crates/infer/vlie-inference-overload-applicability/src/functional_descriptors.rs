@@ -291,9 +291,6 @@ fn intersection_descriptor<'db>(
             continue;
         }
         let shape = functional_shape(ctx.db, ctx.view, *base, rule);
-        if shape == Some(FunctionalShape::NotInterface) {
-            return InternalDescriptor::NotFunctional(NotFunctional::IntersectionComponent(part));
-        }
         let method_ref = match &shape {
             Some(FunctionalShape::Functional { method, .. }) => Some(*method),
             _ => None,
@@ -382,16 +379,18 @@ fn merge_descriptors<'db>(
     }) else {
         return InternalDescriptor::NotFunctional(NotFunctional::IncompatibleDescriptors);
     };
-    let thrown: Vec<Type<'db>> = methods[chosen]
-        .thrown
-        .iter()
-        .copied()
-        .filter(|&t| {
-            methods
+    let mut thrown: Vec<Type<'db>> = Vec::new();
+    for candidate_thrown in methods.iter().flat_map(|m| m.thrown.iter().copied()) {
+        if methods.iter().all(|other| {
+            other
+                .thrown
                 .iter()
-                .all(|other| other.thrown.iter().any(|&o| checker.is_subtype(t, o)))
-        })
-        .collect();
+                .any(|&o| checker.is_subtype(candidate_thrown, o))
+        }) && !thrown.contains(&candidate_thrown)
+        {
+            thrown.push(candidate_thrown);
+        }
+    }
     let mut methods = methods;
     let mut function = methods.swap_remove(chosen);
     function.thrown = thrown;
@@ -919,7 +918,7 @@ enum Parameterization<'db> {
 /// `JUnit`. `None` beside `target` when there is nothing to infer, or no
 /// parameterization takes the parameters, which the function type of
 /// `target` then fails to declare.
-pub fn explicit_lambda_target<'db>(
+pub(crate) fn explicit_lambda_target<'db>(
     ctx: &InferenceContext<'db>,
     target: Type<'db>,
     declared: &[Type<'db>],

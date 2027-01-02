@@ -45,7 +45,7 @@ impl<'db> KotlinSelection<'db> {
         let prepared = with_explicit_type_args(ctx, candidates, call, witnesses);
         let filtered_by_type_args = !witnesses.is_empty() && prepared.len() < raw_count;
         let mut selection =
-            Self::select::<Walk>(ctx, prepared, Some(call), &types, args, witnesses, true);
+            Self::select::<Walk>(ctx, prepared, Some(call), &types, args, witnesses);
         selection.filtered_by_type_args = filtered_by_type_args;
         selection
     }
@@ -57,7 +57,7 @@ impl<'db> KotlinSelection<'db> {
         types: &[Type<'db>],
         args: &[ExprId<'db>],
     ) -> Self {
-        Self::select::<Walk>(ctx, candidates, None, types, args, &[], true)
+        Self::select::<Walk>(ctx, candidates, None, types, args, &[])
     }
 
     fn select<Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -67,7 +67,6 @@ impl<'db> KotlinSelection<'db> {
         types: &[Type<'db>],
         args: &[ExprId<'db>],
         witnesses: &[Type<'db>],
-        discriminate_generics: bool,
     ) -> Self {
         debug_assert!(!vlie_inference_context::utils::is_java(ctx));
         let mut candidates: Vec<_> = candidates
@@ -147,7 +146,7 @@ impl<'db> KotlinSelection<'db> {
             filtered_by_type_args: false,
         };
         selection.best = selection.find_best(ctx);
-        if discriminate_generics && !selection.is_unique(ctx) {
+        if !selection.is_unique(ctx) {
             // Without a unique most-specific declaration, as declared or
             // converted, K2 ranks every generic one below the non-generic
             // ones (before pruning dominated candidates so a non-generic
@@ -215,7 +214,7 @@ impl<'db> KotlinSelection<'db> {
 
     /// Whether recovery admitted an unresolved parameter or receiver, which
     /// makes an ambiguity diagnosis inconclusive.
-    pub fn applicable_signature_has_error(&self, ctx: &InferenceContext<'db>) -> bool {
+    pub(crate) fn applicable_signature_has_error(&self, ctx: &InferenceContext<'db>) -> bool {
         self.applicable.iter().any(|&i| {
             let candidate = &self.candidates[i];
             candidate.extension_receiver_has_error
@@ -263,19 +262,16 @@ impl<'db> KotlinSelection<'db> {
     /// Whether a recovery candidate accepts the argument mapping, even if its
     /// argument types fail applicability.
     pub fn has_mapped_candidate(&self) -> bool {
-        self.recovery_entries().into_iter().any(|candidate| {
-            matches!(
-                candidate.mapping,
-                CandidateMapping::Mapped | CandidateMapping::Unmapped
-            ) && candidate.effective_params.is_some()
-        })
+        self.recovery_entries()
+            .into_iter()
+            .any(|candidate| is_mapped_recovery(candidate))
     }
 
     /// The evaluated candidates of the level, preferring those whose
     /// type-parameter count matches the call's explicit type arguments and
     /// which are accessible when any exist, falling back to all matching or
     /// all candidates otherwise.
-    pub fn recovery_entries(&self) -> Vec<&KotlinCandidate<'db>> {
+    pub(crate) fn recovery_entries(&self) -> Vec<&KotlinCandidate<'db>> {
         let matching: Vec<_> = self
             .candidates
             .iter()
@@ -308,12 +304,7 @@ impl<'db> KotlinSelection<'db> {
             return Some(applicable);
         }
         let entries = self.recovery_entries();
-        let mapped = |c: &&KotlinCandidate<'db>| {
-            matches!(
-                c.mapping,
-                CandidateMapping::Mapped | CandidateMapping::Unmapped
-            )
-        };
+        let mapped = |c: &&KotlinCandidate<'db>| is_mapped_recovery(c);
         entries
             .iter()
             .copied()
@@ -372,6 +363,17 @@ impl<'db> KotlinSelection<'db> {
                     && duplicate_library_projection(ctx, winner, other))
         })
     }
+}
+
+/// Whether a recovery candidate has a valid argument mapping and resolved
+/// effective parameter list (shared by [`KotlinSelection::has_mapped_candidate`],
+/// [`KotlinSelection::typed_candidate`], and every Kotlin call-application,
+/// nullability, refused-Java-name, and mapping-error diagnostic path).
+pub(crate) fn is_mapped_recovery(candidate: &KotlinCandidate<'_>) -> bool {
+    matches!(
+        candidate.mapping,
+        CandidateMapping::Mapped | CandidateMapping::Unmapped
+    ) && candidate.effective_params.is_some()
 }
 
 /// Whether `winner` and `other` are duplicate bytecode projections of the same

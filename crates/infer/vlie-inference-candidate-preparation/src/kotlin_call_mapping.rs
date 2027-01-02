@@ -62,8 +62,7 @@ pub fn effective_kotlin_parameters<'db>(
     name: &ResolvedName<'db>,
 ) -> Option<(Vec<KotlinValueParam>, bool)> {
     let (mut params, vararg_is_element) = if let Some(params) = kt_candidate_params(ctx, name) {
-        let is_local = matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. });
-        (params, !is_local)
+        (params, true)
     } else if let Some(params) = classpath_parameters(ctx, name) {
         (params, false)
     } else if let ResolvedName::Member {
@@ -156,8 +155,11 @@ fn merge_inherited_parameters<'db>(
         vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, owner);
     let supers = vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
     let java = vlie_inference_context::utils::owner_is_java(ctx, owner);
-    // The class whose function gave the names.
-    let mut named_by: Option<TypeId<'db>> = None;
+    // Most-specific (maximal) Kotlin ancestors that supply parameter names for
+    // a Java overriding method. Keeping the maximal set instead of a single
+    // winner ensures unrelated conflicting interfaces clear parameter names
+    // regardless of supertype traversal order.
+    let mut maximal: Vec<(TypeId<'db>, Vec<KotlinValueParam>)> = Vec::new();
 
     for &super_ty in supers.iter() {
         ctx.db.unwind_if_revision_cancelled();
@@ -221,22 +223,27 @@ fn merge_inherited_parameters<'db>(
                     }
                     continue;
                 }
-                match named_by {
-                    None => {
-                        for (param, anc_param) in params.iter_mut().zip(&anc_params) {
-                            param.name = anc_param.name.clone();
-                        }
-                        named_by = Some(*base);
-                    }
-                    Some(class) if !is_subclass(ctx, class, *base) => {
-                        for (param, anc_param) in params.iter_mut().zip(&anc_params) {
-                            if param.name != anc_param.name {
-                                param.name = SmolStr::default();
-                            }
-                        }
-                    }
-                    Some(_) => {}
+                if maximal
+                    .iter()
+                    .any(|(class, _)| *class == *base || is_subclass(ctx, *class, *base))
+                {
+                    continue;
                 }
+                maximal.retain(|(class, _)| !is_subclass(ctx, *base, *class));
+                maximal.push((*base, anc_params));
+            }
+        }
+    }
+    if let Some((_, first)) = maximal.first() {
+        for (i, param) in params.iter_mut().enumerate() {
+            let candidate_name = &first[i].name;
+            if maximal
+                .iter()
+                .all(|(_, anc)| anc[i].name == *candidate_name)
+            {
+                param.name = candidate_name.clone();
+            } else {
+                param.name = SmolStr::default();
             }
         }
     }
@@ -311,15 +318,21 @@ pub fn map_arguments<'db>(
 /// Map a call's arguments onto `signature`'s parameters once during
 /// `vlie_inference_candidate_mapping::kotlin_call_candidate::KotlinCandidate` construction, recording the exact
 /// [`CandidateMapping`] outcome and effective call-site-ordered formal types.
+///
+/// `parameters` pairs Kotlin value-parameter metadata with whether the
+/// signature's `vararg` formal stores the element type directly (`true` for
+/// Kotlin source declarations, including local and captured functions) or an
+/// array type (`false`). When `parameters` is `None` (Java declarations or
+/// function values), `vararg` formals always store an array type.
 pub fn map_candidate_arguments<'db>(
     ctx: &InferenceContext<'db>,
     signature: &mut Candidate<'db>,
-    parameters: Option<&[KotlinValueParam]>,
-    vararg_is_element: bool,
+    parameters: Option<(&[KotlinValueParam], bool)>,
     call: Option<ExprId<'db>>,
     args: &[ExprId<'db>],
     arity: usize,
 ) -> (CandidateMapping, Option<Vec<Type<'db>>>) {
+    let vararg_is_element = parameters.is_some_and(|(_, is_elem)| is_elem);
     let positional_effective = |signature: &Candidate<'db>| -> Option<Vec<Type<'db>>> {
         if signature.varargs {
             let (last, fixed) = signature.params.split_last()?;
@@ -361,7 +374,7 @@ pub fn map_candidate_arguments<'db>(
     let arg_names = vlie_inference_receiver_lookup::call_site::call_arg_names(ctx, call);
     let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, call);
 
-    if let Some(params) = parameters
+    if let Some((params, vararg_is_element)) = parameters
         && params.len() == signature.params.len()
     {
         if candidate_is_java(ctx, &signature.name)
@@ -774,7 +787,7 @@ fn kt_candidate_language<'db>(
 }
 
 /// The value parameters of a Kotlin source function.
-pub fn kt_candidate_params<'db>(
+pub(crate) fn kt_candidate_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
 ) -> Option<Vec<KotlinValueParam>> {

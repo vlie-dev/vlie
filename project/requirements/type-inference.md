@@ -10,7 +10,7 @@ revised: 2027-01-02
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
@@ -20,6 +20,10 @@ revised: 2027-01-02
   tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-invocation-checks-tests/tests/it/functional_argument_checks/method_refs_and_signatures.rs,
+  tests/crates/vlie-inference-candidate-preparation-tests/tests/it/delegate_extension_probe.rs,
+  tests/crates/vlie-inference-candidate-mapping-tests/tests/it/captured_type/calls_and_operators.rs,
+  tests/crates/vlie-inference-call-selection-tests/tests/it/branch_type_facts.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
@@ -575,10 +579,12 @@ alias or as a type parameter's bound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceBinarySam.kt,
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/implicit_parameter_entry.rs,
+  tests/crates/vlie-inference-callback-attribution-tests/tests/it/method_reference_attribution/bind_lambda_scope.rs,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceBinarySam.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
@@ -594,9 +600,11 @@ scope functions such as `let`, `run`, `apply`, `also`, and `with` work.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/deferred_lambda_compatibility.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda has neither explicit parameter types nor an expected type
 that supplies them, inference MUST defer its body to the deferred-lambda
@@ -669,9 +677,14 @@ source callees.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-overload-applicability-tests/tests/it/delegate_receiver_solving.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/receiver_applicability.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/receiver_reachability.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/source_extension_property.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/BinaryMultifileOptionConvertDelegatesAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
@@ -701,9 +714,11 @@ scope-based resolution.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/callable_ref_target.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceInvokePriority.kt,
@@ -745,9 +760,17 @@ erroring.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/method_reference_attribution/infer_method_ref.rs,
+  tests/crates/vlie-inference-callback-attribution-tests/tests/it/method_reference_attribution/infer_method_ref_advanced.rs,
+  tests/crates/vlie-inference-invocation-checks-tests/tests/it/functional_argument_checks/method_refs_and_signatures.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/callable_reference_signatures/declaration_and_exactness.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/callable_reference_signatures/declaration_regressions.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceDeclarationAndEnclosingProjection.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceSourceVarargCompletion.java,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a method reference's expected type is a single-abstract-method
@@ -759,9 +782,13 @@ the reference as that interface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/method_reference_attribution/infer_method_ref.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/callable_reference_signatures/referenced_method_ops.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceDeclarationAndEnclosingProjection.java,
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java]
@@ -777,9 +804,11 @@ through a raw receiver MUST contribute the erasure of its signature.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/method_reference_attribution/infer_method_ref_standalone.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a method reference has no single-abstract-method expected type,
@@ -804,9 +833,11 @@ qualifier type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-invocation-checks-tests/tests/it/invocation_checks/arguments_and_type_args.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When standalone typing leaves every same-arity candidate inapplicable,
@@ -829,9 +860,11 @@ that may lose MUST be discarded.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-invocation-checks-tests/tests/it/receiver_and_constructor_selection/selection_and_constructors.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A variable-arity candidate MUST be arity-eligible for any call passing
@@ -881,9 +914,11 @@ target infers against that target (JLS 18.5.2).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-invocation-checks-tests/tests/it/invocation_checks/access_and_specificity.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
@@ -896,9 +931,11 @@ declaration order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-overload-applicability-tests/tests/it/overload_selection/functional_and_poly_overloads.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a lambda argument's body is only value-compatible or only
@@ -921,9 +958,11 @@ to empty; when it would, the unfiltered set stands.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: static
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-overload-applicability-tests/tests/it/overload_selection/functional_and_poly_overloads.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 Candidate selection and the independent ambiguity diagnostic MUST apply
@@ -1394,9 +1433,11 @@ the method's body, so `getAnnotation(acls)` inside
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-overload-applicability-tests/tests/it/overload_selection/phases_and_applicability.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Overload applicability MUST run the JLS 15.12.2 phases, strict, loose,
 then variable arity, and stop at the first phase with a non-empty
@@ -1429,9 +1470,12 @@ inapplicable.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-invocation-checks-tests/tests/it/java_polymorphic_argument_checks.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/call_constraints/argument_pairs_and_modes.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation.java]
 
 An ordinary Java variable-arity method MUST compete in the strict and
@@ -1471,9 +1515,12 @@ array.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/method_reference_attribution/applicability_and_callbacks.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/overload_selection/functional_and_poly_overloads.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A lambda argument MUST be potentially applicable only to a
 functional-interface parameter whose method arity matches the lambda's,
@@ -1483,10 +1530,13 @@ never to a parameter that is not a functional interface (JLS 15.12.2.1).
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-inference-callback-attribution-tests/tests/it/function_throws.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/functional_descriptors/descriptors_and_predicates.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/functional_descriptors/java_lambda_checks.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method
@@ -1497,9 +1547,11 @@ that overrides a public method of `Object` MUST NOT count, so
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-overload-applicability-tests/tests/it/overload_selection/specificity_and_ties.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When comparing `m1` against a generic `m2` for most-specific selection,
 the engine MUST treat `m2`'s type parameters as inference variables and
@@ -2216,10 +2268,13 @@ inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
+  [tests/crates/vlie-inference-overload-applicability-tests/tests/it/candidate_constraints/candidate_of_and_sites.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/candidate_constraints/changed_signatures_and_overloads.rs,
+  tests/crates/vlie-inference-overload-applicability-tests/tests/it/candidate_constraints/extensions_and_operators.rs,
+  tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_enclosing_binary_bound_negative.java,

@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 69 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 76 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -308,7 +308,7 @@ target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
 The workspace comprises root `vlie`, 180 member crates grouped in ten
-directories under `crates/<group>/`, and 69 test crates under
+directories under `crates/<group>/`, and 76 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -558,78 +558,85 @@ Every companion test crate exercises its production owners through their
 public APIs. The crate graph and each owner's testing inventory record
 the companion test boundaries.
 
-| Crate                                            | Purpose                                                                                                               |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `vlie-agent-setup-tests`                         | Tests of agent configuration patching, adapters, commands, and skill installation.                                    |
-| `vlie-analysis-tests`                            | Public Java and Kotlin semantic and HIR analysis, module, diagnostic, and analysis-driver contract tests.             |
-| `vlie-bench-tests`                               | Compiler-backed benchmark workload and result contract tests.                                                         |
-| `vlie-bench-harness-tests`                       | Public benchmark harness facts, answer judging, protocol client, process lifecycle, and comparison contract tests.    |
-| `vlie-bench-interactive-tests`                   | Public interactive LSP budget and sampling contract tests.                                                            |
-| `vlie-binary-library-tests`                      | Public binary declarations, class-file decoding, Kotlin metadata, archive, and library index tests.                   |
-| `vlie-cfg-tests`                                 | Control-flow graph model, query, and flow diagnostic contract tests.                                                  |
-| `vlie-compiler-options-tests`                    | Public compiler option parser and filesystem probe contract tests.                                                    |
-| `vlie-config-tests`                              | Public configuration loading and validation tests.                                                                    |
-| `vlie-core-tests`                                | Public foundational data, language, and pure algorithm tests.                                                         |
-| `vlie-corpus-tests`                              | Source-conformance and real-project corpus reader, catalog, comparison, and report contract tests.                    |
-| `vlie-declaration-tests`                         | Public declaration indexing, visibility, type projection, Kotlin facade, and declaration provider tests.              |
-| `vlie-diagnostics-tests`                         | Public diagnostic model, configuration, and compiler key tests.                                                       |
-| `vlie-extension-abi-tests`                       | Versioned extension data model and host interface contract tests.                                                     |
-| `vlie-extension-starlark-tests`                  | Unit tests for Starlark manifests, arguments, value conversion, runtime and rules.                                    |
-| `vlie-extension-wasm-tests`                      | WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests.            |
-| `vlie-fixtures-tests`                            | Public fixture splitting, verdict hashing, reference compiler pins, inferred type records, and Kotlin testdata tests. |
-| `vlie-format-document-tests`                     | Public document IR and printer contract tests.                                                                        |
-| `vlie-formatter-tests`                           | Public Java and Kotlin formatting and import layout tests.                                                            |
-| `vlie-gold`                                      | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
-| `vlie-gold-tests`                                | Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests.          |
-| `vlie-hir-tests`                                 | Public HIR lowering, body query, source map, and HIR data model tests.                                                |
-| `vlie-ide-tests`                                 | Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures.      |
-| `vlie-ide-text-search-tests`                     | Public workspace text search, attached source search, and trigram candidate selection tests.                          |
-| `vlie-inference-branch-coverage-tests`           | Public contract tests for vlie-inference-branch-coverage.                                                             |
-| `vlie-inference-call-completion-tests`           | Isolated call completion, candidate targeting and postponed callback tests.                                           |
-| `vlie-inference-expression-disambiguation-tests` | Unit contracts for expression disambiguation.                                                                         |
-| `vlie-inference-flow-attribution-tests`          | Public contract tests for vlie-inference-flow-attribution.                                                            |
-| `vlie-inference-lowering-facts-tests`            | Isolated tests of lowering fact extraction and semantic type records.                                                 |
-| `vlie-inference-tests`                           | Public Java and Kotlin body inference, constraints, flow, attribution, and overload contract tests.                   |
-| `vlie-ipc-tests`                                 | Public local daemon endpoint and JSON-RPC framing tests.                                                              |
-| `vlie-lsp-scheduling-tests`                      | LSP scheduling, budgeting, snapshot, and cancellation contract tests.                                                 |
-| `vlie-lsp-tests`                                 | Language server protocol, session, diagnostics, and shared editor test fixtures.                                      |
-| `vlie-lsp-watch-tests`                           | LSP file-watch coverage planning contracts.                                                                           |
-| `vlie-mcp-tests`                                 | Model Context Protocol message and request isolation contract tests.                                                  |
-| `vlie-name-resolution-tests`                     | Name resolution, completion, constants, source indexing, and statement flow contract tests.                           |
-| `vlie-oracle-tests`                              | Conformance oracle CLI, compiler fixture parsing, verdict hashing, and type-record format tests.                      |
-| `vlie-parser-tests`                              | Lexer, syntax, Java and Kotlin parser, AST, incremental parse, and syntax-check tests.                                |
-| `vlie-project-tests`                             | Project model, build input tracking, and Gradle, Maven, Bazel and sync dispatch contract tests.                       |
-| `vlie-release-check-tests`                       | Public release policy and HTTP transport tests.                                                                       |
-| `vlie-runtime-tests`                             | Public runtime scheduler, cancellation, confined filesystem, and telemetry tests.                                     |
-| `vlie-salsa-tests`                               | Public Salsa database, input, identity, memoization, and cancellation tests.                                          |
-| `vlie-script-api-tests`                          | Script API catalog, description, ranking, reference and skill contract tests.                                         |
-| `vlie-script-execution-tests`                    | Script execution state, selection, resource limits and staged edit contract tests.                                    |
-| `vlie-script-tests`                              | Starlark script host, owned values, argument binding and workspace call contract tests.                               |
-| `vlie-store-tests`                               | Public persistent workspace and shared library storage tests.                                                         |
-| `vlie-sync-inputs-tests`                         | Public build input discovery, content snapshot, and model freshness tests.                                            |
-| `vlie-syntax-check-java-tests`                   | Public Java CST syntax check unit tests.                                                                              |
-| `vlie-syntax-check-kotlin-tests`                 | Public Kotlin CST syntax check unit tests.                                                                            |
-| `vlie-syntax-kind-tests`                         | Public syntax token taxonomy and classification tests.                                                                |
-| `vlie-test-mocks`                                | Shared in-memory test substitutes for Vlie outside-system ports.                                                      |
-| `vlie-test-mocks-tests`                          | Public port contract tests and standalone unit tests for shared test mocks.                                           |
-| `vlie-test-support`                              | Shared test setup, isolated settings, executable fixtures, optional prerequisite reporting, and Gradle store seeding. |
-| `vlie-test-support-tests`                        | Public isolated configuration, executable fixture, prerequisite, workspace binary, and Gradle store seeding tests.    |
-| `vlie-tests`                                     | Public client CLI, daemon relay, integration, and workspace command tests.                                            |
-| `vlie-testsuite`                                 | Diagnostics and layer gold suites, counting checks, and workspace governance tests.                                   |
-| `vlie-type-tests`                                | Public type model, type display, and Java and Kotlin type view tests.                                                 |
-| `vlie-vfs-tests`                                 | Public virtual filesystem, editor overlays, change pipeline, and watcher tests.                                       |
-| `vlie-workspace-extensions-tests`                | Public workspace extension, rule, script, and composite host discovery tests.                                         |
-| `vlie-workspace-git-tests`                       | Public Git source scope, worktree attachment, and read-only revision overlay tests.                                   |
-| `vlie-workspace-tests`                           | Public workspace bootstrap, classpath, VFS bridge, and project lifecycle tests.                                       |
-| `vlie-xtask-tests`                               | Development dispatcher, CI and nightly contracts, repository workflow checks, and executable substitutes.             |
-| `vlie-workspace-writes-tests`                    | Atomic workspace writes, preflight, recovery, and dirty-path contract tests.                                          |
-| `vlie-xtask-core-tests`                          | Shared filesystem, process, report, workspace and resource coordination contracts.                                    |
-| `vlie-xtask-guide-tests`                         | Verified guide parsing, shell-block execution decisions, and support-page consistency.                                |
-| `vlie-xtask-release-tests`                       | Release packaging, publishing, version and PGO contracts.                                                             |
-| `vlie-xtask-test-stores-tests`                   | Gradle and Maven test-store preparation contracts.                                                                    |
-| `vlie-xtask-verify-tests`                        | Repository verification, code generation, policy and test-selection contracts.                                        |
-| `vlie-xtask-editor-checks-tests`                 | Editor configuration checks, test protocol, and subprocess contracts.                                                 |
-| `vlied-tests`                                    | Daemon engine, editor-attached sessions, transport, logging, formatting, and public command tests.                    |
+| Crate                                              | Purpose                                                                                                                |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `vlie-agent-setup-tests`                           | Tests of agent configuration patching, adapters, commands, and skill installation.                                     |
+| `vlie-analysis-tests`                              | Public Java and Kotlin semantic and HIR analysis, module, diagnostic, and analysis-driver contract tests.              |
+| `vlie-bench-tests`                                 | Compiler-backed benchmark workload and result contract tests.                                                          |
+| `vlie-bench-harness-tests`                         | Public benchmark harness facts, answer judging, protocol client, process lifecycle, and comparison contract tests.     |
+| `vlie-bench-interactive-tests`                     | Public interactive LSP budget and sampling contract tests.                                                             |
+| `vlie-binary-library-tests`                        | Public binary declarations, class-file decoding, Kotlin metadata, archive, and library index tests.                    |
+| `vlie-cfg-tests`                                   | Control-flow graph model, query, and flow diagnostic contract tests.                                                   |
+| `vlie-compiler-options-tests`                      | Public compiler option parser and filesystem probe contract tests.                                                     |
+| `vlie-config-tests`                                | Public configuration loading and validation tests.                                                                     |
+| `vlie-core-tests`                                  | Public foundational data, language, and pure algorithm tests.                                                          |
+| `vlie-corpus-tests`                                | Source-conformance and real-project corpus reader, catalog, comparison, and report contract tests.                     |
+| `vlie-declaration-tests`                           | Public declaration indexing, visibility, type projection, Kotlin facade, and declaration provider tests.               |
+| `vlie-diagnostics-tests`                           | Public diagnostic model, configuration, and compiler key tests.                                                        |
+| `vlie-extension-abi-tests`                         | Versioned extension data model and host interface contract tests.                                                      |
+| `vlie-extension-starlark-tests`                    | Unit tests for Starlark manifests, arguments, value conversion, runtime and rules.                                     |
+| `vlie-extension-wasm-tests`                        | WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests.             |
+| `vlie-fixtures-tests`                              | Public fixture splitting, verdict hashing, reference compiler pins, inferred type records, and Kotlin testdata tests.  |
+| `vlie-format-document-tests`                       | Public document IR and printer contract tests.                                                                         |
+| `vlie-formatter-tests`                             | Public Java and Kotlin formatting and import layout tests.                                                             |
+| `vlie-gold`                                        | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.             |
+| `vlie-gold-tests`                                  | Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests.           |
+| `vlie-hir-tests`                                   | Public HIR lowering, body query, source map, and HIR data model tests.                                                 |
+| `vlie-ide-tests`                                   | Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures.       |
+| `vlie-ide-text-search-tests`                       | Public workspace text search, attached source search, and trigram candidate selection tests.                           |
+| `vlie-inference-branch-coverage-tests`             | Public contract tests for vlie-inference-branch-coverage.                                                              |
+| `vlie-inference-call-completion-tests`             | Isolated call completion, candidate targeting and postponed callback tests.                                            |
+| `vlie-inference-call-selection-tests`              | Public Kotlin/Java branch joining, call selection, diagnostics, operator selection, SAM, and unstable smartcast tests. |
+| `vlie-inference-callback-attribution-tests`        | Public lambda target, deferred callback compatibility, implicit `it`, throws, and method-reference attribution tests.  |
+| `vlie-inference-candidate-mapping-tests`           | Public bare, receiver, extension, Java argument, Kotlin candidate, property-invoke, and setter-access mapping tests.   |
+| `vlie-inference-candidate-preparation-tests`       | Public candidate preparation, Java/Kotlin call mapping, receiver members, and property lookup contract tests.          |
+| `vlie-inference-contract-attribution-kotlin-tests` | Public Kotlin `callsInPlace` contract resolution and narrow-place smart-cast stability contract tests.                 |
+| `vlie-inference-expression-disambiguation-tests`   | Unit contracts for expression disambiguation.                                                                          |
+| `vlie-inference-flow-attribution-tests`            | Public contract tests for vlie-inference-flow-attribution.                                                             |
+| `vlie-inference-invocation-checks-tests`           | Public Java assignment, nullable receiver, lambda congruence, invocation check, and constructor selection tests.       |
+| `vlie-inference-lowering-facts-tests`              | Isolated tests of lowering fact extraction and semantic type records.                                                  |
+| `vlie-inference-overload-applicability-tests`      | Public call constraints, callable-reference signatures, functional descriptors, overload, and receiver checks tests.   |
+| `vlie-inference-tests`                             | Public Java and Kotlin body inference, constraints, flow, attribution, and overload contract tests.                    |
+| `vlie-ipc-tests`                                   | Public local daemon endpoint and JSON-RPC framing tests.                                                               |
+| `vlie-lsp-scheduling-tests`                        | LSP scheduling, budgeting, snapshot, and cancellation contract tests.                                                  |
+| `vlie-lsp-tests`                                   | Language server protocol, session, diagnostics, and shared editor test fixtures.                                       |
+| `vlie-lsp-watch-tests`                             | LSP file-watch coverage planning contracts.                                                                            |
+| `vlie-mcp-tests`                                   | Model Context Protocol message and request isolation contract tests.                                                   |
+| `vlie-name-resolution-tests`                       | Name resolution, completion, constants, source indexing, and statement flow contract tests.                            |
+| `vlie-oracle-tests`                                | Conformance oracle CLI, compiler fixture parsing, verdict hashing, and type-record format tests.                       |
+| `vlie-parser-tests`                                | Lexer, syntax, Java and Kotlin parser, AST, incremental parse, and syntax-check tests.                                 |
+| `vlie-project-tests`                               | Project model, build input tracking, and Gradle, Maven, Bazel and sync dispatch contract tests.                        |
+| `vlie-release-check-tests`                         | Public release policy and HTTP transport tests.                                                                        |
+| `vlie-runtime-tests`                               | Public runtime scheduler, cancellation, confined filesystem, and telemetry tests.                                      |
+| `vlie-salsa-tests`                                 | Public Salsa database, input, identity, memoization, and cancellation tests.                                           |
+| `vlie-script-api-tests`                            | Script API catalog, description, ranking, reference and skill contract tests.                                          |
+| `vlie-script-execution-tests`                      | Script execution state, selection, resource limits and staged edit contract tests.                                     |
+| `vlie-script-tests`                                | Starlark script host, owned values, argument binding and workspace call contract tests.                                |
+| `vlie-store-tests`                                 | Public persistent workspace and shared library storage tests.                                                          |
+| `vlie-sync-inputs-tests`                           | Public build input discovery, content snapshot, and model freshness tests.                                             |
+| `vlie-syntax-check-java-tests`                     | Public Java CST syntax check unit tests.                                                                               |
+| `vlie-syntax-check-kotlin-tests`                   | Public Kotlin CST syntax check unit tests.                                                                             |
+| `vlie-syntax-kind-tests`                           | Public syntax token taxonomy and classification tests.                                                                 |
+| `vlie-test-mocks`                                  | Shared in-memory test substitutes for Vlie outside-system ports.                                                       |
+| `vlie-test-mocks-tests`                            | Public port contract tests and standalone unit tests for shared test mocks.                                            |
+| `vlie-test-support`                                | Shared test setup, isolated settings, executable fixtures, optional prerequisite reporting, and Gradle store seeding.  |
+| `vlie-test-support-tests`                          | Public isolated configuration, executable fixture, prerequisite, workspace binary, and Gradle store seeding tests.     |
+| `vlie-tests`                                       | Public client CLI, daemon relay, integration, and workspace command tests.                                             |
+| `vlie-testsuite`                                   | Diagnostics and layer gold suites, counting checks, and workspace governance tests.                                    |
+| `vlie-type-tests`                                  | Public type model, type display, and Java and Kotlin type view tests.                                                  |
+| `vlie-vfs-tests`                                   | Public virtual filesystem, editor overlays, change pipeline, and watcher tests.                                        |
+| `vlie-workspace-extensions-tests`                  | Public workspace extension, rule, script, and composite host discovery tests.                                          |
+| `vlie-workspace-git-tests`                         | Public Git source scope, worktree attachment, and read-only revision overlay tests.                                    |
+| `vlie-workspace-tests`                             | Public workspace bootstrap, classpath, VFS bridge, and project lifecycle tests.                                        |
+| `vlie-xtask-tests`                                 | Development dispatcher, CI and nightly contracts, repository workflow checks, and executable substitutes.              |
+| `vlie-workspace-writes-tests`                      | Atomic workspace writes, preflight, recovery, and dirty-path contract tests.                                           |
+| `vlie-xtask-core-tests`                            | Shared filesystem, process, report, workspace and resource coordination contracts.                                     |
+| `vlie-xtask-guide-tests`                           | Verified guide parsing, shell-block execution decisions, and support-page consistency.                                 |
+| `vlie-xtask-release-tests`                         | Release packaging, publishing, version and PGO contracts.                                                              |
+| `vlie-xtask-test-stores-tests`                     | Gradle and Maven test-store preparation contracts.                                                                     |
+| `vlie-xtask-verify-tests`                          | Repository verification, code generation, policy and test-selection contracts.                                         |
+| `vlie-xtask-editor-checks-tests`                   | Editor configuration checks, test protocol, and subprocess contracts.                                                  |
+| `vlied-tests`                                      | Daemon engine, editor-attached sessions, transport, logging, formatting, and public command tests.                     |
 
 ### Reading and writing
 
@@ -939,7 +946,7 @@ projects. The local benchmarks measure performance on other workspaces
 ### Workspace lints and Rust hygiene
 
 Every workspace crate (the root `vlie` package, all 180 crates grouped
-under `crates/`, and all 69 test crates under `tests/crates/`) inherits
+under `crates/`, and all 76 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

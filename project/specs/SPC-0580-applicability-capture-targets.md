@@ -389,13 +389,14 @@ fixed.
 - **One overload implementation**: Call selection
   (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`),
   receiver member lookup, and method-reference compile-time declaration
-  search (`ReferenceSite::declaration` in `walk/func.rs`) all share the
-  same phased `Candidate` search (`REQ-2443`, `REQ-5843`). Java
-  signature comparison, Kotlin override comparison, and member type
+  search (`ReferenceSite::declaration` in
+  `crates/infer/vlie-inference-overload-applicability/src/callable_reference_signatures.rs`)
+  all share the same phased `Candidate` search (`REQ-2443`, `REQ-5843`).
+  Java signature comparison, Kotlin override comparison, and member type
   adaptation use the same positional declaration-variable renaming
   operation (SPC-0500).
-- **`ReferenceSite` (`walk/func.rs`)**: Computed once per method
-  reference during body inference and stored in
+- **`ReferenceSite` (`callable_reference_signatures.rs`)**: Computed
+  once per method reference during body inference and stored in
   `InferenceContext::reference_sites` (body-local rather than a Salsa
   query, avoiding expression or `rowan` keys across query boundaries).
   `method_ref_is_exact`, `exact_method_ref_params`,
@@ -406,18 +407,25 @@ fixed.
   candidate-independent facts—members accessible from the caller's class
   and package context (never the unnamed package `""`, `REQ-5837`),
   arities, and exactness evaluated after substituting the receiver's or
-  qualifier's captured type arguments (`REQ-5838`)—while
+  qualifier's captured class type arguments and enclosing class type
+  arguments (`EnclosingTypes::of`) into both exact methods and exact
+  inner-class constructors (`REQ-5838`)—while
   `ReferenceSite::declaration(ctx, &params) -> Declaration::{Found, Missing, Ambiguous}`
   runs the JLS §15.13.1 search on demand per function type so nothing
   candidate-dependent leaks across overload candidates. For a
-  type-qualified reference, the first search checks all parameters
-  (`params`), and the second search runs only when the first parameter
-  is a non-primitive subtype of the qualifier's class
-  (`second_search_runs`, keeping
-  `IntFunction<String> = Integer::toString` unambiguous), substituting
-  `first_param`'s parameterization of a raw qualifier
-  (`second_search_type`, `REQ-5839`). The search reads the function
-  type's parameters as proper types, so `second_search_runs`
+  type-qualified reference with zero function-type parameters, the
+  compile-time declaration must be `static`; an instance-only match
+  yields `Declaration::Missing`. With one or more parameters, the first
+  search checks all parameters (`params`) for a `static` method and the
+  second search runs only when the first parameter is a non-primitive
+  subtype of the qualifier's class (`second_search_runs`, keeping
+  `IntFunction<String> = Integer::toString` unambiguous) for an instance
+  method, substituting `first_param`'s parameterization of a raw
+  qualifier (`second_search_type`, `REQ-5839`). When neither search
+  produces a valid declaration (for example, the first search finds only
+  an instance method and the second finds only a `static` method), the
+  result is `Declaration::Missing`. The search reads the function type's
+  parameters as proper types, so `second_search_runs`
   (`proper_may_be_subclass_of`) decides a type variable rigid in the
   body through each of its declared bounds as written
   (`declared_bounds_as_written`), or through `Object` when it declares
@@ -441,6 +449,12 @@ fixed.
   (for example, `Function<Integer, String> = Integer::toString`) yields
   `Declaration::Ambiguous` and reports `J08045`
   (`MethodReferenceAmbiguous`).
+- **Functional descriptor merging (`functional_descriptors.rs`)**: When
+  a functional interface inherits multiple override-equivalent abstract
+  methods (JLS §9.9), `merge_descriptors` selects a return-type
+  substitutable method and intersects checked `throws` clauses across
+  every merged method so a thrown type is permitted only when every
+  inherited declaration admits it or a supertype of it.
 - A type variable or intersection contributes one candidate set across
   its bounds. Exactness, arity, and accessibility use that set. The
   phased searches compare applicable methods across bounds, including

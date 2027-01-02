@@ -702,10 +702,11 @@ pub fn search_known<'db, R>(
         known.iter().enumerate().map(of).collect()
     };
     let declared = types(&|argument| argument.declared);
-    if declared == known {
-        return search(known);
+    let narrowed = types(&|argument| arg_type(ctx, &argument.narrowed));
+    if declared == narrowed {
+        return search(&declared);
     }
-    search(&declared).or_else(|| search(&types(&|argument| arg_type(ctx, &argument.narrowed))))
+    search(&declared).or_else(|| search(&narrowed))
 }
 
 /// The types `known` of the arguments typed before a call's callbacks, with

@@ -2,7 +2,7 @@
 id: SPC-1260
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2027-01-02
 states: [REQ-9743]
 ---
 
@@ -13,9 +13,9 @@ states: [REQ-9743]
 Theme `12` is **complete** and permanently empty for Java: **0**
 implemented codes and **0** reserved codes (`REQ-9743`).
 
-- **Emitting crates:** None for Java. `vlie-inference-bodies`
-  (`walk/overload.rs::maybe_emit_platform_coercion`) enforces the Java
-  exclusion by returning immediately for Java source.
+- **Emitting crates:** None for Java. `vlie-inference-type-attribution`
+  (`application_diagnostics.rs::maybe_emit_platform_coercion`) enforces
+  the Java exclusion by returning immediately for Java source.
 
 ## Scope
 
@@ -30,7 +30,7 @@ diagnostic in Java source (`REQ-9743`).
   and Kotlin reports a Java platform type coerced to non-null under the
   advisory code `K46001` `KPlatformTypeCoercion`.
 - `maybe_emit_platform_coercion` in
-  `crates/infer/vlie-inference-invocation-checks/src/invocation_checks.rs`
+  `crates/infer/vlie-inference-type-attribution/src/application_diagnostics.rs`
   returns immediately when `is_java(ctx)` holds, so platform-type
   coercion checking runs for Kotlin source alone.
 - Advisory nullness checks for Java belong in advisory theme `46`

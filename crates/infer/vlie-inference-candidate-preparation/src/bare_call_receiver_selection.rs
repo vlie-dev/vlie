@@ -132,7 +132,7 @@ pub fn fits_receiver<'db>(
 }
 
 /// The innermost implicit receiver at `expr` that the extension `name` takes.
-pub fn fitting_receiver<'db>(
+fn fitting_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &Reached<'db>,

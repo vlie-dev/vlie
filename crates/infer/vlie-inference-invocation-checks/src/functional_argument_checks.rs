@@ -52,7 +52,7 @@ pub fn array_constructor_ref_type<'db>(
 }
 
 /// [`check_java_lambda_congruence`] over each lambda, at the lambda.
-pub fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
+fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
     use vlie_hir_queries::{HirNode, each_child};
     let mut targets: Vec<(ExprId<'db>, Type<'db>)> =
         ctx.lambda_targets.iter().map(|(&l, &t)| (l, t)).collect();

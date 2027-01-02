@@ -1,0 +1,42 @@
+[package]
+name = "vlie-inference-overload-applicability-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public call constraints, callable-reference signatures, functional descriptors, overload, and receiver checks tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
+vlie-inference-constraints-java = { path = "../../../crates/infer/vlie-inference-constraints-java" }
+vlie-inference-constraints-kotlin = { path = "../../../crates/infer/vlie-inference-constraints-kotlin" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution" }
+vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

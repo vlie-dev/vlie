@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6101,
@@ -180,73 +180,75 @@ evident edit.
 ### K11003 InapplicableCandidate
 
 - Trigger: `diagnose_kt_call_application` reads the same
-  `KotlinSelection` as inference. At least one candidate accepts the
-  call's argument mapping (`CandidateMapping::Mapped` or `Unmapped`) and
-  none is applicable, or `diagnose_kt_mapping_errors` finds that every
-  candidate fails mapping for a non-array spread
-  (`CandidateMapping::SpreadOfNonArray`) or mixed overload mapping
-  errors that do not agree on a single mapping code. For a Kotlin
-  candidate with known parameter shapes,
-  `vlie_def::map_kotlin_arguments` maps the supplied positional, named,
-  mixed positional-named, `vararg`, and trailing-lambda arguments to
-  their value parameters using source declarations (including defaults
-  inherited from overridden declarations) or library metadata. A
-  defaulted parameter or `vararg` parameter can remain unbound.
-  Applicability checks supplied arguments against their mapped types,
-  with a Kotlin array type (`kotlin_view::vararg_parameter`) for a named
-  or `*spread` `vararg` argument and the element type for a positional
-  `vararg` argument. Direct callable-reference arguments whose
-  qualifier, enclosing supertypes, and candidate set resolved cleanly
-  participate in applicability diagnosis (including single-candidate
-  classpath generic calls, overloaded callable-reference arguments whose
-  provisional type is `Error` due to disagreeing call targets, and
-  overloaded callable references whose complete concrete candidates fit
-  no overload of a concrete expected callable type in
-  `walk/callable_ref.rs`). On a generic call, callable-reference
-  arguments whose formal parameter mentions the callee's type parameters
-  are postponed until receiver and non-reference argument constraints
-  settle those input types, substituting partially solved types only
-  into callable-reference input positions so return-type variables
-  remain open for the joint solve; when multiple overloads still match
-  an unsolved input type parameter, applicability treats the reference
-  as unknown rather than committing prematurely. A singleton object or
-  explicit companion qualifier binds instance members and extensions
-  while retaining static members and nested constructors in its
-  classifier scope. A nullable singleton qualifier is an unbound type
-  qualifier. Skipped for unresolved or incomplete callable-reference
-  arguments, lambda or anonymous-function arguments, compound arguments
-  whose type arguments contain a function type (such as a `Pair` of a
-  callable reference), static-type-reference arguments, and any argument
-  whose type depends on an expression containing `Error`, except that a
-  partially completed nested Kotlin call recorded in `ctx.nested_calls`
-  or a direct judgeable `Expr::MethodRef` is still judged unless one of
-  its own child expressions contains an `Error` expression. This check
-  includes initializers of referenced immutable locals with inferred
-  types. When the only mapping-compatible candidate is a generic
-  declaration needing inference, contradictory constraints are handled
-  through `K10004` or `K10005`. If the call writes resolved type
-  arguments matching the declaration's type-parameter count, its
-  effective parameter types already carry those arguments and
-  applicability reports `K11003` for incompatible value arguments.
-  Invocation inference checks the written type arguments against their
-  declared bounds. Candidates rejected by argument mapping do not affect
-  that decision. After explicit receiver fixation in a builder body, a
-  later argument incompatible with the fixed parameter is rejected by
-  ordinary applicability (SPC-0560). Generic candidates with platform
-  type parameter occurrences use flexible bounds (SPC-0570), so a
-  nullable fallback does not make an otherwise compatible Java overload
-  inapplicable. Receiver type arguments substituted into unannotated
-  Java member parameter occurrences retain the flexible bounds
-  (SPC-0510), including nested invariant arguments. Where the
-  substituted occurrence is flexible, both nullable and non-null forms
-  of the matching type can satisfy it. Java members that override a
-  Kotlin member or carry predefined JDK qualifiers use their enhanced
-  signature before receiver substitution. Inherited qualifiers follow
-  the overriding owner's supertype arguments and are merged across
-  declarations (SPC-0530). For a single mapped recovery candidate, a
-  null literal rejected by a non-null effective parameter or vararg
-  element is diagnosed as `K12002` (`NULL_FOR_NONNULL_TYPE`) at the
-  literal (SPC-1630). (REQ-6103)
+  `KotlinSelection` as inference. At least one candidate has a valid
+  argument mapping (`CandidateMapping::Mapped` or `Unmapped` with a
+  resolved `effective_params` list) and none is applicable, or no
+  candidate has a valid argument mapping and
+  `diagnose_kt_mapping_errors` finds that every candidate fails for a
+  decided reason (such as a non-array spread
+  `CandidateMapping::SpreadOfNonArray`, an unmapped arity mismatch
+  without `effective_params`, or mixed overload mapping errors that do
+  not agree on a single mapping code). For a Kotlin candidate with known
+  parameter shapes, `vlie_def::map_kotlin_arguments` maps the supplied
+  positional, named, mixed positional-named, `vararg`, and
+  trailing-lambda arguments to their value parameters using source
+  declarations (including defaults inherited from overridden
+  declarations) or library metadata. A defaulted parameter or `vararg`
+  parameter can remain unbound. Applicability checks supplied arguments
+  against their mapped types, with a Kotlin array type
+  (`kotlin_view::vararg_parameter`) for a named or `*spread` `vararg`
+  argument and the element type for a positional `vararg` argument.
+  Direct callable-reference arguments whose qualifier, enclosing
+  supertypes, and candidate set resolved cleanly participate in
+  applicability diagnosis (including single-candidate classpath generic
+  calls, overloaded callable-reference arguments whose provisional type
+  is `Error` due to disagreeing call targets, and overloaded callable
+  references whose complete concrete candidates fit no overload of a
+  concrete expected callable type in `walk/callable_ref.rs`). On a
+  generic call, callable-reference arguments whose formal parameter
+  mentions the callee's type parameters are postponed until receiver and
+  non-reference argument constraints settle those input types,
+  substituting partially solved types only into callable-reference input
+  positions so return-type variables remain open for the joint solve;
+  when multiple overloads still match an unsolved input type parameter,
+  applicability treats the reference as unknown rather than committing
+  prematurely. A singleton object or explicit companion qualifier binds
+  instance members and extensions while retaining static members and
+  nested constructors in its classifier scope. A nullable singleton
+  qualifier is an unbound type qualifier. Skipped for unresolved or
+  incomplete callable-reference arguments, lambda or anonymous-function
+  arguments, compound arguments whose type arguments contain a function
+  type (such as a `Pair` of a callable reference), static-type-reference
+  arguments, and any argument whose type depends on an expression
+  containing `Error`, except that a partially completed nested Kotlin
+  call recorded in `ctx.nested_calls` or a direct judgeable
+  `Expr::MethodRef` is still judged unless one of its own child
+  expressions contains an `Error` expression. This check includes
+  initializers of referenced immutable locals with inferred types. When
+  the only mapping-compatible candidate is a generic declaration needing
+  inference, contradictory constraints are handled through `K10004` or
+  `K10005`. If the call writes resolved type arguments matching the
+  declaration's type-parameter count, its effective parameter types
+  already carry those arguments and applicability reports `K11003` for
+  incompatible value arguments. Invocation inference checks the written
+  type arguments against their declared bounds. Candidates rejected by
+  argument mapping do not affect that decision. After explicit receiver
+  fixation in a builder body, a later argument incompatible with the
+  fixed parameter is rejected by ordinary applicability (SPC-0560).
+  Generic candidates with platform type parameter occurrences use
+  flexible bounds (SPC-0570), so a nullable fallback does not make an
+  otherwise compatible Java overload inapplicable. Receiver type
+  arguments substituted into unannotated Java member parameter
+  occurrences retain the flexible bounds (SPC-0510), including nested
+  invariant arguments. Where the substituted occurrence is flexible,
+  both nullable and non-null forms of the matching type can satisfy it.
+  Java members that override a Kotlin member or carry predefined JDK
+  qualifiers use their enhanced signature before receiver substitution.
+  Inherited qualifiers follow the overriding owner's supertype arguments
+  and are merged across declarations (SPC-0530). For a single mapped
+  recovery candidate, a null literal rejected by a non-null effective
+  parameter or vararg element is diagnosed as `K12002`
+  (`NULL_FOR_NONNULL_TYPE`) at the literal (SPC-1630). (REQ-6103)
 - A selected value argument in a builder body may contribute an upper
   bound while its type is open. If completion settles that variable from
   incompatible lower bounds, replay its deferred assignability check and

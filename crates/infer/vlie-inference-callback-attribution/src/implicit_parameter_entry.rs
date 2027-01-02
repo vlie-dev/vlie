@@ -26,7 +26,7 @@ use vlie_inference_type_lookup::implicit_parameter_context::asks_nothing;
 /// without its receiver or a functional interface's method, when it is known
 /// to be either. `None` for a lambda that has a parameter list, an anonymous
 /// `fun` and a Java lambda, which have no implicit parameter.
-pub fn enter<'db>(
+pub(crate) fn enter<'db>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
     taken: Option<&[Type<'db>]>,
@@ -75,7 +75,7 @@ pub fn is_no_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
 }
 
 /// Is no target bounded.
-pub fn is_no_target_bounded<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: usize) -> bool {
+fn is_no_target_bounded<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: usize) -> bool {
     if depth >= MAX_NO_TARGET_DEPTH {
         return false;
     }

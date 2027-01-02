@@ -25,7 +25,7 @@ RecursionInInline at the call.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
@@ -61,6 +61,8 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/ReviewReceiverCallFailures.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_leading-vararg-then-named.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-selection-tests/tests/it/kotlin_call_diagnostics/arity_and_fallback_errors.rs,
+  tests/crates/vlie-inference-candidate-preparation-tests/tests/it/kotlin_call_mapping/candidate_mapping_matrix.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
 When every candidate of a Kotlin call fails argument mapping with too
@@ -83,7 +85,7 @@ the functions' parameters alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverNearMiss.kt,
@@ -165,11 +167,14 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/ObjectReferenceIsBound.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargCallbackAndInheritedParamNames.kt,
   tests/diagnostics/kotlin/11-call-application/NullableLambdaResultOfNestedCall.kt,
   tests/diagnostics/kotlin/11-call-application/InheritedFunctionValueSuspendSamConversion.kt,
   tests/diagnostics/kotlin/10-type-inference/OverloadedCallableReferencesWidenGenericResult.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_stdlib-reordered-arguments-are.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-selection-tests/tests/it/kotlin_call_selection/api_and_recovery.rs,
+  tests/crates/vlie-inference-candidate-mapping-tests/tests/it/kotlin_call_candidate/specificity_and_generics.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
@@ -240,9 +245,11 @@ type inference MUST report K11005 ArgumentPassedTwice.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+- tests:
+  [tests/crates/vlie-inference-candidate-preparation-tests/tests/it/kotlin_call_mapping/effective_parameters_and_origin.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/kotlin/11-call-application/AnvilReceiverBinaryCollection.kt,
   tests/diagnostics/kotlin/11-call-application/AnvilReceiverMappedCollection.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_mixed-java-mapped-kotlin-type-mismatch.kt,
@@ -254,6 +261,7 @@ type inference MUST report K11005 ArgumentPassedTwice.
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_on-java-method.kt,
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_recovery.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownNamedArgument_java-override-of-kotlin-function.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargCallbackAndInheritedParamNames.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownNamedArgument_unknown-callee.kt]
 
 When a Kotlin call passes a named argument to a candidate declared in

@@ -57,7 +57,7 @@ pub fn operator_extension<'db>(
 /// with cycle protection, so checking each ancestor's direct `operator`
 /// modifier (or Java origin) without recursing avoids stack overflow on cyclic
 /// hierarchies and exponential blowup on diamond hierarchies.
-pub fn overrides_operator<'db>(
+fn overrides_operator<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,

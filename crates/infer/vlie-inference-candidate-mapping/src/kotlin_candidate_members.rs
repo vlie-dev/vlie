@@ -62,7 +62,7 @@ pub fn members_of_classes<'db>(
 /// Whether a Kotlin member overrides an inherited Java method. Re-read the
 /// declaration before call-site argument mapping and compare each inherited
 /// signature through the declaring class's own type arguments.
-pub fn overrides_java_method<'db>(
+pub(crate) fn overrides_java_method<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     name: &ResolvedName<'db>,

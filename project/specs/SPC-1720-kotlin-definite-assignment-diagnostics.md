@@ -2,7 +2,7 @@
 id: SPC-1720
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states: [REQ-6601, REQ-6602, REQ-6603]
 ---
 
@@ -212,9 +212,10 @@ lint category, and `Counterpart::Kotlinc` in
 - **Java properties**: `setter_access::check` in type inference reports
   a write to the property of a Java getter that no setter is paired
   with, by `=`, `++`, `--` or a compound assignment that writes back
-  (`REQ-9971`, `SPC-0550`). It stays silent when a supertype of the
-  receiver doesn't resolve. A property whose getter is hidden and has no
-  setter reports `K04002` too, as `kotlinc` does.
+  (`REQ-9971`, `SPC-0550`). It stays silent for a compound assignment
+  whose operator is undecided or when a supertype of the receiver
+  doesn't resolve. A property whose getter is hidden and has no setter
+  reports `K04002` too, as `kotlinc` does.
 - **Stage and range**: flow analysis
   (`crates/analysis/vlie-cfg-queries/src/kotlin_flow.rs`), anchored on
   the write expression, and type inference
@@ -360,6 +361,7 @@ lint category, and `Counterpart::Kotlinc` in
 | `K21002` | `backing-field-in-getter`                                  | fires     | The getter of a `val` writes `field`.                                                                                                 |
 | `K21002` | `read-only-record-component`                               | fires     | A Java record component is assigned through its read-only Kotlin property.                                                            |
 | `K21002` | `java-property-without-setter`                             | fires     | The property of a Java getter with no paired setter is written.                                                                       |
+| `K21002` | `java-property-undecided-compound`                         | near-miss | A compound assignment with an undecided operator targets a read-only Java synthetic property.                                         |
 | `K21002` | `dead-code-after-jump`                                     | fires     | Dead code assigns a `val` assigned before the jump.                                                                                   |
 | `K21002` | `diverging-initializer`                                    | fires     | A `val` whose value never completes is assigned in dead code.                                                                         |
 | `K21002` | `declaration-after-catch-header`                           | fires     | A declaration that ends an unclosed `catch` header keeps its checks.                                                                  |

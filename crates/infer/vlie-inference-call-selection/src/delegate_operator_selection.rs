@@ -27,7 +27,7 @@ use vlie_inference_receiver_lookup::delegate_operator_contracts::extensions_name
 use vlie_inference_receiver_lookup::delegate_operator_contracts::receiver_is_as_specific;
 
 /// The class member `name` is, when an operator can call it.
-pub fn operator_member<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn operator_member<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<(vlie_salsa::TypeId<'db>, u32)> {
@@ -49,7 +49,7 @@ pub fn applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// What the extensions `extensions`, which take the arity, answer a
 /// convention call on `receiver` with arguments of the types `args`.
-pub fn extension_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn extension_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     extensions: &[Extension<'db>],
@@ -106,7 +106,7 @@ pub fn extension_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     };
     let functions = selected
         .iter()
-        .filter_map(|candidate| operator_member::<Walk>(ctx, &candidate.name))
+        .filter_map(|candidate| operator_member(ctx, &candidate.name))
         .collect();
     // Only the chosen operator contributes constraints. Recovery through an
     // arity-compatible declaration or an ambiguous set has no such effect.
@@ -282,7 +282,7 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// What the methods `candidates`, which take the arity, answer a convention
 /// call with arguments of the types `args`.
-pub fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     candidates: &[&Candidate<'db>],
     args: &[Type<'db>],
@@ -303,7 +303,7 @@ pub fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     let functions = selected
         .iter()
-        .filter_map(|candidate| operator_member::<Walk>(ctx, &candidate.name))
+        .filter_map(|candidate| operator_member(ctx, &candidate.name))
         .collect();
     let unmarked =
         !vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(ctx, &first.name);
@@ -332,7 +332,7 @@ pub fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// `args` may call: the most specific one that takes them, each that does
 /// where inference can't prefer one, or none. A lone candidate is that of
 /// the call whatever it takes.
-pub fn select_overloads<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn select_overloads<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     candidates: &[&'a Candidate<'db>],
     args: &[Type<'db>],

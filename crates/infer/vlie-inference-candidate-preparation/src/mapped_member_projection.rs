@@ -26,7 +26,7 @@ pub fn java_receiver<'db>(
 
 /// [`java_receiver`] for the getter Kotlin reads as the property `name`:
 /// `getLocalizedMessage` for `localizedMessage`.
-pub fn java_property_receiver<'db>(
+pub(crate) fn java_property_receiver<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     name: &str,

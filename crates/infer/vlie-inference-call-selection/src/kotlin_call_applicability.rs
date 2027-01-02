@@ -20,7 +20,7 @@ use vlie_type_relations::SubtypeChecker;
 use vlie_inference_candidate_mapping::kotlin_call_candidate::KotlinCandidate;
 
 /// Applicability operations on [`KotlinCandidate`].
-pub trait KotlinCandidateApplicabilityOps<'db>: Sized {
+pub(crate) trait KotlinCandidateApplicabilityOps<'db>: Sized {
     /// Whether this candidate's mapped parameters accept `args` (with HIR
     /// expressions `expressions`), recording `adapted_callable_refs` when a
     /// callable-reference argument fits only through adaptation.

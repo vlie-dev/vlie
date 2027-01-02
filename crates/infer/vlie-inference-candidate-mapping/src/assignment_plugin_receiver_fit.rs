@@ -17,7 +17,7 @@ use vlie_inference_receiver_lookup::assignment_plugin_configuration::matches_sou
 use vlie_inference_receiver_lookup::assignment_plugin_configuration::written;
 
 /// Whether `target` names a `val` property or a `final` field.
-pub fn is_val<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
+fn is_val<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
     if let Some(property) = ctx.java_properties.get(&target) {
         return property.is_writable(ctx, target) == Some(false);
     }

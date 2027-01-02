@@ -322,7 +322,7 @@ pub fn complete_unchecked_nested_calls<'db, Walk: vlie_inference_context::ExprWa
 /// parameter type at its position, element by element past a variable-arity
 /// constructor's fixed parameters (JLS 15.12.2.4). Empty when the
 /// constructor or the function type can't be read.
-pub fn constructor_pairs<'db>(
+fn constructor_pairs<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
     class: TypeId<'db>,

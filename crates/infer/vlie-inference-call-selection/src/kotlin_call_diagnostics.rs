@@ -170,12 +170,9 @@ fn report_kt_call_application<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return false;
     }
 
-    let mut mapped = entries.iter().filter(|c| {
-        matches!(
-            c.mapping,
-            CandidateMapping::Mapped | CandidateMapping::Unmapped
-        )
-    });
+    let mut mapped = entries
+        .iter()
+        .filter(|c| crate::kotlin_call_selection::is_mapped_recovery(c));
     if let Some(first) = mapped.next() {
         let single_mapped = mapped.next().is_none();
         // When a sole mapped Java candidate fails strictly due to a null
@@ -262,12 +259,7 @@ pub fn diagnose_kt_nullability_arg_errors<'db>(
     let entries = selection.recovery_entries();
     let mapped: Vec<_> = entries
         .into_iter()
-        .filter(|c| {
-            matches!(
-                c.mapping,
-                CandidateMapping::Mapped | CandidateMapping::Unmapped
-            )
-        })
+        .filter(|c| crate::kotlin_call_selection::is_mapped_recovery(c))
         .collect();
     let [sole] = mapped.as_slice() else {
         return false;
@@ -357,18 +349,22 @@ pub fn diagnose_refused_java_named_arguments<'db>(
     if vlie_inference_context::utils::is_java(ctx) || selection.applicable_candidate().is_some() {
         return false;
     }
-    if selection.recovery_entries().iter().any(|c| {
-        matches!(
-            c.mapping,
-            CandidateMapping::Mapped | CandidateMapping::Unmapped
-        )
-    }) {
+    if selection
+        .recovery_entries()
+        .iter()
+        .any(|c| crate::kotlin_call_selection::is_mapped_recovery(c))
+    {
         return false;
     }
     let Some(refused) = ctx.in_progress.refused_call_candidates.get(&expr_id) else {
         return false;
     };
-    if !refused.iter().any(|name| candidate_is_java(ctx, name)) {
+    let forbids_named_args = |name: &vlie_name_resolution::ResolvedName<'db>| {
+        candidate_is_java(ctx, name)
+            && vlie_inference_candidate_preparation::kotlin_call_mapping::effective_kotlin_parameters(ctx, name)
+                .is_none_or(|(params, _)| params.iter().all(|p| p.name.is_empty()))
+    };
+    if !refused.iter().any(forbids_named_args) {
         return false;
     }
     let arg_names = vlie_inference_receiver_lookup::call_site::call_arg_names(ctx, expr_id);
@@ -405,12 +401,9 @@ pub fn diagnose_kt_mapping_errors<'db, Walk: vlie_inference_context::ExprWalk<'d
     }
     let entries = selection.recovery_entries();
     if entries.is_empty()
-        || entries.iter().any(|c| {
-            matches!(
-                c.mapping,
-                CandidateMapping::Mapped | CandidateMapping::Unmapped
-            )
-        })
+        || entries
+            .iter()
+            .any(|c| crate::kotlin_call_selection::is_mapped_recovery(c))
     {
         return false;
     }
