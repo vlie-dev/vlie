@@ -200,7 +200,9 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
 - verification: static
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application/receiver_stability.rs,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -352,7 +354,9 @@ unreachable statement as an error.
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_declared_subject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
-  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs]
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs]
 
 When a Kotlin `when` statement over an enum, sealed, or Boolean subject
 has no `else` and does not cover every case, the analyzer MUST report an

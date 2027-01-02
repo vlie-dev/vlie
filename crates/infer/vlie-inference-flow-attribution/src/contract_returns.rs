@@ -68,11 +68,9 @@ pub fn apply_return_contracts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return;
     };
     let mut param_to_arg = vec![None; kt_params.len()];
-    for (arg_idx, slot) in arg_to_param.into_iter().enumerate() {
-        if let Some(param_idx) = slot
-            && let Some(cell) = param_to_arg.get_mut(param_idx)
-        {
-            *cell = args.get(arg_idx).copied();
+    for (&argument, slot) in args.iter().zip(arg_to_param) {
+        if let Some(param_idx) = slot {
+            param_to_arg[param_idx] = Some(argument);
         }
     }
 
@@ -283,6 +281,9 @@ fn eval_contract_cond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                                 vlie_inference_flow_facts::place_read(&ctx.bwsm.body, arg_expr),
                             )
                         {
+                            if let Some(imp) = ctx.refinements.implications_for(&target) {
+                                out.extend(imp.on_null.iter().cloned());
+                            }
                             out.push((target, Narrowing::Null));
                         }
                         if let Some(facts) = ctx.call_contract_narrowings.get(&arg_expr) {
@@ -556,12 +557,12 @@ fn resolve_contract_type<'db>(
     if let Some(owner) = class_owner {
         let recv_ty = ty
             .has_type_param(ctx.db)
-            .then(|| call_receiver_type(ctx, expr_id, receiver))
+            .then(|| call_receiver_type(ctx, expr_id, source, owner, receiver))
             .flatten();
         ty = substitute_class_and_check_leaks(ctx, ty, owner, recv_ty)?;
     }
 
-    if ty.has_error(ctx.db) {
+    if vlie_inference_constraints::contains_unresolved_type(ctx.db, ty) {
         return None;
     }
     if let Some(method_owner) = method_tp_owner
@@ -684,8 +685,9 @@ fn resolve_getter_contract_type<'db>(
     if let Some(class) = class {
         ty = substitute_class_and_check_leaks(ctx, ty, class, Some(receiver))?;
     }
-    (!ty.has_error(ctx.db) && own.is_none_or(|own| !ty.mentions_type_param_of(ctx.db, own)))
-        .then_some(ty)
+    (!vlie_inference_constraints::contains_unresolved_type(ctx.db, ty)
+        && own.is_none_or(|own| !ty.mentions_type_param_of(ctx.db, own)))
+    .then_some(ty)
 }
 
 fn resolve_top_level_contract_type<'db>(
@@ -723,27 +725,41 @@ fn resolve_top_level_contract_type<'db>(
     Some((ty, Some(method_owner), None))
 }
 
+/// Class parameters come from the selected dispatch receiver. The written
+/// receiver of a member extension belongs to the extension itself.
 fn call_receiver_type<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
+    source: &ContractSource<'db>,
+    owner: TypeId<'db>,
     receiver: Option<ExprId<'db>>,
 ) -> Option<Type<'db>> {
-    if let Some(recv) = receiver {
+    if let Some(dispatch) = ctx
+        .in_progress
+        .dispatch_receiver_types
+        .get(&expr_id)
+        .copied()
+        && !vlie_inference_constraints::contains_unresolved_type(ctx.db, dispatch)
+    {
+        return Some(dispatch);
+    }
+    let name = contract_source_name(ctx, expr_id, source);
+    if let Some(recv) = receiver
+        && !vlie_inference_type_attribution::invocation_types::is_extension_function(ctx, &name)
+    {
         let ty = ctx.expr_ty(recv);
         match ctx.table.shallow_resolve(ty) {
-            InferTy::Resolved(t) if !t.has_error(ctx.db) => Some(t),
+            InferTy::Resolved(t)
+                if !vlie_inference_constraints::contains_unresolved_type(ctx.db, t) =>
+            {
+                Some(t)
+            }
             _ => None,
         }
     } else {
-        ctx.in_progress
-            .dispatch_receiver_types
-            .get(&expr_id)
-            .copied()
-            .filter(|t| !t.has_error(ctx.db))
-            .or_else(|| {
-                vlie_inference_receiver_lookup::receiver_scope::kotlin_this(ctx, expr_id, None)
-                    .map(|(_, ty)| ty)
-            })
+        vlie_inference_type_attribution::invocation_types::implicit_dispatch_receiver_for(
+            ctx, expr_id, owner,
+        )
     }
 }
 

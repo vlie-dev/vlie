@@ -174,6 +174,7 @@ the anonymous class, not the top-level enclosing class.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
@@ -206,6 +207,7 @@ MUST supply type arguments for sibling subtypes when it determines them.
 - tests:
   [tests/crates/vlie-inference-flow-attribution-tests/src/equality.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/refinements_facts.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
   tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
@@ -228,6 +230,7 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_stable_path.kt,
   tests/diagnostics/kotlin/17-smart-casts/NullOnlyEqualitySmartcasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NullableStringEqualityNarrowsNonNullAny.kt,
   tests/diagnostics/kotlin/17-smart-casts/ObjectInitializerAssertionIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_java_overload.kt,
@@ -269,11 +272,15 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_selector.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_alternative_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_boolean_subject.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WhenNonNullSubjectNarrowsConditionValue.kt,
   tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition.kt,
   tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application/receiver_stability.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
@@ -315,7 +322,11 @@ receiver MUST preserve the identity of the receiver's place.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-flow-attribution-tests/src/loop_control_facts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
@@ -406,7 +417,9 @@ common to the continuing paths. If one branch diverges with non-null
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  [tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_alternative.kt,
@@ -459,11 +472,18 @@ normally.
   [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/getters.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/receiver_substitution.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_facts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_extension_getter_contract_else.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_member_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MemberExtensionContractDispatchType.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_classpath_function_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_generic_getter_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_multiplatform_getter_contract.kt,
@@ -501,6 +521,7 @@ complete bare generic target arguments from the argument type.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
   tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
@@ -560,7 +581,8 @@ from whether the types written by closures preserve a smart cast.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
+  tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionTypeExtensionReceiverResultIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
@@ -2596,8 +2618,10 @@ cleanly with javac and kotlinc.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_nearest-invoked-value.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_receiver-invoked-value.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_zero-argument-invoked-value.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_star_function_supertype.kt,
   tests/layers/types/kotlin/ImplicitIt.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs]
 
 A call to a Kotlin local function, from its own body too, and a call

@@ -19,6 +19,7 @@ use vlie_inference_context::utils::object_type;
 use vlie_declaration_types::FieldScope;
 use vlie_inference_context::utils::CaptureMode;
 use vlie_inference_context::utils::capture_java_type;
+use vlie_inference_context::utils::star_capture_bound_in_mode;
 use vlie_inference_type_attribution::member_type_projection::KtQualifier;
 use vlie_inference_type_attribution::member_type_projection::MAX_DEPTH;
 use vlie_inference_type_attribution::member_type_projection::Narrower;
@@ -43,7 +44,6 @@ use vlie_inference_type_attribution::member_type_projection::qualified_nested_cl
 use vlie_inference_type_attribution::member_type_projection::report_inaccessible_member_at;
 use vlie_inference_type_attribution::member_type_projection::resolve_body_class_signature_type;
 use vlie_inference_type_attribution::member_type_projection::sealed_object_leaves;
-use vlie_inference_type_attribution::member_type_projection::star_capture_bound;
 use vlie_inference_type_attribution::member_type_projection::substitute_class_type_params;
 use vlie_inference_type_attribution::member_type_projection::supertypes_fully_resolved;
 use vlie_inference_type_attribution::member_type_projection::type_ref_mentions_name;
@@ -2221,7 +2221,9 @@ pub fn substitute_receiver_args<'db>(
 /// Convert a class's actual type arguments (`Applied { args, .. }`) into the
 /// `solved` slice `substitute_class_type_params` expects, capture-converting a
 /// wildcard (`Star`) argument to the corresponding type parameter's own
-/// declared bound (JLS §5.1.10).
+/// declared bound (JLS §5.1.10 or Kotlin star projection). Kotlin
+/// declarations read in Kotlin preserve nullable upper bounds, including
+/// the implicit `Any?` bound.
 ///
 /// A `?` used to become plain `Object`, which erases the one thing a bounded
 /// parameter guarantees. Self-typed builders are where that hurts:
@@ -2235,6 +2237,13 @@ pub fn type_args_as_solved<'db>(
     owner: TypeId<'db>,
     args: &[TypeArg<'db>],
 ) -> Vec<Type<'db>> {
+    let mode = if vlie_inference_context::utils::is_java(ctx)
+        || vlie_inference_context::utils::owner_is_java(ctx, owner)
+    {
+        CaptureMode::Java
+    } else {
+        CaptureMode::Kotlin
+    };
     let mut solved: Vec<Type<'db>> = args
         .iter()
         .enumerate()
@@ -2248,13 +2257,13 @@ pub fn type_args_as_solved<'db>(
                     ctx,
                     owner,
                     *t,
-                    star_capture_bound(ctx, owner, idx, args),
-                    CaptureMode::Java,
+                    star_capture_bound_in_mode(ctx, owner, idx, args, mode),
+                    mode,
                 ),
                 Err(_) => *t,
             },
             TypeArg::Star => u16::try_from(i)
-                .map(|idx| star_capture_bound(ctx, owner, idx, args))
+                .map(|idx| star_capture_bound_in_mode(ctx, owner, idx, args, mode))
                 .unwrap_or_else(|_| object_type(ctx.db, ctx.view)),
         })
         .collect();
@@ -2276,7 +2285,7 @@ pub fn type_args_as_solved<'db>(
                 && let Ok(idx) = u16::try_from(i)
             {
                 let saved = std::mem::replace(&mut sibling_args[i], TypeArg::Star);
-                solved[i] = star_capture_bound(ctx, owner, idx, &sibling_args);
+                solved[i] = star_capture_bound_in_mode(ctx, owner, idx, &sibling_args, mode);
                 sibling_args[i] = saved;
             }
         }

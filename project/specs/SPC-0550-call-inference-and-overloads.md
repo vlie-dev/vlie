@@ -1387,28 +1387,35 @@ compiled declarations.
   class type is eligible in its scope when an accessible member `invoke`
   takes the arguments and the number of written type arguments, and its
   `invoke` candidates come before outer declarations in both callback
-  attribution and call selection. A value whose type or whose class's
-  members aren't all known, as those of a compiled class, doesn't end
-  the search when no known `invoke` takes the arguments. It remains
-  available for recovery if no outer declaration applies, and gives no
-  expected types. The scope resolver includes source and binary callable
-  declarations in the corresponding package levels only when available
-  at the caller's Kotlin API version (`SPC-0720`). Receiver member and
-  extension candidates use the same availability rule before overload
-  selection. The argument-applicability predicate allows a level with no
-  applicable candidate to fall through. The value of a Java getter's
-  property on an implicit receiver competes with the level `callees`
-  selects, functions and constructors alike
-  (`invoke::bare_java_property_call`). Constructors of a classifier
-  participate in the call lookup alongside callable declarations of its
-  name, including package-qualified calls, local classifiers, and nested
-  classifiers declared or inherited by an enclosing class. A classifier
-  with an applicable functional-interface constructor or object or
-  companion `invoke` makes its scope applicable. Functions and ordinary
-  constructors at that level have priority, followed by the
-  functional-interface constructor and then `invoke`. Kotlin annotation
-  classes are constructible, including the implicit zero-argument
-  constructor of an annotation without an explicit primary constructor.
+  attribution and call selection. A flow-narrowed nullable callable
+  value cannot supply the receiver of its own `invoke`.
+  `bare_call_applicability` in `vlie-inference-call-completion` checks
+  this condition in shape and final selection, allowing a farther
+  applicable declaration to win. A scoped extension admitting the
+  nullable receiver still makes that level applicable; otherwise the
+  nullable value remains available for recovery if no level applies. A
+  value whose type or whose class's members aren't all known, as those
+  of a compiled class, doesn't end the search when no known `invoke`
+  takes the arguments. It remains available for recovery if no outer
+  declaration applies, and gives no expected types. The scope resolver
+  includes source and binary callable declarations in the corresponding
+  package levels only when available at the caller's Kotlin API version
+  (`SPC-0720`). Receiver member and extension candidates use the same
+  availability rule before overload selection. The
+  argument-applicability predicate allows a level with no applicable
+  candidate to fall through. The value of a Java getter's property on an
+  implicit receiver competes with the level `callees` selects, functions
+  and constructors alike (`invoke::bare_java_property_call`).
+  Constructors of a classifier participate in the call lookup alongside
+  callable declarations of its name, including package-qualified calls,
+  local classifiers, and nested classifiers declared or inherited by an
+  enclosing class. A classifier with an applicable functional-interface
+  constructor or object or companion `invoke` makes its scope
+  applicable. Functions and ordinary constructors at that level have
+  priority, followed by the functional-interface constructor and then
+  `invoke`. Kotlin annotation classes are constructible, including the
+  implicit zero-argument constructor of an annotation without an
+  explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype

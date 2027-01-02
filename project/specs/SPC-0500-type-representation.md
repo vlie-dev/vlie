@@ -270,7 +270,7 @@ operations), `kind/structure.rs` (walks over a type's parts) and
   Kotlin arrays convert cleanly while reads remain invariant.
 - **Intersection types**. `TypeKind::Intersection` represents the joint
   bounds produced by `instanceof` narrowing, declared bounds and casts,
-  wildcard capture (`star_capture_bound` and
+  wildcard capture (`star_capture_bound_in_mode` and
   `meet_with_declared_bound`), and least upper bounds. `SubtypeChecker`
   accepts `A & B <: T` when either component suffices and requires both
   components for `T <: A & B`. Member lookup searches components in

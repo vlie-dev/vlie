@@ -360,7 +360,9 @@ bound (JLS 5.1.10).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST yield the bound itself as a plain applied type for a type

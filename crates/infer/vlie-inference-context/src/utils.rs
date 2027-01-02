@@ -1335,7 +1335,11 @@ fn capture_type<'db>(
     )
 }
 
-/// Star capture bound in mode.
+/// The upper bound of a wildcard at the owner's type-parameter position.
+/// All declared bounds participate; the default is `Object` in Java and
+/// `Any?` for an unbounded Kotlin declaration in Kotlin mode. The receiver's
+/// own arguments substitute into the declared bounds without recursively
+/// expanding self-bounded parameters.
 pub fn star_capture_bound_in_mode<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,

@@ -1,0 +1,22 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=49babb3d9ad6a484 SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER@6:9 UNSAFE_IMPLICIT_INVOKE_CALL@14:5
+fun f(): Int {
+    var g: Any = { 1 }
+    val reset = { g = 1 }
+    if (g is Function0<*>) {
+        g()
+     // ^^^ K17006 non-function-supertype
+    }
+    reset()
+    return 0
+}
+
+fun nullable(callback: Function0<*>?) {
+    callback()
+ // ^^^^^^^^^^ K12006 nullable-value
+}
+
+## Diagnostics
+  (count: 2)
+K17006    KSmartcastImpossibleOnImplicitInvokeReceiver  Smart cast to 'Function0<*>' is impossible for the implicit 'invoke' receiver 'g' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that.  6:9..6:12     "g()"
+K12006    KUnsafeImplicitInvokeCall            Implicit 'invoke' on a value of nullable function type 'Function0<*>?'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.  14:5..14:15   "callback()"
