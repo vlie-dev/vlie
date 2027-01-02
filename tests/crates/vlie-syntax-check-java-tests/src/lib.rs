@@ -11,4 +11,6 @@ mod cases;
 #[cfg(test)]
 mod modifier;
 #[cfg(test)]
+mod modules;
+#[cfg(test)]
 mod text_block;

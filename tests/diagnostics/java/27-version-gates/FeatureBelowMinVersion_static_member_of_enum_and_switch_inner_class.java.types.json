@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"827e0d9a3ea7203f",
+"files":["FeatureBelowMinVersion_static_member_of_enum_and_switch_inner_class.java"],
+"records":[
+["13:16-19","e",":int"],
+["13:17-18","e",":int"],
+["14:18-19","e",":int"]
+]
+}

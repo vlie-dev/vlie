@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"40264ab28c074cbc",
+"files":["CreationArgumentsExpected_anonymous_without_arguments.java"],
+"records":[
+["3:20-31","e",":error"],
+["3:20-31","x","java.lang.Object"]
+],
+"known_differences":[
+["3:20-31","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:20-31","x",["java.lang.Object"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:20-33","e",[],["a(java.lang.Object)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:20-33","s",[],["f(;;:void)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:20-33","x",[],["java.lang.Object"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

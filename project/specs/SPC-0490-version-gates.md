@@ -125,35 +125,41 @@ table defining every gated `JavaFeature`'s finalizing `release`,
 ### Java version gates (`REQ-8170`, `REQ-9414`)
 
 Dedicated `J27NNN` checks in
-`crates/syntax/vlie-syntax-check-java/src/version_gates.rs`. The sealed
-class check also reports `J01021` for a `permits` clause where
+`crates/syntax/vlie-syntax-check-java/src/version_gates.rs` (with shared
+feature gates in `version_gates/features.rs` and inner-class and
+underscore checks in `version_gates/inner_and_underscore.rs`). The
+sealed class check also reports `J01021` for a `permits` clause where
 `JavaFeature::parsed_in` says the release reads none:
 
-| Code   | Name                                        | Trigger node / shape                                                                                                                                      | Final in | Preview in |
-| ------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------- |
-| J27001 | `JTextBlockBelowMinVersion`                 | `LITERAL_EXPR` with `TEXT_BLOCK`, or `\s` escape in `STRING_LITERAL` / `CHAR_LITERAL`                                                                     | Java 15  | 13, 14     |
-| J27002 | `JRecordBelowMinVersion`                    | `RECORD_DECL`                                                                                                                                             | Java 16  | 14, 15     |
-| J27003 | `JSealedClassBelowMinVersion`               | `sealed` or `non-sealed` in `MODIFIER_LIST` of `CLASS_DECL` or `INTERFACE_DECL`                                                                           | Java 17  | 15, 16     |
-| J27004 | `JPatternMatchingInstanceofBelowMinVersion` | `TYPE_PATTERN` with `NAME` directly under `INSTANCEOF_EXPR`                                                                                               | Java 16  | 14, 15     |
-| J27005 | `JSwitchExpressionBelowMinVersion`          | `SWITCH_EXPR`                                                                                                                                             | Java 14  | 12, 13     |
-| J27006 | `JPatternMatchingSwitchBelowMinVersion`     | `TYPE_PATTERN` with `NAME` owned by `SWITCH_CASE` or `SWITCH_RULE`                                                                                        | Java 21  | 17–20      |
-| J27007 | `JRecordPatternsBelowMinVersion`            | Outermost `RECORD_PATTERN`                                                                                                                                | Java 21  | 19, 20     |
-| J27008 | `JUnderscoreAsIdentifier`                   | `_` as identifier or unnamed declaration below Java 22 (Java 9–21; Java 8 allows it)                                                                      | Java 22  | 21         |
-| J27009 | `JModuleImportsBelowMinVersion`             | `IMPORT_MODULE_DECL` (`import module M;`)                                                                                                                 | Java 25  | 23, 24     |
-| J27010 | `JCompactSourceFileBelowMinVersion`         | Implicit top-level `CLASS_DECL` without `class` keyword or `NAME`, reported at its first top-level method, field, constructor, or initializer             | Java 25  | 21–24      |
-| J27011 | `JPreviewFeatureDisabled`                   | Any `Preview` feature at the compiling JDK’s feature version (or `-XDforcePreview`) without `--enable-preview`                                            | —        | —          |
-| J27012 | `JUnderscoreNotAllowed`                     | `_` at Java 22+ outside unnamed local/catch/lambda/pattern positions (`REQ-7653`; valid unnamed `_` is accepted; `_[]` reports `JUnderscoreWithBrackets`) | Java 22  | —          |
-| J27013 | `JPrimitivePatternsUnsupported`             | Primitive `TYPE_PATTERN` outside a `RECORD_PATTERN` (JEP 530; preview through Java 27); type-dependent uses are gated in `vlie-analysis` (`SPC-1480`)     | Preview  | 23–27      |
-| J27014 | `JFeatureBelowMinVersion`                   | Shared gate (`FeatureGateCheck`) for 13 syntax-checked `JAVA_FEATURES` entries below                                                                      | varies   | varies     |
+| Code   | Name                                        | Trigger node / shape                                                                                                                                             | Final in | Preview in |
+| ------ | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------- |
+| J27001 | `JTextBlockBelowMinVersion`                 | `LITERAL_EXPR` with `TEXT_BLOCK`, or `\s` escape in `STRING_LITERAL` / `CHAR_LITERAL`                                                                            | Java 15  | 13, 14     |
+| J27002 | `JRecordBelowMinVersion`                    | `RECORD_DECL`                                                                                                                                                    | Java 16  | 14, 15     |
+| J27003 | `JSealedClassBelowMinVersion`               | `sealed` or `non-sealed` in `MODIFIER_LIST` of `CLASS_DECL` or `INTERFACE_DECL`                                                                                  | Java 17  | 15, 16     |
+| J27004 | `JPatternMatchingInstanceofBelowMinVersion` | `TYPE_PATTERN` with `NAME` directly under `INSTANCEOF_EXPR`                                                                                                      | Java 16  | 14, 15     |
+| J27005 | `JSwitchExpressionBelowMinVersion`          | `SWITCH_EXPR`                                                                                                                                                    | Java 14  | 12, 13     |
+| J27006 | `JPatternMatchingSwitchBelowMinVersion`     | `TYPE_PATTERN` with `NAME` owned by `SWITCH_CASE` or `SWITCH_RULE`                                                                                               | Java 21  | 17–20      |
+| J27007 | `JRecordPatternsBelowMinVersion`            | Outermost `RECORD_PATTERN`                                                                                                                                       | Java 21  | 19, 20     |
+| J27008 | `JUnderscoreAsIdentifier`                   | `_` as identifier or unnamed declaration below Java 22 (Java 9–21; Java 8 allows it)                                                                             | Java 22  | 21         |
+| J27009 | `JModuleImportsBelowMinVersion`             | `IMPORT_MODULE_DECL` (`import module M;`)                                                                                                                        | Java 25  | 23, 24     |
+| J27010 | `JCompactSourceFileBelowMinVersion`         | Implicit top-level `CLASS_DECL` without `class` keyword or `NAME`, reported at its first top-level method, field, constructor, or initializer                    | Java 25  | 21–24      |
+| J27011 | `JPreviewFeatureDisabled`                   | Any `Preview` feature at the compiling JDK’s feature version (or `-XDforcePreview`) without `--enable-preview`                                                   | —        | —          |
+| J27012 | `JUnderscoreNotAllowed`                     | `_` at Java 22+ outside unnamed local/catch/lambda/pattern positions (`REQ-7653`; valid unnamed `_` is accepted; `_[]` reports `JUnderscoreWithBrackets`)        | Java 22  | —          |
+| J27013 | `JPrimitivePatternsUnsupported`             | Non-`void` primitive `TYPE_PATTERN` outside a `RECORD_PATTERN` (JEP 530; preview through Java 27); type-dependent uses are gated in `vlie-analysis` (`SPC-1480`) | Preview  | 23–27      |
+| J27014 | `JFeatureBelowMinVersion`                   | Shared gate (`FeatureGateCheck`) for 13 syntax-checked `JAVA_FEATURES` entries below                                                                             | varies   | varies     |
 
 Features gated by `FeatureGateCheck` (`J27014`):
 `PrivateInterfaceMethods` (9), `PrivateSafeVarargs` (9),
 `DiamondWithAnonymousClass` (9), `TryResourceVariables` (9), `Modules`
 (9), `VarLambdaParameters` (11), `SwitchMultipleCaseLabels` (14),
-`SwitchRules` (14), `LocalTypeDeclarations` (16),
-`StaticMembersOfInnerClasses` (16; also reports `JModifierNotAllowed`
-for `static` nested classes), `CaseNull` (21),
-`FlexibleConstructorBodies` (25), and `JavaBaseTransitive` (25). Two
+`SwitchRules` (14), `LocalTypeDeclarations` (16; covering blocks,
+`switch` cases, and statement-position `enum` declarations),
+`StaticMembersOfInnerClasses` (16, preview in 15; covering class,
+record, enum, anonymous, block, and `switch`-case inner classes,
+accepting primitive, `String`, `java.lang.String`, and type-annotated
+`String` constants, and reporting `JModifierNotAllowed` for `static`
+nested classes), `CaseNull` (21), `FlexibleConstructorBodies` (25), and
+`JavaBaseTransitive` (25; matching exact `java.base` module names). Two
 additional semantic entries (`ReifiableTypesInstanceof` 16,
 `UnconditionalInstanceofPattern` 21) live in `JAVA_FEATURES` for later
 stages.
@@ -231,11 +237,13 @@ and accepts companion objects inside interfaces at every Kotlin target
 ### Testing and fixture coverage (`REQ-9414`)
 
 - **Java**: Boundary unit tests in
-  `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs` and
-  `version_context.rs` exercise release and preview decisions through
-  the public check registry. Java version gates (`J27001`–`J27014`)
-  carry gold fixtures under `tests/diagnostics/java/27-version-gates/`
-  at both rejecting and accepting target levels.
+  `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs`,
+  `version_context.rs`, and
+  `tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_*.rs`
+  exercise release and preview decisions through the public check
+  registry. Java version gates (`J27001`–`J27014`) carry gold fixtures
+  under `tests/diagnostics/java/27-version-gates/` at both rejecting and
+  accepting target levels.
 - **Kotlin**: Kotlin version gates carry boundary unit tests using
   `check_kotlin_with_version`
   (`tests/crates/vlie-syntax-check-kotlin-tests/src/lib.rs`) in

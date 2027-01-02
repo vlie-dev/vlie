@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f05f2db1cd260a4c",
+"files":["GuardNotAllowed_null_default_with_guard.java"],
+"records":[
+["4:16-19","e","java.lang.Object"],
+["4:17-18","e","java.lang.Object"],
+["5:18-22","e",":bottom?"],
+["5:37-41","e",":error"],
+["5:37-41","x",":boolean"]
+],
+"known_differences":[
+["5:37-41","e",[":error"],[":boolean"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:37-41","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -870,6 +870,7 @@ When a `yield` statement has no value expression before its terminating
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/switch.rs,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_statement.java,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_colon_then_arrow.java]
@@ -887,6 +888,7 @@ MixedSwitchStyles.
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/lambda.rs,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_type_before_release_10.java]
@@ -903,6 +905,7 @@ an explicit type and MUST be classified accordingly.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/try_catch.rs,
   tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_no_catch_finally_or_resources.java]
 
 When a `try` statement has no `catch` clause, no `finally` clause, and
@@ -957,7 +960,10 @@ J01071 ElseWithoutIf.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/statement.rs,
+  tests/diagnostics/java/01-syntax/VoidNotAllowedHere_record_component.java,
   tests/diagnostics/java/01-syntax/VoidNotAllowedHere_void_cast.java,
+  tests/diagnostics/java/27-version-gates/PrimitivePatternsUnsupported_void_type_pattern_negative.java,
   tests/diagnostics/java/01-syntax/VoidNotAllowedHere_void_parameter.java]
 
 When `void` is the type of a local variable, field, cast, parameter, or
@@ -972,6 +978,7 @@ VoidNotAllowedHere.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/statement.rs,
   tests/diagnostics/java/01-syntax/StatementNotExpected_class_as_if_body.java,
   tests/diagnostics/java/01-syntax/StatementNotExpected_enum_as_for_each_body.java,
   tests/diagnostics/java/01-syntax/StatementNotExpected_enum_body_before_release_16.java,
@@ -1013,6 +1020,7 @@ statement groups.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/statement.rs,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_as_an_if_body.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1029,6 +1037,7 @@ rejects it with `compiler.err.variable.not.allowed`.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_size_and_initializer.java,
   tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
@@ -1047,6 +1056,7 @@ with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1063,7 +1073,9 @@ an initializer MUST report J01079 ArrayDimensionMissing, because JLS
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_diamond_array_creation.java,
+  tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_qualified_element_type.java,
   tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_syntax_error_in_dimension.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1080,11 +1092,13 @@ diamond there, and javac 25 rejects it with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_bare_case_default.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_case_default_before_release_21.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_constant_default_before_release_21.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_default_among_constant_labels.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_null_default_before_release_21.java,
+  tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_reversed_default_null.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A `default` among the labels of a case label list other than
@@ -1102,7 +1116,9 @@ switch is available, the pattern-switch feature error takes precedence.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/GuardNotAllowed_guard_after_a_constant.java,
+  tests/diagnostics/java/01-syntax/GuardNotAllowed_null_default_with_guard.java,
   tests/diagnostics/java/01-syntax/GuardNotAllowed_pattern_variable_named_when_negative.java,
   tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
@@ -1137,6 +1153,7 @@ Semicolons that follow each other MUST report it once, at the first.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/VarargsAndOldArraySyntax_brackets_after_a_varargs_name.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1153,6 +1170,7 @@ after the name of one, and javac 25 rejects them with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/RecordComponentOldArraySyntax_brackets_after_a_component_name.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1169,6 +1187,7 @@ there, and javac 25 rejects them with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/ReceiverArrayOrVarargs_varargs_receiver.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1186,6 +1205,8 @@ parameter the enclosing type itself, and javac 25 rejects either with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
+  tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_annotation_interface.java,
   tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_class_named_var.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type.java,
@@ -1206,6 +1227,7 @@ of its variants.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/AnnotationOnClassLiteral_annotated_class_literal.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1222,6 +1244,7 @@ type of a class literal, and javac 25 rejects one with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
@@ -1239,6 +1262,8 @@ and javac 25 rejects it with `compiler.err.dot.class.expected`.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
+  tests/diagnostics/java/01-syntax/CreationArgumentsExpected_anonymous_without_arguments.java,
   tests/diagnostics/java/01-syntax/CreationArgumentsExpected_creation_without_arguments.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1255,6 +1280,7 @@ dimensions MUST report J01090 CreationArgumentsExpected, because JLS
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/DimensionAfterEmptyBrackets_size_after_empty_brackets.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_validator_syntax_error_in_initializer.java]
@@ -1272,6 +1298,7 @@ with `compiler.err.expected`.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/TypeArgumentsWithoutQualifier_unqualified_call_with_type_arguments.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1288,6 +1315,7 @@ the call with `compiler.err.illegal.start.of.expr`.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/NonSealedSpelling_non_sealed_with_spaces.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
@@ -1305,6 +1333,8 @@ javac 25 rejects the split spelling with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
+  tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_for_init.java,
   tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_underscore_identifier_at_release_8.java,
   tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_unnamed_local_force_preview.java,
   tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_unnamed_local_release_21.java,
@@ -1325,6 +1355,7 @@ local variable to have one, and javac 25 rejects it with
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/diagnostics/java/01-syntax/CompactSourceFileWithPackage_compact_source_file_without_package.java,
   tests/diagnostics/java/01-syntax/CompactSourceFileWithPackage_package_in_a_compact_source_file.java]
 
@@ -1343,6 +1374,7 @@ declaration with
 - elaborates: [REQ-7200]
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
@@ -1470,6 +1502,7 @@ reports `compiler.err.enum.constant.not.expected` there once per body
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When an annotation has two or more elements and one of them is a bare
@@ -1503,6 +1536,7 @@ them reports the same fault again, because javac 25 reports
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When a member written `name(...)` with no result type stands in a class,
@@ -1519,7 +1553,8 @@ method whose result type is missing and reports
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
 
 From release 14, an unqualified call of a method named `yield`, as
 `yield(a, b)`, `yield()` or `yield(x)` within an expression, MUST report
@@ -1547,7 +1582,8 @@ reports `compiler.err.pattern.expected` there (JLS 14.11.1).
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_inner_and_underscore.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 From the release that finalized unnamed variables, array brackets after
 the `_` that declares an unnamed variable, as `int[] _[]`, MUST report

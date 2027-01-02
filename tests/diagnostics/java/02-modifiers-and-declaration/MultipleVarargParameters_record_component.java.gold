@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=aa38b624ff13c056 compiler.err.varargs.must.be.last@2:19
+record Bad(int... a, int... b) {
+//~^ J02005 two-varargs-in-record
+    Bad {}
+}
+
+## Diagnostics
+  (count: 1)
+J02005    JMultipleVarargParameters            A method or constructor can have at most one varargs parameter. Remove the extra '...', changing that parameter to an array type if needed.  2:11..2:31    "(int... a, int... b)"

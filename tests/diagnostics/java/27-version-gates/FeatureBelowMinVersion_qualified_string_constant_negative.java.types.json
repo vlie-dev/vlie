@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2f8d8b0cf9834649",
+"files":["Outer.java","TA.java"],
+"records":[
+[0,"3:51-54","e","java.lang.String"],
+[0,"3:51-54","x","java.lang.String"],
+[0,"4:45-48","e","java.lang.String"],
+[0,"4:45-48","x","java.lang.String"],
+[1,"4:9-29","e","java.lang.annotation.ElementType"],
+[1,"4:9-29","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+[1,"4:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

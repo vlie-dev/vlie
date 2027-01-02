@@ -59,9 +59,10 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
                 | SyntaxKind::WHILE_STMT
                 | SyntaxKind::DO_WHILE_STMT
                 | SyntaxKind::LABELED_STMT => true,
-                SyntaxKind::FOR_STMT | SyntaxKind::FOR_EACH_STMT => {
-                    parent.children().last().as_ref() == Some(node)
-                }
+                SyntaxKind::FOR_STMT | SyntaxKind::FOR_EACH_STMT => parent
+                    .children_with_tokens()
+                    .skip_while(|e| e.kind() != SyntaxKind::R_PAREN)
+                    .any(|e| e.as_node() == Some(node)),
                 _ => false,
             };
             // Annotations alone parse as a declaration with its type missing,
@@ -173,6 +174,8 @@ impl SyntaxCheck for VoidNotAllowedHere {
                 | Some(SyntaxKind::FIELD_DECL)
                 | Some(SyntaxKind::CAST_EXPR)
                 | Some(SyntaxKind::PARAM)
+                | Some(SyntaxKind::RECORD_COMPONENT)
+                | Some(SyntaxKind::TYPE_PATTERN)
                 | Some(SyntaxKind::ARRAY_TYPE)
         ) {
             // javac's parser rejects `void[]` as a syntax error at its `[`,
@@ -182,8 +185,14 @@ impl SyntaxCheck for VoidNotAllowedHere {
                 .parent()
                 .filter(|p| p.kind() == SyntaxKind::ARRAY_TYPE)
                 .and_then(|p| {
-                    p.descendants_with_tokens()
+                    p.children_with_tokens()
                         .find(|e| e.kind() == SyntaxKind::L_BRACKET)
+                        .or_else(|| {
+                            p.children()
+                                .filter(|c| c.kind() == SyntaxKind::DIMENSIONS)
+                                .flat_map(|d| d.children_with_tokens())
+                                .find(|e| e.kind() == SyntaxKind::L_BRACKET)
+                        })
                 });
             let (range, stage) = match bracket {
                 Some(bracket) => (bracket.text_range(), JavacStage::Syntax),

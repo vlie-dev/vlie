@@ -13,7 +13,8 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 When a text block appears and the target Java version is below 15, the
 syntax analysis MUST report J27001 TextBlockBelowMinVersion.
@@ -25,7 +26,8 @@ syntax analysis MUST report J27001 TextBlockBelowMinVersion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 When a record declaration appears and the target Java version is below
 16, the syntax analysis MUST report J27002 RecordBelowMinVersion.
@@ -39,6 +41,7 @@ When a record declaration appears and the target Java version is below
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
   tests/diagnostics/java/27-version-gates/SealedClass.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_invalid_permits_clause.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_non_sealed_modifier.java,
@@ -66,7 +69,8 @@ because javac 25 reports `compiler.err.expected` there.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 When a type or record pattern outside any switch label is the operand of
 `instanceof` and the target Java version is below 16, the syntax
@@ -79,7 +83,8 @@ analysis MUST report J27004 PatternMatchingInstanceofBelowMinVersion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 When a switch expression appears and the target Java version is below
 14, the syntax analysis MUST report J27005
@@ -92,7 +97,8 @@ SwitchExpressionBelowMinVersion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 When a type or record pattern appears in a switch label and the target
 Java version is below 21, the syntax analysis MUST report J27006
@@ -119,8 +125,12 @@ the target version, leaving the version check to the syntax analysis.
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_features.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_inner_and_underscore.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_prologue_before_this_call_below_release_25.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_expression_resource_below_release_9.java,
+  tests/diagnostics/java/27-version-gates/FeatureBelowMinVersion_static_member_of_enum_and_switch_inner_class.java,
+  tests/diagnostics/java/27-version-gates/FeatureBelowMinVersion_qualified_string_constant_negative.java,
   tests/diagnostics/java/27-version-gates/FeatureBelowMinVersion.java]
 
 A Java source construct that a feature-table row without a code of its
@@ -157,6 +167,7 @@ name, so `var x = 1;` is `compiler.err.cant.resolve.location` under
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/restricted.rs,
   tests/diagnostics/java/27-version-gates/RestrictedTypeNameBelowRelease_parameterized_qualifier.java]
 
 When the target release is below 10 and a type declaration or type use
@@ -179,7 +190,8 @@ type use and MUST still report J27015.
 - revised: 2026-11-14
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/restricted.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 - elaborates: [REQ-9720]
 
 When `_` is a declared name or a name reference and the target release
@@ -196,6 +208,7 @@ code (JLS 3.9).
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/restricted.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 - elaborates: [REQ-9720]
 
@@ -225,6 +238,7 @@ report J27016.
   tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/restricted.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_legacy_yield.java,
   tests/diagnostics/java/19-control-flow-jumps/YieldCallRelease17.java,
   tests/diagnostics/java/27-version-gates/YieldCallRelease11.java,
@@ -358,6 +372,7 @@ warning's place.
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/restricted.rs,
   tests/diagnostics/java/01-syntax/ExpectedRParen_try_resource_declarators_var_release_nine.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_below_release_10_negative.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_below_release_10_negative.java]
@@ -399,6 +414,9 @@ with no `-Xlint` option only while preview is off.
 - elaborates: [REQ-7200]
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_features.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_inner_and_underscore.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_after_failed_parse.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_force_preview.java]
@@ -446,6 +464,7 @@ features through `Feature.allowedInSource` alone.
 - elaborates: REQ-7200
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
   tests/diagnostics/java/27-version-gates/RecordPattern.java]
 
 Below release 21, the first record pattern of a file, in `instanceof` or
@@ -464,6 +483,7 @@ per file.
 - elaborates: REQ-7200
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_inner_and_underscore.rs,
   tests/diagnostics/java/27-version-gates/UnnamedVariable.java]
 
 From release 9 and below release 22, `_` written as a name or as a
@@ -481,6 +501,7 @@ before unnamed variables let it declare one.
 - elaborates: REQ-7200
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
   tests/diagnostics/java/27-version-gates/ModuleImport.java]
 
 Below release 25, the first `import module` declaration of a file MUST
@@ -499,6 +520,7 @@ javac 25's `JavacParser.importDeclaration` calls
 - elaborates: REQ-7200
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
   tests/diagnostics/java/27-version-gates/CompactSourceFile.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_negative.java]
 
@@ -519,6 +541,7 @@ member, because javac 25's `JavacParser.parseCompilationUnit` calls
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_inner_and_underscore.rs,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed.java,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed_modified_unnamed_patterns_negative.java,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed_negative.java]
@@ -540,6 +563,8 @@ J27012 UnderscoreNotAllowed at the `_`, because javac 25's
 - elaborates: REQ-7200
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs,
+  tests/diagnostics/java/27-version-gates/PrimitivePatternsUnsupported_void_type_pattern_negative.java,
   tests/diagnostics/java/27-version-gates/PrimitivePatternsUnsupported_after_failed_parse.java]
 
 With preview off, the first use in a file of a primitive type in a

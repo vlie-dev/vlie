@@ -342,12 +342,12 @@ completes normally.
 
 A case label list fires `J22011` at the first label violating the
 combination rules of its leading label (REQ-5387, JLS 14.11.1): after
-`null`, only `default` may follow (and nothing after `default`); after a
-constant, only constants; after a pattern, neither constants nor `null`.
-When a pattern case's second label already reports `J22010`, `J22011` is
-not also reported there. A case label list containing `default` is not
-attributed by this check when pattern switch is unavailable at the
-target release.
+`null`, only `default` may follow (and nothing after `default`); after
+`default`, `null` may not follow; after a constant, only constants;
+after a pattern, neither constants nor `null`. When a pattern case's
+second label already reports `J22010`, `J22011` is not also reported
+there. A case label list containing `default` is not attributed by this
+check when pattern switch is unavailable at the target release.
 
 - Level: `Error` | Stage: syntax analysis (`vlie-syntax-check-java`)
 - javac ref: `compiler.err.invalid.case.label.combination`
@@ -565,6 +565,7 @@ report at that case.
 | `J22011` | `null-with-constant`                                                 | `case null, 1:`                                                                                                                                                               |
 | `J22011` | `constant-with-null`                                                 | `case 2, null:`                                                                                                                                                               |
 | `J22011` | `constant-with-pattern`                                              | `case 1, Integer x ->`                                                                                                                                                        |
+| `J22011` | `null-after-default`                                                 | `case default, null -> {}`                                                                                                                                                    |
 | `J22011` | `null-default`                                                       | near miss: `case 1, 2:` and `case null, default:`                                                                                                                             |
 | `J22012` | `variable-label-in-pattern-switch`                                   | `case EA ->` over `Object` with `EA` a `static final` field of an enum type                                                                                                   |
 | `J22013` | `int-constant-on-object`                                             | `case 0:` as the trailing label-only case and `case K ->` with `K` an `int` constant, over `Object`                                                                           |

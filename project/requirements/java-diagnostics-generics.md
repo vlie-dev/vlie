@@ -571,8 +571,11 @@ class extends the raw type (JLS 18.5.2.1).
 - revised: 2026-12-04
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
-  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/varargs.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/PossibleHeapPollutionVarargs_annotated_wildcard_and_static_boundary.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/PossibleHeapPollutionVarargs_enclosing_generic_constructor.java]
 - elaborates: [REQ-9720]
 
 When a method or constructor without `@SafeVarargs` declares a varargs

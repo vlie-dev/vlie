@@ -14,6 +14,8 @@ revised: 2026-12-19
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/params.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter_record_component.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter.java]
 
 When a method or constructor parameter list has a non-vararg parameter
@@ -28,7 +30,9 @@ VarargNotLastParameter on each later non-vararg parameter.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/params.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters_record_component.java,
   tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters_003.java]
 
 When a method or constructor parameter list declares a second vararg
@@ -43,6 +47,7 @@ MultipleVarargParameters once on the list.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/method.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody.java,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java]
 
@@ -58,6 +63,7 @@ J02006 AbstractMethodWithBody.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/method.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/NativeMethodWithBody.java]
 
@@ -72,10 +78,12 @@ syntax analysis MUST report J02007 NativeMethodWithBody.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_contextual_modifiers.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_contextual_modifiers_negative.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_default.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_lambda_param.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_lambda_param_negative.java]
 
@@ -93,6 +101,7 @@ token.
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_8.java,
@@ -117,8 +126,10 @@ once for the first conflict.
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_interface_member_type_access.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/ModifierNotAllowed_default_on_class_method.java,
   tests/diagnostics/java/02-modifiers/ModifierNotAllowed_static_class_in_inner_class_below_release_16.java]
 
 When `transient` or `volatile` modifies a method, or `native`,
@@ -133,6 +144,7 @@ report J02010 ModifierNotAllowed on the offending token.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable.java]
 
 When a local-variable declaration carries a modifier keyword other than
@@ -146,6 +158,7 @@ When a local-variable declaration carries a modifier keyword other than
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative.java]
 
 When a method is declared both `abstract` and `native`, the syntax
@@ -159,6 +172,7 @@ analysis MUST report J02012 AbstractNative.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized.java]
 
 When a method is declared both `abstract` and `synchronized`, the syntax
@@ -173,6 +187,7 @@ analysis MUST report J02013 AbstractSynchronized.
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_003.java]
 
@@ -186,7 +201,9 @@ CatchParameterWithIllegalModifier.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_concrete_interface_methods.java,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java]
 
@@ -208,7 +225,8 @@ also report J02016.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When a class, interface, enum, record, annotation interface, or method
@@ -233,6 +251,7 @@ release and only `Lint`'s defaults depend on it.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/var.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_002.java]
 
@@ -255,6 +274,7 @@ instead, and below release 10 `var` is an ordinary type name so
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/var.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,
@@ -285,7 +305,9 @@ MUST NOT report J02002.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/var.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_for_each_brackets.java,
   tests/diagnostics/java/02-modifiers/VarWithArrayNotation_lambda_parameter.java]
 
 When the target release is 10 or later and `var` is combined with array

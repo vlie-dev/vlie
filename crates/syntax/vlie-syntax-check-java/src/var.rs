@@ -74,6 +74,14 @@ impl SyntaxCheck for VarCheck {
                     DiagnosticKind::JVarWithArrayNotation,
                     param.text_range(),
                 ));
+            } else if let Some(for_each) = node.parent().filter(is_foreach_with_brackets_after_name)
+            {
+                // `for (var x[] : xs)`: brackets after an enhanced-for variable's
+                // name make its `var` an array type, which `var` can't be.
+                out.push(Diagnostic::new(
+                    DiagnosticKind::JVarWithArrayNotation,
+                    for_each.text_range(),
+                ));
             }
             return;
         }
@@ -272,6 +280,17 @@ fn reads_as_annotated_type(array_type: &SyntaxNode) -> bool {
                 .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
         })
         .is_some_and(|dims| first_pair_annotated(&dims))
+}
+
+/// Whether `node` is an enhanced `for` header with brackets after its
+/// variable's name (`for (var x[] : xs)`).
+fn is_foreach_with_brackets_after_name(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::FOR_EACH_STMT
+        && node
+            .children_with_tokens()
+            .take_while(|e| e.kind() != SyntaxKind::COLON)
+            .skip_while(|e| e.kind() != SyntaxKind::NAME)
+            .any(|e| matches!(e.kind(), SyntaxKind::L_BRACKET | SyntaxKind::DIMENSIONS))
 }
 
 /// Whether `param` is a lambda's parameter with brackets after its name.

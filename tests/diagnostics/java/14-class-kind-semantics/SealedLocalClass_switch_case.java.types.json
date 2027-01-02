@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7c7c1a90e910d21c",
+"files":["SealedLocalClass_switch_case.java"],
+"records":[
+["4:16-19","e",":int"],
+["4:17-18","e",":int"],
+["5:18-19","e",":int"]
+]
+}

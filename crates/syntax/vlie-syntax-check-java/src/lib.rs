@@ -117,6 +117,28 @@
 //! | Mixed lambda parameter styles depend on source level and all parameters | pure data structure or algorithm | REQ-4166 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::mixed_lambda_parameter_diagnostics_are_independent_of_parameter_order` |
 //! | Mixed switch styles report the first disagreement only | pure data structure or algorithm | REQ-4165 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::first_switch_style_disagreement_has_one_diagnostic_even_with_later_disagreements` |
 //! | Resource field qualifiers are independent of variable-access shape | pure data structure or algorithm | REQ-5489 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::try_resources_distinguish_qualifiers_from_resource_expressions` |
+//! | Empty annotation extends clauses emit point ranges without panicking | error path | REQ-7605 | `tests/crates/vlie-syntax-check-java-tests/src/modules/annotation_syntax.rs::annotation_interface_extends_falls_back_to_list_range_when_no_type_child_exists` |
+//! | Deprecation direct visits guard against unrelated syntax kinds | error path | REQ-5724 | `tests/crates/vlie-syntax-check-java-tests/src/modules/deprecation.rs::direct_visit_on_unrelated_kinds_emits_zero_diagnostics` |
+//! | Default modifiers are validated for duplicates, placement, and local or catch contexts | pure data structure or algorithm | REQ-4207, REQ-4209 | `tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs::default_keyword_duplicate_disallowed_local_catch_and_valid_cases` |
+//! | Method-only abstract conflicts stay silent on non-method declarations | pure data structure or algorithm | REQ-4208 | `tests/crates/vlie-syntax-check-java-tests/src/modules/modifier.rs::abstract_native_and_abstract_synchronized_on_class_emit_only_modifier_not_allowed` |
+//! | Record components enforce varargs order and multiplicity | pure data structure or algorithm | REQ-4203, REQ-4204 | `tests/crates/vlie-syntax-check-java-tests/src/modules/params.rs::record_component_varargs_order_and_multiplicity_regression` |
+//! | Local sealed types in blocks and switch cases keep the full modifier range | pure data structure or algorithm | REQ-4801 | `tests/crates/vlie-syntax-check-java-tests/src/modules/type_decl.rs::sealed_local_types_in_block_and_switch_case_report_full_modifier_span` |
+//! | Annotation interface constructors are rejected beside interface constructors | pure data structure or algorithm | REQ-4802 | `tests/crates/vlie-syntax-check-java-tests/src/modules/type_decl.rs::interface_and_annotation_constructors_and_annotation_method_bodies_report_exact_ranges` |
+//! | Enhanced-for var declarations reject brackets after the variable name | pure data structure or algorithm | REQ-4220 | `tests/crates/vlie-syntax-check-java-tests/src/modules/var.rs::foreach_var_with_brackets_regression_and_valid_foreach` |
+//! | Annotated unbounded wildcards, enclosing generic constructors, and static scope boundaries govern varargs reifiability | pure data structure or algorithm | REQ-5794 | `tests/crates/vlie-syntax-check-java-tests/src/modules/varargs.rs::type_variable_scope_stops_at_static_boundaries_and_inherits_through_inner_classes` |
+//! | Reversed case default-null labels report invalid combination alongside default-label errors | pure data structure or algorithm | REQ-5387 | `tests/crates/vlie-syntax-check-java-tests/src/modules/switch.rs::invalid_case_label_combinations_and_fallthrough_suppression_rules` |
+//! | Parameterized var lambda parameters classify as explicit types | pure data structure or algorithm | REQ-4166 | `tests/crates/vlie-syntax-check-java-tests/src/modules/lambda.rs::parameterized_var_classifies_as_explicit_even_at_modern_releases` |
+//! | Non-poly qualifiers, switch selectors, and for-each iterables reject functional expressions | pure data structure or algorithm | REQ-5412, REQ-5413 | `tests/crates/vlie-syntax-check-java-tests/src/modules/poly_context.rs::switch_selectors_and_for_each_iterables_reject_functional_expressions` |
+//! | Void is rejected in record components, type patterns, and annotated void arrays | pure data structure or algorithm | REQ-4174 | `tests/crates/vlie-syntax-check-java-tests/src/modules/statement.rs::void_not_allowed_covers_all_invalid_positions_and_stages` |
+//! | Reversed case default-null order and guarded null-default labels report distinct errors | pure data structure or algorithm | REQ-4181 | `tests/crates/vlie-syntax-check-java-tests/src/modules/structure.rs::switch_rule_default_and_guard_patterns_and_order_regressions` |
+//! | Anonymous class creation without arguments and qualified diamond arrays are rejected | pure data structure or algorithm | REQ-8172 | `tests/crates/vlie-syntax-check-java-tests/src/modules/structure_expressions.rs::new_expr_without_arguments_anchors_end_or_anonymous_class_body` |
+//! | Unicode-escaped text block opening delimiters retain their full raw span | pure data structure or algorithm | REQ-4081 | `tests/crates/vlie-syntax-check-java-tests/src/modules/text_block.rs::unicode_escaped_opening_delimiter_keeps_exact_source_span` |
+//! | All eighteen documentation comment syntax codes fire through the Java check | pure data structure or algorithm | REQ-5329 | `tests/crates/vlie-syntax-check-java-tests/src/modules/doc_comment.rs::all_eighteen_doc_syntax_codes_fire_on_minimal_inputs` |
+//! | Registry checks declare unique codes, kinds, and unrelated-kind guards | pure data structure or algorithm | REQ-9420 | `tests/crates/vlie-syntax-check-java-tests/src/modules/registry.rs::all_fifty_one_checks_emit_nothing_on_unrelated_node_kinds` |
+//! | Restricted var type warnings exclude type arguments from their range | pure data structure or algorithm | REQ-5262 | `tests/crates/vlie-syntax-check-java-tests/src/modules/restricted.rs::parameterized_var_type_reports_only_var_identifier_range` |
+//! | Void type patterns do not trigger primitive pattern version gates | pure data structure or algorithm | REQ-5255 | `tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_dedicated.rs::primitive_patterns_preview_window_negatives_and_void_regression` |
+//! | Transitive java.base gate matches only exact java.base module names | pure data structure or algorithm | REQ-5257 | `tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_features.rs::java_base_transitive_preview_window_modifiers_and_prefix_regression` |
+//! | Inner class static members handle enum bodies, switch cases, qualified String constants, and preview | pure data structure or algorithm | REQ-5257 | `tests/crates/vlie-syntax-check-java-tests/src/modules/version_gates_inner_and_underscore.rs::inner_class_static_members_preview_and_forced_preview_behavior` |
 //!
 //! Parser recovery and diagnostic composition are checked separately in
 //! the parser test crate and Java diagnostics fixtures. The isolated
@@ -127,7 +149,7 @@ mod control_flow;
 mod dangling;
 mod deprecation;
 mod doc_comment;
-pub(crate) mod label;
+mod label;
 mod lambda;
 mod lint;
 mod literals;
@@ -377,6 +399,7 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::INTERFACE_DECL,
                         SyntaxKind::ENUM_DECL,
                         SyntaxKind::RECORD_DECL,
+                        SyntaxKind::ANNOTATION_DECL,
                         SyntaxKind::CLASS_TYPE,
                         SyntaxKind::TYPE_PATTERN,
                         SyntaxKind::CLASS_LITERAL_EXPR,

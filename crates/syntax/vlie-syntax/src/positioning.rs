@@ -425,15 +425,34 @@ fn token_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
     }
 }
 
+/// The token immediately after `token` in `root`, skipping past any empty
+/// nodes where rowan's `SyntaxToken::next_token` stops early.
+pub(crate) fn next_token_after(root: &SyntaxNode, token: &SyntaxToken) -> Option<SyntaxToken> {
+    token.next_token().or_else(|| {
+        let end = token.text_range().end();
+        if end >= root.text_range().end() {
+            return None;
+        }
+        // Rowan's sibling walk stops when it descends into a zero-width node.
+        // Offset lookup skips empty nodes and finds the token on the right.
+        token_at_offset(root, end)
+            .right_biased()
+            .filter(|next| next.text_range().start() >= end)
+    })
+}
+
 pub fn first_significant(root: &SyntaxNode, range: TextRange) -> Option<SyntaxToken> {
+    if range.is_empty() {
+        return None;
+    }
     let mut token = token_at(root, range.start())?;
     while token.kind().is_trivia() {
-        token = token.next_token()?;
+        token = next_token_after(root, &token)?;
         if token.text_range().start() >= range.end() {
             return None;
         }
     }
-    Some(token)
+    (token.text_range().start() < range.end()).then_some(token)
 }
 
 fn last_significant(root: &SyntaxNode, range: TextRange) -> Option<SyntaxToken> {

@@ -14,20 +14,7 @@ use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::SyntaxNode;
 
 fn is_java_modifier(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::PUBLIC_KW
-            | SyntaxKind::PRIVATE_KW
-            | SyntaxKind::PROTECTED_KW
-            | SyntaxKind::STATIC_KW
-            | SyntaxKind::ABSTRACT_KW
-            | SyntaxKind::FINAL_KW
-            | SyntaxKind::NATIVE_KW
-            | SyntaxKind::SYNCHRONIZED_KW
-            | SyntaxKind::TRANSIENT_KW
-            | SyntaxKind::VOLATILE_KW
-            | SyntaxKind::STRICTFP_KW
-    )
+    modifier_bit(kind).is_some()
 }
 
 fn modifier_tokens(node: &SyntaxNode) -> Vec<(SyntaxKind, rowan::TextRange)> {
@@ -56,6 +43,7 @@ fn modifier_bit(kind: SyntaxKind) -> Option<u16> {
         SyntaxKind::TRANSIENT_KW => 8,
         SyntaxKind::VOLATILE_KW => 9,
         SyntaxKind::STRICTFP_KW => 10,
+        SyntaxKind::DEFAULT_KW => 11,
         _ => return None,
     };
     Some(1 << bit)
@@ -335,23 +323,24 @@ pub(super) fn declaration_anchor(decl: &SyntaxNode) -> Option<rowan::TextRange> 
 }
 
 /// The identifier a `NAME` node holds.
-pub(super) fn name_ident(name: &SyntaxNode) -> Option<rowan::TextRange> {
+fn name_ident(name: &SyntaxNode) -> Option<rowan::TextRange> {
     name.children_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| t.text_range())
 }
 
-/// The illegal combinations the keyword pairs of [`conflict_kind`] can't
-/// see, because `default` is no member modifier there and `sealed` and
-/// `non-sealed` are contextual words (JLS 8.1.1.2, 9.4): a `default` method
-/// that is also `static`, `private` or `abstract`, a class that is `final`
-/// and `sealed` or `non-sealed`, or both.
+/// The illegal combinations of contextual modifiers `sealed` and `non-sealed`
+/// (JLS 8.1.1.2, 9.1.1): a class or interface that is `final` and `sealed` or
+/// `non-sealed`, or both `sealed` and `non-sealed`.
 fn contextual_conflict(
     node: &SyntaxNode,
     parent: Option<SyntaxKind>,
 ) -> Option<(DiagnosticKind, rowan::TextRange)> {
     use SyntaxKind::*;
+    if !matches!(parent, Some(CLASS_DECL | INTERFACE_DECL)) {
+        return None;
+    }
     let tokens: Vec<_> = node
         .children_with_tokens()
         .filter_map(|e| e.into_token())
@@ -382,49 +371,59 @@ fn contextual_conflict(
     let later =
         |a: rowan::TextRange, b: rowan::TextRange| if a.start() > b.start() { a } else { b };
     let conflicting = |range| Some((DiagnosticKind::JConflictingModifiers, range));
-    if parent == Some(METHOD_DECL)
-        && let Some(default) = has(DEFAULT_KW)
+    let sealed = word("sealed");
+    if let Some(final_kw) = has(FINAL_KW)
+        && let Some(range) = sealed.or(non_sealed)
     {
-        for other in [STATIC_KW, PRIVATE_KW, ABSTRACT_KW] {
-            if let Some(range) = has(other) {
-                return conflicting(later(default, range));
-            }
-        }
+        return conflicting(later(final_kw, range));
     }
-    if matches!(parent, Some(CLASS_DECL | INTERFACE_DECL)) {
-        let sealed = word("sealed");
-        if let Some(final_kw) = has(FINAL_KW)
-            && let Some(range) = sealed.or(non_sealed)
-        {
-            return conflicting(later(final_kw, range));
-        }
-        if let (Some(sealed), Some(non_sealed)) = (sealed, non_sealed) {
-            return conflicting(later(sealed, non_sealed));
-        }
+    if let (Some(sealed), Some(non_sealed)) = (sealed, non_sealed) {
+        return conflicting(later(sealed, non_sealed));
     }
     None
 }
 
 /// `sealed` or `non-sealed` written twice (JLS 8.1.1), reported at the second
-/// one's first token. Both words are identifiers, so no token kind tells them
-/// apart.
+/// occurrence. Both words are identifiers, so only actual `sealed` and
+/// adjacent `non-sealed` tokens are counted.
 fn repeated_contextual_modifiers(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-    let mut seen = [false; 2];
-    let mut non = None;
-    for token in node
+    use SyntaxKind::*;
+    let tokens: Vec<_> = node
         .children_with_tokens()
         .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-    {
-        if token.text() == "non" {
-            non = Some(token.text_range());
+        .filter(|t| !t.kind().is_trivia())
+        .collect();
+    let mut seen_sealed = false;
+    let mut seen_non_sealed = false;
+    let mut i = 0;
+    while i < tokens.len() {
+        let token = &tokens[i];
+        if token.kind() == IDENT
+            && token.text() == "non"
+            && let Some(suffix) = tokens.get(i + 1..i + 3)
+            && suffix[0].kind() == MINUS
+            && suffix[1].kind() == IDENT
+            && suffix[1].text() == "sealed"
+        {
+            let range = token.text_range().cover(suffix[1].text_range());
+            if range.len() == rowan::TextSize::of("non-sealed")
+                && std::mem::replace(&mut seen_non_sealed, true)
+            {
+                out.push(Diagnostic::new(DiagnosticKind::JDuplicateModifier, range));
+            }
+            i += 3;
             continue;
         }
-        let start = non.take();
-        let range = start.map_or(token.text_range(), |start| start.cover(token.text_range()));
-        if std::mem::replace(&mut seen[usize::from(start.is_some())], true) {
-            out.push(Diagnostic::new(DiagnosticKind::JDuplicateModifier, range));
+        if token.kind() == IDENT
+            && token.text() == "sealed"
+            && std::mem::replace(&mut seen_sealed, true)
+        {
+            out.push(Diagnostic::new(
+                DiagnosticKind::JDuplicateModifier,
+                token.text_range(),
+            ));
         }
+        i += 1;
     }
 }
 
@@ -434,11 +433,8 @@ fn conflict_kind(
     parent: Option<SyntaxKind>,
 ) -> Option<DiagnosticKind> {
     use SyntaxKind::*;
-    // `abstract static` and `abstract strictfp` are illegal only on methods
-    // (JLS §8.4.3.1), not on class/interface declarations.
+    // Method-only modifier conflicts (JLS §8.4.3.1, §9.4).
     let on_method = parent == Some(METHOD_DECL);
-    let abstract_static_on_method =
-        on_method && matches!((a, b), (ABSTRACT_KW, STATIC_KW) | (STATIC_KW, ABSTRACT_KW));
     match (a, b) {
         (PUBLIC_KW, PRIVATE_KW)
         | (PUBLIC_KW, PROTECTED_KW)
@@ -447,10 +443,14 @@ fn conflict_kind(
         | (FINAL_KW, VOLATILE_KW) => Some(DiagnosticKind::JConflictingModifiers),
         // `abstract private` is only illegal on methods (JLS §8.4.3.1); inner classes
         // may be both abstract and private.
-        (ABSTRACT_KW, PRIVATE_KW) if on_method => Some(DiagnosticKind::JConflictingModifiers),
-        _ if abstract_static_on_method => Some(DiagnosticKind::JConflictingModifiers),
-        (ABSTRACT_KW, NATIVE_KW) => Some(DiagnosticKind::JAbstractNative),
-        (ABSTRACT_KW, SYNCHRONIZED_KW) => Some(DiagnosticKind::JAbstractSynchronized),
+        (ABSTRACT_KW, PRIVATE_KW) | (ABSTRACT_KW, STATIC_KW) if on_method => {
+            Some(DiagnosticKind::JConflictingModifiers)
+        }
+        (DEFAULT_KW, STATIC_KW | PRIVATE_KW | ABSTRACT_KW) if on_method => {
+            Some(DiagnosticKind::JConflictingModifiers)
+        }
+        (ABSTRACT_KW, NATIVE_KW) if on_method => Some(DiagnosticKind::JAbstractNative),
+        (ABSTRACT_KW, SYNCHRONIZED_KW) if on_method => Some(DiagnosticKind::JAbstractSynchronized),
         (NATIVE_KW, STRICTFP_KW) if on_method => Some(DiagnosticKind::JConflictingModifiers),
         (ABSTRACT_KW, STRICTFP_KW) if on_method => Some(DiagnosticKind::JAbstractStrictfp),
         _ => None,
@@ -567,9 +567,14 @@ fn allowed_modifiers(kind: SyntaxKind, context: DeclContext) -> Option<&'static 
             NATIVE_KW,
             STRICTFP_KW,
         ],
-        (METHOD_DECL, InterfaceMember) => {
-            &[PUBLIC_KW, PRIVATE_KW, ABSTRACT_KW, STATIC_KW, STRICTFP_KW]
-        }
+        (METHOD_DECL, InterfaceMember) => &[
+            PUBLIC_KW,
+            PRIVATE_KW,
+            ABSTRACT_KW,
+            STATIC_KW,
+            DEFAULT_KW,
+            STRICTFP_KW,
+        ],
         (METHOD_DECL, AnnotationMember) => &[PUBLIC_KW, ABSTRACT_KW],
         // JLS 8.8.3, 8.9.2: an enum constructor is only ever private.
         (CONSTRUCTOR_DECL, EnumMember) => &[PRIVATE_KW],

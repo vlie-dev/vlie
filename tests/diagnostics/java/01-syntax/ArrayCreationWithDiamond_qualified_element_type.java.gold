@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=be1bbc6f12e4e961 compiler.err.generic.array.creation@6:20 compiler.err.cannot.create.array.with.diamond@6:43
+class Outer<T> {
+    class Inner<U> {}
+
+    void f() {
+        Object a = new Outer<String>.Inner<>[2];
+//~^ J01080 qualified-diamond-array-creation
+//                 ^ J09006
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J09006    GenericArrayCreation                 Generic array creation is not allowed. Use a raw array and cast, or use a collection.  6:20..6:48    "new Outer<String>.Inner<>[2]"
+J01080    JArrayCreationWithDiamond            An array creation cannot use a diamond '<>'. Remove it, or write the element type out.  6:43..6:45    "<>"

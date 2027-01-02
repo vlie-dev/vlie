@@ -30,6 +30,7 @@ receiver of a method invocation falls under REQ-4403.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/label.rs,
   tests/diagnostics/java/06-resolution/UndefinedLabel.java,
   tests/diagnostics/java/06-resolution/UndefinedLabel_class_initializer.java]
 

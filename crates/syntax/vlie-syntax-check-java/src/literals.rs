@@ -37,7 +37,7 @@ fn integer_overflow(text: &str, kind: SyntaxKind) -> bool {
         16
     } else if has_bin {
         2
-    } else if prefix_text.starts_with('0') && prefix_text.len() > 1 && !prefix_text.contains('.') {
+    } else if prefix_text.starts_with('0') && prefix_text.len() > 1 {
         8
     } else {
         10
@@ -122,7 +122,6 @@ fn has_non_zero_significand_digit(text: &str) -> bool {
         .is_some_and(|significand| significand.chars().any(|ch| matches!(ch, '1'..='9')))
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 struct FloatRange {
     overflow: bool,
     underflow: bool,

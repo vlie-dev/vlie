@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=8ebc5d5d0720db14 compiler.err.expected@3:8 compiler.err.intf.meth.cant.have.body@3:11 compiler.err.missing.ret.stmt@3:12
+@interface Bad {
+    Bad() {}
+//~^ J14003 constructor-in-annotation-interface
+}
+
+## Diagnostics
+  (count: 1)
+J14003    JInterfaceWithConstructor            interface cannot have a constructor                 3:5..3:13     "Bad() {}"
+
+## Withheld from the javac verdict
+  compiler.err.intf.meth.cant.have.body@3:11 REQ-5352
+  compiler.err.missing.ret.stmt@3:12 REQ-5352

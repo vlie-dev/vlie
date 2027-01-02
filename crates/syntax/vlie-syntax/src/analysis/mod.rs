@@ -22,21 +22,27 @@ pub use context::{FrameStack, JumpTarget, SyntaxContext, java_label_name};
 
 /// The first token after `last` that isn't trivia.
 pub fn token_after(last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>) -> Option<SyntaxToken> {
+    let next_step = |token: &SyntaxToken| {
+        token.next_token().or_else(|| {
+            let root = token.parent_ancestors().last()?;
+            crate::positioning::next_token_after(&root, token)
+        })
+    };
     // An empty node, such as a declarator recovery left without a name, has
     // no last token; the token after it is the first one starting at or
     // past its end.
     let first_after = match last {
         rowan::NodeOrToken::Node(node) => match node.last_token() {
-            Some(token) => token.next_token(),
+            Some(token) => next_step(&token),
             None => node.ancestors().find_map(|a| {
                 crate::positioning::token_at_offset(&a, node.text_range().end())
                     .right_biased()
                     .filter(|t| t.text_range().start() >= node.text_range().end())
             }),
         },
-        rowan::NodeOrToken::Token(token) => token.next_token(),
+        rowan::NodeOrToken::Token(token) => next_step(token),
     };
-    std::iter::successors(first_after, |t| t.next_token()).find(|t| !t.kind().is_trivia())
+    std::iter::successors(first_after, next_step).find(|t| !t.kind().is_trivia())
 }
 
 /// Records that javac's parser makes the check `diagnostic` reports once it

@@ -12,7 +12,7 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::analysis::{JumpTarget, ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::SyntaxNode;
 
-pub(crate) fn label_name(node: &SyntaxNode) -> Option<SmolStr> {
+pub(super) fn label_name(node: &SyntaxNode) -> Option<SmolStr> {
     vlie_syntax::analysis::java_label_name(node)
 }
 

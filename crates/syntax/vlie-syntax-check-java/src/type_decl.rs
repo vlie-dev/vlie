@@ -66,22 +66,36 @@ impl SyntaxCheck for TypeDeclCheck {
         ) && parent_map
             .ancestors(node)
             .next()
-            .is_some_and(|p| p.kind() == SyntaxKind::BLOCK)
-            && let Some(modifier) = node
+            .is_some_and(|p| matches!(p.kind(), SyntaxKind::BLOCK | SyntaxKind::SWITCH_CASE))
+            && let Some(range) = node
                 .children()
                 .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
                 .and_then(|ml| {
-                    ml.children_with_tokens()
+                    let tokens: Vec<_> = ml
+                        .children_with_tokens()
                         .filter_map(|e| e.into_token())
-                        .find(|t| {
-                            t.kind() == SyntaxKind::IDENT && matches!(t.text(), "sealed" | "non")
-                        })
+                        .filter(|t| !t.kind().is_trivia())
+                        .collect();
+                    tokens.iter().enumerate().find_map(|(i, t)| {
+                        if t.kind() == SyntaxKind::IDENT && t.text() == "sealed" {
+                            Some(t.text_range())
+                        } else if t.kind() == SyntaxKind::IDENT && t.text() == "non" {
+                            if let Some(suffix) = tokens.get(i + 1..i + 3)
+                                && suffix[0].kind() == SyntaxKind::MINUS
+                                && suffix[1].kind() == SyntaxKind::IDENT
+                                && suffix[1].text() == "sealed"
+                            {
+                                Some(t.text_range().cover(suffix[1].text_range()))
+                            } else {
+                                Some(t.text_range())
+                            }
+                        } else {
+                            None
+                        }
+                    })
                 })
         {
-            out.push(Diagnostic::new(
-                DiagnosticKind::SealedLocalClass,
-                modifier.text_range(),
-            ));
+            out.push(Diagnostic::new(DiagnosticKind::SealedLocalClass, range));
         }
         if node.kind() != SyntaxKind::RECORD_DECL {
             return;
@@ -141,7 +155,10 @@ impl SyntaxCheck for TypeMemberCheck {
     ) {
         match node.kind() {
             SyntaxKind::CONSTRUCTOR_DECL => {
-                if context.java_enclosing_type() == Some(SyntaxKind::INTERFACE_DECL) {
+                if matches!(
+                    context.java_enclosing_type(),
+                    Some(SyntaxKind::INTERFACE_DECL | SyntaxKind::ANNOTATION_DECL)
+                ) {
                     out.push(Diagnostic::new(
                         DiagnosticKind::JInterfaceWithConstructor,
                         node.text_range(),

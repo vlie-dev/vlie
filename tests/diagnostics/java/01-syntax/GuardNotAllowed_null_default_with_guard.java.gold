@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=e061bcd065bab5b9 compiler.err.guard.not.allowed@5:32
+class GuardAfterNullDefault {
+    void f(Object x) {
+        switch (x) {
+            case null, default when true -> {}
+//~^ J01082 guard-after-null-default
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01082    JGuardNotAllowed                     A guard 'when ...' is allowed only after a pattern label. Remove the guard, or use a pattern.  5:32..5:36    "when"

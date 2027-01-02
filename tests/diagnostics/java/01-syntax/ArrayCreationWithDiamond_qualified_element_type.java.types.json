@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"12b6cba2bc2cd444",
+"files":["ArrayCreationWithDiamond_qualified_element_type.java"],
+"records":[
+["6:20-48","e",":error"],
+["6:20-48","x","java.lang.Object"]
+],
+"known_differences":[
+["6:20-48","e",[":error"],["Outer.Inner{Outer<java.lang.String>}[]"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:46-47","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

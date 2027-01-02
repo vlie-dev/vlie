@@ -67,6 +67,7 @@ file declaring a type in that package, where javac 25 reports
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/label.rs,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel_class_boundary_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel_direct_and_lambda.java,

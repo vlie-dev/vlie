@@ -192,8 +192,8 @@ resolved.
 ### J14003 JInterfaceWithConstructor
 
 `TypeMemberCheck` on `CONSTRUCTOR_DECL` fires when the enclosing type is
-`INTERFACE_DECL` (`REQ-4802`). A constructor inside a class nested in an
-interface is not flagged.
+`INTERFACE_DECL` or `ANNOTATION_DECL` (`REQ-4802`). A constructor inside
+a class nested in an interface is not flagged.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-syntax-check-java`: `type_decl.rs`)
@@ -663,8 +663,9 @@ a type parameter list after its name (`REQ-5454`, JLS 8.9).
 ### J14029 SealedLocalClass
 
 Syntax analysis (`type_decl`) fires when a local class, enum or
-interface carries the `sealed` or `non-sealed` modifier (`REQ-5455`, JLS
-14.3).
+interface in a block or `switch` case carries the `sealed` or
+`non-sealed` modifier (`REQ-5455`, JLS 14.3), spanning the full
+`non-sealed` token sequence.
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-syntax-check-java`: `type_decl.rs`)
@@ -689,6 +690,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14002` | `extends-undeclared-name`                                | a record names an undeclared type in `extends`                                                                                                                                                                 |
 | `J14003` | `no-parameter-constructor`                               | an interface declares a constructor with no parameters                                                                                                                                                         |
 | `J14003` | `constructor-with-parameters`                            | an interface declares a constructor with parameters                                                                                                                                                            |
+| `J14003` | `constructor-in-annotation-interface`                    | an annotation interface declares a constructor                                                                                                                                                                 |
 | `J14003` | `constructor-in-nested-class`                            | near miss: a class nested in an interface declares a constructor                                                                                                                                               |
 | `J14003` | `constructor-in-enum`                                    | near miss: an enum declares a constructor                                                                                                                                                                      |
 | `J14004` | `element-with-body`                                      | an annotation interface element has a method body                                                                                                                                                              |
@@ -802,6 +804,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14029` | `non-sealed-local-class`                                 | a local class declared `non-sealed`                                                                                                                                                                            |
 | `J14029` | `other-local-class-modifiers`                            | near miss: `final` and `abstract` local classes, and a local variable named `sealed`                                                                                                                           |
 | `J14029` | `other-local-kinds`                                      | a local enum and a local interface declared `sealed` or `non-sealed`                                                                                                                                           |
+| `J14029` | `sealed-local-in-switch-case`                            | a local class declared `sealed` inside a `switch` case                                                                                                                                                         |
 | `J14024` | `local-class-of-an-unsealed-supertype`                   | near miss: a local and an anonymous class of a `non-sealed` subinterface                                                                                                                                       |
 
 ## Failure paths

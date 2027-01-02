@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b46fa8b06ce30cbb",
+"files":["DefaultLabelNotAllowed_reversed_default_null.java"],
+"records":[
+["4:16-19","e","java.lang.Object"],
+["4:17-18","e","java.lang.Object"],
+["5:27-31","e",":bottom?"]
+]
+}

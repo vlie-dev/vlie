@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=dbe81dba89cfb299 compiler.err.restricted.type.not.allowed@2:12
+@interface var {}
+//~^ J01087 annotation-interface-named-var
+
+## Diagnostics
+  (count: 1)
+J01087    JRestrictedTypeNotAllowed            'var' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  2:12..2:15    "var"

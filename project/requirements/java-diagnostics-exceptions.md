@@ -233,7 +233,9 @@ Language Specification 14.20).
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/try_catch.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a try-with-resources resource neither declares a variable nor is a
 name, `this`, or a field access of any qualifier, the syntax analysis

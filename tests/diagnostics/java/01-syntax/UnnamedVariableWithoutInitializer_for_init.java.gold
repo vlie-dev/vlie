@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=7c88e911a84e6a31 compiler.err.expected@4:19
+class ForInitUnnamed {
+    void f() {
+        for (int _; ; ) {
+//~^ J01094 unnamed-for-init-without-initializer
+            break;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01094    JUnnamedVariableWithoutInitializer   An unnamed local variable '_' needs an initializer. Add '= value', or name the variable.  4:18..4:19    "_"
+          reported  4:19

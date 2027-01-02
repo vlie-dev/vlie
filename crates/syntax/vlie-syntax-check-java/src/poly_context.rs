@@ -60,9 +60,17 @@ impl SyntaxCheck for UnexpectedFunctionalExpression {
             | SyntaxKind::POSTFIX_EXPR
             | SyntaxKind::BINARY_EXPR
             | SyntaxKind::INSTANCEOF_EXPR => true,
-            SyntaxKind::FIELD_ACCESS_EXPR | SyntaxKind::ARRAY_ACCESS_EXPR => {
-                context.first_child().as_ref() == Some(&operand)
-            }
+            SyntaxKind::FIELD_ACCESS_EXPR
+            | SyntaxKind::ARRAY_ACCESS_EXPR
+            | SyntaxKind::CALL_EXPR
+            | SyntaxKind::METHOD_REF_EXPR
+            | SyntaxKind::NEW_EXPR
+            | SyntaxKind::SWITCH_STMT
+            | SyntaxKind::SWITCH_EXPR => context.first_child().as_ref() == Some(&operand),
+            SyntaxKind::FOR_EACH_STMT => context
+                .children_with_tokens()
+                .take_while(|e| e.kind() != SyntaxKind::R_PAREN)
+                .any(|e| e.as_node() == Some(&operand)),
             _ => false,
         };
         if unexpected {
