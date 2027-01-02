@@ -17,9 +17,9 @@ use crate::explicit_property_fields::has_explicit_field;
 
 /// The declared type of the variable or property a Kotlin assignment to
 /// `target` writes, whatever a smart cast makes of it when read; an unknown
-/// type for a target only its own typing finds. The target names what a read
-/// at its place would, so a function literal's receiver comes before the
-/// classes around the literal.
+/// type for a target only its own typing finds. The target uses its write
+/// site's availability and lexical receiver scope, so a function literal's
+/// receiver comes before the classes around the literal.
 pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
@@ -53,9 +53,11 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 };
             if let Some(nearer) = nearer {
                 Some(InferTy::Resolved(match nearer {
-                    ImplicitProperty::Declared(property, ty) => {
-                        ctx.in_progress.path_resolutions.insert(target, property);
-                        ty
+                    ImplicitProperty::Declared(property) => {
+                        ctx.in_progress
+                            .path_resolutions
+                            .insert(target, property.resolved_name());
+                        property.ty
                     }
                     ImplicitProperty::Extension(property) => {
                         ctx.in_progress

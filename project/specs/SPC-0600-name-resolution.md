@@ -1105,8 +1105,9 @@ Primary entry points in
 - `resolve_matching_kotlin_variable_in_body` applies a use-site
   predicate to Kotlin variable lookup at each scope level. Inference
   uses it to select readable members, including Java record and mapped
-  property accessors, and enforce class-private and protected access
-  (SPC-0540).
+  property accessors, and enforce class-private and protected access.
+  The lookup preserves the use site's read or write discriminator when
+  filtering API-version availability (SPC-0540, SPC-1570).
 - `resolve_extension_in_body(db, use_site, name, facts, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's

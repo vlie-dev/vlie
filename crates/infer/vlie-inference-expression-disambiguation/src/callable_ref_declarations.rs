@@ -257,7 +257,7 @@ fn generic_local_function_candidate<'db>(
 
 /// Why a known constructor declaration cannot answer a callable reference.
 #[derive(Copy, Clone)]
-pub enum ConstructorFailure<'db> {
+pub(crate) enum ConstructorFailure<'db> {
     Inaccessible {
         owner: TypeId<'db>,
         member_index: Option<u32>,

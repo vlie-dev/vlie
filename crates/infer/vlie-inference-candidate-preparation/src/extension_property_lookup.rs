@@ -10,9 +10,11 @@ use vlie_type_model::{Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
+use vlie_declaration_index::KotlinApiUseSite;
 use vlie_inference_context::state::Candidate;
 use vlie_inference_context::state::JavaProperty;
 use vlie_inference_receiver_lookup::java_accessor_shapes::Getters;
+use vlie_inference_type_attribution::member_type_projection::SelectedField;
 
 /// A selected extension property and its type through both receivers.
 use vlie_inference_member_attribution::extension_property_visibility::in_scope;
@@ -21,7 +23,7 @@ use vlie_inference_overload_applicability::source_extension_property::Property;
 /// A property a bare name reads through an implicit receiver.
 pub enum ImplicitProperty<'db> {
     /// One a class or an extension declares, with its type.
-    Declared(ResolvedName<'db>, Type<'db>),
+    Declared(SelectedField<'db>),
     /// An extension property reached through both receivers.
     Extension(Property<'db>),
     /// One a Java getter gives the receiver.
@@ -41,6 +43,24 @@ pub fn before<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     name: &str,
     found: &[ResolvedName<'db>],
 ) -> Option<ImplicitProperty<'db>> {
+    let use_site = if ctx.is_assignment_target(expr) {
+        KotlinApiUseSite::Write
+    } else {
+        KotlinApiUseSite::Read
+    };
+    before_for_use::<Walk>(ctx, expr, name, found, use_site)
+}
+
+/// Like [`before`], with an explicit read or write site. A read-side probe
+/// at a write expression can identify an unavailable setter without
+/// recording that property as the result of the write.
+pub fn before_for_use<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    found: &[ResolvedName<'db>],
+    use_site: KotlinApiUseSite,
+) -> Option<ImplicitProperty<'db>> {
     // A recovery candidate that is a function cannot stop a property read
     // at its implicit receiver. Only a declared value sets that boundary.
     let found = found
@@ -49,11 +69,6 @@ pub fn before<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             vlie_inference_type_lookup::body_scope_type_lookup::is_read_candidate(ctx, candidate)
         })
         .map_or(&[][..], |index| &found[index..]);
-    let use_site = if ctx.is_assignment_target(expr) {
-        vlie_declaration_index::KotlinApiUseSite::Write
-    } else {
-        vlie_declaration_index::KotlinApiUseSite::Read
-    };
     let receivers =
         vlie_inference_receiver_lookup::lexical_receiver_tower::scoped_value_receivers_before(
             ctx, expr, found,
@@ -64,14 +79,14 @@ pub fn before<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .get_or_insert_with(|| in_scope(ctx, expr, name, use_site, &|_, _| true).is_some())
     };
     let member = |receiver: Type<'db>| {
-        crate::member_property_receiver::member_property_for_use(
+        crate::value_member_lookup::select_field_on_receiver_for_use(
             ctx,
             receiver,
             name,
             vlie_declaration_types::FieldScope::InstanceOnly,
             use_site,
         )
-        .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
+        .map(ImplicitProperty::Declared)
     };
     let hidden_getter = |receiver: Type<'db>| {
         crate::java_property_lookup::find(ctx, expr, receiver, name, Getters::Any)
@@ -152,7 +167,7 @@ pub fn before<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             *member_index,
         )
         && has_extension()
-        && let Some(property) = on_implicit_receiver::<Walk>(ctx, expr, name)
+        && let Some(property) = on_implicit_receiver_for_use::<Walk>(ctx, expr, name, use_site)
     {
         return Some(ImplicitProperty::Extension(property));
     }
@@ -215,10 +230,19 @@ pub fn on_implicit_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     name: &str,
 ) -> Option<Property<'db>> {
     let use_site = if ctx.is_assignment_target(expr) {
-        vlie_declaration_index::KotlinApiUseSite::Write
+        KotlinApiUseSite::Write
     } else {
-        vlie_declaration_index::KotlinApiUseSite::Read
+        KotlinApiUseSite::Read
     };
+    on_implicit_receiver_for_use::<Walk>(ctx, expr, name, use_site)
+}
+
+fn on_implicit_receiver_for_use<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    use_site: KotlinApiUseSite,
+) -> Option<Property<'db>> {
     if !vlie_inference_dataframe_kotlin::is_configured(ctx) {
         in_scope(ctx, expr, name, use_site, &|_, _| true)?;
     }

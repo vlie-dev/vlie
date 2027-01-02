@@ -406,6 +406,16 @@ pub struct SelectedField<'db> {
     pub hidden: bool,
 }
 
+impl<'db> SelectedField<'db> {
+    /// The resolved name recorded for this member reached through a receiver.
+    pub fn resolved_name(&self) -> vlie_name_resolution::ResolvedName<'db> {
+        vlie_name_resolution::ResolvedName::Extension {
+            receiver: self.owner,
+            member_index: self.member_index,
+        }
+    }
+}
+
 /// Memoized, depth-bounded wildcard projection for `project_wildcard_args`.
 pub struct WildcardProjector<'a, 'db> {
     pub db: &'db dyn vlie_salsa::Db,

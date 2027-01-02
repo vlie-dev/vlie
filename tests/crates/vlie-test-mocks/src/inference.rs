@@ -3,12 +3,13 @@
 
 //! In-memory stand-in for the expression-walk port.
 
-use std::cell::Cell;
+use std::{cell::Cell, sync::Arc};
 
-use vlie_hir_queries::{ExprId, FunctionLoc, InnerClass, ParameterlessLambda};
+use vlie_hir_queries::{ExprId, FunctionLoc, InferenceResult, InnerClass, ParameterlessLambda};
 use vlie_inference_context::walk_query_hooks::ResolveHooksProvider;
 use vlie_inference_context::{ExprWalk, InferenceContext, state::CallCandidates};
 use vlie_inference_flow_facts::NarrowingVec;
+use vlie_inference_interface::body_inference_hooks::BodyInferenceProvider;
 use vlie_item_tree::TypeRef;
 use vlie_name_resolution::{ConventionName, ResolvedName};
 use vlie_salsa::{Db, SourceFile, TypeId};
@@ -23,9 +24,30 @@ type PostCall = for<'db> fn(&mut InferenceContext<'db>, ExprId<'db>);
 type Narrowings =
     for<'db> fn(&InferenceContext<'db>, ExprId<'db>) -> (NarrowingVec<'db>, NarrowingVec<'db>);
 
+type BodyReturnType = for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Option<Type<'db>>;
+
 thread_local! {
+    static BODY_RETURN_TYPE: Cell<Option<BodyReturnType>> = const { Cell::new(None) };
     static POST_CALL: Cell<Option<PostCall>> = const { Cell::new(None) };
     static NARROWINGS: Cell<Option<Narrowings>> = const { Cell::new(None) };
+}
+
+struct RestoreBodyReturnType(Option<BodyReturnType>);
+
+impl Drop for RestoreBodyReturnType {
+    fn drop(&mut self) {
+        BODY_RETURN_TYPE.set(self.0);
+    }
+}
+
+/// Supply an inferred result for a body query during `check` on this thread.
+/// The provider has the usual empty response outside this scope.
+pub fn with_body_return_type<R>(
+    script: for<'db> fn(&'db dyn Db, FunctionLoc<'db>) -> Option<Type<'db>>,
+    check: impl FnOnce() -> R,
+) -> R {
+    let _restore = RestoreBodyReturnType(BODY_RETURN_TYPE.replace(Some(script)));
+    check()
 }
 
 struct RestorePostCall(Option<PostCall>);
@@ -159,6 +181,28 @@ pub const RESOLVE_HOOKS: ResolveHooksProvider = ResolveHooksProvider {
     resolve_type_ref_in_body_scope: vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope,
     kotlin_member_hidden: vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_member_hidden,
     resolve_narrow_target: |ctx, expr| vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<InferenceWalk>(ctx, expr),
+};
+
+/// A body-inference port with a scoped result-type response. Every other
+/// operation has the same behavior as an unregistered provider, so tests
+/// keep independent cold-path semantics unless they supply a response.
+/// Register this value only in binaries without the full body walker.
+pub const BODY_INFERENCE_HOOKS: BodyInferenceProvider = BodyInferenceProvider {
+    anonymous_supertype: |_, _, _| None,
+    omitted_member_type: |_, _, _, _, _| None,
+    inferred_member_return_type: |_, _, _, _, _| None,
+    fn_inferred_return_type: |db, func| BODY_RETURN_TYPE.get().and_then(|script| script(db, func)),
+    property_type_from_body: |_, _| None,
+    declared_member_function: |db, view, file, loc, member_index| {
+        let (loc, index) =
+            vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
+        FunctionLoc::of_member(db, file.file_id(db), loc, index)
+    },
+    as_viewed: |_, _, _, ty| ty,
+    inference_cyclic: |_, _| Arc::new(InferenceResult::empty()),
+    first_stage_inference: |_, _| Arc::new(InferenceResult::empty()),
+    completed_lexical_ancestor: |_, _| Arc::new(InferenceResult::empty()),
+    implicit_return_is_acyclic: |_, _| false,
 };
 
 /// Construct an inference context for a declared member from in-memory HIR.

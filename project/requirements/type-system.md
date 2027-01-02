@@ -37,9 +37,10 @@ state for platform types, distinct from `NotNull` and `Nullable`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/matching.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/receivers.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/value_invocation.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 A `Nullable(T)` value MUST NOT be assignable to a `NotNull(T)` position.
 
@@ -131,10 +132,11 @@ that expected type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_literals-beside-a-reference-take-its-parameter-type.kt,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/argument_attribution.rs,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_literals-beside-a-reference-take-its-parameter-type.kt,
   tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/constants.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/numeric_boundaries.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/constants.rs]
 
 A numeric literal with no suffix MUST resolve to its expected type when
 that type is numeric, and otherwise to its default type, `Int` for an

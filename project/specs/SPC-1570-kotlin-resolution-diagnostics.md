@@ -322,8 +322,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   constructor or supertype constructor call or a callable reference has
   only API-hidden targets, or when a plain assignment (`Write::Assign`)
   targets a property whose `@set:SinceKotlin` setter is unavailable,
-  `K06004` is reported. Syntax gates remain governed by the language
-  version independently of `-api-version`. (REQ-5854)
+  `K06004` is reported. When a bare write finds no candidate, read
+  availability is resolved through the same lexical and
+  implicit-receiver property tower. The read alternative establishes the
+  diagnostic and the write remains unresolved. An available write
+  candidate on a farther receiver can still answer the assignment.
+  Syntax gates remain governed by the language version independently of
+  `-api-version`. (REQ-5854)
 - Callable reference (`callable_ref::infer_with_expected`): a complete
   candidate collection with no callable declaration reports the missing
   name; an incomplete collection or speculative selection stays silent.
@@ -999,6 +1004,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `false-implication`                                          | fires       | The negated Boolean implication does not establish the type needed for the referenced member.                                                             |
 | `K06004` | `unstable-qualified-alias`                                   | fires       | A type guard through a captured alias cannot narrow the property read needed to resolve a member.                                                         |
 | `K06004` | `value`                                                      | `fires`     | A name in value position has no binding.                                                                                                                  |
+| `K06004` | `api-version-unavailable`                                    | `gate`      | A bare property read remains available, but its assignment target is absent when the setter's API-version bound exceeds the compilation's API version.    |
 | `K06004` | `compare-to`                                                 | `fires`     | The compare to operator convention has no matching callable.                                                                                              |
 | `K06004` | `div`                                                        | `fires`     | The div operator convention has no matching callable.                                                                                                     |
 | `K06004` | `get`                                                        | `fires`     | The get operator convention has no matching callable.                                                                                                     |

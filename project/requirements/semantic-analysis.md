@@ -788,7 +788,7 @@ values.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/candidate_selection.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST apply public, protected, package-private, internal,
@@ -812,7 +812,7 @@ Kotlin references to Java declarations.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/parameter_bindings.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_callable_refs.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverBinaryPropertyReference.kt,
@@ -1586,7 +1586,7 @@ enum entries, companion members, or matching extensions.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/declarations.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Kotlin analyzer MUST report wrong-kind references: an enum entry

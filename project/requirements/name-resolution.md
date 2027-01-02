@@ -398,11 +398,11 @@ name.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/candidate_selection.rs,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_implicit_receiver_extension_order.kt,
   tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
-  tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin implicit receivers MUST be searched from the innermost outward,
 with a member extension function's extension receiver before its
@@ -767,12 +767,16 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/extension_properties.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/receivers.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/callback_bounds.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/candidate_selection.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls/value_invocation.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/path_review.rs,
   tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,
   tests/crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
   tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt,
-  tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
+  tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that

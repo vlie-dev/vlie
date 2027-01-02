@@ -44,6 +44,14 @@ pub fn of_branches<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     }
     let joined = of_types(ctx, types);
+    let joined = match joined {
+        InferTy::Resolved(ty) =>
+            vlie_inference_expression_disambiguation::integer_literal::unsigned_nullable_branch_type(
+                ctx, expr, ty,
+            )
+            .map_or(InferTy::Resolved(ty), InferTy::Resolved),
+        ty => ty,
+    };
     let joined = complete_nested::<Walk>(ctx, expr, joined);
     inform_calls(ctx, open, &joined);
     joined

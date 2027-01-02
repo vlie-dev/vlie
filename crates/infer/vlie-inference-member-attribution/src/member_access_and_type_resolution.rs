@@ -1304,6 +1304,7 @@ pub fn path_candidates_for_use<'db>(
                 scope,
             },
             name,
+            write,
             &ctx.resolution_facts(),
             &|candidate| is_read_candidate(ctx, candidate) && kotlin_path_visible(ctx, candidate),
         );

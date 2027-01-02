@@ -459,17 +459,28 @@ return the property's type with receiver arguments substituted.
   competing overload whose parameter has a known non-functional
   descriptor does not veto the functional target of a Kotlin lambda. A
   shared callback input target binds the parameters and infers the body
-  without an expected result type, in both Cases A and B. Type arguments
-  written at the call (`transform<Int> { x -> .. }`) take the place of
-  the callee's type parameters in that type before the lambda is typed,
-  with no inference (`explicit_witnesses`, `REQ-6955`). A lambda whose
-  written parameter list includes the expected extension receiver as its
-  first parameter receives the equivalent ordinary function shape. A
-  non-null `Unit` bound on a callback output supplies its Unit context
-  before the callback body is attributed, including through nested
-  calls. A declared Unit expression body also supplies that context. A
-  bare local return gives the lambda a Unit result and completes a
-  generic normal tail against Unit before discarding its value.
+  without an expected result type, in both Cases A and B. For an
+  overload resolved by lambda return type, a numeric candidate may
+  contextualize an untyped integer result even when the inferred or
+  expected numeric result is nullable. Each exit must fit the full
+  expected result type, including its nullability. Branching results are
+  checked through their value leaves, since their joined default type
+  can differ from the candidate's numeric result. Only the selected
+  candidate publishes the adapted callback, the retyped branch results
+  with their nullability, and the concrete non-null integer types of its
+  literal exits. Transparent annotation wrappers preserve their retyped
+  inner value and its nullability. A block ending in an explicit return
+  still has the bottom type. Type arguments written at the call
+  (`transform<Int> { x -> .. }`) take the place of the callee's type
+  parameters in that type before the lambda is typed, with no inference
+  (`explicit_witnesses`, `REQ-6955`). A lambda whose written parameter
+  list includes the expected extension receiver as its first parameter
+  receives the equivalent ordinary function shape. A non-null `Unit`
+  bound on a callback output supplies its Unit context before the
+  callback body is attributed, including through nested calls. A
+  declared Unit expression body also supplies that context. A bare local
+  return gives the lambda a Unit result and completes a generic normal
+  tail against Unit before discarding its value.
 - **Case C**: No expected function or SAM type is available; parameters
   get fresh inference variables and the body is deferred to Phase 2 (up
   to two passes via `infer_lambda_deferred`, `REQ-2261`). When Phase 2

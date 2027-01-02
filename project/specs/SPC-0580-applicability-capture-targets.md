@@ -775,9 +775,12 @@ Capture conversion is implemented using
   populated from callback-output-only variables and open nested call
   arguments or lambdas joined into the session, committing input
   variables while leaving non-function upper-bounded callback outputs
-  open for the callback. When an expected return target contradicts that
-  initial `UntilFirstLambda` solve, `solve_until_first_lambda` retries
-  in `UntilFirstLambda` with `use_target: false` so candidate callback
+  open for the callback. Agreeing function-shaped upper and equality
+  bounds with open variables belonging to enclosing calls supply a
+  provisional return target. Conflicting bounds leave the output open.
+  When an expected return target contradicts that initial
+  `UntilFirstLambda` solve, `solve_until_first_lambda` retries in
+  `UntilFirstLambda` with `use_target: false` so candidate callback
   inputs still resolve from the call's receiver and plain arguments. A
   builder receiver or compound lambda value parameter can carry
   `BuilderReceiver` inference variables while its body supplies bounds

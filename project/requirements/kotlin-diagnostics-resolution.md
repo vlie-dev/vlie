@@ -92,10 +92,18 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/extension_properties.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/path_resolution.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/declarations.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/path_review.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverLegacyDefaultForwarders.kt,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverMiscControls.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionBareExtensionSetterAvailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionBareExtensionSetterUnavailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionBareSetterAvailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionBareSetterUnavailable.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionBinaryCallablesUnavailable.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloads.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloadsAvailable.kt,
@@ -176,8 +184,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentRejectsWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateRejectsWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsReject.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin callee, bare name, qualifier segment, member access, or
 callable reference resolves to no candidate in a complete resolution
@@ -265,6 +272,7 @@ type inference MUST report K06007 FunctionExpected.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/selection.rs,
   tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
@@ -324,8 +332,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
   tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
-  tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs]
+  tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's
 inferred argument types and Kotlin's specificity rules yield no unique
@@ -405,7 +412,7 @@ UnresolvedReference.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs]
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references/declarations.rs]
 
 When an unqualified Kotlin callable reference names an annotation class
 constructor, the type inference MUST report K06012
@@ -462,7 +469,8 @@ ConventionCallAmbiguity.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_binary_imported_leaf_identity.kt,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/pattern_attribution.rs,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_binary_imported_leaf_identity.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_class_member.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_compatible_ordinary_value.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_enum_companion_extension_when_ambiguity.kt,
@@ -475,8 +483,7 @@ ConventionCallAmbiguity.
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_imported_same_leaf.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_top_level_value_ambiguity.kt,
   tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceEnumImports.kt,
-  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_transitive_ambiguity.kt,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_transitive_ambiguity.kt]
 
 When `ContextSensitiveResolutionUsingExpectedType` is enabled and a bare
 Kotlin `when` arm names an enum constant of the subject's type or a

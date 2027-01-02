@@ -61,7 +61,9 @@ as one result of that promoted type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/pattern_attribution.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a non-compound assignment context performs a narrowing primitive
 conversion without a cast, including a constant integer that does not

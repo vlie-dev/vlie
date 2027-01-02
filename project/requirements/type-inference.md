@@ -471,6 +471,7 @@ normally.
 - tests:
   [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/path_review.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/getters.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/receiver_substitution.rs,
@@ -1067,6 +1068,7 @@ whatever their lexical order.
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
   tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callback_review.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 A type parameter that appears only in a callback argument's return

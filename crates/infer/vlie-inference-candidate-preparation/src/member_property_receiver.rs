@@ -22,9 +22,5 @@ pub fn member_property_for_use<'db>(
     let field = crate::value_member_lookup::select_field_on_receiver_for_use(
         ctx, receiver, name, scope, use_site,
     )?;
-    let resolved = ResolvedName::Extension {
-        receiver: field.owner,
-        member_index: field.member_index,
-    };
-    Some((resolved, field.ty))
+    Some((field.resolved_name(), field.ty))
 }

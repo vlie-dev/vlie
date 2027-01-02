@@ -18,7 +18,7 @@ use vlie_inference_member_attribution::member_access_and_type_resolution::captur
 use vlie_inference_member_attribution::member_access_and_type_resolution::field_type_through_receiver;
 use vlie_inference_member_attribution::member_access_and_type_resolution::inherited_field_accessible;
 use vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_member_hidden;
-use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates;
+use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates_for_use;
 use vlie_inference_member_attribution::member_access_and_type_resolution::project_wildcard_args;
 use vlie_inference_member_attribution::member_access_and_type_resolution::substitute_receiver_args;
 use vlie_inference_member_attribution::member_access_and_type_resolution::type_args_as_solved;
@@ -422,13 +422,21 @@ pub fn member_type_on_extension_receiver<'db>(
     }
 }
 
-/// Resolve value path.
+/// Resolve a value path using the expression's read or write access.
 pub fn resolve_value_path<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     name: &str,
 ) -> ResolvedName<'db> {
-    value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
+    value_candidate(
+        ctx,
+        &path_candidates_for_use(
+            ctx,
+            path_scope(ctx, expr_id),
+            name,
+            ctx.is_assignment_target(expr_id),
+        ),
+    )
 }
 
 /// The field or property `name` that the class of `receiver_t` or a supertype

@@ -44,11 +44,12 @@ UndefinedLabel.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/AmbiguousReference.java,
+- tests:
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/path_resolution.rs,
+  tests/diagnostics/java/06-resolution/AmbiguousReference.java,
   tests/diagnostics/java/06-resolution/AmbiguousReference_003.java,
   tests/diagnostics/java/06-resolution/AmbiguousReference_unequal_depth.java,
-  tests/diagnostics/java/06-resolution/AmbiguousReference_qualified_member_type.java,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
+  tests/diagnostics/java/06-resolution/AmbiguousReference_qualified_member_type.java]
 
 When a simple value name resolves to members inherited from two
 unrelated supertypes with distinct owners, the inference MUST report
@@ -64,13 +65,13 @@ diagnostic at any segment with multiple unhidden inherited member types
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings/path_resolution.rs,
+  tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_non_exhaustive_switch.java,
-  tests/diagnostics/java/11-call-application/InvalidArgumentCount_unresolved_receiver.java,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_unresolved_receiver.java]
 
 When a single-segment value name in a file without syntax errors
 resolves to nothing in the scope chain, the enclosing type's supertype

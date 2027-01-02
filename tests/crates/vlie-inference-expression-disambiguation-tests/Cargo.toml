@@ -18,6 +18,7 @@ vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-ind
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-candidate-mapping = { path = "../../../crates/infer/vlie-inference-candidate-mapping" }
 vlie-inference-candidate-preparation = { path = "../../../crates/infer/vlie-inference-candidate-preparation" }
 vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }

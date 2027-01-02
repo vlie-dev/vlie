@@ -18,7 +18,7 @@ use vlie_inference_callback_attribution::callable_ref_target::{
 
 /// A candidate that matched an expected target, with its instantiated and
 /// adapted signature.
-pub struct MatchedCandidate<'db> {
+pub(crate) struct MatchedCandidate<'db> {
     pub candidate: RefCandidate<'db>,
     pub params: Vec<Type<'db>>,
     pub ret: Type<'db>,
@@ -29,7 +29,7 @@ pub struct MatchedCandidate<'db> {
 
 /// Outcome of selecting among matched candidates for a Kotlin callable
 /// reference.
-pub enum SelectionOutcome<'db> {
+pub(crate) enum SelectionOutcome<'db> {
     Unique(Box<MatchedCandidate<'db>>),
     Ambiguous,
     None,
@@ -48,7 +48,7 @@ struct AlignedParams<'db> {
 }
 
 /// Standalone params.
-pub fn standalone_params<'db>(
+pub(crate) fn standalone_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &RefCandidate<'db>,
 ) -> Vec<Type<'db>> {
@@ -550,10 +550,7 @@ pub(crate) fn select_matched<'db>(
         return SelectionOutcome::None;
     }
     if matched.len() == 1 {
-        return match matched.pop() {
-            Some(winner) => SelectionOutcome::Unique(Box::new(winner)),
-            None => SelectionOutcome::None,
-        };
+        return SelectionOutcome::Unique(Box::new(matched.swap_remove(0)));
     }
     if matched.iter().any(|m| !m.adapted) {
         matched.retain(|m| !m.adapted);
@@ -565,10 +562,7 @@ pub(crate) fn select_matched<'db>(
         matched.retain(|m| m.omitted_defaults == min_omitted);
     }
     if matched.len() == 1 {
-        return match matched.pop() {
-            Some(winner) => SelectionOutcome::Unique(Box::new(winner)),
-            None => SelectionOutcome::None,
-        };
+        return SelectionOutcome::Unique(Box::new(matched.swap_remove(0)));
     }
     let rank = |m: &MatchedCandidate<'db>| (m.candidate.type_params.is_some(), m.candidate.varargs);
     let selected = matched.iter().enumerate().position(|(i, a)| {
@@ -625,7 +619,7 @@ fn at_least_as_specific<'db>(
 }
 
 /// Result type for.
-pub fn result_type_for<'db>(
+pub(crate) fn result_type_for<'db>(
     ctx: &InferenceContext<'db>,
     matched: &MatchedCandidate<'db>,
     expected: Option<&ExpectedCallable<'db>>,

@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6337d5bc7d6d4427",
+"files":["LambdaReturnOverloadIntegerContext_nullable.kt"],
+"records":[
+["5:1-61","e","kotlin.OptIn!"],
+["5:8-60","e","kotlin.reflect.KClass<kotlin.experimental.ExperimentalTypeInference!>!"],
+["6:1-38","e","kotlin.OverloadResolutionByLambdaReturnType!"],
+["7:37-40","e","kotlin.Long?"],
+["7:37-40","s","f(;;kotlin.Long?)"],
+["7:37-40","x","kotlin.Long?"],
+["9:1-23","e","kotlin.jvm.JvmName!"],
+["9:10-22","e","kotlin.String!"],
+["10:1-61","e","kotlin.OptIn!"],
+["10:8-60","e","kotlin.reflect.KClass<kotlin.experimental.ExperimentalTypeInference!>!"],
+["11:1-38","e","kotlin.OverloadResolutionByLambdaReturnType!"],
+["12:41-44","e","kotlin.String?"],
+["12:41-44","s","f(;;kotlin.String?)"],
+["12:41-44","x","kotlin.String?"],
+["14:33-65","e","kotlin.Long?"],
+["14:33-65","s","f(;f(;;kotlin.Long?)!;kotlin.Long?)"],
+["14:33-65","x","kotlin.Long?"],
+["14:40-65","e","f(;;kotlin.Long?)!"],
+["14:40-65","x","f(;;kotlin.Long?)!"],
+["14:42-63","e","kotlin.Long?"],
+["14:46-50","e","kotlin.Boolean!"],
+["14:52-53","e","kotlin.Long!"],
+["14:59-63","e",":bottom?"]
+],
+"known_differences":[
+["5:1-61","e",["kotlin.OptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["5:8-14","e",[],[":error"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["5:8-27","e",[],[":error"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["6:1-38","e",["kotlin.OverloadResolutionByLambdaReturnType!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:1-23","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["10:1-61","e",["kotlin.OptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["10:8-14","e",[],[":error"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["10:8-27","e",[],[":error"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["11:1-38","e",["kotlin.OverloadResolutionByLambdaReturnType!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}
