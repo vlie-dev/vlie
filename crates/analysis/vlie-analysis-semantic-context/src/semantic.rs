@@ -698,14 +698,6 @@ impl<'db> SemanticContext<'db> {
     }
 }
 
-/// Each declaration enclosing `node` that can own a type parameter list,
-/// `node` itself included, nearest first, with its child that holds `node`
-/// (`None` for `node` itself). Each is counted as `type_param_owners`.
-/// Kotlin stops at the first non-capturing member classifier.
-///
-/// Only these are searched for the type parameters in scope at `node`, so a
-/// search costs the depth of `node` and never the width of a block or class
-/// body around it: scanning the children of every enclosing node made each
 /// What a simple type name denotes in the scopes of the declarations
 /// enclosing the place it is written (JLS 6.4.1).
 pub enum TypeNameAt {

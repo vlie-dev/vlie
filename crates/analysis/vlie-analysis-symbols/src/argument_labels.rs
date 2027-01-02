@@ -98,6 +98,11 @@ fn declared_parameters<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Parameter
                 .or_insert(symbol);
         }
     }
+    tracing::trace!(
+        target: "vlie_analysis_symbols::argument_labels",
+        parameters_indexed = parameters.len(),
+        "indexed Kotlin callee parameters"
+    );
     parameters
 }
 
@@ -130,16 +135,8 @@ fn parameter_names(declaration: &SyntaxNode) -> impl Iterator<Item = SyntaxToken
         .filter_map(|parameter| header_name(&parameter))
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Per-thread work counter for the instrumented analysis.
-    pub static LABEL_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// The parameter of `declared` that `label` names.
 pub fn named<'db>(declared: &Parameters<'db>, label: &str) -> Option<DefKind<'db>> {
-    #[cfg(feature = "test-utils")]
-    LABEL_PROBES.set(LABEL_PROBES.get() + 1);
     declared
         .get(vlie_parse_queries::identifier_name(label))
         .copied()
@@ -212,22 +209,42 @@ fn labels<'db>(
     root: &SyntaxNode,
     body_base: rowan::TextSize,
 ) -> Vec<(SyntaxToken, DefKind<'db>)> {
-    args.iter()
-        .zip(arg_names)
-        .filter_map(|(&arg, name)| {
-            let name = name.as_deref()?;
-            let symbol = named(declared, name)?;
-            // The argument is the nearest one around where its value starts.
-            let start = body.source_map.expr_range_at(arg, body_base).start();
-            let token = vlie_parse_queries::positioning::token_at_offset(root, start)
-                .right_biased()?
-                .parent_ancestors()
-                .find(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
-                .and_then(|argument| label_of(&argument))
-                .filter(|token| names(token, vlie_parse_queries::identifier_name(name)))?;
-            Some((token, symbol))
-        })
-        .collect()
+    let mut named_arguments = 0usize;
+    let mut parameter_lookups = 0usize;
+    let mut out = Vec::new();
+    for (&arg, name) in args.iter().zip(arg_names) {
+        let Some(name) = name.as_deref() else {
+            continue;
+        };
+        named_arguments += 1;
+        parameter_lookups += 1;
+        let Some(symbol) = named(declared, name) else {
+            continue;
+        };
+        // The argument is the nearest one around where its value starts.
+        let start = body.source_map.expr_range_at(arg, body_base).start();
+        let Some(token) = vlie_parse_queries::positioning::token_at_offset(root, start)
+            .right_biased()
+            .and_then(|token| {
+                token
+                    .parent_ancestors()
+                    .find(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
+            })
+            .and_then(|argument| label_of(&argument))
+            .filter(|token| names(token, vlie_parse_queries::identifier_name(name)))
+        else {
+            continue;
+        };
+        out.push((token, symbol));
+    }
+    tracing::trace!(
+        target: "vlie_analysis_symbols::argument_labels",
+        named_arguments,
+        parameter_lookups,
+        resolved = out.len(),
+        "resolved Kotlin call argument labels"
+    );
+    out
 }
 
 /// The parameter or Java annotation element that `token`, the label of an

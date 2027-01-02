@@ -9,12 +9,6 @@ use smol_str::SmolStr;
 
 use super::{Suppression, SuppressionSource};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Byte positions visited while examining tag contents.
-    pub static TAG_BYTES_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Reads the `tools:ignore="Id1,Id2"` attributes of the XML source `text`:
 /// one [`Suppression`] for each element that has one, in source order,
 /// covering its opening `<` through the end of its closing tag, of `/>` when
@@ -25,8 +19,14 @@ pub(super) fn tools_ignore(text: &str) -> Vec<Suppression> {
     let mut out: Vec<Suppression> = Vec::new();
     // The entry of `out` each open element has, innermost last.
     let mut open: FxHashMap<&str, Vec<Option<usize>>> = FxHashMap::default();
-    let tags = Tags { text, at: 0 };
-    for tag in tags {
+    let mut tags = Tags {
+        text,
+        at: 0,
+        bytes_scanned: 0,
+    };
+    let mut tags_seen = 0usize;
+    for tag in &mut tags {
+        tags_seen += 1;
         match tag.form {
             TagForm::Closing => {
                 if let Some(Some(entry)) = open.get_mut(tag.name).and_then(Vec::pop) {
@@ -49,6 +49,14 @@ pub(super) fn tools_ignore(text: &str) -> Vec<Suppression> {
             }
         }
     }
+    tracing::trace!(
+        target: "vlie_analysis_suppression::xml",
+        text_len = text.len(),
+        bytes_scanned = tags.bytes_scanned,
+        tags = tags_seen,
+        suppressions = out.len(),
+        "scanned XML suppressions"
+    );
     out
 }
 
@@ -75,6 +83,7 @@ struct Tag<'a> {
 struct Tags<'a> {
     text: &'a str,
     at: usize,
+    bytes_scanned: usize,
 }
 
 impl<'a> Iterator for Tags<'a> {
@@ -83,13 +92,25 @@ impl<'a> Iterator for Tags<'a> {
     fn next(&mut self) -> Option<Tag<'a>> {
         loop {
             let rest = &self.text[self.at..];
-            let start = self.at + rest.find('<')?;
+            let Some(offset) = rest.find('<') else {
+                self.bytes_scanned += rest.len();
+                self.at = self.text.len();
+                return None;
+            };
+            self.bytes_scanned += offset + 1;
+            let start = self.at + offset;
             let markup = &self.text[start..];
             let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>")]
                 .into_iter()
                 .find_map(|(open, close)| Some((open.len(), close, markup.strip_prefix(open)?)));
             if let Some((open, close, content)) = skipped {
-                self.at = start + open + content.find(close)? + close.len();
+                let Some(close_offset) = content.find(close) else {
+                    self.bytes_scanned += (open - 1) + content.len();
+                    self.at = self.text.len();
+                    return None;
+                };
+                self.bytes_scanned += (open - 1) + close_offset + close.len();
+                self.at = start + open + close_offset + close.len();
                 continue;
             }
             let (closing, name_start) = match markup.as_bytes().get(1) {
@@ -97,12 +118,20 @@ impl<'a> Iterator for Tags<'a> {
                 _ => (false, start + 1),
             };
             let name_len = name_length(&self.text[name_start..]);
+            self.bytes_scanned += usize::from(closing) + name_len;
             if name_len == 0 {
-                self.at = start + 1;
+                self.at = name_start;
                 continue;
             }
             let name_end = name_start + name_len;
-            let end = name_end + tag_length(&self.text[name_end..])?;
+            let after_name = &self.text[name_end..];
+            let Some(tag_len) = tag_length(after_name) else {
+                self.bytes_scanned += after_name.len();
+                self.at = self.text.len();
+                return None;
+            };
+            self.bytes_scanned += tag_len;
+            let end = name_end + tag_len;
             self.at = end;
             let form = if closing {
                 TagForm::Closing
@@ -134,8 +163,6 @@ fn name_length(text: &str) -> usize {
 fn tag_length(text: &str) -> Option<usize> {
     let mut quote = None;
     for (at, byte) in text.bytes().enumerate() {
-        #[cfg(feature = "test-utils")]
-        TAG_BYTES_SCANNED.set(TAG_BYTES_SCANNED.get() + 1);
         match (quote, byte) {
             (Some(open), _) if byte == open => quote = None,
             (Some(_), _) => {}

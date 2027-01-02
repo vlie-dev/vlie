@@ -2190,7 +2190,7 @@ fn init_unassigned(src: &str, names: &[&str]) -> Vec<String> {
             .map(|(id, _)| id)
     };
     let candidates: Vec<_> = names.iter().filter_map(|n| bind(n)).collect();
-    let unassigned = unassigned_at_exit(&graph, &candidates);
+    let unassigned = unassigned_at_normal_completion(&graph, &candidates);
     unassigned
         .iter()
         .filter_map(|u| {

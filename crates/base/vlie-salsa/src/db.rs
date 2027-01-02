@@ -48,6 +48,8 @@ pub struct VlieDatabase {
     /// Opaque library-cache lease kept alive while this database and its
     /// snapshots remain live.
     library_cache_lease: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Optional in-memory classpath archive reader installed by tests.
+    archive_reader: Option<Arc<dyn crate::ArchiveReader>>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -116,6 +118,11 @@ impl VlieDatabase {
         }))))
     }
 
+    /// Install an in-memory classpath archive reader for unit tests (`REQ-9420`).
+    pub fn set_archive_reader(&mut self, reader: Arc<dyn crate::ArchiveReader>) {
+        self.archive_reader = Some(reader);
+    }
+
     /// Install a deterministic parse-duration measurement before parsing, for tests.
     pub fn set_parse_observations(&mut self, observations: crate::FullParseObservations) {
         self.full_parse_observations = Arc::new(observations);
@@ -150,6 +157,7 @@ impl VlieDatabase {
             extension_host: Arc::new(vlie_extension_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
             library_cache_lease: None,
+            archive_reader: None,
         };
         let handles = Handles::builder(
             None,
@@ -750,6 +758,10 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::set_extension_config_files(self, files);
     }
 
+    fn archive_reader(&self) -> Option<&dyn crate::ArchiveReader> {
+        self.archive_reader.as_deref()
+    }
+
     fn set_library_cache_lease(&mut self, lease: Option<Arc<dyn std::any::Any + Send + Sync>>) {
         self.library_cache_lease = lease;
     }
@@ -767,6 +779,7 @@ impl Clone for VlieDatabase {
             extension_host: Arc::clone(&self.extension_host),
             stale_load_revision: Arc::clone(&self.stale_load_revision),
             library_cache_lease: self.library_cache_lease.clone(),
+            archive_reader: self.archive_reader.clone(),
         };
         db.set_call(self.call.clone());
         db

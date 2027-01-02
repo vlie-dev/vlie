@@ -22,7 +22,6 @@ vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
-vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
@@ -34,7 +33,6 @@ vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 la-arena = "0.3"
 rustc-hash = { workspace = true }
-smallvec = "1"
 smol_str = { workspace = true }
 rowan = "0.17"
 salsa = "0.28"

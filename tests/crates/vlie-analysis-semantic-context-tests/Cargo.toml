@@ -1,0 +1,33 @@
+[package]
+name = "vlie-analysis-semantic-context-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Semantic check context, scope lookup, erasure, and traversal unit tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-analysis-semantic-context = { path = "../../../crates/analysis/vlie-analysis-semantic-context" }
+vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

@@ -5,7 +5,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_cfg_queries::{
-    Cfg, FlowBody, cfg, declared_in, definite_assignment_with_lambdas, not_effectively_final,
+    Cfg, FlowBody, cfg, declared_in_all, definite_assignment_with_lambdas, not_effectively_final,
 };
 use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
@@ -242,9 +242,9 @@ fn check_nested_graph<'db>(
                     .collect();
                 assert_eq!(non_final, ["assigned"]);
                 assert!(
-                    declared_in(graph)
-                        .into_iter()
-                        .any(|binding| body.body.bindings[binding].name == "value")
+                    declared_in_all(graph)[&std::ptr::from_ref(graph)]
+                        .iter()
+                        .any(|&binding| body.body.bindings[binding].name == "value")
                 );
             })
             .join()

@@ -12,8 +12,8 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/analysis/vlie-cfg-queries/src/flow_body.rs,
-  tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_queries_and_memo.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -29,7 +29,8 @@ without depending on the whole type-inference result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/builder_branch.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a `while`, `do`/`while` or basic `for` loop has a constant
@@ -41,7 +42,8 @@ condition, the CFG MUST keep only the edge that condition takes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/builder_branch.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 The CFG MUST keep both branches of a source `if` statement reachable
@@ -54,7 +56,8 @@ constant.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/builder_branch.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a label names a block, as in `outer: { for (...)... }`, the CFG
@@ -66,7 +69,8 @@ MUST NOT attach that label to a loop nested in the block.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/builder_branch.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 A `break label` MUST transfer control to the point after the labeled
@@ -122,9 +126,10 @@ liveness diagnostics `J50002`, `J50003` or `K29001` to `K29004`, or
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/dataflow_solver.rs]
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/dataflow_solver.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/dominance_algorithms.rs]
 
 The dataflow solver and the dominator computation MUST stop after at
 most 10,000 fixpoint rounds and return their last state.
@@ -133,8 +138,9 @@ most 10,000 fixpoint rounds and return their last state.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: static
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/ssa.rs]
 
 The SSA renaming walk over the dominator tree MUST NOT use native call
 recursion.
@@ -143,9 +149,12 @@ recursion.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: static
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/bitset.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/callback_assignment.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/dominance_algorithms.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every dataflow operation over a CFG MUST be total, with no case that
@@ -227,7 +236,9 @@ of every other body in the file.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs]
+- tests:
+  [tests/crates/vlie-cfg-model-tests/tests/it/definite_assignment.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs]
 
 Definite-assignment analysis MUST treat every function parameter as
 definitely assigned at the function's entry.
@@ -305,7 +316,8 @@ states at join points so the number of tracked states stays bounded.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/reachability.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java,
   tests/diagnostics/java/21-definite-assignment-and-finality,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_jump.kt,
@@ -391,7 +403,9 @@ control-flow graph.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/builder_control.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/cfg.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
@@ -406,7 +420,10 @@ graph with a single entry and a single exit.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests:
+  [tests/crates/vlie-cfg-model-tests/tests/it/builder_exception.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/builder_expr.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   tests/layers/flow/java/StagedJumps.java,
@@ -428,7 +445,8 @@ routes by duplicating cleanup for normal and abrupt exits.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-model-tests/tests/it/liveness.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-cfg-tests/tests/it/liveness.rs,
   tests/diagnostics/java/50-unused-code,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings]
@@ -466,7 +484,9 @@ and unreachable-code warnings and override their severity per code.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests:
+  [tests/crates/vlie-cfg-model-tests/tests/it/builder_exception.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 A `catch` clause missing its exception type MUST be wired into the
@@ -490,7 +510,9 @@ MUST NOT stop flow diagnostics for the others.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+- tests:
+  [tests/crates/vlie-cfg-model-tests/tests/it/builder_exception.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,

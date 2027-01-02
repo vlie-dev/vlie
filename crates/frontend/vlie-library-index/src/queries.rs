@@ -61,6 +61,14 @@ pub fn lookup_class_stub<'db>(
             .map(Arc::new);
     }
 
+    if let Some(bytes) = db
+        .archive_reader()
+        .and_then(|reader| reader.archive_bytes(Path::new(jar_path.as_str())))
+    {
+        let mut reader = ClassReader::from_bytes(Path::new(jar_path.as_str()), jar_hash, bytes);
+        return read_stub(&mut reader, path_str).ok().flatten();
+    }
+
     // Salsa memoizes this query per database, so within one analysis the stub is
     // parsed at most once. Across databases (e.g. one per gold fixture), a
     // bounded sharded process-global memo serves hot JDK/stdlib stubs without
@@ -311,8 +319,25 @@ enum IndexState {
 #[salsa::tracked(returns(clone))]
 fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassIndex>, IndexState) {
     let jar_path = jar.path(db);
-    let built =
-        cached_jar_class_index_state(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
+    let path = Path::new(jar_path.as_str());
+    if let Some(bytes) = db
+        .archive_reader()
+        .and_then(|reader| reader.archive_bytes(path))
+    {
+        let (index, state) =
+            match vlie_binary_archives::jar::open_archive_bytes(bytes).and_then(|archive| {
+                JarClassIndex::build_from_open_archive(path, archive, jar.release(db))
+            }) {
+                Ok(index) => (Arc::new(index), IndexState::Current),
+                Err(_) => (Arc::new(JarClassIndex::default()), IndexState::Unreadable),
+            };
+        let index = match jar.source_set(db) {
+            Some(source_set) => Arc::new(index.source_set(source_set)),
+            None => index,
+        };
+        return (index, state);
+    }
+    let built = cached_jar_class_index_state(path, jar.hash(db), jar.release(db));
     let index = built.index;
     let state = if built.failure.is_some() {
         IndexState::Unreadable
@@ -342,6 +367,21 @@ fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassI
 #[salsa::tracked(returns(clone))]
 pub fn jar_module<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Option<Arc<JarModule>> {
     let jar_path = jar.path(db);
+    let path = Path::new(jar_path.as_str());
+    if let Some(bytes) = db
+        .archive_reader()
+        .and_then(|reader| reader.archive_bytes(path))
+    {
+        let mut archive = vlie_binary_archives::jar::open_archive_bytes(bytes).ok()?;
+        return vlie_binary_archives::automatic_module::archive_module(
+            &mut archive,
+            jar.release(db),
+            Some(path),
+        )
+        .ok()
+        .flatten()
+        .map(Arc::new);
+    }
     // Opens the archive and reads its manifest, so it belongs to the decode
     // budget rather than to file analysis. Missing this attributed a
     // classpath scan to whichever source file triggered it — `module-info.java`
@@ -393,7 +433,17 @@ pub fn jar_services<'db>(
     jar: JarId<'db>,
 ) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>> {
     let jar_path = jar.path(db);
-    crate::timing::measure_decode(|| services_once(Path::new(jar_path.as_str()), jar.hash(db)))
+    let path = Path::new(jar_path.as_str());
+    if let Some(bytes) = db
+        .archive_reader()
+        .and_then(|reader| reader.archive_bytes(path))
+    {
+        let Ok(archive) = vlie_binary_archives::jar::open_archive_bytes(bytes) else {
+            return Arc::default();
+        };
+        return Arc::new(read_archive_services_from(archive));
+    }
+    crate::timing::measure_decode(|| services_once(path, jar.hash(db)))
 }
 
 /// Each service an archive declares, with the binary names of its providers.
@@ -801,6 +851,12 @@ pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySym
     let (classes, state) = jar_class_index_view(db, jar);
     let path = Path::new(jar.path(db).as_str());
     let cancelled = || db.unwind_if_revision_cancelled();
+    if let Some(bytes) = db
+        .archive_reader()
+        .and_then(|reader| reader.archive_bytes(path))
+    {
+        return build_memory_archive_symbols(path, jar.hash(db), bytes, &classes, &cancelled);
+    }
     if state != IndexState::Current {
         // A transient class index describes the archive that was read. Do
         // not mix its classes with stubs or symbol indexes of the old key.
@@ -860,14 +916,29 @@ fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
     match classes.kotlin_facades() {
         KotlinFacades::Present => true,
         KotlinFacades::Absent => false,
-        KotlinFacades::Unknown => has_kotlin_classes(
-            archive,
-            jar.hash(db),
-            jar.release(db),
-            jar.source_set(db).as_ref(),
-            &classes,
-            &|| db.unwind_if_revision_cancelled(),
-        ),
+        KotlinFacades::Unknown => {
+            if let Some(bytes) = db
+                .archive_reader()
+                .and_then(|reader| reader.archive_bytes(archive))
+            {
+                let mut reader = ClassReader::from_bytes(archive, jar.hash(db), bytes);
+                return classes.iter().any(|(binary, entry)| {
+                    db.unwind_if_revision_cancelled();
+                    library_class_name(binary).is_some()
+                        && reader
+                            .read(entry.path())
+                            .is_ok_and(|bytes| has_kotlin_metadata(&bytes))
+                });
+            }
+            has_kotlin_classes(
+                archive,
+                jar.hash(db),
+                jar.release(db),
+                jar.source_set(db).as_ref(),
+                &classes,
+                &|| db.unwind_if_revision_cancelled(),
+            )
+        }
     }
 }
 
@@ -971,6 +1042,47 @@ pub fn cached_jar_symbol_index(
         |built| built.current,
     );
     built.index
+}
+
+fn build_memory_archive_symbols(
+    archive: &Path,
+    hash: [u8; 16],
+    bytes: Arc<[u8]>,
+    classes: &JarClassIndex,
+    cancelled: &dyn Fn(),
+) -> Arc<LibrarySymbolIndex> {
+    let mut reader = ClassReader::from_bytes(archive, hash, bytes);
+    let mut entries = Vec::new();
+    let mut callables = CallablesBuilder::default();
+    let facades = classes.module_facades();
+    for (binary, entry) in classes.iter() {
+        cancelled();
+        let Some(name) = library_class_name(binary) else {
+            continue;
+        };
+        let builtin = entry
+            .path()
+            .strip_prefix(vlie_binary_archives::jar::BUILTINS_SENTINEL_PREFIX);
+        let decoded;
+        let stub = match builtin {
+            Some(fqn) => classes.builtin_stub(fqn),
+            None => {
+                decoded = read_stub(&mut reader, entry.path()).ok().flatten();
+                decoded.as_deref()
+            }
+        };
+        let stub = stub.filter(|stub| !stub.parse_failed());
+        crate::library_symbols::class_entries(&name, stub, &mut entries);
+        if let Some(stub) = stub
+            && (builtin.is_some()
+                || facades
+                    .as_ref()
+                    .is_none_or(|named| named.contains(binary.as_str())))
+        {
+            callables.add(binary, stub);
+        }
+    }
+    Arc::new(LibrarySymbolIndex::from_parts(entries, callables.finish()))
 }
 
 /// Read one archive's symbol index from the shared cache, or build it from
@@ -1080,6 +1192,30 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
     let archive = Path::new(jar.path(db).as_str());
     let (hash, release) = (jar.hash(db), jar.release(db));
     let source_set = jar.source_set(db);
+    if let Some(bytes) = db
+        .archive_reader()
+        .and_then(|reader| reader.archive_bytes(archive))
+    {
+        let mut reader = ClassReader::from_bytes(archive, hash, bytes);
+        let mut collector = vlie_class_file::class_references::Collector::default();
+        for (binary, entry) in classes.iter() {
+            db.unwind_if_revision_cancelled();
+            collector.declare(binary);
+            if entry
+                .path()
+                .starts_with(vlie_binary_archives::jar::BUILTINS_SENTINEL_PREFIX)
+            {
+                if !binary.starts_with("kotlin.") {
+                    collector.open();
+                }
+                continue;
+            }
+            if let Ok(bytes) = reader.read(entry.path()) {
+                collector.class_file(&bytes);
+            }
+        }
+        return Arc::new(collector.finish());
+    }
     if hash != [0; 16]
         && let Some(references) =
             crate::symbol_cache::read_archive_references(&hash, release, source_set.as_deref())
@@ -1633,6 +1769,23 @@ impl<'a> ClassReader<'a> {
             current: true,
             source: None,
             io,
+        }
+    }
+
+    /// Open an in-memory archive supplied by a [`vlie_salsa::ArchiveReader`] port.
+    fn from_bytes(path: &'a Path, expected: [u8; 16], bytes: Arc<[u8]>) -> Self {
+        let identity = ContentHash::of_bytes(&bytes);
+        let source = JarReader::from_reader(vlie_binary_archives::jar::JarBytes::Memory(
+            std::io::Cursor::new(bytes),
+        ))
+        .ok()
+        .map(|jar| ClassSource::Jar(Box::new(jar), Some(identity)));
+        ClassReader {
+            path,
+            expected,
+            current: expected == [0; 16] || matches_identity(expected, Some(identity)),
+            source,
+            io: &OS_CLASSPATH_IO,
         }
     }
 

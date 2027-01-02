@@ -203,23 +203,24 @@ projected control structure equal, `flow_plan` backdates and
 counts graph construction only in tests and compares the mutated graph
 with a fresh database. The third-stage
 `materialized_flow_matches_fresh_database_after_type_edit` test
-(`crates/analysis/vlie-cfg-queries/src/flow_body.rs`) checks memo reuse
-before an edit and compares the edited diagnostic graph with a fresh
-database (`REQ-8538`). Flow diagnostics and body uses can re-execute.
-`declaration_ptrs` caches each file's declaration `CstPtr`s indexed by
-`FileAstId` for `O(depth)` per-body CST lookup. `declaration_starts`
-projects the file positions from it separately from the item tree, and
-the per-body offset query behind `body_base_offset` backdates when its
-own declaration start is unchanged. Adding a Java `@deprecated` tag runs
-`item_tree` and its readers again. `file_package` projects the package
-out of `item_tree`, so an edit to any other declaration or an import
-re-runs it, finds the package equal, and leaves `module_graph`, its only
-reader, memoized (`REQ-2821`). The graph also reads `source_modules`,
-which merges the owned `descriptor_nodes` projections of compiled Java
-descriptors. Descriptor comments and whitespace backdate the projection;
-package-only edits leave the descriptor catalog and compilation option
-checks memoized. Documentation text comes from the separate
-`doc_comment` query (`SPC-0310`), never from `ItemTree`.
+(`tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs`) checks
+memo reuse before an edit and compares the edited diagnostic graph with
+a fresh database (`REQ-8538`). Flow diagnostics and body uses can
+re-execute. `declaration_ptrs` caches each file's declaration `CstPtr`s
+indexed by `FileAstId` for `O(depth)` per-body CST lookup.
+`declaration_starts` projects the file positions from it separately from
+the item tree, and the per-body offset query behind `body_base_offset`
+backdates when its own declaration start is unchanged. Adding a Java
+`@deprecated` tag runs `item_tree` and its readers again. `file_package`
+projects the package out of `item_tree`, so an edit to any other
+declaration or an import re-runs it, finds the package equal, and leaves
+`module_graph`, its only reader, memoized (`REQ-2821`). The graph also
+reads `source_modules`, which merges the owned `descriptor_nodes`
+projections of compiled Java descriptors. Descriptor comments and
+whitespace backdate the projection; package-only edits leave the
+descriptor catalog and compilation option checks memoized. Documentation
+text comes from the separate `doc_comment` query (`SPC-0310`), never
+from `ItemTree`.
 
 On a warm start, `item_tree` reads the matching shared declaration
 artifact or `SourceFile::persisted` (`vlie-store` LMDB), keyed by

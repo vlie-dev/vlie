@@ -14,18 +14,11 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
-la-arena = "0.3"
-serde = { version = "1", features = ["derive"] }
-rkyv.workspace = true
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
@@ -34,7 +27,6 @@ vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
-vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
@@ -42,7 +34,7 @@ vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 vlie-cfg-model = { path = "../vlie-cfg-model" }
-tracing = { workspace = true }
 rowan = "0.17"
 salsa = "0.28"
 smol_str = { workspace = true }
+tracing = { workspace = true }

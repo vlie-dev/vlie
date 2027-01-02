@@ -141,13 +141,14 @@ pub use draft::AnalysisDraft;
 #[cfg(feature = "test-utils")]
 pub use draft::observe_draft_queries;
 pub use inputs::{
-    ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation, CompilationId,
-    CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile,
-    ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics, ExternalPosition,
-    FileCompilations, GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates,
-    ModuleAssignments, ModulePlacement, ModulePlacements, OptionsOwner, PatchArchive, Persisted,
-    PersistedReader, PlatformArchive, Producer, ReparseBase, SharedArtifacts, SharedContent,
-    SourceFile, SourcePaths, TokenCacheSnapshot, UsageCounts, Workspace,
+    ArchiveReader, ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation,
+    CompilationId, CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig,
+    ExtensionConfigFile, ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics,
+    ExternalPosition, FileCompilations, GeneratedClassFile, JarEntry, LanguageVersions,
+    MavenCoordinates, ModuleAssignments, ModulePlacement, ModulePlacements, OptionsOwner,
+    PatchArchive, Persisted, PersistedReader, PlatformArchive, Producer, ReparseBase,
+    SharedArtifacts, SharedContent, SourceFile, SourcePaths, TokenCacheSnapshot, UsageCounts,
+    Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
 pub use interned::{InternedPath, JarId, Name, TypeId};
@@ -306,6 +307,11 @@ pub trait Db: salsa::Database {
     fn set_extension_config_files(&mut self, files: ExtensionConfigFiles);
     /// Install a single diagnostic configuration for all files.
     fn set_diagnostics_config(&mut self, config: DiagnosticsConfig);
+    /// Optional in-memory classpath archive port (`REQ-9420`). Returns `None`
+    /// in production so library queries read archives from the host filesystem.
+    fn archive_reader(&self) -> Option<&dyn ArchiveReader> {
+        None
+    }
     /// Retain or replace an opaque library-cache lease alongside this database
     /// and its snapshots until dropped.
     fn set_library_cache_lease(

@@ -69,11 +69,9 @@ pub fn single_write_analysis<'db>(
     let infer = vlie_inference_bodies::inference(db, func);
 
     let mut disqualified_locals = FxHashSet::default();
-    if !is_kotlin {
-        for captured in inner_class_uses(db, func, &bwsm) {
-            if captured.is_write {
-                disqualified_locals.insert(captured.binding);
-            }
+    for captured in inner_class_uses(db, func, &bwsm) {
+        if captured.is_write {
+            disqualified_locals.insert(captured.binding);
         }
     }
 

@@ -1826,9 +1826,9 @@ the error type.
 - verification: evaluation
 - tests: [tests/crates/vlie-testsuite/tests/body_scaling.rs,
   tests/crates/vlie-parser-tests/tests/it/type_param_owners.rs,
-  tests/crates/vlie-cfg-tests/tests/it/persistent_bitset.rs,
-  tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/bitset.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/persistent_bitset.rs,
   tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
   tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
 
@@ -1851,8 +1851,8 @@ large generated parser file does not dominate a project's analysis time.
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
-  crates/analysis/vlie-cfg-queries/src/flow_body.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_queries_and_memo.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1974,6 +1974,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/deep_analysis_default_stack.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/builder_tasks.rs,
+  tests/crates/vlie-cfg-model-tests/tests/it/pattern_bindings.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/exports_leaks/type_syntax.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,

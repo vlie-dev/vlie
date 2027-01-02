@@ -294,20 +294,7 @@ impl<'db> Cfg<'db> {
     /// one that falls off its end, or ends in a `return` that leaves the body
     /// itself. A jump out of a lambda, to a graph around it, completes none.
     pub fn normal_exits(&self, reachable: &FxHashSet<BasicBlockId<'db>>) -> Vec<BasicBlockId<'db>> {
-        let nonlocal: FxHashSet<_> = self.nonlocal_exits.iter().map(|(_, block)| block).collect();
-        self.predecessors(self.exit)
-            .iter()
-            .copied()
-            .filter(|pred| {
-                reachable.contains(pred)
-                    && !nonlocal.contains(pred)
-                    && match self.blocks[*pred].terminator {
-                        Terminator::Goto(target) => target == self.exit,
-                        Terminator::Return { .. } => true,
-                        _ => false,
-                    }
-            })
-            .collect()
+        self.normal_exits_iter(reachable).collect()
     }
 
     /// Whether the body can complete normally ([`Cfg::normal_exits`]).
@@ -490,7 +477,7 @@ impl<'db> Traversal<'db> {
 
 /// Recompute `predecessors` from the blocks' terminators. Called by the builder
 /// once the graph is complete.
-pub fn compute_predecessors<'db>(
+pub(crate) fn compute_predecessors<'db>(
     blocks: &Arena<BasicBlock<'db>>,
 ) -> ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>> {
     let mut preds: ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>> =

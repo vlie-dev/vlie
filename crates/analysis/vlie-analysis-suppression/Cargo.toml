@@ -14,9 +14,6 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
@@ -30,4 +27,5 @@ vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 rowan = "0.17"
 salsa = "0.28"
 smol_str = { workspace = true }
+tracing = { workspace = true }
 vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
