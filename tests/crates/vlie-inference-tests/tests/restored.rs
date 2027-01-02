@@ -8,17 +8,16 @@ use vlie_test_support as _;
 
 mod prelude {
     pub use rustc_hash::FxHashSet;
-    pub use smallvec::SmallVec;
     pub use std::sync::Arc;
     pub use vlie_core::{JavaNullness, JavaQualifier, JavaScopeDefault};
     pub use vlie_declaration_index::ClassViewKey;
     pub use vlie_diagnostics::DiagnosticKind;
-    pub use vlie_hir_queries::{BindingId, Expr, ExprId, InnerClass};
+    pub use vlie_hir_queries::{Expr, InnerClass};
     pub use vlie_inference_callback_attribution::callable_ref_target::TargetKind;
     pub use vlie_inference_constraints::InferenceSession;
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
-    pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
+    pub use vlie_inference_flow_facts::NarrowTarget;
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
@@ -65,24 +64,17 @@ mod infer_compat {
 
     pub mod refinements {
         pub use vlie_inference_context::refinements::*;
-        pub use vlie_inference_flow_facts::facts::*;
         pub use vlie_inference_flow_facts::*;
-        pub mod join {
-            pub use vlie_inference_flow_facts::join::*;
-        }
     }
 
     pub mod infer {
-        pub use vlie_inference_constraints::{
-            Bound, BoundSource, CompletionMode, InferenceSession, take_inference_steps,
-        };
+        pub use vlie_inference_constraints::{Bound, BoundSource, CompletionMode};
     }
 
     pub mod walk {
         pub use vlie_inference_bodies::entry;
         pub use vlie_inference_candidate_mapping::captured_type;
         pub use vlie_inference_candidate_mapping::operator_extension_lookup as operator_selection;
-        pub use vlie_inference_context::pcla::{self, complete_body_variables};
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
         pub use vlie_inference_diagnostics::lint;
@@ -91,10 +83,6 @@ mod infer_compat {
         pub use vlie_inference_receiver_lookup::nullable_inference;
         pub use vlie_inference_receiver_lookup::receiver_bounds;
         pub use vlie_inference_receiver_lookup::receiver_scope as receivers;
-
-        pub mod assign_plugin {
-            pub use vlie_inference_context::utils::binary_annotation_matches_in_view;
-        }
 
         pub mod call {
             pub use vlie_inference_bodies::call_entry::post_call_args;
@@ -131,13 +119,12 @@ mod infer_compat {
         }
 
         pub mod resolve {
-            pub use vlie_inference_context::utils::{
-                capture_java_type, capture_kotlin_type, declaring_method_type_param_owner,
-                enclosing_owner_type_id, rigid_type_param_owners,
-            };
+            pub use vlie_inference_context::utils::enclosing_owner_type_id;
             pub use vlie_inference_member_attribution::member_access_and_type_resolution::implicit_self_type_args_for_owner;
+            pub use vlie_inference_type_attribution::member_type_projection::declaring_method_type_param_owner;
             pub use vlie_inference_type_lookup::body_scope_type_lookup::{
-                own_type_param_owner, project_invocation_captures, upward_projection,
+                own_type_param_owner, project_invocation_captures, rigid_type_param_owners,
+                upward_projection,
             };
         }
 
@@ -164,10 +151,6 @@ mod java_nullability;
 mod java_nullability_checks;
 #[path = "restored/kotlin_view.rs"]
 mod kotlin_view;
-#[path = "restored/refinements.rs"]
-mod refinements;
-#[path = "restored/refinements_join.rs"]
-mod refinements_join;
 #[path = "restored/subtype_checker.rs"]
 mod subtype_checker;
 #[path = "restored/supertypes.rs"]
@@ -176,8 +159,6 @@ mod supertypes;
 mod walk;
 #[path = "restored/walk_assign_operator.rs"]
 mod walk_assign_operator;
-#[path = "restored/walk_assign_plugin.rs"]
-mod walk_assign_plugin;
 #[path = "restored/walk_call.rs"]
 mod walk_call;
 #[path = "restored/walk_callable_ref_matching.rs"]

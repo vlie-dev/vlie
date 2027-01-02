@@ -7,5 +7,6 @@
 use vlie_test_support as _;
 
 mod cross_language_mapping;
+mod owner_substitution;
 mod type_display;
 mod type_graph;

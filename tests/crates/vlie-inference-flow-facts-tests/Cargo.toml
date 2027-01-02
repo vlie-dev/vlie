@@ -1,0 +1,24 @@
+[package]
+name = "vlie-inference-flow-facts-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public flow fact, alias, graph edge, join, and narrowing order tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smallvec = "1"
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

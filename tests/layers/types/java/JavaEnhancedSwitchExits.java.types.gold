@@ -1,0 +1,64 @@
+## Source
+//! release: 21
+class JavaEnhancedSwitchExits {
+    sealed interface Choice permits First, Second { }
+    final static class First implements Choice { }
+    final static class Second implements Choice { }
+
+    boolean run() { return true; }
+    void everyArmReturns(JavaEnhancedSwitchExits a, Choice c) {
+        if (a == null) {
+            switch (c) {
+                case First first -> { return; }
+                case Second second -> { return; }
+            }
+        }
+        a.run();
+    }
+    void oneArmBreaks(JavaEnhancedSwitchExits a, Choice c) {
+        if (a == null) {
+            switch (c) {
+                case First first -> { break; }
+                case Second second -> { return; }
+            }
+        }
+        a.run();
+    }
+}
+
+## Inference: JavaEnhancedSwitchExits.run
+  232..237    " true"               Literal             Boolean
+  225..238    " return true;"       Return              Nothing
+  223..240    " { return true; }"   Block               Unit
+
+## Inference: JavaEnhancedSwitchExits.everyArmReturns
+  317..318    "a"                   Path                JavaEnhancedSwitchExits!
+  321..326    " null"               Literal             Nothing!
+  317..326    "a == null"           BinaryOp            Boolean
+  350..351    "c"                   Path                Choice!
+  392..400    " return;"            Return              Nothing
+  390..402    " { return; }"        Block               Unit
+  442..450    " return;"            Return              Nothing
+  440..452    " { return; }"        Block               Unit
+  329..466    ""                    Match               Unit
+  327..476    " {"                  Block               Unit
+  304..476    ""                    If                  Unit
+  476..486    ""                    Path                JavaEnhancedSwitchExits
+  476..492    ""                    Call                Boolean
+  302..499    " {"                  Block               Unit
+
+## Inference: JavaEnhancedSwitchExits.oneArmBreaks
+  573..574    "a"                   Path                JavaEnhancedSwitchExits!
+  577..582    " null"               Literal             Nothing!
+  573..582    "a == null"           BinaryOp            Boolean
+  606..607    "c"                   Path                Choice!
+  648..655    " break;"             Break               Nothing
+  646..657    " { break; }"         Block               Unit
+  697..705    " return;"            Return              Nothing
+  695..707    " { return; }"        Block               Unit
+  585..721    ""                    Match               Unit
+  583..731    " {"                  Block               Unit
+  560..731    ""                    If                  Unit
+  731..741    ""                    Path                JavaEnhancedSwitchExits!
+  731..747    ""                    Call                Boolean
+  558..754    " {"                  Block               Unit

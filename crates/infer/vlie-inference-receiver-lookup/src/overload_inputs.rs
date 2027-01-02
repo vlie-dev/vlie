@@ -561,11 +561,6 @@ pub fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8
             let bound = vlie_type_hierarchy::declared_bounds::leftmost_declared_bound(
                 ctx.db, ctx.view, *owner, *index,
             )
-            .or_else(|| {
-                vlie_inference_context::utils::resolve_type_param_bound_types(ctx, *owner, *index)
-                    .first()
-                    .copied()
-            })
             .filter(|_| depth < MAX_BOUND_CHAIN);
             let erased = match bound {
                 Some(bound) => erasure_within(ctx, bound, depth + 1),

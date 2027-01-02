@@ -22,14 +22,13 @@
 
 use crate::callable_reference_signatures::ReferencedMethodOps as _;
 use vlie_salsa::TypeId;
-use vlie_type_model::{CaptureSite, InferVarFlavour, InferVarId, Type, TypeArg, TypeKind};
+use vlie_type_model::{CaptureSite, InferVarId, Type, TypeArg, TypeKind};
 
 use vlie_inference_constraints::{
     Bound, BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession,
-    KotlinCompletionMode, Rel,
+    KotlinCompletionMode, Rel, contains_unresolved_type,
 };
 use vlie_inference_constraints_java::JavaPolicy;
-use vlie_inference_constraints_kotlin::bounds_check::contains_unresolved_type;
 use vlie_inference_constraints_kotlin::{KotlinPolicy, completion::compute_completion_mode};
 use vlie_inference_context::context::InferenceContext;
 pub use vlie_inference_context::state::{
@@ -982,7 +981,9 @@ pub fn solve_with<'db>(
             let ret = if vlie_inference_context::utils::is_java(ctx) {
                 match eager_return(ctx, policy, &mut sess, ret, target) {
                     Some(captured) => captured,
-                    None => capture_bound(ctx, &mut sess, ret),
+                    None => {
+                        vlie_inference_constraints_java::capture_return_bound(db, &mut sess, ret)
+                    }
                 }
             } else {
                 ret
@@ -1238,7 +1239,9 @@ pub fn solve_with<'db>(
                             | BoundSource::IncorporatedFromDeclaredBound
                     ) || (!vlie_inference_context::utils::is_java(ctx)
                         && b.source == BoundSource::DeclaredBound
-                        && vlie_inference_constraints_kotlin::recursive_receiver_capture(db, b.ty)))
+                        && vlie_inference_constraints_kotlin::is_self_typed_bound(
+                            db, ctx.view, b.ty,
+                        )))
             })
         }));
         if let Some(evidence) = &kotlin_evidence {
@@ -1246,7 +1249,8 @@ pub fn solve_with<'db>(
         }
         if !vlie_inference_context::utils::is_java(ctx)
             && var.and_then(|v| v.instantiation).is_some_and(|ty| {
-                vlie_inference_constraints_kotlin::recursive_receiver_capture(db, ty)
+                matches!(ty.kind(db), TypeKind::Captured { .. })
+                    && vlie_inference_constraints_kotlin::is_self_typed_bound(db, ctx.view, ty)
             })
         {
             informed[j] = true;
@@ -1426,7 +1430,9 @@ pub fn kotlin_joint_evidence<'db>(
                 let dependencies = session.vars_in(db, bound.ty);
                 if bound.source == BoundSource::DeclaredBound
                     && dependencies.is_empty()
-                    && vlie_inference_constraints_kotlin::recursive_receiver_capture(db, bound.ty)
+                    && vlie_inference_constraints_kotlin::is_self_typed_bound(
+                        db, ctx.view, bound.ty,
+                    )
                 {
                     informed.insert(id);
                     continue;

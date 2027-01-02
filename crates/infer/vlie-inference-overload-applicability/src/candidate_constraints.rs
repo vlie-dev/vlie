@@ -449,7 +449,9 @@ impl<'db> CandidateOps<'db> for vlie_inference_context::state::Candidate<'db> {
                     .as_ref()
                     .and_then(|args| args.get(usize::from(*index)))
                     .and_then(TypeArg::inner)
-                && vlie_inference_constraints_kotlin::recursive_receiver_capture(ctx.db, captured)
+                && vlie_inference_constraints_kotlin::is_self_typed_bound(
+                    ctx.db, ctx.view, captured,
+                )
             {
                 if bound.nullability(ctx.db) == Nullability::Nullable {
                     return captured.or_null(ctx.db);

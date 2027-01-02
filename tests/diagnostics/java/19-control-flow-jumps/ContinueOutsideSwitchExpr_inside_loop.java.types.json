@@ -19,7 +19,6 @@
 ["10:20-21","x",":int"]
 ],
 "known_differences":[
-["5:21-9:14","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["5:21-9:14","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

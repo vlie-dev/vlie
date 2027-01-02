@@ -1,0 +1,189 @@
+## Source
+//! release: 14
+class JavaSwitchYieldExits {
+    boolean run() { return true; }
+    JavaSwitchYieldExits make() { return this; }
+
+    void arrowWrite(JavaSwitchYieldExits a) {
+        if (a == null) return;
+        switch (3) { case 1 -> { a = make(); break; } default -> a = make(); }
+        a.run();
+    }
+    void writeThenYield(JavaSwitchYieldExits a) {
+        if (a == null) return;
+        int i = switch (3) {
+            case 1 -> { a = make(); yield 1; }
+            default -> { a = make(); yield 2; }
+        };
+        a.run();
+    }
+    void defaultOnlyYields(JavaSwitchYieldExits a) {
+        int i = switch (3) { default -> { if (a == null) throw new Error(); yield 1; } };
+        a.run();
+    }
+    void allCasesYield(JavaSwitchYieldExits a, java.time.DayOfWeek choice) {
+        int i = switch (choice) {
+            case MONDAY, TUESDAY, WEDNESDAY -> { if (a == null) throw new Error(); yield 1; }
+            case THURSDAY, FRIDAY, SATURDAY, SUNDAY -> { if (a == null) throw new Error(); yield 2; }
+        };
+        a.run();
+    }
+
+    long standaloneYield(int n) {
+        return (switch (n) { case 1 -> { yield 1; } default -> { yield 2L; } }) + 1L;
+    }
+
+    Object polyYield(int n) {
+        return switch (n) { case 1 -> { yield "text"; } default -> { yield 2; } };
+    }
+
+    void accept(long value) {}
+
+    void invocationYield(int n) {
+        accept(switch (n) { default -> { yield 1; } });
+    }
+}
+
+## Inference: JavaSwitchYieldExits.run
+  71..76      " true"               Literal             Boolean
+  64..77      " return true;"       Return              Nothing
+  62..79      " { return true; }"   Block               Unit
+
+## Inference: JavaSwitchYieldExits.make
+  120..125    " this"               This                JavaSwitchYieldExits
+  113..126    " return this;"       Return              Nothing
+  111..128    " { return this; }"   Block               Unit
+
+## Inference: JavaSwitchYieldExits.arrowWrite
+  188..189    "a"                   Path                JavaSwitchYieldExits!
+  192..197    " null"               Literal             Nothing!
+  188..197    "a == null"           BinaryOp            Boolean
+  198..206    " return;"            Return              Nothing
+  175..206    ""                    If                  Unit
+  223..224    "3"                   Literal             Int
+  232..234    " 1"                  Literal             Int
+  239..241    " a"                  Path                JavaSwitchYieldExits!
+  243..250    " make()"             Call                JavaSwitchYieldExits!
+  239..250    " a = make()"         Assign              JavaSwitchYieldExits!
+  251..258    " break;"             Break               Nothing
+  237..260    " { a = make(); break; }"  Block               Unit
+  271..273    " a"                  Path                JavaSwitchYieldExits!
+  275..282    " make()"             Call                JavaSwitchYieldExits!
+  271..282    " a = make()"         Assign              JavaSwitchYieldExits!
+  206..285    ""                    Match               Unit
+  285..295    ""                    Path                JavaSwitchYieldExits!
+  285..301    ""                    Call                Boolean
+  173..308    " {"                  Block               Unit
+
+## Inference: JavaSwitchYieldExits.writeThenYield
+  371..372    "a"                   Path                JavaSwitchYieldExits!
+  375..380    " null"               Literal             Nothing!
+  371..380    "a == null"           BinaryOp            Boolean
+  381..389    " return;"            Return              Nothing
+  358..389    ""                    If                  Unit
+  414..415    "3"                   Literal             Int
+  435..437    " 1"                  Literal             Int
+  442..444    " a"                  Path                JavaSwitchYieldExits!
+  446..453    " make()"             Call                JavaSwitchYieldExits!
+  442..453    " a = make()"         Assign              JavaSwitchYieldExits!
+  460..462    " 1"                  Literal             Int
+  454..463    " yield 1;"           Yield               Nothing
+  440..465    " { a = make(); yield 1; }"  Block               Unit
+  490..492    " a"                  Path                JavaSwitchYieldExits!
+  494..501    " make()"             Call                JavaSwitchYieldExits!
+  490..501    " a = make()"         Assign              JavaSwitchYieldExits!
+  508..510    " 2"                  Literal             Int
+  502..511    " yield 2;"           Yield               Nothing
+  488..513    " { a = make(); yield 2; }"  Block               Unit
+  405..523    " switch (3) {"       Match               Int
+  524..534    ""                    Path                JavaSwitchYieldExits!
+  524..540    ""                    Call                Boolean
+  356..547    " {"                  Block               Unit
+
+## Inference: JavaSwitchYieldExits.defaultOnlyYields
+  625..626    "3"                   Literal             Int
+  647..648    "a"                   Path                JavaSwitchYieldExits!
+  651..656    " null"               Literal             Nothing!
+  647..656    "a == null"           BinaryOp            Boolean
+  663..675    " new Error()"        New                 Error
+  657..676    " throw new Error();"  Throw               Nothing
+  642..676    " if (a == null) throw new Error();"  If                  Unit
+  682..684    " 1"                  Literal             Int
+  676..685    " yield 1;"           Yield               Nothing
+  640..687    " { if (a == null) throw new Error(); yield 1; }"  Block               Unit
+  616..689    " switch (3) { default -> { if (a == null) throw new Error(); yield 1; } }"  Match               Int
+  690..700    ""                    Path                JavaSwitchYieldExits
+  690..706    ""                    Call                Boolean
+  598..713    " {"                  Block               Unit
+
+## Inference: JavaSwitchYieldExits.allCasesYield
+  815..821    "choice"              Path                DayOfWeek!
+  841..848    " MONDAY"             Path                DayOfWeek!
+  849..857    " TUESDAY"            Path                DayOfWeek!
+  858..868    " WEDNESDAY"          Path                DayOfWeek!
+  878..879    "a"                   Path                JavaSwitchYieldExits!
+  882..887    " null"               Literal             Nothing!
+  878..887    "a == null"           BinaryOp            Boolean
+  894..906    " new Error()"        New                 Error
+  888..907    " throw new Error();"  Throw               Nothing
+  873..907    " if (a == null) throw new Error();"  If                  Unit
+  913..915    " 1"                  Literal             Int
+  907..916    " yield 1;"           Yield               Nothing
+  871..918    " { if (a == null) throw new Error(); yield 1; }"  Block               Unit
+  935..944    " THURSDAY"           Path                DayOfWeek!
+  945..952    " FRIDAY"             Path                DayOfWeek!
+  953..962    " SATURDAY"           Path                DayOfWeek!
+  963..970    " SUNDAY"             Path                DayOfWeek!
+  980..981    "a"                   Path                JavaSwitchYieldExits!
+  984..989    " null"               Literal             Nothing!
+  980..989    "a == null"           BinaryOp            Boolean
+  996..1008   " new Error()"        New                 Error
+  990..1009   " throw new Error();"  Throw               Nothing
+  975..1009   " if (a == null) throw new Error();"  If                  Unit
+  1015..1017  " 2"                  Literal             Int
+  1009..1018  " yield 2;"           Yield               Nothing
+  973..1020   " { if (a == null) throw new Error(); yield 2; }"  Block               Unit
+  806..1030   " switch (choice) {"  Match               Int
+  1031..1041  ""                    Path                JavaSwitchYieldExits
+  1031..1047  ""                    Call                Boolean
+  788..1054   " {"                  Block               Unit
+
+## Inference: JavaSwitchYieldExits.standaloneYield
+  1114..1115  "n"                   Path                Int
+  1123..1125  " 1"                  Literal             Int
+  1136..1138  " 1"                  Literal             Int
+  1130..1139  " yield 1;"           Yield               Nothing
+  1128..1141  " { yield 1; }"       Block               Unit
+  1160..1163  " 2L"                 Literal             Long
+  1154..1164  " yield 2L;"          Yield               Nothing
+  1152..1166  " { yield 2L; }"      Block               Unit
+  1106..1168  "switch (n) { case 1 -> { yield 1; } default -> { yield 2L; } }"  Match               Long
+  1171..1174  " 1L"                 Literal             Long
+  1104..1174  " (switch (n) { case 1 -> { yield 1; } default -> { yield 2L; } }) + 1L"  BinaryOp            Long
+  1089..1175  ""                    Return              Nothing
+  1087..1181  " {"                  Block               Unit
+
+## Inference: JavaSwitchYieldExits.polyYield
+  1236..1237  "n"                   Path                Int
+  1245..1247  " 1"                  Literal             Int
+  1258..1265  " \"text\""           Literal             String
+  1252..1266  " yield \"text\";"    Yield               Nothing
+  1250..1268  " { yield \"text\"; }"  Block               Unit
+  1287..1289  " 2"                  Literal             Int
+  1281..1290  " yield 2;"           Yield               Nothing
+  1279..1292  " { yield 2; }"       Block               Unit
+  1227..1294  " switch (n) { case 1 -> { yield \"text\"; } default -> { yield 2; } }"  Match               Object!
+  1212..1295  ""                    Return              Nothing
+  1210..1301  " {"                  Block               Unit
+
+## Inference: JavaSwitchYieldExits.accept
+  1330..1333  " {}"                 Block               Unit
+
+## Inference: JavaSwitchYieldExits.invocationYield
+  1392..1393  "n"                   Path                Int
+  1415..1417  " 1"                  Literal             Int
+  1409..1418  " yield 1;"           Yield               Nothing
+  1407..1420  " { yield 1; }"       Block               Unit
+  1384..1422  "switch (n) { default -> { yield 1; } }"  Match               Long
+  1368..1423  ""                    Call                Unit
+  1366..1430  " {"                  Block               Unit

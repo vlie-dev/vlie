@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 
-use super::DiagnosticKind;
 use super::descriptor::JavacStage;
+use super::{Counterpart, DiagnosticKind, Severity};
 use vlie_core::FileId;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -59,6 +59,9 @@ pub struct DiagnosticContext {
     /// it in another declaration than the one it reports at (REQ-3434).
     /// `None` means the diagnostic's own start.
     pub suppression_at: Option<text_size::TextSize>,
+    /// The compiler counterpart of this occurrence when the code's message
+    /// describes its condition more precisely than the compiler does.
+    pub counterpart: Option<Counterpart>,
     /// The javac stage that reports this one emission, where it differs from
     /// its code's [`DiagnosticKind::javac_stage`] (ADR-0414). `None` means
     /// the code's own stage.
@@ -245,6 +248,33 @@ impl Diagnostic {
             .as_ref()
             .and_then(|c| c.suppression_at)
             .unwrap_or(self.range.start())
+    }
+
+    /// Uses the compiler names of `kind` for this occurrence, while retaining
+    /// its own Vlie code, message, and configuration (REQ-3427).
+    pub fn with_counterpart_of(mut self, kind: DiagnosticKind) -> Self {
+        let counterpart = kind.counterpart();
+        if counterpart != self.kind.counterpart() {
+            self.context.get_or_insert_default().counterpart = Some(counterpart);
+        } else if let Some(context) = &mut self.context {
+            context.counterpart = None;
+        }
+        self
+    }
+
+    /// The compiler counterpart of this occurrence, normally its code's.
+    pub fn counterpart(&self) -> Counterpart {
+        self.context
+            .as_ref()
+            .and_then(|c| c.counterpart)
+            .unwrap_or_else(|| self.kind.counterpart())
+    }
+
+    /// Whether a Kotlin `@Suppress` entry silences this occurrence at `base`.
+    /// Compiler names use its counterpart, and the other names use its code.
+    pub fn suppressed_by_kotlinc_or_code(&self, name: &str, base: Severity) -> bool {
+        self.kind
+            .suppressed_by_kotlinc_counterpart_or_code(self.counterpart(), name, base)
     }
 
     /// Makes this emission one that `stage` reports, in place of its code's

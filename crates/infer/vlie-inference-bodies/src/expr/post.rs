@@ -99,7 +99,6 @@ pub fn post_expr<'db>(
                         resolved: &resolved,
                         member_name: name,
                         arity: 0,
-                        is_property: true,
                     },
                 );
             }
@@ -404,14 +403,14 @@ pub fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::Loop { .. } => {
+            let exits = vlie_inference_flow_attribution::loop_control_facts::can_exit(ctx, expr_id);
             if vlie_inference_context::utils::is_java(ctx) {
-                ctx.refinements.follow_continuation();
+                ctx.refinements.leave_loop(exits);
             } else {
                 ctx.refinements
                     .finish_loop(expr_id, &ctx.inline_loop_lambdas);
             }
-            let ty = if vlie_inference_flow_attribution::loop_control_facts::can_exit(ctx, expr_id)
-            {
+            let ty = if exits {
                 ctx.unit_type()
             } else {
                 Type::new_never(ctx.db, Nullability::NotNull)
@@ -419,13 +418,11 @@ pub fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::Break { .. } | Expr::Yield { .. } => {
-            if let Expr::Break { .. } = &hir.body.exprs[expr_id] {
-                vlie_inference_flow_attribution::loop_control_facts::record_jump(
-                    ctx,
-                    expr_id,
-                    vlie_inference_flow_facts::LoopJump::Break,
-                );
-            }
+            vlie_inference_flow_attribution::loop_control_facts::record_jump(
+                ctx,
+                expr_id,
+                vlie_inference_flow_facts::LoopJump::Break,
+            );
             ctx.in_progress.record_expr(
                 expr_id,
                 InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
@@ -1262,7 +1259,10 @@ pub fn post_expr<'db>(
             >(ctx, stack, expr_id, *scrutinee, arms);
         }
 
-        Expr::Block { stmts, tail, .. } => {
+        Expr::Block { stmts, tail, label } => {
+            if label.is_some() && vlie_inference_context::utils::is_java(ctx) {
+                ctx.refinements.finish_block(expr_id);
+            }
             for &stmt in stmts {
                 if let vlie_hir_queries::Stmt::Expr(discarded) = hir.body.stmts[stmt] {
                     vlie_inference_call_selection::unstable_smartcast::settle_in_any_value(

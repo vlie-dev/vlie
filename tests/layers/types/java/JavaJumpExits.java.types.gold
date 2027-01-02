@@ -1,0 +1,524 @@
+## Source
+//! release: 8
+// The branch that tests a's null value reaches the receiver only through
+// a normally completing statement or one of its own jumps.
+class JavaJumpExits {
+    boolean run() { return true; }
+    JavaJumpExits make() { return this; }
+
+    void empty(JavaJumpExits a) {
+        if (a == null) { }
+        a.run();
+    }
+    void whileMayExit(JavaJumpExits a) {
+        if (a == null) { while (run()) { } }
+        a.run();
+    }
+    void doMayExit(JavaJumpExits a) {
+        if (a == null) { do { } while (run()); }
+        a.run();
+    }
+    void forMayExit(JavaJumpExits a) {
+        if (a == null) { for (int i = 0; i < 3; i++) { } }
+        a.run();
+    }
+    void loopBreak(JavaJumpExits a) {
+        if (a == null) { while (true) { if (run()) break; } }
+        a.run();
+    }
+    void endlessLoop(JavaJumpExits a) {
+        if (a == null) { while (true) { } }
+        a.run();
+    }
+    void innerBreak(JavaJumpExits a) {
+        if (a == null) { for (;;) { while (true) { break; } } }
+        a.run();
+    }
+    void returns(JavaJumpExits a) {
+        if (a == null) { return; }
+        a.run();
+    }
+    void blockBreakOrReturn(JavaJumpExits a) {
+        if (a == null) { l: { if (run()) break l; return; } }
+        a.run();
+    }
+    void blockBreak(JavaJumpExits a) {
+        if (a == null) { l: { break l; } }
+        a.run();
+    }
+    void breakThroughFinally(JavaJumpExits a) {
+        if (a == null) { l: { try { break l; } finally { run(); } } }
+        a.run();
+    }
+    void finallyReturns(JavaJumpExits a) {
+        if (a == null) { l: { try { break l; } finally { return; } } }
+        a.run();
+    }
+    void breakLoopAndBlock(JavaJumpExits a) {
+        if (a == null) { l: { while (true) { break l; } } }
+        a.run();
+    }
+    void blockReturns(JavaJumpExits a) {
+        if (a == null) { l: { return; } }
+        a.run();
+    }
+    void switchBreak(JavaJumpExits a) {
+        if (a == null) { switch (3) { case 1: break; default: return; } }
+        a.run();
+    }
+    void emptySwitch(JavaJumpExits a) {
+        if (a == null) { l: { switch (3) { } break l; } }
+        a.run();
+    }
+    void defaultBreak(JavaJumpExits a) {
+        if (a == null) { switch (3) { default: if (run()) break; return; } }
+        a.run();
+    }
+    void defaultReturn(JavaJumpExits a) {
+        if (a == null) { switch (3) { default: return; } }
+        a.run();
+    }
+    void mayMiss(JavaJumpExits a) {
+        if (a == null) { switch (3) { case 1: return; } }
+        a.run();
+    }
+    void defaultFallsThrough(JavaJumpExits a) {
+        if (a == null) { switch (3) { default: run(); case 1: return; } }
+        a.run();
+    }
+
+    // Writes before a jump invalidate the earlier non-null check.
+    void writeThenBreak(JavaJumpExits a) {
+        if (a == null) return;
+        l: { a = make(); break l; }
+        a.run();
+    }
+    void writeThenMaybeBreak(JavaJumpExits a) {
+        if (a == null) return;
+        l: { a = make(); if (run()) break l; }
+        a.run();
+    }
+    void writeOnEverySwitchExit(JavaJumpExits a) {
+        if (a == null) return;
+        switch (3) { case 1: a = make(); break; default: a = make(); break; }
+        a.run();
+    }
+    void keepOnEverySwitchExit(JavaJumpExits a) {
+        if (a == null) return;
+        switch (3) { case 1: break; default: run(); break; }
+        a.run();
+    }
+}
+
+## Inference: JavaJumpExits.run
+  197..202    " true"               Literal             Boolean
+  190..203    " return true;"       Return              Nothing
+  188..205    " { return true; }"   Block               Unit
+
+## Inference: JavaJumpExits.make
+  239..244    " this"               This                JavaJumpExits
+  232..245    " return this;"       Return              Nothing
+  230..247    " { return this; }"   Block               Unit
+
+## Inference: JavaJumpExits.empty
+  295..296    "a"                   Path                JavaJumpExits!
+  299..304    " null"               Literal             Nothing!
+  295..304    "a == null"           BinaryOp            Boolean
+  305..309    " { }"                Block               Unit
+  282..309    ""                    If                  Unit
+  309..319    ""                    Path                JavaJumpExits!
+  309..325    ""                    Call                Boolean
+  280..332    " {"                  Block               Unit
+
+## Inference: JavaJumpExits.whileMayExit
+  386..387    "a"                   Path                JavaJumpExits!
+  390..395    " null"               Literal             Nothing!
+  386..395    "a == null"           BinaryOp            Boolean
+  406..411    "run()"               Call                Boolean
+  412..416    " { }"                Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  398..416    " while (run()) { }"  Loop                Unit
+  396..418    " { while (run()) { } }"  Block               Unit
+  373..418    ""                    If                  Unit
+  418..428    ""                    Path                JavaJumpExits!
+  418..434    ""                    Call                Boolean
+  371..441    " {"                  Block               Unit
+
+## Inference: JavaJumpExits.doMayExit
+  492..493    "a"                   Path                JavaJumpExits!
+  496..501    " null"               Literal             Nothing!
+  492..501    "a == null"           BinaryOp            Boolean
+  507..511    " { }"                Block               Unit
+  519..524    "run()"               Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  504..526    " do { } while (run());"  Loop                Unit
+  502..528    " { do { } while (run()); }"  Block               Unit
+  479..528    ""                    If                  Unit
+  528..538    ""                    Path                JavaJumpExits!
+  528..544    ""                    Call                Boolean
+  477..551    " {"                  Block               Unit
+
+## Inference: JavaJumpExits.forMayExit
+  603..604    "a"                   Path                JavaJumpExits!
+  607..612    " null"               Literal             Nothing!
+  603..612    "a == null"           BinaryOp            Boolean
+  628..630    " 0"                  Literal             Int
+  631..633    " i"                  Path                Int
+  635..637    " 3"                  Literal             Int
+  631..637    " i < 3"              BinaryOp            Boolean
+  638..640    " i"                  Path                Int
+  638..642    " i++"                PostIncrement       Int
+  643..647    " { }"                Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Block               Unit
+  615..647    " for (int i = 0; i < 3; i++) { }"  Loop                Unit
+  615..647    " for (int i = 0; i < 3; i++) { }"  Block               Unit
+  613..649    " { for (int i = 0; i < 3; i++) { } }"  Block               Unit
+  590..649    ""                    If                  Unit
+  649..659    ""                    Path                JavaJumpExits!
+  649..665    ""                    Call                Boolean
+  588..672    " {"                  Block               Unit
+
+## Inference: JavaJumpExits.loopBreak
+  723..724    "a"                   Path                JavaJumpExits!
+  727..732    " null"               Literal             Nothing!
+  723..732    "a == null"           BinaryOp            Boolean
+  743..747    "true"                Literal             Boolean
+  755..760    "run()"               Call                Boolean
+  761..768    " break;"             Break               Nothing
+  750..768    " if (run()) break;"  If                  Unit
+  748..770    " { if (run()) break; }"  Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  735..770    " while (true) { if (run()) break; }"  Loop                Unit
+  733..772    " { while (true) { if (run()) break; } }"  Block               Unit
+  710..772    ""                    If                  Unit
+  772..782    ""                    Path                JavaJumpExits!
+  772..788    ""                    Call                Boolean
+  708..795    " {"                  Block               Unit
+
+## Inference: JavaJumpExits.endlessLoop
+  848..849    "a"                   Path                JavaJumpExits!
+  852..857    " null"               Literal             Nothing!
+  848..857    "a == null"           BinaryOp            Boolean
+  868..872    "true"                Literal             Boolean
+  873..877    " { }"                Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  860..877    " while (true) { }"   Loop                Nothing
+  858..879    " { while (true) { } }"  Block               Unit
+  835..879    ""                    If                  Unit
+  879..889    ""                    Path                JavaJumpExits
+  879..895    ""                    Call                Boolean
+  833..902    " {"                  Block               Unit
+
+## Inference: JavaJumpExits.innerBreak
+  954..955    "a"                   Path                JavaJumpExits!
+  958..963    " null"               Literal             Nothing!
+  954..963    "a == null"           BinaryOp            Boolean
+  985..989    "true"                Literal             Boolean
+  992..999    " break;"             Break               Nothing
+  990..1001   " { break; }"         Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  977..1001   " while (true) { break; }"  Loop                Unit
+  975..1003   " { while (true) { break; } }"  Block               Unit
+  <no range>  <?>                   Block               Unit
+  966..1003   " for (;;) { while (true) { break; } }"  Loop                Nothing
+  966..1003   " for (;;) { while (true) { break; } }"  Block               Unit
+  964..1005   " { for (;;) { while (true) { break; } } }"  Block               Unit
+  941..1005   ""                    If                  Unit
+  1005..1015  ""                    Path                JavaJumpExits
+  1005..1021  ""                    Call                Boolean
+  939..1028   " {"                  Block               Unit
+
+## Inference: JavaJumpExits.returns
+  1077..1078  "a"                   Path                JavaJumpExits!
+  1081..1086  " null"               Literal             Nothing!
+  1077..1086  "a == null"           BinaryOp            Boolean
+  1089..1097  " return;"            Return              Nothing
+  1087..1099  " { return; }"        Block               Unit
+  1064..1099  ""                    If                  Unit
+  1099..1109  ""                    Path                JavaJumpExits
+  1099..1115  ""                    Call                Boolean
+  1062..1122  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.blockBreakOrReturn
+  1182..1183  "a"                   Path                JavaJumpExits!
+  1186..1191  " null"               Literal             Nothing!
+  1182..1191  "a == null"           BinaryOp            Boolean
+  1204..1209  "run()"               Call                Boolean
+  1210..1219  " break l;"           Break               Nothing
+  1199..1219  " if (run()) break l;"  If                  Unit
+  1219..1227  " return;"            Return              Nothing
+  1197..1229  " { if (run()) break l; return; }"  Block               Unit
+  1194..1229  " l: { if (run()) break l; return; }"  Block               Unit
+  1192..1231  " { l: { if (run()) break l; return; } }"  Block               Unit
+  1169..1231  ""                    If                  Unit
+  1231..1241  ""                    Path                JavaJumpExits!
+  1231..1247  ""                    Call                Boolean
+  1167..1254  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.blockBreak
+  1306..1307  "a"                   Path                JavaJumpExits!
+  1310..1315  " null"               Literal             Nothing!
+  1306..1315  "a == null"           BinaryOp            Boolean
+  1323..1332  " break l;"           Break               Nothing
+  1321..1334  " { break l; }"       Block               Unit
+  1318..1334  " l: { break l; }"    Block               Unit
+  1316..1336  " { l: { break l; } }"  Block               Unit
+  1293..1336  ""                    If                  Unit
+  1336..1346  ""                    Path                JavaJumpExits!
+  1336..1352  ""                    Call                Boolean
+  1291..1359  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.breakThroughFinally
+  1420..1421  "a"                   Path                JavaJumpExits!
+  1424..1429  " null"               Literal             Nothing!
+  1420..1429  "a == null"           BinaryOp            Boolean
+  1443..1452  " break l;"           Break               Nothing
+  1441..1454  " { break l; }"       Block               Unit
+  1464..1470  " run()"              Call                Boolean
+  1462..1473  " { run(); }"         Block               Unit
+  1437..1473  " try { break l; } finally { run(); }"  Try                 Unit
+  1435..1475  " { try { break l; } finally { run(); } }"  Block               Unit
+  1432..1475  " l: { try { break l; } finally { run(); } }"  Block               Unit
+  1430..1477  " { l: { try { break l; } finally { run(); } } }"  Block               Unit
+  1407..1477  ""                    If                  Unit
+  1477..1487  ""                    Path                JavaJumpExits!
+  1477..1493  ""                    Call                Boolean
+  1405..1500  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.finallyReturns
+  1556..1557  "a"                   Path                JavaJumpExits!
+  1560..1565  " null"               Literal             Nothing!
+  1556..1565  "a == null"           BinaryOp            Boolean
+  1579..1588  " break l;"           Break               Nothing
+  1577..1590  " { break l; }"       Block               Unit
+  1600..1608  " return;"            Return              Nothing
+  1598..1610  " { return; }"        Block               Unit
+  1573..1610  " try { break l; } finally { return; }"  Try                 Unit
+  1571..1612  " { try { break l; } finally { return; } }"  Block               Unit
+  1568..1612  " l: { try { break l; } finally { return; } }"  Block               Unit
+  1566..1614  " { l: { try { break l; } finally { return; } } }"  Block               Unit
+  1543..1614  ""                    If                  Unit
+  1614..1624  ""                    Path                JavaJumpExits
+  1614..1630  ""                    Call                Boolean
+  1541..1637  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.breakLoopAndBlock
+  1696..1697  "a"                   Path                JavaJumpExits!
+  1700..1705  " null"               Literal             Nothing!
+  1696..1705  "a == null"           BinaryOp            Boolean
+  1721..1725  "true"                Literal             Boolean
+  1728..1737  " break l;"           Break               Nothing
+  1726..1739  " { break l; }"       Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  1713..1739  " while (true) { break l; }"  Loop                Nothing
+  1711..1741  " { while (true) { break l; } }"  Block               Unit
+  1708..1741  " l: { while (true) { break l; } }"  Block               Unit
+  1706..1743  " { l: { while (true) { break l; } } }"  Block               Unit
+  1683..1743  ""                    If                  Unit
+  1743..1753  ""                    Path                JavaJumpExits!
+  1743..1759  ""                    Call                Boolean
+  1681..1766  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.blockReturns
+  1820..1821  "a"                   Path                JavaJumpExits!
+  1824..1829  " null"               Literal             Nothing!
+  1820..1829  "a == null"           BinaryOp            Boolean
+  1837..1845  " return;"            Return              Nothing
+  1835..1847  " { return; }"        Block               Unit
+  1832..1847  " l: { return; }"     Block               Unit
+  1830..1849  " { l: { return; } }"  Block               Unit
+  1807..1849  ""                    If                  Unit
+  1849..1859  ""                    Path                JavaJumpExits
+  1849..1865  ""                    Call                Boolean
+  1805..1872  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.switchBreak
+  1925..1926  "a"                   Path                JavaJumpExits!
+  1929..1934  " null"               Literal             Nothing!
+  1925..1934  "a == null"           BinaryOp            Boolean
+  1946..1947  "3"                   Literal             Int
+  1955..1957  " 1"                  Literal             Int
+  1958..1965  " break;"             Break               Nothing
+  <no range>  <?>                   Block               Unit
+  1974..1982  " return;"            Return              Nothing
+  <no range>  <?>                   Block               Unit
+  1937..1984  " switch (3) { case 1: break; default: return; }"  Match               Unit
+  1935..1986  " { switch (3) { case 1: break; default: return; } }"  Block               Unit
+  1912..1986  ""                    If                  Unit
+  1986..1996  ""                    Path                JavaJumpExits!
+  1986..2002  ""                    Call                Boolean
+  1910..2009  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.emptySwitch
+  2062..2063  "a"                   Path                JavaJumpExits!
+  2066..2071  " null"               Literal             Nothing!
+  2062..2071  "a == null"           BinaryOp            Boolean
+  2088..2089  "3"                   Literal             Int
+  2079..2094  " switch (3) { }"     Match               Unit
+  2094..2103  " break l;"           Break               Nothing
+  2077..2105  " { switch (3) { } break l; }"  Block               Unit
+  2074..2105  " l: { switch (3) { } break l; }"  Block               Unit
+  2072..2107  " { l: { switch (3) { } break l; } }"  Block               Unit
+  2049..2107  ""                    If                  Unit
+  2107..2117  ""                    Path                JavaJumpExits!
+  2107..2123  ""                    Call                Boolean
+  2047..2130  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.defaultBreak
+  2184..2185  "a"                   Path                JavaJumpExits!
+  2188..2193  " null"               Literal             Nothing!
+  2184..2193  "a == null"           BinaryOp            Boolean
+  2205..2206  "3"                   Literal             Int
+  2223..2228  "run()"               Call                Boolean
+  2229..2236  " break;"             Break               Nothing
+  2218..2236  " if (run()) break;"  If                  Unit
+  2236..2244  " return;"            Return              Nothing
+  <no range>  <?>                   Block               Unit
+  2196..2246  " switch (3) { default: if (run()) break; return; }"  Match               Unit
+  2194..2248  " { switch (3) { default: if (run()) break; return; } }"  Block               Unit
+  2171..2248  ""                    If                  Unit
+  2248..2258  ""                    Path                JavaJumpExits!
+  2248..2264  ""                    Call                Boolean
+  2169..2271  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.defaultReturn
+  2326..2327  "a"                   Path                JavaJumpExits!
+  2330..2335  " null"               Literal             Nothing!
+  2326..2335  "a == null"           BinaryOp            Boolean
+  2347..2348  "3"                   Literal             Int
+  2360..2368  " return;"            Return              Nothing
+  <no range>  <?>                   Block               Unit
+  2338..2370  " switch (3) { default: return; }"  Match               Unit
+  2336..2372  " { switch (3) { default: return; } }"  Block               Unit
+  2313..2372  ""                    If                  Unit
+  2372..2382  ""                    Path                JavaJumpExits
+  2372..2388  ""                    Call                Boolean
+  2311..2395  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.mayMiss
+  2444..2445  "a"                   Path                JavaJumpExits!
+  2448..2453  " null"               Literal             Nothing!
+  2444..2453  "a == null"           BinaryOp            Boolean
+  2465..2466  "3"                   Literal             Int
+  2474..2476  " 1"                  Literal             Int
+  2477..2485  " return;"            Return              Nothing
+  <no range>  <?>                   Block               Unit
+  2456..2487  " switch (3) { case 1: return; }"  Match               Unit
+  2454..2489  " { switch (3) { case 1: return; } }"  Block               Unit
+  2431..2489  ""                    If                  Unit
+  2489..2499  ""                    Path                JavaJumpExits!
+  2489..2505  ""                    Call                Boolean
+  2429..2512  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.defaultFallsThrough
+  2573..2574  "a"                   Path                JavaJumpExits!
+  2577..2582  " null"               Literal             Nothing!
+  2573..2582  "a == null"           BinaryOp            Boolean
+  2594..2595  "3"                   Literal             Int
+  2619..2621  " 1"                  Literal             Int
+  2607..2613  " run()"              Call                Boolean
+  <no range>  <?>                   Block               Unit
+  2622..2630  " return;"            Return              Nothing
+  <no range>  <?>                   Block               Unit
+  2585..2632  " switch (3) { default: run(); case 1: return; }"  Match               Unit
+  2583..2634  " { switch (3) { default: run(); case 1: return; } }"  Block               Unit
+  2560..2634  ""                    If                  Unit
+  2634..2644  ""                    Path                JavaJumpExits
+  2634..2650  ""                    Call                Boolean
+  2558..2657  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.writeThenBreak
+  2781..2782  "a"                   Path                JavaJumpExits!
+  2785..2790  " null"               Literal             Nothing!
+  2781..2790  "a == null"           BinaryOp            Boolean
+  2791..2799  " return;"            Return              Nothing
+  2768..2799  ""                    If                  Unit
+  2812..2814  " a"                  Path                JavaJumpExits!
+  2816..2823  " make()"             Call                JavaJumpExits!
+  2812..2823  " a = make()"         Assign              JavaJumpExits!
+  2824..2833  " break l;"           Break               Nothing
+  2810..2835  " { a = make(); break l; }"  Block               Unit
+  2799..2835  ""                    Block               Unit
+  2835..2845  ""                    Path                JavaJumpExits!
+  2835..2851  ""                    Call                Boolean
+  2766..2858  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.writeThenMaybeBreak
+  2919..2920  "a"                   Path                JavaJumpExits!
+  2923..2928  " null"               Literal             Nothing!
+  2919..2928  "a == null"           BinaryOp            Boolean
+  2929..2937  " return;"            Return              Nothing
+  2906..2937  ""                    If                  Unit
+  2950..2952  " a"                  Path                JavaJumpExits!
+  2954..2961  " make()"             Call                JavaJumpExits!
+  2950..2961  " a = make()"         Assign              JavaJumpExits!
+  2967..2972  "run()"               Call                Boolean
+  2973..2982  " break l;"           Break               Nothing
+  2962..2982  " if (run()) break l;"  If                  Unit
+  2948..2984  " { a = make(); if (run()) break l; }"  Block               Unit
+  2937..2984  ""                    Block               Unit
+  2984..2994  ""                    Path                JavaJumpExits!
+  2984..3000  ""                    Call                Boolean
+  2904..3007  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.writeOnEverySwitchExit
+  3071..3072  "a"                   Path                JavaJumpExits!
+  3075..3080  " null"               Literal             Nothing!
+  3071..3080  "a == null"           BinaryOp            Boolean
+  3081..3089  " return;"            Return              Nothing
+  3058..3089  ""                    If                  Unit
+  3106..3107  "3"                   Literal             Int
+  3115..3117  " 1"                  Literal             Int
+  3118..3120  " a"                  Path                JavaJumpExits!
+  3122..3129  " make()"             Call                JavaJumpExits!
+  3118..3129  " a = make()"         Assign              JavaJumpExits!
+  3130..3137  " break;"             Break               Nothing
+  <no range>  <?>                   Block               Unit
+  3146..3148  " a"                  Path                JavaJumpExits!
+  3150..3157  " make()"             Call                JavaJumpExits!
+  3146..3157  " a = make()"         Assign              JavaJumpExits!
+  3158..3165  " break;"             Break               Nothing
+  <no range>  <?>                   Block               Unit
+  3089..3167  ""                    Match               Unit
+  3167..3177  ""                    Path                JavaJumpExits!
+  3167..3183  ""                    Call                Boolean
+  3056..3190  " {"                  Block               Unit
+
+## Inference: JavaJumpExits.keepOnEverySwitchExit
+  3253..3254  "a"                   Path                JavaJumpExits!
+  3257..3262  " null"               Literal             Nothing!
+  3253..3262  "a == null"           BinaryOp            Boolean
+  3263..3271  " return;"            Return              Nothing
+  3240..3271  ""                    If                  Unit
+  3288..3289  "3"                   Literal             Int
+  3297..3299  " 1"                  Literal             Int
+  3300..3307  " break;"             Break               Nothing
+  <no range>  <?>                   Block               Unit
+  3316..3322  " run()"              Call                Boolean
+  3323..3330  " break;"             Break               Nothing
+  <no range>  <?>                   Block               Unit
+  3271..3332  ""                    Match               Unit
+  3332..3342  ""                    Path                JavaJumpExits
+  3332..3348  ""                    Call                Boolean
+  3238..3355  " {"                  Block               Unit

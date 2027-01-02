@@ -874,15 +874,15 @@ reference nullability is unknown because javac's attributed trees do not
 encode the Kotlin distinction, and Java's null expression is nullable
 bottom. In a Kotlin view, a nominal Java platform type with unknown
 nullability is written as the flexible pair of its non-null and nullable
-bounds. A flexible type with different constructors or projections
-retains those differences. Error types, flexible bounds, use-site
-projections, capture bounds, and intersections are represented
-structurally, rather than read from the type printer. Intersections and
-union alternatives are sorted and deduplicated. Nominal names retain
-their qualification and Kotlin names are used in Kotlin source. The same
-range and role may have several observations. Duplicate observations are
-deduplicated; differing sets or an observation on only one side are
-disagreements.
+bounds, and so is platform `Nothing`. A flexible type with different
+constructors or projections retains those differences. Error types,
+flexible bounds, use-site projections, capture bounds, and intersections
+are represented structurally, rather than read from the type printer.
+Intersections and union alternatives are sorted and deduplicated.
+Nominal names retain their qualification and Kotlin names are used in
+Kotlin source. The same range and role may have several observations.
+Duplicate observations are deduplicated; differing sets or an
+observation on only one side are disagreements.
 
 `vlie_core::inferred_types` compares the union of the observed source
 sites. Each disagreement reports the position and both type sets. A

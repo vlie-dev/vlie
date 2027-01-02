@@ -189,6 +189,7 @@ only under `-Wextra`.
 | `K20001` | `nullable-unit-alias`                   | `fires`      | an alias to `Unit?`                                                                                                               |
 | `K20001` | `unresolved-return-type`                | `fires`      | a return type that does not resolve is still not `Unit`                                                                           |
 | `K20001` | `unresolved-call`                       | `fires`      | an unresolved call does not end the path                                                                                          |
+| `K20001` | `java-result-of-nothing`                | `fires`      | a call whose Java result type is `Nothing` by its type argument doesn't end the path                                              |
 | `K20001` | `all-paths-return`                      | `near-miss`  | both branches return                                                                                                              |
 | `K20001` | `exhaustive-when-return`                | `near-miss`  | an exhaustive `when` returns on every arm                                                                                         |
 | `K20001` | `infinite-loop`                         | `near-miss`  | a `while (true)` with no `break`                                                                                                  |

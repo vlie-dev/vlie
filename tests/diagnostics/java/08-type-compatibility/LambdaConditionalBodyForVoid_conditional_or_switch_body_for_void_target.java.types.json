@@ -37,7 +37,6 @@
 ["5:43-44","e",[":error"],["java.lang.Object"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["5:43-44","x",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["7:27-78","e",["java.lang.Runnable"],["f(;;:error)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["7:33-78","e",[":error"],["java.lang.Object"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["7:60-61","x",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["7:74-75","x",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
 ]

@@ -15,6 +15,6 @@ class NullSwitch {
   99..106     " \"null\""           Literal             String
   136..138    " s"                  Path                String!
   162..170    " \"other\""          Literal             String
-  61..181     " switch (o) {"       Match               String
+  61..181     " switch (o) {"       Match               String!
   46..182     ""                    Return              Nothing
   44..188     " {"                  Block               Unit

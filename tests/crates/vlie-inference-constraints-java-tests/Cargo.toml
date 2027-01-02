@@ -1,0 +1,21 @@
+[package]
+name = "vlie-inference-constraints-java-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Java constraint reduction, scheduling, and resolution policy tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rustc-hash = { workspace = true }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
+vlie-inference-constraints-java = { path = "../../../crates/infer/vlie-inference-constraints-java" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

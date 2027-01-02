@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Smart-cast facts on the normal exits and back edges of Kotlin loops.
+//! Facts on the normal exits and back edges of Kotlin loops, and on the jumps
+//! out of Java's labeled blocks and switches.
 
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-use vlie_hir_queries::{ExprId, LoopJump, NonLocalLoopJump, SparseMap};
+use vlie_hir_queries::{ExprId, HirNode, LoopJump, NonLocalLoopJump, SparseMap, flow::FlowControl};
 
 use super::{FlowNodeId, InferenceFlow, NarrowTarget};
 
@@ -20,8 +21,18 @@ struct LoopExit<'db> {
     crossed: SmallVec<[ExprId<'db>; 2]>,
 }
 
-/// Active loop and its pending exits, including jumps from inline arguments.
-pub struct PendingLoopEdges<'db> {
+impl<'db> LoopExit<'db> {
+    /// Whether the jump leaves only inline lambdas on its way.
+    fn takes_place(&self, transparent: &FxHashSet<ExprId<'db>>) -> bool {
+        self.crossed
+            .iter()
+            .all(|lambda| transparent.contains(lambda))
+    }
+}
+
+/// Active jump target and its pending exits, including jumps from inline
+/// arguments.
+pub(crate) struct PendingLoopEdges<'db> {
     id: ExprId<'db>,
     lambda_depth: usize,
     entry: FlowNodeId,
@@ -30,7 +41,8 @@ pub struct PendingLoopEdges<'db> {
 }
 
 impl<'db> InferenceFlow<'db> {
-    /// Save a Kotlin loop's cleared entry for recovery and collect its exits.
+    /// Collect the jumps to `id`: a Kotlin loop, whose cleared entry is saved
+    /// for recovery, or a Java labeled block or `switch`.
     pub fn begin_loop(&mut self, id: ExprId<'db>, lambda_depth: usize) {
         let entry = self.freeze_point();
         self.graph.loop_regions.push(PendingLoopEdges {
@@ -42,7 +54,37 @@ impl<'db> InferenceFlow<'db> {
         });
     }
 
-    /// Whether the walk has an active Kotlin loop, possibly outside a lambda.
+    /// Begin a Java switch's dispatch. Only a switch that can miss every arm
+    /// has a normal exit before its arms are attributed. A structural
+    /// default covers the dispatch without a type-dependent decision.
+    pub fn begin_switch(
+        &mut self,
+        id: ExprId<'db>,
+        lambda_depth: usize,
+        requires_exhaustiveness: bool,
+    ) {
+        self.begin_loop(id, lambda_depth);
+        let has_default = matches!(
+            self.graph.skeleton.control(HirNode::Expr(id)),
+            Some(FlowControl::Match { default: true, .. })
+        );
+        if has_default || requires_exhaustiveness {
+            self.hold_unreached_join();
+        } else {
+            self.defer_continuation();
+        }
+    }
+
+    /// Finish a Java switch after its last arm is folded into the saved
+    /// common exit. The current point is the dispatch of the preceding
+    /// arm, not an additional exit. Join the breaks and yields separately.
+    pub fn finish_switch(&mut self, id: ExprId<'db>) {
+        self.follow_continuation();
+        self.finish_block(id);
+    }
+
+    /// Whether the walk collects the jumps to an enclosing statement, possibly
+    /// outside a lambda.
     pub fn has_active_loop(&self) -> bool {
         !self.graph.loop_regions.is_empty()
     }
@@ -95,13 +137,9 @@ impl<'db> InferenceFlow<'db> {
     pub fn finish_loop_body(&mut self, id: ExprId<'db>, transparent: &FxHashSet<ExprId<'db>>) {
         let mut joined = self.freeze_point();
         if let Some(frame) = self.graph.loop_regions.last_mut() {
-            debug_assert_eq!(frame.id, id);
+            debug_assert_eq!(frame.id, id, "an inner loop ends first");
             for exit in std::mem::take(&mut frame.continues) {
-                if exit
-                    .crossed
-                    .iter()
-                    .all(|lambda| transparent.contains(lambda))
-                {
+                if exit.takes_place(transparent) {
                     remember_jump(
                         &mut self.graph.nonlocal_loop_jumps,
                         &exit,
@@ -122,14 +160,10 @@ impl<'db> InferenceFlow<'db> {
         let Some(frame) = self.graph.loop_regions.pop() else {
             return;
         };
-        debug_assert_eq!(frame.id, id);
+        debug_assert_eq!(frame.id, id, "an inner loop ends first");
         let mut joined = self.graph.dead_from(frame.entry);
         for exit in frame.breaks {
-            if exit
-                .crossed
-                .iter()
-                .all(|lambda| transparent.contains(lambda))
-            {
+            if exit.takes_place(transparent) {
                 remember_jump(
                     &mut self.graph.nonlocal_loop_jumps,
                     &exit,
@@ -140,11 +174,7 @@ impl<'db> InferenceFlow<'db> {
             }
         }
         for exit in frame.continues {
-            if exit
-                .crossed
-                .iter()
-                .all(|lambda| transparent.contains(lambda))
-            {
+            if exit.takes_place(transparent) {
                 remember_jump(
                     &mut self.graph.nonlocal_loop_jumps,
                     &exit,
@@ -154,6 +184,18 @@ impl<'db> InferenceFlow<'db> {
             }
         }
         self.follow_point(joined);
+    }
+
+    /// Join the normal end of a Java labeled block or `switch` with the jumps
+    /// that leave it. No Java jump crosses a lambda.
+    pub fn finish_block(&mut self, id: ExprId<'db>) {
+        let Some(frame) = self.graph.loop_regions.pop() else {
+            return;
+        };
+        debug_assert_eq!(frame.id, id, "an inner loop ends first");
+        for exit in frame.breaks {
+            self.graph.current = self.join_nodes(self.graph.current, exit.layer);
+        }
     }
 
     /// Produce the resolved non-local exit facts for CFG construction.
@@ -169,7 +211,7 @@ impl<'db> InferenceFlow<'db> {
 
     /// Mark pending jumps that must execute this finally. Jumps originating
     /// inside the finally itself do not run it again.
-    pub fn begin_loop_finally(&mut self) {
+    pub(crate) fn begin_loop_finally(&mut self) {
         let depth = self.try_depth();
         for frame in &mut self.graph.loop_regions {
             for exit in frame.breaks.iter_mut().chain(&mut frame.continues) {
@@ -182,7 +224,7 @@ impl<'db> InferenceFlow<'db> {
 
     /// Move pending jumps past a completed try. Its finally may override a
     /// jump, change its stored facts, or establish new facts on normal exit.
-    pub fn finish_loop_try(
+    pub(crate) fn finish_loop_try(
         &mut self,
         depth: usize,
         finally: Option<(FlowNodeId, &FxHashSet<NarrowTarget<'db>>)>,

@@ -377,8 +377,8 @@ Every semantic stage produces recoverable values rather than aborting
    (`REQ-1203`). Unification (`InferenceTable::unify`) and subtyping
    (`SubtypeChecker::is_subtype`, `is_assignable`) return `bool` without
    panicking; unsolved inference variables are replaced with
-   `TypeKind::Error` in `InferenceContext::fixup` so no
-   `TypeKind::InferVar` escapes into `InferenceResult`.
+   `TypeKind::Error` in `InferenceContext::fixup_with_lowering_facts` so
+   no `TypeKind::InferVar` escapes into `InferenceResult`.
 4. **Resolve then flag**: Visibility, static-context, wrong-kind, and
    `final`/`val`-assignment errors resolve to the intended declaration
    (for example via `resolve_name_in_body_any`) and report the misuse

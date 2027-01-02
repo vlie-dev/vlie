@@ -731,7 +731,14 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         }
         // K46001: `fun g(): T = platformValue` — a platform-typed expression
         // body against a non-null declared return type.
-        maybe_emit_return_platform_coercion(ctx, body_expr, &inferred, ReturnForm::ExpressionBody);
+        if !is_kotlin_block_body(ctx, body_expr) {
+            maybe_emit_return_platform_coercion(
+                ctx,
+                body_expr,
+                &inferred,
+                ReturnForm::ExpressionBody,
+            );
+        }
         if let Some(field_ty) = field_ty {
             vlie_inference_invocation_checks::assignment_and_nullability_checks::check_java_assignment(
                 ctx,

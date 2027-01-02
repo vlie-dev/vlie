@@ -225,6 +225,34 @@ mod functions {
             assert_eq!(sig, Some((vec![int], string, false)), "{candidate:?}");
         }
     }
+
+    /// `(A) -> Out` and `(B) -> Out` are both an `(A & B) -> Out`, whichever
+    /// comes first.
+    #[test]
+    fn the_common_supertype_of_two_function_types_takes_what_both_take() {
+        let mut db = TestDb::new();
+        db.add_kotlin("interface A\ninterface B\nclass Out");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let [a, b, out] = ["A", "B", "Out"].map(|name| {
+            let base = vlie_declaration_index::resolve_type_id_in_view(db, view, "", name)
+                .expect("a declared class");
+            let kind = TypeKind::Applied {
+                base,
+                args: Box::new([]),
+                outer: None,
+            };
+            Type::new(db, kind, Nullability::NotNull)
+        });
+        let of = |parameter| function(db, None, &[parameter], out);
+        let parts = Box::new([a, b]);
+        let both = Type::new(db, TypeKind::Intersection(parts), Nullability::NotNull);
+        for (first, second) in [(a, b), (b, a)] {
+            let common = SubtypeChecker::new(db, view).common_supertype(of(first), of(second));
+            assert_eq!(common, of(both), "{first:?} before {second:?}");
+        }
+    }
 }
 
 mod integer_literal {

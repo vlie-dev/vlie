@@ -558,7 +558,7 @@ Scopes {
   166..177    " s.length()"         Call                Int
   207..238    " new IllegalArgumentException()"  New                 IllegalArgumentException
   201..239    " throw new IllegalArgumentException();"  Throw               Nothing
-  60..249     " switch (o) {"       Match               Integer!
+  60..249     " switch (o) {"       Match               Int
   45..250     ""                    Return              Nothing
   43..256     " {"                  Block               Unit
 

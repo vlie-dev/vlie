@@ -16,7 +16,6 @@ workspace = true
 
 [dependencies]
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
-vlie-core = { path = "../../base/vlie-core" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
@@ -26,5 +25,3 @@ vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
 vlie-inference-constraints = { path = "../vlie-inference-constraints" }
 rustc-hash = { workspace = true }
-smallvec = "1"
-salsa = "0.28"

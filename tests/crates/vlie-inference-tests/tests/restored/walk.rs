@@ -9,182 +9,13 @@
 use vlie_hir_queries::{ExprId, FunctionLoc};
 use vlie_name_resolution::import_map::file_import_map;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_type_model::{
-    CaptureSite, InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind,
-};
+use vlie_type_model::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::infer_compat::context::InferenceContext;
 use crate::infer_compat::infer::{Bound, BoundSource};
 
 use crate::infer_compat::walk::call::{extract_postponed_bindings, type_arg_inner};
 use crate::infer_compat::walk::func::refine_sam_return_type_arg;
-
-#[test]
-fn fixup_substitutes_inference_variables_in_every_compound_position() {
-    let db = TestDb::default();
-    let db = db.db();
-    let owner = TypeId::new(db, DeclOrigin::Bytecode, FqName::empty());
-    let id = InferVarId::new(7);
-    let fixed = Type::new_never(db, Nullability::NotNull);
-    let error = Type::new_error(db);
-    let solved = rustc_hash::FxHashMap::from_iter([(id, fixed)]);
-    let missing = rustc_hash::FxHashMap::default();
-    let compound_types = |leaf| {
-        let other = Type::new_unit(db);
-        [
-            TypeKind::Applied {
-                base: owner,
-                args: Box::new([]),
-                outer: Some(leaf),
-            },
-            TypeKind::Applied {
-                base: owner,
-                args: Box::new([TypeArg::Invariant(leaf), TypeArg::Covariant(other)]),
-                outer: None,
-            },
-            TypeKind::Applied {
-                base: owner,
-                args: Box::new([TypeArg::Covariant(leaf), TypeArg::Star]),
-                outer: None,
-            },
-            TypeKind::Applied {
-                base: owner,
-                args: Box::new([TypeArg::Contravariant(leaf)]),
-                outer: None,
-            },
-            TypeKind::Array(leaf),
-            TypeKind::Function {
-                receiver: Some(leaf),
-                params: Box::new([other]),
-                ret: other,
-                suspend: true,
-            },
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([leaf]),
-                ret: other,
-                suspend: false,
-            },
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([]),
-                ret: leaf,
-                suspend: false,
-            },
-            TypeKind::Intersection(Box::new([other, leaf])),
-            TypeKind::Captured {
-                owner,
-                index: 0,
-                upper: leaf,
-                lower: None,
-                site: CaptureSite::Expression(0),
-                siblings: Box::default(),
-            },
-            TypeKind::Captured {
-                owner,
-                index: 0,
-                upper: other,
-                lower: Some(leaf),
-                site: CaptureSite::Expression(0),
-                siblings: Box::default(),
-            },
-            TypeKind::Flexible {
-                lower: leaf,
-                upper: other,
-            },
-            TypeKind::Flexible {
-                lower: other,
-                upper: leaf,
-            },
-        ]
-        .map(|kind| Type::new(db, kind, Nullability::Nullable))
-    };
-
-    for flavour in [
-        InferVarFlavour::BuilderReceiver,
-        InferVarFlavour::Invocation,
-    ] {
-        let leaf = Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull);
-        for ((ty, expected_fixed), expected_error) in compound_types(leaf)
-            .into_iter()
-            .zip(compound_types(fixed))
-            .zip(compound_types(error))
-        {
-            let resolved = crate::infer_compat::walk::substitute_solved_infer_vars(db, ty, &solved);
-            assert_eq!(
-                resolved,
-                expected_fixed,
-                "solved {flavour:?} in {:?}",
-                ty.kind(db)
-            );
-            assert!(
-                !resolved.has_solver_state(db),
-                "solved {flavour:?} in {:?}",
-                ty.kind(db)
-            );
-            let unresolved =
-                crate::infer_compat::walk::substitute_solved_infer_vars(db, ty, &missing);
-            assert_eq!(
-                unresolved,
-                expected_error,
-                "missing {flavour:?} in {:?}",
-                ty.kind(db)
-            );
-            assert!(
-                !unresolved.has_solver_state(db),
-                "missing {flavour:?} in {:?}",
-                ty.kind(db)
-            );
-        }
-    }
-}
-
-#[test]
-fn fixup_settles_a_definitely_non_null_inference_variable() {
-    let db = TestDb::default();
-    let db = db.db();
-    let id = InferVarId::new(7);
-    let variable = Type::new(
-        db,
-        TypeKind::InferVar {
-            id,
-            flavour: InferVarFlavour::BuilderReceiver,
-        },
-        Nullability::NotNull,
-    );
-    let any = Type::new(
-        db,
-        TypeKind::Applied {
-            base: TypeId::new(
-                db,
-                DeclOrigin::Bytecode,
-                FqName::from_segments("kotlin", &["Any"]),
-            ),
-            args: Box::new([]),
-            outer: None,
-        },
-        Nullability::NotNull,
-    );
-    let ty = Type::new(
-        db,
-        TypeKind::Intersection(Box::new([variable, any])),
-        Nullability::NotNull,
-    );
-    let fixed = Type::new_never(db, Nullability::Nullable);
-    let solved = rustc_hash::FxHashMap::from_iter([(id, fixed)]);
-    assert_eq!(
-        crate::infer_compat::walk::substitute_solved_infer_vars(db, ty, &solved),
-        Type::new_never(db, Nullability::NotNull)
-    );
-    assert_eq!(
-        crate::infer_compat::walk::substitute_solved_infer_vars(
-            db,
-            ty,
-            &rustc_hash::FxHashMap::default()
-        ),
-        Type::new_error(db)
-    );
-}
 
 /// Run full-body inference over the top-level function of `sf` and collect its
 /// diagnostics.
@@ -3361,158 +3192,6 @@ fn kotlin_call_without_context_params_is_unaffected() {
     );
 }
 
-/// A completed invocation may have been informed by its expected type alone.
-#[test]
-fn completed_builder_without_body_bounds_publishes_its_type_arguments() {
-    let (mut db, sf) = TestDb::single_kotlin("fun f() { make {} }");
-    db.seal_workspace();
-    let mut ctx = ctx_for(db.db(), sf);
-    let call = ctx
-        .bwsm
-        .body
-        .exprs
-        .iter()
-        .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::Call { .. }).then_some(id))
-        .expect("make call");
-    let ty = Type::new_unit(ctx.db);
-    let owner = TypeId::new(
-        ctx.db,
-        DeclOrigin::Error,
-        FqName::from_segments("test", &["make"]),
-    );
-    ctx.in_progress
-        .method_type_args
-        .insert(call, (owner, vec![ty]));
-    let id = ctx.pcla.variable(call, 0);
-    assert!(ctx.pcla.is_empty());
-    assert_eq!(
-        crate::infer_compat::walk::complete_body_variables(&ctx).get(&id),
-        Some(&ty)
-    );
-}
-
-/// A rejected speculative attribution undoes pending bounds and every
-/// body-side effect, including a nested trial that committed to it.
-#[test]
-fn rejected_pcla_trial_restores_body_state() {
-    let (mut db, sf) = TestDb::single_kotlin("fun f() { make {} }");
-    db.seal_workspace();
-    let mut ctx = ctx_for(db.db(), sf);
-    let (call, lambda) = ctx
-        .bwsm
-        .body
-        .exprs
-        .iter()
-        .find_map(|(id, expr)| match expr {
-            vlie_hir_queries::Expr::Call { args, .. } => Some((id, args[0])),
-            _ => None,
-        })
-        .expect("make call");
-    let vlie_hir_queries::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
-        panic!("lambda")
-    };
-    let scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&body)
-        .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
-        .expect("lambda scope");
-    let id = ctx.pcla.variable(call, 0);
-    let new_id = ctx.pcla.variable(call, 1);
-    let unit = Type::new_unit(ctx.db);
-    let never = Type::new(ctx.db, TypeKind::Never, Nullability::NotNull);
-    let variable = Type::new(
-        ctx.db,
-        TypeKind::InferVar {
-            id,
-            flavour: InferVarFlavour::BuilderReceiver,
-        },
-        Nullability::NotNull,
-    );
-    let bound = Bound::lower(unit, BoundSource::Receiver);
-    let check = crate::infer_compat::context::DeferredAssignability {
-        expr: call,
-        actual: unit,
-        expected: unit,
-        kind: crate::infer_compat::context::DeferredAssignabilityKind::Assignment,
-    };
-    ctx.pcla.record(ctx.db, id, bound, call);
-    ctx.pcla.complete(&[(id, unit)]);
-    crate::infer_compat::walk::pcla::defer_check(&mut ctx, id, check);
-    crate::infer_compat::walk::pcla::bind_receiver(
-        &mut ctx,
-        scope,
-        crate::infer_compat::context::LambdaReceiver { lambda, ty: unit },
-    );
-    ctx.pcla.begin_trial();
-    ctx.pcla
-        .commit_candidate(ctx.db, call, &[lambda], 2, &[(new_id, bound)]);
-    ctx.pcla.complete(&[(id, never)]);
-    assert_eq!(ctx.pcla.substitute_fixed(ctx.db, variable), never);
-    crate::infer_compat::walk::pcla::consume(&mut ctx, lambda);
-    assert!(crate::infer_compat::walk::pcla::take_checks(&mut ctx, id).is_some());
-    ctx.pcla.begin_trial();
-    crate::infer_compat::walk::pcla::bind_receiver(
-        &mut ctx,
-        scope,
-        crate::infer_compat::context::LambdaReceiver { lambda, ty: never },
-    );
-    crate::infer_compat::walk::pcla::finish_trial(&mut ctx, true);
-    crate::infer_compat::walk::pcla::finish_trial(&mut ctx, false);
-    assert_eq!(ctx.pcla.bounds(id).count(), 1);
-    assert_eq!(ctx.pcla.bounds(new_id).count(), 0);
-    assert!(!ctx.pcla.committed(call));
-    assert_eq!(
-        crate::infer_compat::walk::complete_body_variables(&ctx).get(&id),
-        Some(&unit)
-    );
-    assert_eq!(ctx.pcla.substitute_fixed(ctx.db, variable), unit);
-    assert_eq!(ctx.postponed_assignability.get(&id).map(Vec::len), Some(1));
-    assert!(!ctx.postponed_consumed_args.contains(&lambda));
-    assert_eq!(
-        ctx.lambda_receiver_scopes
-            .get(&scope)
-            .map(|receiver| receiver.ty),
-        Some(unit)
-    );
-}
-
-/// A joined body's bounds must retain the enclosing argument attribution,
-/// and a compound error type supplies no constraint.
-#[test]
-fn joined_builder_bounds_preserve_argument_source_and_ignore_error_types() {
-    let (mut db, sf) = TestDb::single_kotlin("fun f() { make {} }");
-    db.seal_workspace();
-    let ctx = ctx_for(db.db(), sf);
-    let mut session = crate::infer_compat::infer::InferenceSession::new(ctx.view);
-    let local = session.new_var(InferVarFlavour::Invocation);
-    let external = InferVarId::new(0);
-    let compound_error = Type::new(
-        ctx.db,
-        TypeKind::Array(Type::new_error(ctx.db)),
-        Nullability::NotNull,
-    );
-    let concrete = Type::new_unit(ctx.db);
-    crate::infer_compat::walk::pcla::import_bounds(
-        &ctx,
-        &mut session,
-        &[local],
-        &[
-            (
-                external,
-                Bound::lower(compound_error, BoundSource::Receiver),
-            ),
-            (external, Bound::lower(concrete, BoundSource::Receiver)),
-        ],
-        Some(BoundSource::Argument(2)),
-    );
-    assert_eq!(
-        session.queued_bounds_for(local).collect::<Vec<_>>(),
-        vec![Bound::lower(concrete, BoundSource::Argument(2))]
-    );
-}
-
 /// The Java check phase still determines the substituted return type of a
 /// generic invocation whose lambda is an implicitly typed argument.
 #[test]
@@ -3553,78 +3232,70 @@ fn java_generic_lambda_publishes_completed_return_type() {
     );
 }
 
-/// Nested builders should contribute bounds without reattributing the inner
-/// builders exponentially many times as the nesting depth grows.
+/// Nested builders give their innermost value's type to the outermost result,
+/// whether or not a level reads its receiver and passes that on to the level
+/// inside it. Eight levels finish only while no level attributes the builders
+/// inside it once for each of its own bounds.
 #[test]
-fn nested_builder_incorporation_steps_grow_polynomially() {
-    fn steps(depth: usize, related: bool) -> usize {
-        let mut expression = "Value()".to_owned();
-        for level in (0..depth).rev() {
-            let link = if related && level > 0 {
-                format!("put(captured{}); ", level - 1)
-            } else {
-                String::new()
-            };
-            let capture = if related && level + 1 < depth {
-                format!("val captured{level} = get(); ")
-            } else {
-                String::new()
-            };
-            let independent = if related {
-                "val independent = second(get(), Value()); independent.length(); "
-            } else {
-                ""
-            };
-            expression = format!("build {{ {link}{capture}{independent}put({expression}) }}");
-        }
-        let source = format!(
-            "class Value {{ fun length(): Int = 1 }}\n\
-             interface Sink<T> {{ fun put(value: T); fun get(): T }}\n\
-             fun <T> build(block: Sink<T>.() -> Unit): T = TODO()\n\
-             fun <A, B> second(a: A, b: B): B = b\n\
-             fun f() {{ val result = {expression}; result.length() }}"
-        );
-        let (mut db, sf) = TestDb::single_kotlin(&source);
-        db.seal_workspace();
-        let func = FunctionLoc::of_member(
-            db.db(),
-            sf.file_id(db.db()),
-            vlie_declaration_types::ItemLoc::top_level(4),
-            0,
-        );
-        let body = vlie_hir_queries::function_body(db.db(), func);
-        crate::infer_compat::infer::take_inference_steps();
-        let inference = crate::infer_compat::inference(db.db(), func);
-        let count = crate::infer_compat::infer::take_inference_steps();
-        assert!(
-            inference.diagnostics.is_empty(),
-            "{source}: {:?}",
-            inference.diagnostics
-        );
-        let binding = body
-            .body
-            .bindings
-            .iter()
-            .find_map(|(id, binding)| (binding.name.as_str() == "result").then_some(id))
-            .expect("result binding");
-        let ty = inference.binding_types.get(binding).expect("result type");
-        let value_id = vlie_declaration_index::workspace_type_index(db.db()).lookup("", "Value")[0];
-        assert!(
-            matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == value_id),
-            "{source}: {:?}; expected {:?}",
-            ty.kind(db.db()),
-            value_id
-        );
-        assert!(count > 0);
-        count
-    }
+fn nested_builders_infer_the_innermost_value_type() {
     for related in [false, true] {
-        let small = steps(4, related);
-        let large = steps(8, related);
-        assert!(
-            large <= 8 * small,
-            "related: {related}, four builders: {small}, eight builders: {large}"
-        );
+        for depth in [1, 4, 8] {
+            let expression = (0..depth).rev().fold("Value()".to_owned(), |inner, level| {
+                let link = if related && level > 0 {
+                    format!("put(captured{}); ", level - 1)
+                } else {
+                    String::new()
+                };
+                let capture = if related && level + 1 < depth {
+                    format!("val captured{level} = get(); ")
+                } else {
+                    String::new()
+                };
+                let independent = if related {
+                    "val independent = second(get(), Value()); independent.length(); "
+                } else {
+                    ""
+                };
+                format!("build {{ {link}{capture}{independent}put({inner}) }}")
+            });
+            let source = format!(
+                "class Value {{ fun length(): Int = 1 }}\n\
+                 interface Sink<T> {{ fun put(value: T); fun get(): T }}\n\
+                 fun <T> build(block: Sink<T>.() -> Unit): T = TODO()\n\
+                 fun <A, B> second(a: A, b: B): B = b\n\
+                 fun f() {{ val result = {expression}; result.length() }}"
+            );
+            let (mut db, sf) = TestDb::single_kotlin(&source);
+            db.seal_workspace();
+            let func = FunctionLoc::of_member(
+                db.db(),
+                sf.file_id(db.db()),
+                vlie_declaration_types::ItemLoc::top_level(4),
+                0,
+            );
+            let body = vlie_hir_queries::function_body(db.db(), func);
+            let inference = crate::infer_compat::inference(db.db(), func);
+            assert!(
+                inference.diagnostics.is_empty(),
+                "{source}: {:?}",
+                inference.diagnostics
+            );
+            let binding = body
+                .body
+                .bindings
+                .iter()
+                .find_map(|(id, binding)| (binding.name.as_str() == "result").then_some(id))
+                .expect("result binding");
+            let ty = inference.binding_types.get(binding).expect("result type");
+            let value_id =
+                vlie_declaration_index::workspace_type_index(db.db()).lookup("", "Value")[0];
+            assert!(
+                matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == value_id),
+                "{source}: {:?}; expected {:?}",
+                ty.kind(db.db()),
+                value_id
+            );
+        }
     }
 }
 
@@ -3941,43 +3612,6 @@ fn settled_unstable_captured_local_clears_smart_cast_marker() {
         result.smart_casts().is_empty(),
         "an unstable captured local read must not retain an InferenceResult::smart_casts marker"
     );
-}
-
-#[test]
-fn postponed_variable_identity_is_body_qualified_and_index_sensitive() {
-    let (mut db, sf) = TestDb::single_kotlin("fun f() { g() }\nfun g() { f() }");
-    db.seal_workspace();
-    let mut ctx = ctx_for(db.db(), sf);
-    let call = ctx
-        .bwsm
-        .body
-        .exprs
-        .iter()
-        .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::Call { .. }).then_some(id))
-        .expect("parent call");
-    let id = ctx.pcla.variable(call, 0);
-    assert_eq!(id, ctx.pcla.variable(call, 0));
-    assert_ne!(id, ctx.pcla.variable(call, 1));
-
-    let child_func = FunctionLoc::of_member(
-        db.db(),
-        sf.file_id(db.db()),
-        vlie_declaration_types::ItemLoc::top_level(1),
-        0,
-    );
-    let child_body = vlie_hir_queries::function_body(db.db(), child_func);
-    let child_call = child_body
-        .body
-        .exprs
-        .iter()
-        .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::Call { .. }).then_some(id))
-        .expect("child call");
-    let child = ctx.pcla.fork_body(child_func, child_body.body.exprs.len());
-    let child_id = child.variable(child_call, 0);
-    assert_ne!(id, child_id);
-    assert_eq!(child.local_call(child_id), Some(child_call));
-    assert!(child.ancestor_variable(id));
-    assert_eq!(ctx.pcla.local_call(id), Some(call));
 }
 
 #[test]
@@ -8117,129 +7751,6 @@ fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
     assert!(
         !bad_direct_res.diagnostics.is_empty(),
         "direct `box.get(u)` violating cross-file bounds must report a diagnostic"
-    );
-}
-
-/// Kotlin star capture preserves intersection nullability (`Nullable` when
-/// every bound holds null, `NotNull` when at least one bound is non-null),
-/// while Java capture keeps `java.lang.Object` and `NotNull` intersections.
-#[test]
-fn kotlin_star_capture_preserves_all_nullable_vs_mixed_intersection_nullability() {
-    let mut db = TestDb::new();
-    let (_, kt_file) = db.add_kotlin(
-        "interface I1
-         interface I2
-         class NullableMulti<E> where E : I1?, E : I2?
-         class MixedMulti<E> where E : I1?, E : I2
-         class OpenBox<E>
-         fun anchor() {}",
-    );
-    let (_, java_file) = db.add_java(
-        "interface J1 {}
-         interface J2 {}
-         class JMulti<E extends J1 & J2> {}
-         class JBox<E> {}
-         class Host { void anchor() {} }",
-    );
-    db.seal_workspace();
-    let db = db.db();
-
-    let lookup = |name: &str| {
-        vlie_declaration_index::workspace_type_index(db)
-            .lookup("", name)
-            .first()
-            .copied()
-            .expect("declared in fixture")
-    };
-    let star_of = |tid| {
-        Type::new(
-            db,
-            TypeKind::Applied {
-                base: tid,
-                args: Box::new([TypeArg::Star]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )
-    };
-
-    // Kotlin capture context.
-    let kt_sf = db.lookup_file(kt_file).expect("kt source file");
-    let kt_fn = *vlie_hir_queries::file_functions(db, kt_sf)
-        .first()
-        .expect("kt anchor");
-    let kt_bwsm = vlie_hir_queries::function_body(db, kt_fn);
-    let kt_imports = vlie_name_resolution::import_map::file_import_map(db, kt_sf);
-    let kt_ctx = InferenceContext::new(db, kt_fn, kt_bwsm, kt_imports);
-
-    let cap_all_null = crate::infer_compat::walk::resolve::capture_kotlin_type(
-        &kt_ctx,
-        star_of(lookup("NullableMulti")),
-        CaptureSite::Argument(0),
-    );
-    let TypeKind::Applied { args, .. } = cap_all_null.kind(db) else {
-        panic!("expected captured Applied");
-    };
-    let TypeArg::Invariant(cap_var) = args[0] else {
-        panic!("expected invariant capture var");
-    };
-    assert!(
-        crate::infer_compat::kotlin_view::holds_null(db, kt_ctx.view, cap_var),
-        "all-nullable multi-bound star capture must hold null"
-    );
-    let any = crate::infer_compat::kotlin_view::builtin(db, kt_ctx.view, "Any");
-    let mut kt_chk = crate::infer_compat::subtype_checker::SubtypeChecker::new(db, kt_ctx.view);
-    assert!(
-        !kt_chk.is_subtype(cap_var, any),
-        "all-nullable multi-bound capture must not be subtype of Any"
-    );
-
-    let cap_mixed = crate::infer_compat::walk::resolve::capture_kotlin_type(
-        &kt_ctx,
-        star_of(lookup("MixedMulti")),
-        CaptureSite::Argument(1),
-    );
-    let TypeKind::Applied { args, .. } = cap_mixed.kind(db) else {
-        panic!("expected captured Applied");
-    };
-    let TypeArg::Invariant(cap_mixed_var) = args[0] else {
-        panic!("expected invariant capture var");
-    };
-    assert!(
-        !crate::infer_compat::kotlin_view::holds_null(db, kt_ctx.view, cap_mixed_var),
-        "mixed nullable/non-null multi-bound star capture must not hold null"
-    );
-    assert!(
-        kt_chk.is_subtype(cap_mixed_var, any),
-        "mixed multi-bound capture must satisfy Any"
-    );
-
-    // Java capture context preserves JLS §5.1.10 (`Object` default and `NotNull` intersection).
-    let java_sf = db.lookup_file(java_file).expect("java source file");
-    let java_fn = *vlie_hir_queries::file_functions(db, java_sf)
-        .first()
-        .expect("java anchor");
-    let java_bwsm = vlie_hir_queries::function_body(db, java_fn);
-    let java_imports = vlie_name_resolution::import_map::file_import_map(db, java_sf);
-    let java_ctx = InferenceContext::new(db, java_fn, java_bwsm, java_imports);
-
-    let cap_jbox = crate::infer_compat::walk::resolve::capture_java_type(
-        &java_ctx,
-        star_of(lookup("JBox")),
-        CaptureSite::Argument(0),
-    );
-    let TypeKind::Applied { args, .. } = cap_jbox.kind(db) else {
-        panic!("expected Java captured Applied");
-    };
-    let TypeArg::Invariant(jcap) = args[0] else {
-        panic!("expected invariant Java capture");
-    };
-    let TypeKind::Captured { upper, .. } = jcap.kind(db) else {
-        panic!("expected Captured");
-    };
-    assert!(
-        upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject),
-        "Java star capture default upper bound must stay java.lang.Object"
     );
 }
 

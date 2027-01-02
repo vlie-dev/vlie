@@ -14,6 +14,7 @@ use vlie_type_relations::SubtypeChecker;
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
 use vlie_inference_context::utils::unboxed_primitive;
+use vlie_inference_context::utils::unboxed_primitive_infer;
 use vlie_inference_receiver_lookup::operand_types::Conversion;
 use vlie_inference_receiver_lookup::operand_types::Narrowings;
 use vlie_inference_receiver_lookup::operand_types::NullableAccess;
@@ -26,6 +27,9 @@ use vlie_inference_receiver_lookup::operand_types::nullable_receiver_display;
 use vlie_inference_receiver_lookup::operand_types::record_pattern_infers;
 use vlie_inference_receiver_lookup::operand_types::report_unsafe_receiver;
 use vlie_inference_receiver_lookup::operand_types::reports_void_value;
+use vlie_inference_receiver_lookup::operand_types::same_wrapper_class;
+use vlie_type_model::constant::Constant;
+use vlie_type_relations::subtype_checker::primitives::can_widen_primitive;
 
 /// Materialize a Java conditional operand for JLS 15.25.3 reference LUB:
 /// numeric literals and primitive types box to their wrapper classes.
@@ -71,6 +75,89 @@ pub fn box_for_java_reference_lub<'db>(
         },
         InferTy::Var(_) => None,
     }
+}
+
+/// Attribute a complete set of standalone Java switch results (JLS 15.28.1,
+/// javac `Attr.condType`). The operands carry their own constant values for
+/// narrow integral promotion. Classify them together before any boxing or
+/// unboxing; joining a reference subset must not turn it into a numeric
+/// operand of a subsequent join.
+pub fn java_standalone_result_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    results: &[(InferTy<'db>, Option<Constant>)],
+) -> InferTy<'db> {
+    let Some((first, _)) = results.first() else {
+        return InferTy::Resolved(Type::new_error(db));
+    };
+    if results.iter().all(|(ty, _)| ty == first) {
+        return match first {
+            InferTy::Resolved(_) | InferTy::Var(_) => first.clone(),
+            _ => InferTy::Resolved(Type::new_primitive(
+                db,
+                unboxed_primitive_infer(db, first).expect("numeric literal"),
+            )),
+        };
+    }
+    if let Some(wrapper) = results[1..].iter().try_fold(first.clone(), |acc, (ty, _)| {
+        same_wrapper_class(db, &acc, ty)
+    }) {
+        return wrapper;
+    }
+    let unboxed: Option<Vec<_>> = results
+        .iter()
+        .map(|(ty, _)| unboxed_primitive_infer(db, ty))
+        .collect();
+    if let Some(unboxed) = unboxed {
+        for candidate in [
+            PrimitiveType::Byte,
+            PrimitiveType::Short,
+            PrimitiveType::Char,
+        ] {
+            if unboxed.contains(&candidate)
+                && unboxed.iter().zip(results).all(|(&p, (ty, constant))| {
+                    p == candidate
+                        || (p == PrimitiveType::Int
+                            && (matches!(ty, InferTy::IntLiteral)
+                                || matches!(ty, InferTy::Resolved(t) if as_primitive(*t, db) == Some(PrimitiveType::Int)))
+                            && constant.as_ref().is_some_and(|c| c.fits(candidate)))
+                })
+            {
+                return InferTy::Resolved(Type::new_primitive(db, candidate));
+            }
+        }
+        // The first primitive supertype of every operand is its common
+        // widened type. The Boolean and numeric families have no such
+        // primitive type in common.
+        for candidate in [
+            PrimitiveType::Byte,
+            PrimitiveType::Char,
+            PrimitiveType::Short,
+            PrimitiveType::Int,
+            PrimitiveType::Long,
+            PrimitiveType::Float,
+            PrimitiveType::Double,
+            PrimitiveType::Boolean,
+        ] {
+            if unboxed.iter().all(|&p| can_widen_primitive(p, candidate)) {
+                return InferTy::Resolved(Type::new_primitive(db, candidate));
+            }
+        }
+    }
+    let boxed: Option<Vec<_>> = results
+        .iter()
+        .map(|(ty, _)| box_for_java_reference_lub(db, view, ty))
+        .collect();
+    let Some(boxed) = boxed else {
+        return InferTy::Resolved(Type::new_error(db));
+    };
+    if boxed
+        .iter()
+        .any(|t| matches!(t.kind(db), TypeKind::Error | TypeKind::Unit))
+    {
+        return InferTy::Resolved(Type::new_error(db));
+    }
+    InferTy::Resolved(SubtypeChecker::new(db, view).jls_lub(&boxed))
 }
 
 /// J08005: flag `==`/`!=` between two reference types that can never share a

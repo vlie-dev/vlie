@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"43b6a2a74f468605",
+"files":["Crate.java","Use.kt"],
+"records":[
+[0,"2:29-33","e",":bottom?"],
+[0,"2:29-33","x","'T"],
+[0,"3:55-59","e",":bottom?"],
+[0,"3:55-59","x","'U"],
+[1,"1:40-3:2","e","x(:bottom,:bottom?)"],
+[1,"2:5-10","e","Crate<:bottom>!"],
+[1,"2:5-16","e","x(:bottom,:bottom?)"],
+[1,"2:5-16","s","f(;;x(:bottom,:bottom?))"],
+[1,"5:41-7:2","e","x(:bottom,:bottom?)"],
+[1,"6:5-22","e","x(:bottom,:bottom?)"],
+[1,"6:5-22","t","t(x(:bottom,:bottom?))"],
+[1,"6:5-22","s","f(;x(Crate<x(:bottom,:bottom?)>!,Crate<x(:bottom,:bottom?)>?);x(:bottom,:bottom?))"],
+[1,"6:16-21","e","Crate<:bottom>!"],
+[1,"6:16-21","x","x(Crate<x(:bottom,:bottom?)>!,Crate<x(:bottom,:bottom?)>?)"],
+[1,"9:50-55","e","Crate<:bottom>!"],
+[1,"9:50-61","e","x(:bottom,:bottom?)"],
+[1,"9:50-61","s","f(;;x(:bottom,:bottom?))"],
+[1,"9:50-61","x","kotlin.String!"],
+[1,"11:51-68","e","x(:bottom,:bottom?)"],
+[1,"11:51-68","t","t(x(:bottom,:bottom?))"],
+[1,"11:51-68","s","f(;x(Crate<x(:bottom,:bottom?)>!,Crate<x(:bottom,:bottom?)>?);x(:bottom,:bottom?))"],
+[1,"11:51-68","x","kotlin.String!"],
+[1,"11:62-67","e","Crate<:bottom>!"],
+[1,"11:62-67","x","x(Crate<x(:bottom,:bottom?)>!,Crate<x(:bottom,:bottom?)>?)"]
+],
+"known_differences":[
+[1,"6:5-22","t",["t(x(:bottom,:bottom?))"],["t(:bottom)"],3782,"For Crate.open(crate), the Kotlin candidate solves the Java parameter U from the invariant Nothing argument of Crate<Nothing> and publishes that rigid instantiation. FIR publishes the inferred argument as Nothing..Nothing?, retaining the Java formal platform bounds; both call result types already preserve the flexible interval. The remaining discrepancy concerns candidate type-argument attribution, including under an expected String result."],
+[1,"11:51-68","t",["t(x(:bottom,:bottom?))"],["t(:bottom)"],3782,"For Crate.open(crate), the Kotlin candidate solves the Java parameter U from the invariant Nothing argument of Crate<Nothing> and publishes that rigid instantiation. FIR publishes the inferred argument as Nothing..Nothing?, retaining the Java formal platform bounds; both call result types already preserve the flexible interval. The remaining discrepancy concerns candidate type-argument attribution, including under an expected String result."]
+]
+}

@@ -1,0 +1,23 @@
+## Source
+//! release: 14
+//! tests: J08001 standalone-switch-condition
+//! verdict: javac 27.0.1.1 reject h=d2a05f8519dcff1e compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@6:37 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@8:45 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@10:48
+class SwitchConditions {
+    void check(int n) {
+        if (switch (n) { default -> 1; }) {}
+//~^ J08001 standalone-switch-condition
+        if (switch (n) { default -> { yield 1; } }) {}
+//~^ J08001 standalone-switch-condition
+        while (switch (n) { default -> { yield 1; } }) { break; }
+//~^ J08001 standalone-switch-condition
+        if (switch (n) { default -> true; }) {}
+        if (switch (n) { default -> { yield true; } }) {}
+        while (switch (n) { default -> { yield n != 0; } }) { break; }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'boolean'. Convert the value, or change the declared type.  6:13..6:41    "switch (n) { default -> 1; }"
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'boolean'. Convert the value, or change the declared type.  8:13..8:51    "switch (n) { default -> { yield 1; } }"
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'boolean'. Convert the value, or change the declared type.  10:16..10:54  "switch (n) { default -> { yield 1; } }"

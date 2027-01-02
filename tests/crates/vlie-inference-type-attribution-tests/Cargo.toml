@@ -1,0 +1,20 @@
+[package]
+name = "vlie-inference-type-attribution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public type attribution algorithm tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations" }

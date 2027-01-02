@@ -11,13 +11,8 @@ description = "Shared constraint solving sessions, bounds, forks, substitution, 
 [lints]
 workspace = true
 
-[features]
-default = []
-test-utils = []
-
 [dependencies]
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
-vlie-core = { path = "../../base/vlie-core" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
@@ -27,5 +22,4 @@ vlie-type-views = { path = "../vlie-type-views" }
 vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
 rustc-hash = { workspace = true }
-smallvec = "1"
 salsa = "0.28"

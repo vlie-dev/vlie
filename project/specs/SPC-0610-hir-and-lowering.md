@@ -164,17 +164,13 @@ stack sweep with small-to-large `BinaryHeap` merges for strict
 containment so nested anonymous creations never misattribute an inner
 class to an outer one. Plain signatureless Kotlin local and anonymous
 functions block non-local jumps just like functions with explicit
-signatures. `FlowSkeleton::reachable` and
-`FlowSkeleton::reachable_with_potential_exceptions` return
-`Reachable { points, budget_exhausted }`:
-`FlowSkeleton::reachable_using` bounds nested-`finally` state
-exploration with `MAX_REACHABLE_STATES`, sets `budget_exhausted` and
-drops the context-sensitive visited set upon entering the context-free
-fallback, shares unchanged `FlowContext` route slices without cloning,
-and guards `FlowContext` against cyclic duplicate `(clause, route)`
-re-entry. Callers such as Kotlin capture analysis can inspect
-`budget_exhausted` to avoid reporting speculative diagnostics from
-infeasible context-free `finally` routes.
+signatures. `FlowSkeleton::reachable` returns
+`Reachable { points, budget_exhausted }`. It bounds nested-`finally`
+state exploration with `MAX_REACHABLE_STATES`, sets `budget_exhausted`
+and drops the context-sensitive visited set upon entering the
+context-free fallback, shares unchanged `FlowContext` route slices
+without cloning, and guards `FlowContext` against cyclic duplicate
+`(clause, route)` re-entry.
 
 ### Source Kotlin contracts
 

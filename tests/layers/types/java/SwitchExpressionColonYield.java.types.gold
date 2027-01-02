@@ -42,7 +42,7 @@ class SwitchExpressionColonYield {
   149..155    " false"              Literal             Boolean
   143..156    " yield false;"       Yield               Nothing
   <no range>  <?>                   Block               Unit
-  77..166     " switch (x) {"       Match               Unit
+  77..166     " switch (x) {"       Match               Boolean
   62..167     ""                    Return              Nothing
   60..173     " {"                  Block               Unit
 
@@ -58,7 +58,7 @@ class SwitchExpressionColonYield {
   309..315    " x > 0"              BinaryOp            Boolean
   303..316    " yield x > 0;"       Yield               Nothing
   <no range>  <?>                   Block               Unit
-  237..326    "switch (x) {"        Match               Unit
+  237..326    "switch (x) {"        Match               Boolean
   329..347    ""                    Path                Int
   350..352    " x"                  Path                Int
   329..352    ""                    CompoundAssign      Int
@@ -91,6 +91,6 @@ class SwitchExpressionColonYield {
   677..679    " x"                  Path                Int
   655..680    ""                    Yield               Nothing
   <no range>  <?>                   Block               Unit
-  451..690    " switch (x) {"       Match               Unit
+  451..690    " switch (x) {"       Match               Int
   436..691    ""                    Return              Nothing
   434..697    " {"                  Block               Unit

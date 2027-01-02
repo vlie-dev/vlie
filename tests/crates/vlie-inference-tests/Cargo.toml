@@ -21,7 +21,6 @@ parking_lot = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
-smallvec = "1"
 smol_str = { workspace = true }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
@@ -43,13 +42,12 @@ vlie-inference-callback-attribution = { path = "../../../crates/infer/vlie-infer
 vlie-inference-candidate-mapping = { path = "../../../crates/infer/vlie-inference-candidate-mapping" }
 vlie-inference-candidate-preparation = { path = "../../../crates/infer/vlie-inference-candidate-preparation" }
 vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion" }
-vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots", features = ["test-utils"] }
+vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots" }
 vlie-inference-flow-attribution = { path = "../../../crates/infer/vlie-inference-flow-attribution" }
 vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
 vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
 vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
-vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints", features = ["test-utils"] }
-vlie-inference-constraints-kotlin = { path = "../../../crates/infer/vlie-inference-constraints-kotlin" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
@@ -68,6 +66,6 @@ vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-inference-constraints-java = { path = "../../../crates/infer/vlie-inference-constraints-java" }
 vlie-type-nullability-java = { path = "../../../crates/infer/vlie-type-nullability-java" }
 vlie-inference-dataframe-kotlin = { path = "../../../crates/infer/vlie-inference-dataframe-kotlin" }
-vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts", features = ["test-utils"] }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
 vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
 vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }

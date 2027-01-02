@@ -155,17 +155,12 @@ pub enum PostStep<'db> {
     /// A Kotlin `when` entry's guard, once it is typed and before the entry's
     /// body is.
     WhenGuard(ExprId<'db>),
-    /// A `match` arm's result folded into the switch's, once the arm is typed,
-    /// then the next arm.
+    /// Once a `match` arm is typed, join its flow and schedule the next arm.
+    /// Its result is read with the other arms' results after attribution.
     MatchArmDone {
         expr: ExprId<'db>,
         /// The index of the arm just typed.
         arm: u32,
-        /// The result type folded from the arms before this one. A Kotlin
-        /// `when` leaves it alone and joins its entries at the end.
-        result: InferTy<'db>,
-        /// Whether the switch's type starts from the first arm's (JLS 15.28.1).
-        lub_from_first: bool,
     },
     /// Resume Kotlin candidate completion after an argument is attributed.
     CompleteKotlinCall {
@@ -205,8 +200,6 @@ pub enum Step<'db> {
     /// Evaluate a statement: bind its pattern / drive its initializer, scheduling
     /// its child expressions.
     EvalStmt(StmtId<'db>),
-    /// Associate the statement exit with its resulting flow.
-    FinishStmt(StmtId<'db>),
     /// Record the facts in force where a local class is declared.
     DeclareClass(vlie_hir_queries::InnerClass),
     /// Snapshot facts immediately before a conditional child starts.

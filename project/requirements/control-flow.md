@@ -67,6 +67,8 @@ MUST NOT attach that label to a loop nested in the block.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-inference-flow-facts-tests/tests/it/loop_refinement_edges/blocks.rs,
+  tests/layers/types/java/JavaJumpExits.java,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 A `break label` MUST transfer control to the point after the labeled
@@ -203,7 +205,7 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
   tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application/receiver_stability.rs,
-  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-inference-flow-facts-tests/tests/it/flow_state/narrowed_types.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Smart casts and local nullability narrowing MUST be computed during type
@@ -379,7 +381,9 @@ declared type of each catch clause.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [tests/crates/vlie-testsuite/tests/it/crate_layering.rs]
+- tests:
+  [tests/crates/vlie-inference-flow-facts-tests/tests/it/graph.rs,
+  tests/crates/vlie-testsuite/tests/it/crate_layering.rs]
 
 Type inference MUST NOT depend on the diagnostic graph of
 `vlie-cfg-queries`. Inference MAY construct and read its own

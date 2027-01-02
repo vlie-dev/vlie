@@ -1069,7 +1069,14 @@ rules of its own release, as javac 27 applies them for that release.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
+  [tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/builtin_operators.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/extension_receivers.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/gates.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/lambda_values.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/nullable_receivers.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/read_only_receivers.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/type_mismatch.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/diagnostics/kotlin/12-nullability/MiskReceiverSam.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-annotations-of-one-type.kt,
@@ -1083,6 +1090,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-callback-warn.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-lv23-gate.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_extension-explicit-origin-lv23-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_extension-explicit-origin-strict-gate.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-bytecode-warn.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-ignore-gate.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-lv25-default-strict.kt,
@@ -1091,6 +1100,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/ReceiverNullabilityMismatchBasedOnJavaAnnotations_vertx-lv24-default-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_android-recently-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_bytecode-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_extension-receiver-elements.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_extension-receiver-suppression.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_ignored-family-turns-defaults-off-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_ignored-jspecify-turns-defaults-off-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jakarta-lv20-default-warn.kt,
@@ -1105,6 +1116,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jsr305-strict-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_mixed-origin-attribution-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_mutability-extension-operator-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_nested-lambda-return.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_nested-lambda-return_before_compiler_2_2.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_nowarn-configured-off.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_nullability-flag-package-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_unknown-type-silent.kt,
@@ -1269,11 +1282,15 @@ not one, such as `false && x`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-inference-flow-facts-tests/tests/it/loop_refinement_edges/blocks.rs,
+  tests/layers/types/java/JavaSwitchYieldExits.java,
+  tests/layers/types/java/JavaJumpExits.java,
+  tests/layers/types/java/JavaEnhancedSwitchExits.java,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
-An exhaustive Java switch with no default label MUST be treated as
-completing normally only through its arms, as JLS 14.11.3 and 14.22
-specify.
+An exhaustive Java switch, with or without a default label, MUST be
+treated as completing normally only through its arms and jumps that
+leave them, as JLS 14.11.3 and 14.22 specify.
 
 A sealed-type switch whose every arm returns is otherwise reported as
 missing a return.
@@ -1348,7 +1365,9 @@ error at the operator.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-context-tests/tests/it/utils/captures/java_wildcards.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Java expression typing MUST apply capture conversion, JLS 5.1.10, to
 every expression whose type is parameterized with a wildcard, so that
@@ -1838,7 +1857,9 @@ analysis too.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-constraints-java/src/lib.rs]
+- tests:
+  [tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/bounds.rs,
+  tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/resolution.rs]
 
 In a Java call, an inference variable with no proper lower bound and no
 error-typed constraint MUST resolve to the greatest lower bound of its
@@ -1854,7 +1875,17 @@ absorb it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/capture_bound.rs,
+  tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/resolution.rs,
+  tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/scheduling.rs,
+  tests/crates/vlie-inference-constraints-tests/tests/it/bounds.rs,
+  tests/crates/vlie-inference-constraints-tests/tests/it/constraints/resolution.rs,
+  tests/crates/vlie-inference-constraints-tests/tests/it/session/captures.rs,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_dependent_return_capture_negative.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_capture_reads_each_declared_bound_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_return_capture_declared_bound_fixed_to_object.java,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Java inference MUST represent and incorporate the capture bound and the
 `throws` bound of JLS 18.1.3, as JLS 18.3.2 and 18.4 use them.
@@ -1869,7 +1900,8 @@ solves it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/infer/vlie-inference-constraints-kotlin/src/lib.rs,
+- tests:
+  [tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/boundary.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk_func.rs]
 
 A Java-only inference rule MUST be reachable only through the Java

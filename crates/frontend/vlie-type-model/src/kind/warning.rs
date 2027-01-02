@@ -28,9 +28,9 @@ pub struct WarningEnhancement<'db> {
 }
 
 impl<'db> Type<'db> {
-    /// Returns this type with `warning_enhancement` attached (keeping its
-    /// flexible `kind` and `nullability`). If `enhanced` is identical to
-    /// `self` with no enhancement, returns `self` unchanged.
+    /// Returns this type with `enhanced` attached in place of any enhancement
+    /// it has, keeping its flexible `kind` and `nullability`. An `enhanced`
+    /// identical to the type itself says nothing, so the result has none.
     pub fn with_warning_enhancement(
         self,
         db: &'db dyn vlie_salsa::Db,
@@ -39,7 +39,7 @@ impl<'db> Type<'db> {
     ) -> Self {
         let base = self.without_warning_enhancement(db);
         if enhanced == base {
-            return self;
+            return base;
         }
         Self::new_with_warning(
             db,
@@ -70,38 +70,12 @@ impl<'db> Type<'db> {
     /// its enhanced counterpart, returning `self` in O(1) when no enhancement
     /// is present anywhere in the type.
     pub fn enhanced_for_warning(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        self.enhanced_for_warning_impl(db, None)
-    }
-
-    /// Recursively substitutes only [`WarningEnhancement`] entries whose origin
-    /// equals `origin`, leaving enhancements of other origins unapplied so
-    /// callers can attribute a mismatch to the specific enhancement that caused
-    /// it.
-    pub fn enhanced_for_warning_with_origin(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        origin: WarningEnhancementOrigin,
-    ) -> Self {
-        self.enhanced_for_warning_impl(db, Some(origin))
-    }
-
-    fn enhanced_for_warning_impl(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        only_origin: Option<WarningEnhancementOrigin>,
-    ) -> Self {
         self.rewrite(
             db,
-            |ty| {
-                if !ty.has_enhanced_for_warning(db) {
-                    return Rewrite::To(ty);
-                }
-                match ty.warning_enhancement(db) {
-                    Some(ew) if only_origin.is_none_or(|wanted| ew.origin == wanted) => {
-                        Rewrite::As(ew.ty)
-                    }
-                    _ => Rewrite::Inside,
-                }
+            |ty| match ty.warning_enhancement(db) {
+                _ if !ty.has_enhanced_for_warning(db) => Rewrite::To(ty),
+                Some(enhancement) => Rewrite::As(enhancement.ty),
+                None => Rewrite::Inside,
             },
             |ty, kind, _| Type::new(db, kind, ty.nullability(db)),
         )

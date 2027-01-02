@@ -132,6 +132,52 @@ fn bounded_argument_retries_nullability_inside_intersection_and_capture() {
     }
 }
 
+/// A bound written `in` or `out` is checked as the same type by itself is:
+/// kotlinc rejects a `(Mutable)List<List<String?>!>!` for a
+/// `List<List<String>>` and takes a `(Mutable)List<(Mutable)List<String!>!>!`.
+#[test]
+fn a_bound_takes_either_nullness_only_where_the_platform_left_it_open() {
+    let mut db = new_db();
+    let (_, file) = db.add_java("class Item {} class Box<T> {}");
+    db.seal_workspace();
+    let db = db.db();
+    let class = |name, args: &[_]| {
+        let name = FqName::from_segments("", &[name]);
+        applied_ty(db, TypeId::new(db, DeclOrigin::Source(file), name), args)
+    };
+    let item = class("Item", &[]);
+    let java = ClassViewKey::of_file(db, file);
+    for (view, element, fits) in [
+        (ClassViewKey::POOL, item, true),
+        (ClassViewKey::POOL, unknown_ty(item, db), true),
+        (ClassViewKey::POOL, nullable_ty(item, db), false),
+        (java, unknown_ty(item, db), true),
+        // An annotation makes no other type of it in Java (JLS 4.10).
+        (java, nullable_ty(item, db), true),
+    ] {
+        let platform = unknown_ty(class("Box", &[TypeArg::Invariant(element)]), db);
+        let wanted = class("Box", &[TypeArg::Invariant(item)]);
+        for (source, target) in [
+            (TypeArg::Invariant(platform), TypeArg::Covariant(wanted)),
+            (TypeArg::Covariant(platform), TypeArg::Covariant(wanted)),
+            (TypeArg::Invariant(wanted), TypeArg::Contravariant(platform)),
+            (
+                TypeArg::Contravariant(wanted),
+                TypeArg::Contravariant(platform),
+            ),
+        ] {
+            let case = format!("{source:?} in {target:?}");
+            let (sub, sup) = (class("Box", &[source]), class("Box", &[target]));
+            assert_eq!(
+                SubtypeChecker::new(db, view).is_assignable(sub, sup),
+                fits,
+                "{case} for an element {:?} in {view:?}",
+                element.nullability(db)
+            );
+        }
+    }
+}
+
 // ── Rule 1: Identity ──────────────────────────────────────────────────
 
 #[test]

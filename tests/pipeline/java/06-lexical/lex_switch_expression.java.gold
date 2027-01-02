@@ -205,7 +205,7 @@ Scopes {
   83..85      " 1"                  Literal             Int
   88..94      " \"one\""            Literal             String
   118..126    " \"other\""          Literal             String
-  53..137     " switch (x) {"       Match               String
+  53..137     " switch (x) {"       Match               String!
   27..144     " {"                  Block               Unit
 
 ## FileImportMap

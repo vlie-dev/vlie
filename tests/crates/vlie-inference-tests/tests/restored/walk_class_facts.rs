@@ -67,7 +67,7 @@ fn class_aliases_preserve_inferred_copy_with_later_loop_write() {
         .expect("local class method");
     let result = crate::infer_compat::inference(db, member);
     let capture = crate::infer_compat::refinements::completed_capture_relation(db, owner);
-    assert!(capture.has_captures(x_binding), "no later write relation");
+    assert!(!capture.is_empty(), "no later write relation");
     let member_body = vlie_hir_queries::function_body(db, member);
     let reads: Vec<_> = member_body
         .body

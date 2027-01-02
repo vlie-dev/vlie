@@ -917,13 +917,18 @@ source or from a class file.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  [tests/crates/vlie-inference-type-attribution-tests/tests/java_switch_results.rs,
+  tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java,
+  tests/layers/types/java/StandaloneSwitchResults.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_standalone_switch_mixed_yields.java,
   tests/diagnostics/java/08-type-compatibility/ArrayRequired_array_switch_index_negative.java]
 
 When a Java switch expression is a standalone expression whose results
-are reference types, inference MUST type it as the least upper bound of
-its results' types, each result's own capture included, so error-prone's
+are neither all convertible to a Boolean type nor all convertible to a
+numeric type, inference MUST type it as the n-ary least upper bound of
+its results' types after boxing primitives, each result's own capture
+included, so error-prone's
 `var arguments = switch (tree) { case MethodInvocationTree m -> m.getArguments();... }`
 has `List`'s members and reports no J06005 on `arguments.stream()`,
 because javac 25 types a standalone switch expression like a standalone
@@ -1186,9 +1191,8 @@ and javac 25's `Resolve` drops the others before it reads any argument.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
-  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
-  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
+  [tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/upper_bounds.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_upper_bounds_share_a_generic_class_negative.java]
 
 When Java inference gives one variable two upper bounds whose least
 upper bound names a generic class `G`, it MUST take each pair of type
@@ -1251,7 +1255,8 @@ parameter wherever that method is declared.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  [tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/reduction.rs,
+  tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
@@ -1293,7 +1298,8 @@ constraint, which can only bound its result.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
+  [tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/structure.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
 
@@ -1618,7 +1624,8 @@ callbacks in the order their input and output variables give (JLS
 - verification: behavioural
 - elaborates: [REQ-5824]
 - tests:
-  [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
+  [tests/crates/vlie-inference-constraints-java-tests/tests/it/policy/fresh.rs,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
   tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java,
   tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_compact_over_raw_diagnostics.java]
 

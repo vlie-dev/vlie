@@ -7,7 +7,7 @@ use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_binary_declarations::InvocationKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir_queries::{Expr, SchemaSources, TypeName};
+use vlie_hir_queries::{Expr, ExprId, SchemaSources, TypeName};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
@@ -295,7 +295,9 @@ fn saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields() {
     };
     let make_test = |ty| UnstableTypeTest {
         narrowed: ty,
-        demands: smallvec::smallvec![SmartcastDemand::Member(make_unstable(ty))],
+        demands: [SmartcastDemand::Member(make_unstable(ty))]
+            .into_iter()
+            .collect(),
     };
     let make_invocation = |idx| Invocation {
         polymorphic_signature: false,
@@ -834,4 +836,83 @@ fn saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields() {
         assert!(ctx.postponed_branch_results.contains(&pre));
         assert!(ctx.inferred_invocations.contains(&pre));
     }
+}
+
+/// Run `attribute` on the call of `Host.sink`, whose result type is omitted,
+/// and tell whether the finished inference counts that type as read.
+fn reads_the_omitted_type_after(
+    attribute: impl for<'db> FnOnce(&mut InferenceContext<'db>, ExprId<'db>),
+) -> bool {
+    let mut db = TestDb::new();
+    let (sf, file_id) = db.add_kotlin(
+        "class Host {
+             private fun sink(a: Int) = 1
+         }
+         fun test(host: Host) {
+             host.sink(2)
+         }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let sink_call = |func| {
+        vlie_hir_queries::function_body(db, func)
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| match e {
+                Expr::Call {
+                    receiver: Some(host),
+                    args,
+                    ..
+                } => Some((id, *host, args[0])),
+                _ => None,
+            })
+    };
+    let (callers, others): (Vec<_>, Vec<_>) = vlie_hir_queries::file_functions(db, sf)
+        .into_iter()
+        .partition(|&func| sink_call(func).is_some());
+    let [test] = callers[..] else {
+        panic!("one function calls `sink`");
+    };
+    let (call, host, argument) = sink_call(test).expect("the call");
+
+    let imports = vlie_name_resolution::file_import_map(db, sf);
+    let body = vlie_hir_queries::function_body(db, test);
+    let mut ctx = InferenceContext::new(db, test, body, imports);
+    let base =
+        vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Host").expect("Host type");
+    let host_ty = TypeKind::Applied {
+        base,
+        args: Box::new([]),
+        outer: None,
+    };
+    let host_ty = Type::new(db, host_ty, Nullability::NotNull);
+    let int = crate::infer_compat::kotlin_view::builtin(db, ctx.view, "Int");
+    ctx.in_progress
+        .record_expr(host, InferTy::Resolved(host_ty));
+    ctx.in_progress
+        .record_expr(argument, InferTy::Resolved(int));
+    attribute(&mut ctx, call);
+
+    let (result, _) = ctx.fixup_with_lowering_facts(
+        Vec::new(),
+        |_, _| Vec::new(),
+        |_| unreachable!("no lowering facts were asked for"),
+    );
+    let read = result.implicit_returns_read();
+    assert!(read.iter().all(|func| others.contains(func)));
+    !read.is_empty()
+}
+
+#[test]
+fn only_an_attribution_that_stays_reads_the_omitted_type_of_its_callee() {
+    assert!(reads_the_omitted_type_after(|ctx, call| {
+        post_call_args(ctx, call);
+    }));
+    assert!(!reads_the_omitted_type_after(|ctx, call| {
+        assert!(!try_call_attribution(ctx, call, |ctx| {
+            post_call_args(ctx, call);
+            false
+        }));
+    }));
 }

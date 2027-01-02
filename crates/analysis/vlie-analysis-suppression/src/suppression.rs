@@ -65,6 +65,17 @@ impl Suppression {
     /// the [`DiagnosticKind`] matcher of the source form decides, and a
     /// compiler error there answers to no name except where it says so.
     pub fn silences(&self, kind: DiagnosticKind, base: Severity) -> bool {
+        self.silences_matching(kind, base, |name| {
+            kind.suppressed_by_kotlinc_or_code(name, base)
+        })
+    }
+
+    fn silences_matching(
+        &self,
+        kind: DiagnosticKind,
+        base: Severity,
+        kotlin: impl Fn(&str) -> bool,
+    ) -> bool {
         if let SuppressionSource::Marker(tool) = self.source
             && self.names.is_empty()
         {
@@ -72,7 +83,7 @@ impl Suppression {
         }
         self.names.iter().any(|name| match self.source {
             SuppressionSource::Java => kind.suppressed_by_lint_or_code(name, base),
-            SuppressionSource::Kotlin => kind.suppressed_by_kotlinc_or_code(name, base),
+            SuppressionSource::Kotlin => kotlin(name),
             SuppressionSource::Comment => kind.suppressed_by_comment(name, base),
             SuppressionSource::AndroidLint => kind.suppressed_by_android_lint(name, base),
             SuppressionSource::Marker(tool) => kind.suppressed_by_marker(tool, Some(name), base),
@@ -122,12 +133,12 @@ pub fn is_suppressed(
     diagnostic: &Diagnostic,
     base: Severity,
 ) -> bool {
-    silenced_at(
-        suppressions,
-        diagnostic.kind,
-        diagnostic.suppression_offset(),
-        base,
-    )
+    suppressions.iter().any(|s| {
+        s.scope.contains(diagnostic.suppression_offset())
+            && s.silences_matching(diagnostic.kind, base, |name| {
+                diagnostic.suppressed_by_kotlinc_or_code(name, base)
+            })
+    })
 }
 
 /// Whether one of `suppressions` covers `offset` and names `kind`, whose

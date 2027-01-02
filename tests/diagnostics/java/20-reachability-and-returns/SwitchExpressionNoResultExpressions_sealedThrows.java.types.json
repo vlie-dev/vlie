@@ -16,7 +16,6 @@
 ["8:104-131","x","java.lang.Throwable"]
 ],
 "known_differences":[
-["8:16-134","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["8:16-134","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

@@ -12,7 +12,7 @@ use crate::FileId;
 
 /// A JVM type's fully-qualified name, split into its dot-separated package
 /// and nested class segments (outermost first).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FqName {
     /// Dot-separated package name, or empty for the unnamed (default) package.
     pub package: SmolStr,
@@ -65,7 +65,7 @@ impl FqName {
 }
 
 /// A class declared inside a body, by its index in that body.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum InnerClass {
     /// An index into the body's anonymous classes, in document order.
     Anonymous(u32),
@@ -74,7 +74,7 @@ pub enum InnerClass {
 }
 
 /// A member of a class declared inside a body that is a body of its own.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum InnerMember {
     /// A method or constructor, by its document-order position among the
     /// class's methods and constructors.
@@ -111,7 +111,7 @@ pub enum InnerMember {
 /// top-level function its location names. `vlie-hir-queries`'s `FunctionLoc` and
 /// the [`DeclOrigin`] of a class declared inside a body both carry it, so it
 /// lives here, below both.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BodyOwner {
     /// A Kotlin script's executable top-level statements.
     Script,
@@ -147,7 +147,7 @@ pub enum BodyOwner {
 /// The declarations whose annotations an annotation body holds (ADR-0766).
 /// The body's location is the class whose scope resolves their element
 /// values, or the file's own scope, which names no class.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Annotated {
     /// Member `index` of the class, with its parameters' annotations and an
     /// annotation interface element's default value; in the file's scope,
@@ -164,7 +164,7 @@ pub enum Annotated {
 
 /// One step from a body into a class it declares and a member of that class
 /// whose body is the next one.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InnerStep {
     /// The class the body declares.
     pub class: InnerClass,
@@ -174,7 +174,7 @@ pub struct InnerStep {
 
 /// The body-relative address of a compiler-plugin-produced schema.
 /// The HIR crate reconstructs its function location from these fields.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SchemaLocation {
     /// The file containing the producing body.
     pub file: FileId,
@@ -191,7 +191,7 @@ pub struct SchemaLocation {
 }
 
 /// Where a type or method type-parameter owner is declared.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DeclOrigin {
     Source(FileId),
     /// A class read from class files, named by its binary name alone: one

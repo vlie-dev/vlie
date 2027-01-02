@@ -10,9 +10,7 @@ use vlie_type_model::{InferTy, Type};
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target;
-use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec, place_read};
-
-use vlie_inference_flow_facts::excludes_null;
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec, excludes_null, place_read};
 
 /// The facts that hold once `expr` gave a non-null value: the place it names
 /// isn't null, the selector of a safe call ran, the operand of a safe cast

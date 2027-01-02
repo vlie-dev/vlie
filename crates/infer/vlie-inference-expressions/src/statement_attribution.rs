@@ -312,7 +312,7 @@ pub fn java_conditional_type<'db>(
         }
         return a;
     }
-    if let Some(wrapper) = same_wrapper_class(ctx, &a, &b) {
+    if let Some(wrapper) = same_wrapper_class(ctx.db, &a, &b) {
         return wrapper;
     }
     if let (Some(pa), Some(pb)) = (
@@ -800,11 +800,7 @@ pub fn post_binary_op<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         } else {
             neg
         };
-        if matches!(op, BinaryOp::And | BinaryOp::Or) {
-            ctx.refinements.fork_condition(lhs, op == BinaryOp::And);
-        } else {
-            ctx.refinements.defer_continuation();
-        }
+        ctx.refinements.defer_continuation();
         for (b, n) in &narrowings {
             ctx.refinements.narrow_target(b, n.clone());
         }
@@ -883,7 +879,7 @@ pub fn post_if_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     // Extract narrowings from the condition (structural — no inference).
     let (pos_narrowings, neg_narrowings) = narrowings_of::<Walk>(ctx, condition);
-    ctx.refinements.fork_condition(condition, true);
+    ctx.refinements.defer_continuation();
     for (b, n) in &pos_narrowings {
         ctx.refinements.narrow_target(b, n.clone());
     }
@@ -1078,15 +1074,13 @@ pub fn post_let<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
 }
 
-/// A `match`'s step once arm `arm` is typed: fold its type into `result` and
-/// move on to the next arm.
+/// A `match`'s step once arm `arm` is typed: join the arm's flow and move on
+/// to the next arm.
 pub fn post_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,
     arm: u32,
-    result: InferTy<'db>,
-    lub_from_first: bool,
 ) {
     let hir = std::sync::Arc::clone(&ctx.bwsm);
     // A `MatchArmDone` step is scheduled only for a `match`.
@@ -1138,16 +1132,7 @@ pub fn post_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     }
     vlie_inference_call_selection::unstable_smartcast::take_declared(ctx, typed.body);
-    let result_ty = if !is_java(ctx) {
-        // The entries of a `when` give its type together, once all are typed.
-        result
-    } else if lub_from_first {
-        ctx.expr_ty(typed.body)
-    } else {
-        let arm_ty = ctx.expr_ty(typed.body);
-        lub_infer(ctx, result, arm_ty)
-    };
-    schedule_match_arm::<Walk>(ctx, stack, expr_id, *scrutinee, arms, idx + 1, result_ty);
+    schedule_match_arm::<Walk>(ctx, stack, expr_id, *scrutinee, arms, idx + 1);
 }
 
 /// A `match`/`when`/`switch`'s step once its scrutinee is typed: type its
@@ -1155,8 +1140,8 @@ pub fn post_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// immediately before its guard and body are evaluated, exactly as the
 /// recursive path did, because sibling arms may share a binding (two `case
 /// String s` cases lower to one binding `s`), and a guard must see the binding
-/// from its own arm, not a later one. The branch types fold into a least upper
-/// bound.
+/// from its own arm, not a later one. Result expressions give the type once
+/// all of them have been attributed.
 pub fn post_match_scrutinee<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -1173,20 +1158,39 @@ pub fn post_match_scrutinee<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         ctx.condition_writes.remove(&expr_id);
     }
     if arms.is_empty() {
-        // An empty when or switch falls through without taking any arm.
-        ctx.in_progress
-            .record_expr(expr_id, InferTy::Resolved(ctx.unit_type()));
+        // An empty statement falls through without taking any arm. An
+        // erroneous switch expression still has its target in a poly context.
+        let ty = if is_java(ctx)
+            && matches!(
+                ctx.bwsm.body.exprs[expr_id],
+                Expr::Match {
+                    is_expression: true,
+                    ..
+                }
+            ) {
+            java_switch_type(ctx, arms)
+        } else {
+            InferTy::Resolved(ctx.unit_type())
+        };
+        ctx.in_progress.record_expr(expr_id, ty);
         return;
     }
-    // Include the path on which no arm is selected in the common exit. A
-    // Kotlin `when` reaches that one only past its last entry.
+    // A Java switch has a dispatch bypass only when it can miss every arm.
+    // A Kotlin `when` reaches that path only past its last entry.
     if is_java(ctx) {
-        ctx.refinements.defer_continuation();
+        let requires_exhaustiveness =
+            vlie_inference_branch_coverage::flow_match::in_progress_switch_requires_exhaustiveness(
+                ctx, expr_id,
+            );
+        ctx.refinements.begin_switch(
+            expr_id,
+            ctx.lambda_return_frames.len(),
+            requires_exhaustiveness,
+        );
     } else {
         ctx.refinements.hold_unreached_join();
     }
-    let result_ty = ctx.table.fresh_var();
-    schedule_match_arm::<Walk>(ctx, stack, expr_id, scrutinee, arms, 0, result_ty);
+    schedule_match_arm::<Walk>(ctx, stack, expr_id, scrutinee, arms, 0);
 }
 
 /// Join the reachable exits of a short-circuit operator after typing its
@@ -1242,12 +1246,41 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx.in_progress.record_expr(expr_id, ty);
 }
 
+/// JLS 15.28.1: a poly switch has its contextual target type; a standalone
+/// switch derives a common type from its result expressions. Blocks and
+/// abrupt jumps are control flow, never a result value. The same result
+/// collector serves assignment compatibility and invocation applicability.
+fn java_switch_type<'db>(ctx: &mut InferenceContext<'db>, arms: &[MatchArm<'db>]) -> InferTy<'db> {
+    if let Some(expected) = ctx.expected().conversion_target().cloned()
+        && let InferTy::Resolved(expected) = ctx.table.shallow_resolve(expected)
+        && !expected.has_error(ctx.db)
+    {
+        // A switch expression always produces a value. A void-compatible
+        // lambda cannot use it as its expression body (JLS 15.28.1).
+        // Keep the erroneous expression typed as an error while the lambda
+        // compatibility check reports the invalid body.
+        if matches!(expected.kind(ctx.db), TypeKind::Unit) {
+            return InferTy::Resolved(Type::new_error(ctx.db));
+        }
+        return InferTy::Resolved(expected);
+    }
+    let results: Vec<_> = vlie_inference_context::context::switch_results(&ctx.bwsm.body, arms)
+        .into_iter()
+        .map(|expr| {
+            let ty = ctx.expr_ty(expr);
+            (ctx.table.shallow_resolve(ty), ctx.constant_value(expr))
+        })
+        .collect();
+    vlie_inference_type_attribution::operand_attribution::java_standalone_result_type(
+        ctx.db, ctx.view, &results,
+    )
+}
+
 /// Bind arm `idx`'s pattern, schedule its guard and body, then (via a
-/// [`PostStep::MatchArmDone`]) fold its type into `result_ty` and move on to
-/// the next arm. When all arms are done, record the accumulated result.
-/// Sequential, so each arm's binding is live only while that arm's
-/// guard/body are evaluated. A Kotlin `when` folds nothing on the way: its
-/// entries give its type together at the end.
+/// [`PostStep::MatchArmDone`]) join the arm's flow and move on to the next
+/// arm. When all arms are done, read their result expressions together.
+/// Sequential, so each arm's binding is live only while that arm's guard/body
+/// are evaluated.
 pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -1255,18 +1288,20 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     scrutinee: ExprId<'db>,
     arms: &[MatchArm<'db>],
     idx: usize,
-    result_ty: InferTy<'db>,
 ) {
     // The step that types the arm carries its index as a `u32`, which keeps
     // `PostStep` small; an arm past that has no step, so the switch ends.
     let (Some(arm), Ok(arm_index)) = (arms.get(idx), u32::try_from(idx)) else {
-        if !is_java(ctx)
-            && vlie_inference_branch_coverage::flow_match::in_progress_when_coverage(ctx, expr_id)
+        if is_java(ctx) {
+            ctx.refinements.finish_switch(expr_id);
+        } else {
+            if vlie_inference_branch_coverage::flow_match::in_progress_when_coverage(ctx, expr_id)
                 == Some(vlie_hir_queries::flow::WhenCoverage::Exhaustive)
-        {
-            ctx.refinements.end_normal_flow();
+            {
+                ctx.refinements.end_normal_flow();
+            }
+            ctx.refinements.join_continuation();
         }
-        ctx.refinements.join_continuation();
         let results = arms
             .iter()
             .filter(|arm| !arm.falls_through)
@@ -1274,7 +1309,18 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // A Kotlin `when` is the common supertype of its entries' results,
         // whatever its context expects.
         let result_ty = if is_java(ctx) {
-            result_ty
+            let is_expression = matches!(
+                ctx.bwsm.body.exprs[expr_id],
+                Expr::Match {
+                    is_expression: true,
+                    ..
+                }
+            );
+            if is_expression {
+                java_switch_type(ctx, arms)
+            } else {
+                InferTy::Resolved(ctx.unit_type())
+            }
         } else {
             vlie_inference_call_completion::branch_join::of_branches::<Walk>(
                 ctx,
@@ -1300,42 +1346,46 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     }
     let body = arm.body;
-    // A standalone Java switch expression whose results are its arms' own
-    // expressions has their least upper bound as its type (JLS 15.28.1,
-    // javac's `Attr.condType`), started from the first result: unifying a
-    // fresh variable with each result in turn fails at the second whenever
-    // two results differ, as each `List<? extends T>` result's own capture
-    // does, and left the switch with no type. A switch with a target takes
-    // the target, and one whose arms are blocks yields its results.
-    let lub_from_first = idx == 0
-        && ctx.current_expected().is_none()
-        && arms
-            .iter()
-            .all(|a| !matches!(ctx.bwsm.body.exprs[a.body], Expr::Block { .. }));
     push_post(
         stack,
         PostStep::MatchArmDone {
             expr: expr_id,
             arm: arm_index,
-            result: result_ty,
-            lub_from_first,
         },
     );
     // A switch expression's arms `yield` their value to the switch's own
     // target. An arm body is a block whose statements see no target
     // (`Expr::Block`), so that target travels on its own stack; the guard
     // runs before the push and is not affected.
-    stack.push(vlie_inference_context::expression_walk::Step::PopYieldTarget);
-    sched_child(stack, body);
-    stack.push(
-        vlie_inference_context::expression_walk::Step::PushYieldTarget(
-            ctx.current_expected().cloned(),
-        ),
-    );
-    if let Some(g) = arm.guard {
-        if !is_java(ctx) {
-            push_post(stack, PostStep::WhenGuard(g));
+    let target = if is_java(ctx) {
+        if matches!(
+            ctx.bwsm.body.exprs[expr_id],
+            Expr::Match {
+                is_expression: true,
+                ..
+            }
+        ) {
+            ctx.expected().conversion_target().cloned()
+        } else {
+            None
         }
-        sched_child(stack, g);
+    } else {
+        ctx.current_expected().cloned()
+    };
+    stack.push(vlie_inference_context::expression_walk::Step::PopYieldTarget);
+    if is_java(ctx) {
+        sched_child_with_expected(stack, body, target.clone().into());
+    } else {
+        sched_child(stack, body);
+    }
+    stack.push(vlie_inference_context::expression_walk::Step::PushYieldTarget(target));
+    if let Some(g) = arm.guard {
+        if is_java(ctx) {
+            let boolean = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
+            sched_child_with_expected(stack, g, Expected::Hint(boolean));
+        } else {
+            push_post(stack, PostStep::WhenGuard(g));
+            sched_child(stack, g);
+        }
     }
 }

@@ -4,7 +4,6 @@
 //! Identity of the values carried by stable places.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use smallvec::SmallVec;
 
 use super::NarrowTarget;
 
@@ -15,30 +14,90 @@ struct Alias<'db> {
 }
 
 /// The directed relation from copies to the oldest place holding their value.
-/// Representatives have no entry in the relation.
+///
+/// Only an assignment to a variable makes a copy, so a copy is a place
+/// without a path, and a place read through a copy has the representative of
+/// its root. A representative never starts at a copy, so one step finds it.
 #[derive(Clone, Debug, Default)]
-pub struct Aliases<'db> {
+pub(crate) struct Aliases<'db> {
     links: FxHashMap<NarrowTarget<'db>, Alias<'db>>,
     /// A write that breaks a relationship in this class since a prior flow.
     /// Needed at joins to distinguish surviving copies from independent new
     /// assignments to the same pair of places on both paths.
     writes: FxHashMap<NarrowTarget<'db>, usize>,
-    /// Aliases detached only because a closure may write them. They no longer
+    /// Copies detached only because a closure may write them. They no longer
     /// share a representative with their source, yet remain copies for the
     /// unstable-alias guard check until a direct write replaces them.
     closure_detached: FxHashSet<NarrowTarget<'db>>,
     next_order: usize,
 }
 
+/// The place without a path that `place` is read through.
+fn root_of<'db>(place: &NarrowTarget<'db>) -> NarrowTarget<'db> {
+    NarrowTarget::from_root(place.root())
+}
+
 impl<'db> Aliases<'db> {
-    /// Seed an unchecked relation to exercise the recovery bounds on noncanonical links.
-    #[cfg(feature = "test-utils")]
-    pub fn seed_raw_link(
-        &mut self,
-        place: NarrowTarget<'db>,
-        representative: NarrowTarget<'db>,
-        order: usize,
-    ) {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.links.is_empty() && self.writes.is_empty() && self.closure_detached.is_empty()
+    }
+
+    /// The oldest place that holds the value `place` reads.
+    pub(crate) fn representative(&self, place: &NarrowTarget<'db>) -> NarrowTarget<'db> {
+        if self.links.is_empty() {
+            return place.clone();
+        }
+        let root = root_of(place);
+        self.links
+            .get(&root)
+            .and_then(|alias| place.replace_prefix(&root, alias.representative.clone()))
+            .unwrap_or_else(|| place.clone())
+    }
+
+    /// Whether `place` is a copy or is read through one.
+    pub(crate) fn is_alias(&self, place: &NarrowTarget<'db>) -> bool {
+        self.links.contains_key(&root_of(place))
+    }
+
+    pub(crate) fn is_alias_or_closure_detached(&self, place: &NarrowTarget<'db>) -> bool {
+        self.is_alias(place) || self.closure_detached.contains(&root_of(place))
+    }
+
+    pub(crate) fn closure_detached(&self) -> impl Iterator<Item = &NarrowTarget<'db>> {
+        self.closure_detached.iter()
+    }
+
+    pub(crate) fn mark_closure_detached(&mut self, place: NarrowTarget<'db>) {
+        self.closure_detached.insert(place);
+    }
+
+    /// The representative that `place` gets once it is known to hold the
+    /// value of `source`, or `None` when that adds nothing. A value that is
+    /// read through `place` itself can't name it.
+    pub(crate) fn new_representative(
+        &self,
+        place: &NarrowTarget<'db>,
+        source: &NarrowTarget<'db>,
+    ) -> Option<NarrowTarget<'db>> {
+        let representative = self.representative(source);
+        (!representative.is_within(place) && self.representative(place) != representative)
+            .then_some(representative)
+    }
+
+    /// Make the variable `place` a copy of `representative`, which
+    /// [`Self::new_representative`] gave for it. The copies of `place` and
+    /// of what is read through it follow it.
+    pub(crate) fn link(&mut self, place: NarrowTarget<'db>, representative: NarrowTarget<'db>) {
+        for alias in self.links.values_mut() {
+            if let Some(moved) = alias
+                .representative
+                .replace_prefix(&place, representative.clone())
+            {
+                alias.representative = moved;
+            }
+        }
+        self.closure_detached.remove(&place);
+        let order = self.take_order();
         self.links.insert(
             place,
             Alias {
@@ -46,159 +105,16 @@ impl<'db> Aliases<'db> {
                 order,
             },
         );
-        self.next_order = self.next_order.max(order.saturating_add(1));
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.links.is_empty() && self.writes.is_empty() && self.closure_detached.is_empty()
+    fn take_order(&mut self) -> usize {
+        let order = self.next_order;
+        self.next_order += 1;
+        order
     }
 
-    /// A property read follows its longest aliased receiver prefix as well
-    /// as any direct copy of the property itself.
-    fn prefix_link(&self, place: &NarrowTarget<'db>) -> Option<(&NarrowTarget<'db>, &Alias<'db>)> {
-        if let Some(entry) = self.links.get_key_value(place) {
-            return Some(entry);
-        }
-        if place.path_len() == 0 {
-            return None;
-        }
-        // Scan existing aliases rather than allocate every prefix of a
-        // potentially very long property chain.
-        self.links
-            .iter()
-            .filter(|(candidate, _)| place.is_within(candidate))
-            .max_by_key(|(candidate, _)| candidate.path_len())
-    }
-
-    pub fn representative(&self, place: &NarrowTarget<'db>) -> NarrowTarget<'db> {
-        if self.links.is_empty() {
-            return place.clone();
-        }
-        let mut current = place.clone();
-        let mut seen = FxHashSet::default();
-        let max_steps = self.links.len().saturating_mul(2).max(16);
-        for _ in 0..max_steps {
-            let Some((prefix, alias)) = self.prefix_link(&current) else {
-                return current;
-            };
-            // Links built by `link` are acyclic. The guard also bounds
-            // receiver-prefix chains during recovery and finally overlays.
-            if !seen.insert(current.clone()) {
-                return place.clone();
-            }
-            let Some(replacement) = current.replace_prefix(prefix, alias.representative.clone())
-            else {
-                return current;
-            };
-            current = replacement;
-        }
-        place.clone()
-    }
-
-    pub fn is_alias(&self, place: &NarrowTarget<'db>) -> bool {
-        self.prefix_link(place).is_some()
-    }
-
-    pub fn is_alias_or_closure_detached(&self, place: &NarrowTarget<'db>) -> bool {
-        self.is_alias(place)
-            || self
-                .closure_detached
-                .iter()
-                .any(|candidate| place.is_within(candidate))
-    }
-
-    pub fn closure_detached(&self) -> impl Iterator<Item = &NarrowTarget<'db>> {
-        self.closure_detached.iter()
-    }
-
-    pub fn mark_closure_detached(&mut self, place: NarrowTarget<'db>) {
-        self.closure_detached.insert(place);
-    }
-
-    /// Relate two places whose current values are known equal. The caller
-    /// has already detached an assignment's previous value. If an earlier
-    /// representative becomes a copy (for example during an overlay), move
-    /// all of its descendants and copies to the new representative too.
-    pub fn link(
-        &mut self,
-        place: NarrowTarget<'db>,
-        source: &NarrowTarget<'db>,
-    ) -> SmallVec<[NarrowTarget<'db>; 1]> {
-        let mut changed = SmallVec::new();
-        let mut pending = vec![(place, source.clone())];
-        let mut touched = Vec::new();
-        let mut linked = FxHashSet::default();
-        while let Some((place, source)) = pending.pop() {
-            let place = self.representative(&place);
-            let representative = self.representative(&source);
-            if representative.is_within(&place)
-                || place.is_within(&representative)
-                || !linked.insert((place.clone(), representative.clone()))
-            {
-                continue;
-            }
-            // Re-key a property relationship of the old receiver as well
-            // as any copy pointing at it. Otherwise a direct property alias
-            // could hide the receiver's new representative.
-            let descendants: Vec<_> = self
-                .ordered()
-                .into_iter()
-                .filter_map(|(key, value)| {
-                    let new = key.replace_prefix(&place, representative.clone())?;
-                    Some((key.clone(), new, value.clone()))
-                })
-                .collect();
-            for (key, _, _) in &descendants {
-                self.links.remove(key);
-            }
-            for (key, alias) in &mut self.links {
-                if let Some(replacement) = alias
-                    .representative
-                    .replace_prefix(&place, representative.clone())
-                {
-                    alias.representative = replacement;
-                    touched.push(key.clone());
-                }
-            }
-            self.closure_detached.remove(&place);
-            self.links.insert(
-                place.clone(),
-                Alias {
-                    representative: representative.clone(),
-                    order: self.next_order,
-                },
-            );
-            self.next_order += 1;
-            changed.push(place.clone());
-            touched.push(place.clone());
-            // The pending list is a stack; consider old aliases in creation
-            // order to preserve the same representative among equivalent copies.
-            pending.extend(descendants.into_iter().rev().map(|(_, new, value)| {
-                let value = value
-                    .replace_prefix(&place, representative.clone())
-                    .unwrap_or(value);
-                (new, value)
-            }));
-        }
-        self.normalize(touched);
-        changed
-    }
-
-    /// Remapped representatives must themselves be roots of value classes.
-    fn normalize(&mut self, mut touched: Vec<NarrowTarget<'db>>) {
-        touched.sort_by_key(|place| self.links.get(place).map(|alias| alias.order));
-        touched.dedup();
-        for place in touched {
-            let representative = self.representative(&place);
-            if representative == place {
-                self.links.remove(&place);
-            } else if let Some(alias) = self.links.get_mut(&place) {
-                alias.representative = representative;
-            }
-        }
-    }
-
-    pub fn ordered(&self) -> Vec<(&NarrowTarget<'db>, &NarrowTarget<'db>)> {
+    /// Each copy with its representative, in creation order.
+    pub(crate) fn ordered(&self) -> Vec<(&NarrowTarget<'db>, &NarrowTarget<'db>)> {
         let mut entries: Vec<_> = self.links.iter().collect();
         entries.sort_by_key(|(_, alias)| alias.order);
         entries
@@ -208,126 +124,77 @@ impl<'db> Aliases<'db> {
     }
 
     /// All current names for a represented value, including names reached
-    /// through a copied receiver. Return them in alias creation order.
-    pub fn places_for(
-        &self,
-        value: &NarrowTarget<'db>,
-    ) -> impl Iterator<Item = NarrowTarget<'db>> + '_ {
-        const MAX_ALIAS_PLACES: usize = 64;
-        const MAX_ALIAS_PATH_LEN: usize = 16;
-        if self.links.is_empty() {
-            return smallvec::smallvec![value.clone()].into_iter();
-        }
+    /// through a copied receiver: its representative, then the names through
+    /// copies in creation order.
+    pub(crate) fn places_for(&self, value: &NarrowTarget<'db>) -> Vec<NarrowTarget<'db>> {
         let value = self.representative(value);
-        let max_path_len = value.path_len().saturating_add(MAX_ALIAS_PATH_LEN);
-        let mut places: SmallVec<[NarrowTarget<'db>; 1]> = smallvec::smallvec![value.clone()];
-        let mut seen: FxHashSet<_> = places.iter().cloned().collect();
-        let aliases = self.ordered();
-        let mut next = 0;
-        while let Some(current) = places.get(next).cloned() {
-            next += 1;
-            for &(place, representative) in &aliases {
-                if places.len() >= MAX_ALIAS_PLACES {
-                    return places.into_iter();
-                }
-                if let Some(name) = current.replace_prefix(representative, place.clone())
-                    && name.path_len() <= max_path_len
-                    && !seen.contains(&name)
-                    && self.representative(&name) == value
-                {
-                    seen.insert(name.clone());
-                    places.push(name);
-                }
-            }
-        }
-        places.into_iter()
-    }
-
-    pub fn affects(&self, written: &NarrowTarget<'db>) -> bool {
-        self.links.iter().any(|(place, alias)| {
-            place.is_within(written) || alias.representative.is_within(written)
-        }) || self
-            .closure_detached
+        let mut copies: Vec<_> = self
+            .links
             .iter()
-            .any(|place| place.is_within(written))
+            .filter_map(|(place, alias)| {
+                let name = value.replace_prefix(&alias.representative, place.clone())?;
+                Some((alias.order, name))
+            })
+            .collect();
+        copies.sort_by_key(|(order, _)| *order);
+        std::iter::once(value)
+            .chain(copies.into_iter().map(|(_, name)| name))
+            .collect()
     }
 
-    /// Detach `written` from its alias class because a closure may write it,
-    /// while recording that it originated as an alias for guard stability.
-    pub fn detach_for_closure(
-        &mut self,
-        written: &NarrowTarget<'db>,
-    ) -> FxHashMap<NarrowTarget<'db>, NarrowTarget<'db>> {
-        let replacements = self.detach(written);
+    /// Whether a write to `written` changes the relation.
+    pub(crate) fn affects(&self, written: &NarrowTarget<'db>) -> bool {
+        self.links.contains_key(written)
+            || self.closure_detached.contains(written)
+            || self
+                .links
+                .values()
+                .any(|alias| alias.representative.is_within(written))
+    }
+
+    /// Detach the copy `written` from its alias class because a closure may
+    /// write it, while recording that it originated as an alias for guard
+    /// stability.
+    pub(crate) fn detach_for_closure(&mut self, written: &NarrowTarget<'db>) {
+        self.detach(written);
         self.closure_detached.insert(written.clone());
-        replacements
     }
 
-    /// Cut the written places out of their value classes. Each representative
-    /// lost to the write is replaced by its oldest surviving copy.
-    pub fn detach(
+    /// Cut `written`, a variable or the representative of a property, out of
+    /// its value class. Each representative lost to the write is replaced by
+    /// its oldest surviving copy. Gives the places that replace others,
+    /// where no replaced place is read through another one.
+    pub(crate) fn detach(
         &mut self,
         written: &NarrowTarget<'db>,
     ) -> FxHashMap<NarrowTarget<'db>, NarrowTarget<'db>> {
-        self.closure_detached
-            .retain(|place| !place.is_within(written));
-        self.writes.insert(written.clone(), self.next_order);
-        self.next_order += 1;
-        let mut replacements = FxHashMap::<NarrowTarget<'db>, NarrowTarget<'db>>::default();
-        let mut candidates = self.ordered();
+        self.closure_detached.remove(written);
+        self.links.remove(written);
+        let order = self.take_order();
+        self.writes.insert(written.clone(), order);
+        let mut copies: Vec<_> = self
+            .ordered()
+            .into_iter()
+            .filter(|(_, representative)| representative.is_within(written))
+            .map(|(place, representative)| (place.clone(), representative.clone()))
+            .collect();
         // A surviving receiver copy also represents every stable property
         // of the old receiver. Move the receiver before its descendants.
-        candidates.sort_by_key(|(_, representative)| representative.path_len());
-        for (place, representative) in candidates {
-            if !representative.is_within(written)
-                || place.is_within(written)
-                || replacements.contains_key(representative)
-            {
-                continue;
-            }
-            let new = replacements
+        copies.sort_by_key(|(_, representative)| representative.path_len());
+        let mut replacements = FxHashMap::<NarrowTarget<'db>, NarrowTarget<'db>>::default();
+        for (place, representative) in copies {
+            let survivor = replacements
                 .iter()
-                .filter(|(old, _)| representative.is_within(old))
-                .max_by_key(|(old, _)| old.path_len())
-                .and_then(|(old, new)| representative.replace_prefix(old, new.clone()))
-                .unwrap_or_else(|| place.clone());
-            replacements.insert(representative.clone(), new);
-        }
-        let old_links = std::mem::take(&mut self.links);
-        let mut touched = Vec::new();
-        for (place, mut alias) in old_links {
-            let place = if place.is_within(written) {
-                // The written slot itself loses its identity. A descendant
-                // can still be read through a surviving receiver copy.
-                let Some(new) = replacements
-                    .iter()
-                    .filter(|(old, _)| *old != &place && place.is_within(old))
-                    .max_by_key(|(old, _)| old.path_len())
-                    .and_then(|(old, new)| place.replace_prefix(old, new.clone()))
-                else {
-                    continue;
-                };
-                touched.push(new.clone());
-                new
-            } else {
-                place
-            };
-            if let Some(replacement) = replacements.get(&alias.representative) {
-                alias.representative = replacement.clone();
-                touched.push(place.clone());
-            }
-            if place != alias.representative {
+                .find_map(|(old, new)| representative.replace_prefix(old, new.clone()));
+            if let Some(survivor) = survivor {
                 self.links
                     .entry(place)
-                    .and_modify(|existing| {
-                        if alias.order < existing.order {
-                            *existing = alias.clone();
-                        }
-                    })
-                    .or_insert(alias);
+                    .and_modify(|alias| alias.representative = survivor);
+            } else {
+                self.links.remove(&place);
+                replacements.insert(representative, place);
             }
         }
-        self.normalize(touched);
         replacements
     }
 
@@ -338,11 +205,18 @@ impl<'db> Aliases<'db> {
             .max()
     }
 
+    /// Link `place` to `source` if that isn't known yet.
+    fn relate(&mut self, place: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
+        if let Some(representative) = self.new_representative(place, source) {
+            self.link(place.clone(), representative);
+        }
+    }
+
     /// Keep directed aliases common to both paths, and rehome a surviving
     /// class of the common ancestor whose representative was written in one
     /// arm. Independent assignments from different sources in the two arms
     /// cannot establish a new alias between the values at the join.
-    pub fn join(&self, other: &Self, ancestor: Option<&Self>) -> Self {
+    pub(crate) fn join(&self, other: &Self, ancestor: Option<&Self>) -> Self {
         let mut joined = Self {
             next_order: self.next_order.max(other.next_order),
             writes: self.writes.clone(),
@@ -356,42 +230,35 @@ impl<'db> Aliases<'db> {
                 .or_insert(version);
         }
         if let Some(ancestor) = ancestor {
-            let mut candidates = FxHashSet::default();
+            let unwritten = |place: &NarrowTarget<'db>| {
+                let before = ancestor.last_write(place);
+                self.last_write(place) == before && other.last_write(place) == before
+            };
             let mut groups = FxHashMap::default();
             let entries = ancestor.ordered();
             // The original representatives precede their surviving copies,
             // so changing a representative preserves the oldest copy.
-            for place in entries
-                .iter()
-                .map(|(_, rep)| *rep)
-                .chain(entries.iter().map(|(place, _)| *place))
+            let representatives = entries.iter().map(|(_, representative)| *representative);
+            let copies = entries.iter().map(|(place, _)| *place);
+            for place in representatives
+                .chain(copies)
+                .filter(|place| unwritten(place))
             {
-                if !candidates.insert(place.clone())
-                    || self.last_write(place) != ancestor.last_write(place)
-                    || other.last_write(place) != ancestor.last_write(place)
-                {
-                    continue;
-                }
                 let key = (
                     ancestor.representative(place),
                     self.representative(place),
                     other.representative(place),
                 );
-                let common = groups.entry(key).or_insert_with(|| place.clone());
-                drop(joined.link(place.clone(), common));
+                let common = groups.entry(key).or_insert(place);
+                joined.relate(place, common);
             }
         }
-        for (place, _) in self.ordered() {
-            let representative = self.representative(place);
-            if other.representative(place) == representative {
-                drop(joined.link(place.clone(), &representative));
+        for (place, representative) in self.ordered() {
+            if other.representative(place) == *representative {
+                joined.relate(place, representative);
             }
         }
-        for place in self
-            .closure_detached
-            .iter()
-            .chain(other.closure_detached.iter())
-        {
+        for place in self.closure_detached.iter().chain(&other.closure_detached) {
             if !joined.is_alias(place)
                 && self.is_alias_or_closure_detached(place)
                 && other.is_alias_or_closure_detached(place)

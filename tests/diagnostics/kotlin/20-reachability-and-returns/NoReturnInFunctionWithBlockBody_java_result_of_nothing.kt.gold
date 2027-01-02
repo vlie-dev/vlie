@@ -1,0 +1,30 @@
+## Source
+//! tests: K20001 java-result-of-nothing
+//! verdict: kotlinc 2.5.0 reject h=fcc7fd50645d43eb NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@14:1 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@18:1
+// A Java `T` whose argument is `Nothing` is `Nothing..Nothing?`: it meets any
+// type, but a call of that type doesn't end its path.
+// ===== file: Crate.java =====
+public class Crate<T> {
+    public T get() { return null; }
+    public static <U> U open(Crate<U> crate) { return null; }
+}
+
+// ===== file: Use.kt =====
+fun member(crate: Crate<Nothing>): Int {
+    crate.get()
+} //~ K20001 java-result-of-nothing
+
+fun generic(crate: Crate<Nothing>): Int {
+    Crate.open(crate)
+} //~ K20001 java-result-of-nothing
+
+fun memberValue(crate: Crate<Nothing>): String = crate.get() //~ K46001
+
+fun genericValue(crate: Crate<Nothing>): String = Crate.open(crate) //~ K46001
+
+## Diagnostics
+  (count: 4)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'member' return a 'Int'. Add a 'return' on the fall-through path.  14:1..14:2    "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'generic' return a 'Int'. Add a 'return' on the fall-through path.  18:1..18:2    "}"
+K46001    KPlatformTypeCoercion                Java platform type 'Nothing!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  20:50..20:61  "crate.get()"
+K46001    KPlatformTypeCoercion                Java platform type 'Nothing!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  22:51..22:68  "Crate.open(crate)"

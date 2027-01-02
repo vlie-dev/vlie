@@ -217,9 +217,9 @@ fn subject_components<'db>(
         match ty.kind(db) {
             TypeKind::Intersection(parts) => {
                 let nonnull = nonnull
-                    || parts.iter().any(|&part| {
-                        vlie_inference_flow_facts::facts::type_excludes_null(db, view, part)
-                    });
+                    || parts
+                        .iter()
+                        .any(|&part| vlie_inference_flow_facts::excludes_null(db, view, part));
                 let implied = implied_parts(db, view, parts, nonnull);
                 let own = implied.iter().filter(|&&implied| !implied).count() == 1;
                 pending.extend(parts.iter().zip(implied).map(|(&part, implied)| {
@@ -529,26 +529,53 @@ pub fn expected_exhaustive_switches<'db>(
 ) -> Vec<ExprId<'db>> {
     body.exprs
         .iter()
-        .filter(|(_, expr)| match expr {
-            Expr::Match {
-                scrutinee,
-                arms,
-                is_expression,
-            } => {
-                *is_expression
-                    || arms.iter().any(|a| has_pattern_or_null_label(body, a.pat))
-                    || infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-                        vlie_name_resolution::completion::selector_type_is_enhanced(
-                            db,
-                            view,
-                            ty.capture_upper_bound(db),
-                        )
-                    })
-            }
-            _ => false,
+        .filter(|(_, expr)| {
+            switch_requires_exhaustiveness(db, view, body, expr, |id| infer.expr_types.get(id))
         })
         .map(|(id, _)| id)
         .collect()
+}
+
+/// The same Java exhaustiveness requirement during attribution, once the
+/// selector has been evaluated. The flow graph separately knows whether a
+/// structural default covers the dispatch.
+pub fn in_progress_switch_requires_exhaustiveness<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+) -> bool {
+    switch_requires_exhaustiveness(
+        ctx.db,
+        ctx.view,
+        &ctx.bwsm.body,
+        &ctx.bwsm.body.exprs[id],
+        |scrutinee| ctx.table.peek_resolved(&ctx.expr_ty(scrutinee), ctx.db),
+    )
+}
+
+fn switch_requires_exhaustiveness<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    body: &Body<'db>,
+    expr: &Expr<'db>,
+    selector_type: impl FnOnce(ExprId<'db>) -> Option<Type<'db>>,
+) -> bool {
+    let Expr::Match {
+        scrutinee,
+        arms,
+        is_expression,
+    } = expr
+    else {
+        return false;
+    };
+    *is_expression
+        || arms.iter().any(|a| has_pattern_or_null_label(body, a.pat))
+        || selector_type(*scrutinee).is_some_and(|ty| {
+            vlie_name_resolution::completion::selector_type_is_enhanced(
+                db,
+                view,
+                ty.capture_upper_bound(db),
+            )
+        })
 }
 
 /// Whether a switch pattern or null label requires an enhanced switch.

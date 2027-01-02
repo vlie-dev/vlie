@@ -7000,6 +7000,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-call-snapshots-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "la-arena",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smol_str",
+ "vlie-binary-declarations",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-call-snapshots",
+ "vlie-inference-context",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-inference-callback-attribution"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7109,8 +7128,6 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "rustc-hash 2.1.4",
  "salsa",
- "smallvec",
- "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-hir-queries",
@@ -7135,6 +7152,20 @@ dependencies = [
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-constraints-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "vlie-declaration-index",
+ "vlie-inference-constraints",
+ "vlie-inference-constraints-java",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -7142,9 +7173,6 @@ name = "vlie-inference-constraints-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "rustc-hash 2.1.4",
- "salsa",
- "smallvec",
- "vlie-core",
  "vlie-declaration-index",
  "vlie-hir-queries",
  "vlie-inference-constraints",
@@ -7153,6 +7181,40 @@ dependencies = [
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-constraints-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-inference-constraints",
+ "vlie-inference-constraints-kotlin",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
+ "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-constraints-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "salsa",
+ "vlie-declaration-index",
+ "vlie-inference-constraints",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
  "vlie-type-views",
 ]
 
@@ -7185,7 +7247,37 @@ dependencies = [
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-nullability-java",
- "vlie-type-overrides",
+ "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-context-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "la-arena",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smallvec",
+ "smol_str",
+ "vlie-binary-declarations",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-constraints",
+ "vlie-inference-constraints-kotlin",
+ "vlie-inference-context",
+ "vlie-inference-flow-facts",
+ "vlie-inference-interface",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
  "vlie-type-relations",
  "vlie-type-views",
 ]
@@ -7465,6 +7557,7 @@ dependencies = [
  "la-arena",
  "rustc-hash 2.1.4",
  "smallvec",
+ "smol_str",
  "vlie-declaration-index",
  "vlie-hir-queries",
  "vlie-salsa",
@@ -7472,6 +7565,22 @@ dependencies = [
  "vlie-type-model",
  "vlie-type-relations",
  "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-flow-facts-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "la-arena",
+ "rustc-hash 2.1.4",
+ "smallvec",
+ "vlie-declaration-index",
+ "vlie-hir-queries",
+ "vlie-inference-flow-facts",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -7626,23 +7735,44 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "smol_str",
  "vlie-core",
- "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-diagnostics",
  "vlie-hir-queries",
  "vlie-inference-context",
  "vlie-inference-expression-disambiguation",
+ "vlie-inference-invocation-checks",
+ "vlie-inference-member-attribution",
  "vlie-inference-overload-applicability",
  "vlie-inference-receiver-lookup",
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-syntax-kind",
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-nullability-java",
  "vlie-type-relations",
  "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-nullability-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "rowan",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-context",
+ "vlie-inference-nullability-kotlin",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -7778,7 +7908,6 @@ dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
- "smallvec",
  "smol_str",
  "tempfile",
  "vlie-binary-archives",
@@ -7797,7 +7926,6 @@ dependencies = [
  "vlie-inference-candidate-preparation",
  "vlie-inference-constraints",
  "vlie-inference-constraints-java",
- "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
  "vlie-inference-dataframe-kotlin",
  "vlie-inference-diagnostics",
@@ -7861,6 +7989,18 @@ dependencies = [
  "vlie-type-overrides",
  "vlie-type-relations",
  "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-type-attribution-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-declaration-index",
+ "vlie-inference-type-attribution",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-type-relations",
 ]
 
 [[package]]

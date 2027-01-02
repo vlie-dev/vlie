@@ -9,7 +9,7 @@ use vlie_name_resolution::{ConventionName, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_constraints::{Bound, BoundKind};
+use vlie_inference_constraints::{Bound, BoundKind, InferenceSession};
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_relations::SubtypeChecker;
 
@@ -792,13 +792,7 @@ pub fn replay_postponed_assignability<'db>(
             let Some(&solution) = subs.get(&id) else {
                 return variable;
             };
-            match variable.nullability(ctx.db) {
-                Nullability::Nullable => solution.or_null(ctx.db),
-                Nullability::Unknown if solution.nullability(ctx.db) == Nullability::NotNull => {
-                    solution.with_top_nullability(ctx.db, Nullability::Unknown)
-                }
-                _ => solution,
-            }
+            InferenceSession::occurrence(ctx.db, variable, solution)
         };
         let actual = replace_infer_vars(ctx.db, raw_actual, &substitute);
         let expected = replace_infer_vars(ctx.db, expected, &substitute);

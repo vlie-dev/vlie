@@ -27,11 +27,5 @@
 ["10:21-30","t","t(kotlin.String!)"],
 ["10:21-30","s","f(;;kotlin.String!)"],
 ["10:21-30","x","kotlin.String!"]
-],
-"known_differences":[
-["8:22-35","e",["kotlin.String?"],[":bottom?"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
-["8:22-35","t",["t(kotlin.String?)"],["t(:bottom?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
-["8:22-35","s",["f(;kotlin.String?;kotlin.String?)"],["f(;:bottom?;:bottom?)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
-["8:30-34","x",["kotlin.String?"],[":bottom?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

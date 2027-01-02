@@ -13,7 +13,7 @@
 //! proved contradictions across all branches still reject inapplicable
 //! candidates without pinning variables prematurely.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use vlie_salsa::Db;
 use vlie_type_model::InferVarId;
 
@@ -60,19 +60,17 @@ impl<'db> Reduced<'db> {
 }
 
 /// Result of resolving one connected component of fork points.
-#[derive(Debug)]
 enum ForkOutcome<'db> {
     /// A consistent branch combination was found and committed to the session.
     Solved,
     /// Every branch combination in the component was explored and proved
-    /// contradictory.
-    Contradicted {
-        all_declared: bool,
-        failure: Option<Constraint<'db>>,
-    },
-    /// The component reached `MAX_FORK_ATTEMPTS` before disproving every
-    /// branch combination; neither consistent nor proved inconsistent.
-    BudgetExhausted,
+    /// contradictory: the first failure of the call's own constraints, or of a
+    /// declared bound when every branch failed for one.
+    Contradicted(Constraint<'db>),
+    /// The search stopped before disproving every branch combination, at
+    /// `MAX_FORK_ATTEMPTS` or at a branch that left the session unsettled;
+    /// neither consistent nor proved inconsistent.
+    Undecided,
 }
 
 /// Resolve every pending [`ForkPoint`] in `sess` by partitioning independent
@@ -96,26 +94,17 @@ pub(super) fn resolve_fork_points<'db>(
     }
     let pending = std::mem::take(&mut sess.fork_points);
     for component in partition_independent_forks(sess, db, pending) {
-        if sess.inconsistent || sess.unsettled {
-            break;
-        }
         let mut budget = MAX_FORK_ATTEMPTS;
         match try_resolve_forks(sess, db, policy, &component, &mut budget) {
-            ForkOutcome::Solved => {}
-            ForkOutcome::Contradicted { failure, .. } => {
-                if !sess.unsettled {
-                    sess.inconsistent = true;
-                    if let Some(c) = failure {
-                        sess.failure.get_or_insert(c);
-                    }
-                }
-                break;
+            ForkOutcome::Contradicted(failure) => {
+                sess.contradict(failure);
+                return;
             }
-            ForkOutcome::BudgetExhausted => {
-                // Search reached the per-component trial cap before disproving
-                // every branch combination: fail closed without marking
-                // `inconsistent` or fabricating attribution.
-            }
+            ForkOutcome::Undecided if sess.unsettled => return,
+            // Search reached the per-component trial cap before disproving
+            // every branch combination: fail closed without marking
+            // `inconsistent` or fabricating attribution.
+            ForkOutcome::Solved | ForkOutcome::Undecided => {}
         }
     }
 }
@@ -136,28 +125,34 @@ pub fn check_fork_satisfiability<'db>(
     for component in partition_independent_forks(&probe, db, pending) {
         let mut budget = MAX_FORK_ATTEMPTS;
         match try_resolve_forks(&mut probe, db, policy, &component, &mut budget) {
-            ForkOutcome::Solved => {}
-            ForkOutcome::Contradicted { failure, .. } => {
-                if probe.unsettled {
-                    sess.unsettled = true;
-                } else {
-                    sess.inconsistent = true;
-                    if let Some(c) = failure {
-                        sess.failure.get_or_insert(c);
-                    }
-                }
-                break;
+            ForkOutcome::Contradicted(failure) => {
+                sess.contradict(failure);
+                return;
             }
-            ForkOutcome::BudgetExhausted => {
-                if probe.unsettled {
-                    sess.unsettled = true;
-                    break;
-                }
-                // Exhausted search did not prove unsatisfiability: do not
-                // reject the candidate prematurely (`REQ-8499`).
+            ForkOutcome::Undecided if probe.unsettled => {
+                sess.unsettled = true;
+                return;
             }
+            // Exhausted search did not prove unsatisfiability: do not
+            // reject the candidate prematurely (`REQ-8499`).
+            ForkOutcome::Solved | ForkOutcome::Undecided => {}
         }
     }
+}
+
+/// The variables a branch of a pending fork point constrains. Fixing one
+/// from the bounds it holds would decide the fork, which `Partial` mode leaves
+/// to the enclosing call, so K2's `VariableFixationFinder` forbids it
+/// (`hasUnprocessedConstraintsInForks`).
+pub(super) fn pending_fork_vars<'db>(
+    sess: &InferenceSession<'db>,
+    db: &'db dyn Db,
+) -> Vec<InferVarId> {
+    let branches = sess.fork_points.iter().flat_map(|fork| &fork.branches);
+    branches
+        .flat_map(|branch| [branch.lhs, branch.rhs])
+        .flat_map(|side| sess.vars_in(db, sess.substitute(db, side)))
+        .collect()
 }
 
 /// Partition `pending` fork points into disjoint connected components by
@@ -174,98 +169,83 @@ fn partition_independent_forks<'db>(
         return vec![pending];
     }
 
-    // Build undirected adjacency over every uninstantiated variable (including
-    // `left_open`, because `Partial` mode probes forks that share return-type
-    // variables across multiple fixation iterations).
-    let mut adj: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
-    for var in sess.vars.iter().filter(|v| v.instantiation.is_none()) {
-        for bound in var.bounds.all() {
-            for other in sess.vars_in(db, bound.ty) {
-                if other != var.id && sess.var(other).is_some_and(|v| v.instantiation.is_none()) {
-                    adj.entry(var.id).or_default().push(other);
-                    adj.entry(other).or_default().push(var.id);
-                }
-            }
-        }
-    }
-
-    // Assign each uninstantiated variable a component root via BFS over `adj`.
-    let mut var_group: FxHashMap<InferVarId, usize> = FxHashMap::default();
-    let mut next_group = 0usize;
-    for var in sess.vars.iter().filter(|v| v.instantiation.is_none()) {
-        if var_group.contains_key(&var.id) {
+    // Assign each uninstantiated variable (including `left_open`, because
+    // `Partial` mode probes forks that share return-type variables across
+    // multiple fixation iterations) the group of variables it reaches.
+    let edges = sess.open_edges(db);
+    let mut group_of: FxHashMap<InferVarId, usize> = FxHashMap::default();
+    for (group, var) in sess.vars.iter().enumerate() {
+        if var.instantiation.is_some() || group_of.contains_key(&var.id) {
             continue;
         }
-        let group = next_group;
-        next_group += 1;
         let mut work = vec![var.id];
-        while let Some(cur) = work.pop() {
-            if var_group.insert(cur, group).is_some() {
-                continue;
-            }
-            if let Some(neighbors) = adj.get(&cur) {
-                work.extend(neighbors.iter().copied());
-            }
-        }
-    }
-
-    // Union-find over the fork points themselves, linking any two fork points
-    // that touch the same variable group.
-    let n = pending.len();
-    let mut parent: Vec<usize> = (0..n).collect();
-    let find = |parent: &mut [usize], mut x: usize| {
-        while parent[x] != x {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
-        }
-        x
-    };
-    let mut group_owner: FxHashMap<usize, usize> = FxHashMap::default();
-    for (idx, fp) in pending.iter().enumerate() {
-        let mut touched_groups = FxHashSet::default();
-        for branch in std::iter::once(&fp.origin).chain(&fp.branches) {
-            let lhs = sess.substitute(db, branch.lhs);
-            let rhs = sess.substitute(db, branch.rhs);
-            for v in sess
-                .vars_in(db, lhs)
-                .into_iter()
-                .chain(sess.vars_in(db, rhs))
+        while let Some(id) = work.pop() {
+            salsa::Database::unwind_if_revision_cancelled(db);
+            if group_of.insert(id, group).is_none()
+                && let Some(next) = edges.get(&id)
             {
-                if let Some(&g) = var_group.get(&v) {
-                    touched_groups.insert(g);
-                }
-            }
-        }
-        for g in touched_groups {
-            if let Some(&first_idx) = group_owner.get(&g) {
-                let ra = find(&mut parent, first_idx);
-                let rb = find(&mut parent, idx);
-                if ra != rb {
-                    parent[rb] = ra;
-                }
-            } else {
-                group_owner.insert(g, idx);
+                work.extend(next);
             }
         }
     }
 
-    let mut buckets: Vec<(usize, Vec<ForkPoint<'db>>)> = Vec::new();
-    for (idx, fp) in pending.into_iter().enumerate() {
-        let root = find(&mut parent, idx);
-        if let Some((_, bucket)) = buckets.iter_mut().find(|(r, _)| *r == root) {
-            bucket.push(fp);
-        } else {
-            buckets.push((root, vec![fp]));
+    // Two fork points that touch one group of variables belong together, and
+    // so does every one either was put together with before.
+    let mut component: Vec<usize> = (0..pending.len()).collect();
+    let mut size = vec![1; pending.len()];
+    let mut owner_of: FxHashMap<usize, usize> = FxHashMap::default();
+    for (idx, fork) in pending.iter().enumerate() {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        for constraint in std::iter::once(&fork.origin).chain(&fork.branches) {
+            for side in [constraint.lhs, constraint.rhs] {
+                for var in sess.vars_in(db, sess.substitute(db, side)) {
+                    let Some(&group) = group_of.get(&var) else {
+                        continue;
+                    };
+                    let first = *owner_of.entry(group).or_insert(idx);
+                    let mut joined = component_root(&mut component, first);
+                    let mut own = component_root(&mut component, idx);
+                    if joined == own {
+                        continue;
+                    }
+                    if size[joined] < size[own] {
+                        std::mem::swap(&mut joined, &mut own);
+                    }
+                    component[own] = joined;
+                    size[joined] += size[own];
+                }
+            }
         }
     }
-    buckets.into_iter().map(|(_, bucket)| bucket).collect()
+
+    let mut components: Vec<Vec<ForkPoint<'db>>> = Vec::new();
+    let mut slots = vec![None; component.len()];
+    for (index, fork) in pending.into_iter().enumerate() {
+        let root = component_root(&mut component, index);
+        let slot = *slots[root].get_or_insert_with(|| {
+            components.push(Vec::new());
+            components.len() - 1
+        });
+        components[slot].push(fork);
+    }
+    components
+}
+
+/// The representative of a fork component, shortening its path as we walk.
+fn component_root(parent: &mut [usize], mut index: usize) -> usize {
+    while parent[index] != index {
+        parent[index] = parent[parent[index]];
+        index = parent[index];
+    }
+    index
 }
 
 /// Backtracking DFS over `pending` fork points. Returns [`ForkOutcome::Solved`]
 /// after committing the winning branch combination into `sess`,
 /// [`ForkOutcome::Contradicted`] only when every branch combination was
-/// explored and proved contradictory, or [`ForkOutcome::BudgetExhausted`] when
-/// `*budget` reaches zero before refuting every combination.
+/// explored and proved contradictory, or [`ForkOutcome::Undecided`] when
+/// `*budget` reaches zero before refuting every combination, or a branch
+/// leaves the session unsettled, as `sess` is then too.
 fn try_resolve_forks<'db>(
     sess: &mut InferenceSession<'db>,
     db: &'db dyn Db,
@@ -273,7 +253,7 @@ fn try_resolve_forks<'db>(
     pending: &[ForkPoint<'db>],
     budget: &mut usize,
 ) -> ForkOutcome<'db> {
-    let Some((fp, rest)) = pending.split_first() else {
+    let Some((fork, rest)) = pending.split_first() else {
         if sess.fork_points.is_empty() {
             return ForkOutcome::Solved;
         }
@@ -281,14 +261,11 @@ fn try_resolve_forks<'db>(
         return try_resolve_forks(sess, db, policy, &nested, budget);
     };
 
-    let mut all_declared = !fp.branches.is_empty() || fp.origin.source.is_from_declared_bound();
-    let mut first_failure: Option<Constraint<'db>> = None;
-    let mut first_non_declared: Option<Constraint<'db>> = None;
-
-    for branch in &fp.branches {
+    let mut reported: Option<Constraint<'db>> = None;
+    for branch in &fork.branches {
         salsa::Database::unwind_if_revision_cancelled(db);
         if *budget == 0 {
-            return ForkOutcome::BudgetExhausted;
+            return ForkOutcome::Undecided;
         }
         *budget -= 1;
 
@@ -298,112 +275,31 @@ fn try_resolve_forks<'db>(
             rhs: trial.substitute(db, branch.rhs),
             ..*branch
         };
-        let added = trial.add_constraint(db, policy, substituted);
-        if added && !trial.inconsistent && !trial.unsettled {
-            trial.incorporate(db, policy);
-        }
-
-        if !trial.inconsistent && !trial.unsettled {
-            match try_resolve_forks(&mut trial, db, policy, rest, budget) {
-                ForkOutcome::Solved => {
-                    *sess = trial;
-                    return ForkOutcome::Solved;
-                }
-                ForkOutcome::BudgetExhausted => {
-                    if trial.unsettled {
-                        sess.unsettled = true;
-                    }
-                    return ForkOutcome::BudgetExhausted;
-                }
-                ForkOutcome::Contradicted {
-                    all_declared: nested_declared,
-                    failure: nested_failure,
-                } => {
-                    if trial.unsettled {
-                        sess.unsettled = true;
-                        return ForkOutcome::BudgetExhausted;
-                    }
-                    let failure = nested_failure.unwrap_or(fp.origin);
-                    if !nested_declared {
-                        all_declared = false;
-                        first_non_declared.get_or_insert(failure);
-                    }
-                    first_failure.get_or_insert(failure);
-                }
-            }
+        trial.add_constraint(db, policy, substituted);
+        trial.incorporate(db, policy);
+        let outcome = if trial.unsettled {
+            ForkOutcome::Undecided
+        } else if trial.inconsistent {
+            ForkOutcome::Contradicted(trial.failure.unwrap_or(fork.origin))
         } else {
-            if trial.unsettled {
-                sess.unsettled = true;
-                return ForkOutcome::BudgetExhausted;
+            try_resolve_forks(&mut trial, db, policy, rest, budget)
+        };
+        match outcome {
+            ForkOutcome::Solved => {
+                *sess = trial;
+                return ForkOutcome::Solved;
             }
-            let failure = trial.failure.unwrap_or(fp.origin);
-            if !failure.source.is_from_declared_bound() {
-                all_declared = false;
-                first_non_declared.get_or_insert(failure);
+            ForkOutcome::Undecided => {
+                sess.unsettled = trial.unsettled;
+                return ForkOutcome::Undecided;
             }
-            first_failure.get_or_insert(failure);
+            ForkOutcome::Contradicted(failure) => {
+                let from_declared = |c: &Constraint<'db>| c.source.is_from_declared_bound();
+                if reported.is_none_or(|kept| from_declared(&kept) && !from_declared(&failure)) {
+                    reported = Some(failure);
+                }
+            }
         }
     }
-
-    let failure = if all_declared {
-        first_failure.or(Some(fp.origin))
-    } else {
-        first_non_declared.or(Some(fp.origin))
-    };
-    ForkOutcome::Contradicted {
-        all_declared,
-        failure,
-    }
-}
-
-/// Exercises the private fork search and partitioner with a language policy.
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    use super::*;
-
-    /// The trial budget used by each connected fork component.
-    pub const MAX_FORK_ATTEMPTS: usize = super::MAX_FORK_ATTEMPTS;
-
-    /// Assert the pending component genuinely exhausts the search budget.
-    ///
-    /// # Panics
-    ///
-    /// Panics if there is not exactly one component, or if the search
-    /// finishes without exhausting its budget.
-    pub fn assert_budget_exhaustion<'db>(
-        sess: &mut InferenceSession<'db>,
-        db: &'db dyn Db,
-        policy: &dyn InferencePolicy<'db>,
-        message: &str,
-    ) {
-        sess.incorporate(db, policy);
-        let pending = std::mem::take(&mut sess.fork_points);
-        let components = partition_independent_forks(sess, db, pending);
-        assert_eq!(components.len(), 1);
-        let mut budget = MAX_FORK_ATTEMPTS;
-        let outcome = try_resolve_forks(sess, db, policy, &components[0], &mut budget);
-        assert!(
-            matches!(outcome, ForkOutcome::BudgetExhausted),
-            "{message}, got {outcome:?}"
-        );
-        assert_eq!(budget, 0);
-    }
-
-    /// Assert pending forks are grouped into a single connected component.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the pending fork count differs from `expected_pending`
-    /// or if the partition has anything other than one component.
-    pub fn assert_single_component<'db>(
-        sess: &mut InferenceSession<'db>,
-        db: &'db dyn Db,
-        expected_pending: usize,
-        message: &str,
-    ) {
-        let pending = std::mem::take(&mut sess.fork_points);
-        assert_eq!(pending.len(), expected_pending);
-        let components = partition_independent_forks(sess, db, pending);
-        assert_eq!(components.len(), 1, "{message}");
-    }
+    ForkOutcome::Contradicted(reported.unwrap_or(fork.origin))
 }

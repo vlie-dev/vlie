@@ -7,7 +7,9 @@ use vlie_core::FileId;
 use vlie_declaration_types::ItemLoc;
 use vlie_salsa::VlieDatabase;
 
-use vlie_hir_model::{FunctionLoc, NarrowRoot, NarrowTarget, PropertyReceiver};
+use vlie_hir_model::{
+    FunctionLoc, NarrowRoot, NarrowTarget, ParameterlessLambda, PropertyReceiver,
+};
 
 #[test]
 fn narrowing_qualified_and_map_root_canonicalize_consistently() {
@@ -48,4 +50,30 @@ fn narrowing_qualified_and_map_root_canonicalize_consistently() {
         NarrowTarget::qualified(NarrowTarget::Local(b0), std::iter::empty()),
         NarrowTarget::Local(b0)
     );
+}
+
+#[test]
+fn the_root_of_a_place_is_the_place_without_its_property_chain() {
+    let db = VlieDatabase::new();
+    let owner = FunctionLoc::of_member(&db, FileId::new(1), ItemLoc::top_level(0), 0);
+    let receiver = PropertyReceiver::Extension(owner);
+    let binding = Idx::from_raw(RawIdx::from_u32(0));
+    for root in [
+        NarrowRoot::Local(binding),
+        NarrowRoot::Captured { owner, binding },
+        NarrowRoot::ImplicitIt(ParameterlessLambda::Enclosing),
+        NarrowRoot::Property {
+            receiver,
+            name: SmolStr::new_inline("a"),
+        },
+        NarrowRoot::Receiver(receiver),
+    ] {
+        let place = NarrowTarget::from_root(root.clone());
+        assert!(place.root() == root, "{place:?}");
+    }
+    let chain = NarrowTarget::qualified(
+        NarrowTarget::Local(binding),
+        [SmolStr::new_inline("a"), SmolStr::new_inline("b")],
+    );
+    assert!(chain.root() == NarrowRoot::Local(binding), "{chain:?}");
 }

@@ -86,21 +86,15 @@
 ],
 "known_differences":[
 ["8:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
-["10:26-14:10","e",["java.util.List<java.lang.String>"],["java.util.List"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["10:26-14:10","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["15:26-24:10","e",["java.util.List<java.lang.String>"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["15:26-24:10","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["17:20-33","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["26:13-32:10","e",["java.util.List<java.lang.String>"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["26:13-32:10","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["33:26-41:10","e",["java.util.List<java.lang.String>"],["java.util.List"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["33:26-41:10","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["34:23-38:14","e",["java.util.List<java.lang.String>"],["java.util.List"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["34:23-38:14","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["39:24-29","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["39:24-39","e",["java.util.List<java.lang.String>"],["java.util.List"],3777,"The instantiated nominal constructor or retained type arguments differ at an attributed site; reconcile inference, raw/erasure and substitution results."],
 ["39:24-39","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["42:26-48:10","e",["java.util.List<java.lang.String>"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["42:26-48:10","x",["java.util.List<java.lang.String>"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["44:38-47","e",["java.util.function.Supplier<java.util.List>"],["f(;;java.util.List)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]

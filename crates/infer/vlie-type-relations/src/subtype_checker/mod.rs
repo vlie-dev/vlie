@@ -59,6 +59,19 @@ pub fn promote_by_declared_variance<'db>(
     }
 }
 
+/// The lower bound of the captured type `ty`, with the null `ty` has: what a
+/// type other than the capture itself is below to be below the capture.
+fn captured_lower<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<Type<'db>> {
+    let TypeKind::Captured { lower, .. } = ty.kind(db) else {
+        return None;
+    };
+    if ty.nullability(db) == Nullability::Nullable {
+        lower.map(|lower| lower.or_null(db))
+    } else {
+        *lower
+    }
+}
+
 /// The class whose type parameters' declaration-site variance governs the
 /// argument-wise comparison of `sub <: sup`, two parameterizations of one class
 /// or of the two classes of a JVM mapped-type pair
@@ -633,12 +646,14 @@ impl<'db> SubtypeChecker<'db> {
             // the way an unbound declared type variable is, because a capture
             // stands for one unknown type. Null reached it through Rule 3.
             // A capture below another capture's lower bound lies below that
-            // capture too, whichever its own upper bound reaches.
+            // capture too, whichever its own upper bound reaches. The lower
+            // bound of `CAP?` takes the null too: K2's `AbstractTypeChecker`
+            // checks `Foo? <: Captured(in Foo)?` against `Foo?`.
             // The intersection is below each of its components, including
             // a capture with no lower bound. Conversely a captured value
             // reaches an intersection by satisfying every component.
-            (TypeKind::Intersection(parts), TypeKind::Captured { lower, .. }) => {
-                lower.is_some_and(|lower| self.check_subtype(sub, lower))
+            (TypeKind::Intersection(parts), TypeKind::Captured { .. }) => {
+                self.check_captured_lower(sub, sup)
                     || self.check_intersection_subtype(sub, sub_null, parts, sup)
             }
             (TypeKind::Captured { .. }, TypeKind::Intersection(parts)) => {
@@ -646,13 +661,9 @@ impl<'db> SubtypeChecker<'db> {
             }
             (TypeKind::Captured { upper, .. }, _) => {
                 let upper = sub.captured_upper(self.db).unwrap_or(*upper);
-                self.check_subtype(upper, sup)
-                    || matches!(sup_kind, TypeKind::Captured { lower: Some(lower), .. }
-                        if self.check_subtype(sub, *lower))
+                self.check_subtype(upper, sup) || self.check_captured_lower(sub, sup)
             }
-            (_, TypeKind::Captured { lower, .. }) => {
-                lower.is_some_and(|lower| self.check_subtype(sub, lower))
-            }
+            (_, TypeKind::Captured { .. }) => self.check_captured_lower(sub, sup),
 
             // Rule 9 + mirror, both type params: `check_type_param_against`
             // alone only ever proves `sub <: sup` through `sub`'s *own*
@@ -1218,6 +1229,10 @@ impl<'db> SubtypeChecker<'db> {
                 TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
                 // Only the bottom type is below it, and no declared bound is.
                 TypeKind::Never => return false,
+                TypeKind::Captured { .. } => match captured_lower(self.db, current) {
+                    Some(lower) => work.push(lower),
+                    None => return false,
+                },
                 TypeKind::Applied { base: sup_base, .. }
                     if !self.star_within_applied_upper_bound(base, index, current, *sup_base) =>
                 {
@@ -1345,7 +1360,9 @@ impl<'db> SubtypeChecker<'db> {
     ///
     /// The retry runs only when a platform nullability is actually involved,
     /// so a pure-Kotlin comparison (where nullability is part of the type
-    /// system and never `Unknown`) is unaffected.
+    /// system and never `Unknown`) is unaffected. Kotlin gives the leeway to
+    /// the platform components alone: a `(Mutable)List<String?>!` is no
+    /// `List<String>`, as an argument just as by itself.
     fn bounded_arg_subtype(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool {
         if self.check_subtype(sub, sup) {
             return true;
@@ -1354,6 +1371,12 @@ impl<'db> SubtypeChecker<'db> {
             && !sup.contains_platform_nullability(self.db)
         {
             return false;
+        }
+        if vlie_type_views::kotlin_view::is_kotlin(self.view) {
+            let outer = std::mem::replace(&mut self.flexible_platform, true);
+            let compatible = self.check_subtype(sub, sup);
+            self.flexible_platform = outer;
+            return compatible;
         }
         let sub = sub.with_nullability_stripped(self.db);
         let sup = sup.with_nullability_stripped(self.db);
@@ -1709,6 +1732,11 @@ impl<'db> SubtypeChecker<'db> {
             );
             self.check_subtype(sub, bound_ty)
         })
+    }
+
+    /// Whether `sub` lies below the lower bound of the captured type `sup`.
+    fn check_captured_lower(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool {
+        captured_lower(self.db, sup).is_some_and(|lower| self.check_subtype(sub, lower))
     }
 
     /// Checks `Intersection(parts) <: sup`.

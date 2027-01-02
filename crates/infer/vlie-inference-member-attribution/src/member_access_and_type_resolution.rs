@@ -7,7 +7,7 @@ use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, ScopeIdx};
 use vlie_name_resolution::{Namespace, ResolvedName, UseSite, resolve_matching_value_in_body};
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_type_model::{CaptureBounds, CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_hierarchy::supertypes::nested_type_in;
@@ -1010,80 +1010,6 @@ pub fn local_or_anon_member_type<'db>(
     }
 }
 
-/// The declared bounds `declared` of the captures of `args`, with the bound
-/// of each `? extends` / `out` projection met (JLS 5.1.10 / K2). Which of the
-/// two bounds is the narrower is decided with the other captures in place of
-/// their placeholders, bounded by both.
-pub fn meet_wildcard_bounds<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    args: &[TypeArg<'db>],
-    site: CaptureSite,
-    declared: Vec<CaptureBounds<'db>>,
-    mode: CaptureMode,
-) -> Vec<CaptureBounds<'db>> {
-    let written = |b: &CaptureBounds<'db>| match &args[usize::from(b.index)] {
-        TypeArg::Covariant(t) => Some(match mode {
-            CaptureMode::Java => t.with_nullability_stripped(ctx.db),
-            CaptureMode::Kotlin => *t,
-        }),
-        _ => None,
-    };
-    if !declared.iter().any(|b| written(b).is_some()) {
-        return declared;
-    }
-    let both = |bound: Type<'db>, declared: Type<'db>| {
-        let nullability = match mode {
-            CaptureMode::Java => Nullability::Unknown,
-            CaptureMode::Kotlin
-                if vlie_type_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, bound)
-                    && vlie_type_hierarchy::kotlin_nullability::holds_null(
-                        ctx.db, ctx.view, declared,
-                    ) =>
-            {
-                Nullability::Nullable
-            }
-            CaptureMode::Kotlin => Nullability::NotNull,
-        };
-        Type::new(
-            ctx.db,
-            TypeKind::Intersection(Box::new([bound, declared])),
-            nullability,
-        )
-    };
-    let unmet: Vec<CaptureBounds<'db>> = declared
-        .iter()
-        .map(|b| CaptureBounds {
-            upper: written(b).map_or(b.upper, |bound| both(bound, b.upper)),
-            ..*b
-        })
-        .collect();
-    let capture_null = match mode {
-        CaptureMode::Java => Nullability::Unknown,
-        CaptureMode::Kotlin => Nullability::NotNull,
-    };
-    let captures: Vec<Type<'db>> = Type::capture_group(ctx.db, owner, site, &unmet, capture_null);
-    declared
-        .iter()
-        .map(|b| {
-            let Some(bound) = written(b) else {
-                return *b;
-            };
-            let others = |i: u16| {
-                let at = unmet.iter().position(|b| b.index == i)?;
-                (i != b.index).then(|| captures[at])
-            };
-            let known = b.upper.replace_capture_placeholders(ctx.db, owner, &others);
-            let upper = match narrower_bound(ctx, owner, bound, known, mode) {
-                Some(Narrower::Written) => bound,
-                Some(Narrower::Declared) => b.upper,
-                None => both(bound, b.upper),
-            };
-            CaptureBounds { upper, ..*b }
-        })
-        .collect()
-}
-
 /// The greatest lower bound of a wildcard's bound and the declared bound of
 /// the parameter of `owner` it stands for (JLS 5.1.10): the narrower of the
 /// two when one is a subtype of the other, and their intersection otherwise.
@@ -1112,7 +1038,13 @@ pub fn meet_with_declared_bound<'db>(
             };
             Type::new(
                 ctx.db,
-                TypeKind::Intersection(Box::new([bound, declared])),
+                TypeKind::Intersection(
+                    vlie_type_relations::subtype_checker::glb::flatten_upper_bounds(
+                        ctx.db,
+                        &[bound, declared],
+                    )
+                    .into(),
+                ),
                 nullability,
             )
         }

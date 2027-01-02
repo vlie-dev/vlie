@@ -1,0 +1,23 @@
+[package]
+name = "vlie-inference-constraints-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public constraint session, bound, fork, substitution, and reduction tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rustc-hash = { workspace = true }
+salsa = "0.28"
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-views = { path = "../../../crates/infer/vlie-type-views" }

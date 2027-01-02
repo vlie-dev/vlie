@@ -290,7 +290,7 @@ operations), `kind/structure.rs` (walks over a type's parts) and
     `(Array<T!>..Array<out T!>?)` (preserving explicit
     `@NonNull`/`@Nullable` outer nullability when present) whenever
     Kotlin reads a Java reference array `T[]`, and (2) Kotlin constraint
-    reduction (`infer/kotlin.rs`) constructs temporary
+    reduction (`vlie-inference-constraints-kotlin`) constructs temporary
     `(non_null(S?)..S?)` lower and equality bounds on a platform
     inference variable `α!` (`SPC-0570`). `SubtypeChecker`,
     `TypePrinter`, `java_nullability`, and Kotlin or language-neutral

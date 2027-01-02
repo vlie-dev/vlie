@@ -63,7 +63,6 @@
 ],
 "known_differences":[
 ["10:65-66","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
-["12:5-6","e",["kotlin.String!","'T"],["kotlin.String!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
-["15:61-62","e",["i(kotlin.Any!,'T)!"],["i(kotlin.Int!,i(kotlin.Any!,'T)!)!"],3793,"The definitely non-null type parameter/intersection or its substituted use differs; retain the non-null bound through flow and generic attribution."]
+["12:5-6","e",["kotlin.String!","'T"],["kotlin.String!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
 ]
 }

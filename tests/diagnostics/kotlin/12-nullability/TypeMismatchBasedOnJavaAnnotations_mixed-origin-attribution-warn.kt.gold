@@ -90,6 +90,6 @@ fun unsuppressedExplicitSibling(): String = Box.id<String?>(null) //~ K12016
 K12016    KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava  Java type mismatch because of nullable type argument 'String?', as not-null 'String' was expected.  67:21..67:42  "Box.id<String?>(null)"
 K12016    KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava  Java type mismatch because of nullable type argument 'String?', as not-null 'String' was expected.  68:15..68:36  "Box.id<String?>(null)"
 K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  69:22..69:42  "Box.id<String>("ok")"
-K12013    KTypeMismatchBasedOnJavaAnnotations  Java type mismatch: inferred type is 'List<String!>?', but 'List<String?>' was expected.  76:36..76:64  "Box.maybeList<String?>(null)"
+K12013    KTypeMismatchBasedOnJavaAnnotations  Java type mismatch: inferred type is 'List<String?>?', but 'List<String?>' was expected.  76:36..76:64  "Box.maybeList<String?>(null)"
 K12014    KReceiverNullabilityMismatchBasedOnJavaAnnotations  Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'List<String?>?'.  77:21..77:49  "Box.maybeList<String?>(null)"
 K12016    KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava  Java type mismatch because of nullable type argument 'String?', as not-null 'String' was expected.  85:45..85:66  "Box.id<String?>(null)"

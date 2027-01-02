@@ -181,8 +181,17 @@ impl DiagnosticKind {
     /// are non-configurable and answer to their kotlinc names alone:
     /// kotlinc builds the code that names it, and doesn't know a Vlie code.
     pub fn suppressed_by_kotlinc_or_code(self, name: &str, base: Severity) -> bool {
+        self.suppressed_by_kotlinc_counterpart_or_code(self.counterpart(), name, base)
+    }
+
+    pub(crate) fn suppressed_by_kotlinc_counterpart_or_code(
+        self,
+        counterpart: Counterpart,
+        name: &str,
+        base: Severity,
+    ) -> bool {
         let kotlinc_name = matches!(
-            self.counterpart(),
+            counterpart,
             Counterpart::Kotlinc(names) if names.iter().any(|key| key.eq_ignore_ascii_case(name))
         );
         if !self.configurable_at(base) {
@@ -190,7 +199,7 @@ impl DiagnosticKind {
         }
         // kotlinc keeps the case of its two severity names and upper-cases
         // every other name (`AbstractDiagnosticCollector`).
-        let every_of_severity = matches!(self.counterpart(), Counterpart::Kotlinc(_))
+        let every_of_severity = matches!(counterpart, Counterpart::Kotlinc(_))
             && matches!(
                 (name, base),
                 ("warnings", Severity::Warning) | ("infos", Severity::Information)
@@ -198,7 +207,7 @@ impl DiagnosticKind {
         kotlinc_name
             || every_of_severity
             || self.code() == name
-            || (name == "all" && self.counterpart() == Counterpart::VlieOnly)
+            || (name == "all" && counterpart == Counterpart::VlieOnly)
             || SuppressionIndex::global().matches_annotation(self, name)
     }
 

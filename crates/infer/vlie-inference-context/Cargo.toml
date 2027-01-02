@@ -11,6 +11,9 @@ description = "Per-body inference state, type and resolution tables, worklist, w
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
 vlie-type-display = { path = "../vlie-type-display" }
@@ -30,7 +33,6 @@ vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-type-views = { path = "../vlie-type-views" }
 vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
-vlie-type-overrides = { path = "../vlie-type-overrides" }
 vlie-inference-constraints = { path = "../vlie-inference-constraints" }
 vlie-inference-constraints-kotlin = { path = "../vlie-inference-constraints-kotlin" }
 la-arena = "0.3"
@@ -40,7 +42,3 @@ rustc-hash = { workspace = true }
 smallvec = "1"
 smol_str = { workspace = true }
 salsa = "0.28"
-
-[features]
-default = []
-test-utils = ["vlie-inference-flow-facts/test-utils"]

@@ -169,11 +169,14 @@ fn warning_enhancement_substitutes_recursively_and_sets_flag() {
     );
     assert_eq!(list_of_warned.enhanced_for_warning(db.db()), expected_list);
 
+    // An enhancement of either origin is applied.
     let explicit = flex_string.with_warning_enhancement(
         db.db(),
         nullable_string,
         WarningEnhancementOrigin::ExplicitTypeArgument,
     );
+    assert_ne!(explicit, warned_string);
+    assert_eq!(explicit.enhanced_for_warning(db.db()), nullable_string);
 
     // Pure-nullability enhancement drops when top-level nullability settles
     // to the same non-null type, whereas an independent mutability
@@ -215,45 +218,6 @@ fn warning_enhancement_substitutes_recursively_and_sets_flag() {
     assert_eq!(asserted.nullability(db.db()), Nullability::NotNull);
     let expected_ro_nn = ro_list_nullable.with_top_nullability(db.db(), Nullability::NotNull);
     assert_eq!(asserted.enhanced_for_warning(db.db()), expected_ro_nn);
-
-    // Origin-filtered enhancement separates JavaAnnotation from ExplicitTypeArgument.
-    let mixed = Type::new(
-        db.db(),
-        TypeKind::Applied {
-            base: list_id,
-            args: Box::new([TypeArg::Invariant(explicit)]),
-            outer: None,
-        },
-        Nullability::Unknown,
-    )
-    .with_warning_enhancement(
-        db.db(),
-        Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: list_id,
-                args: Box::new([TypeArg::Invariant(explicit)]),
-                outer: None,
-            },
-            Nullability::Nullable,
-        ),
-        WarningEnhancementOrigin::JavaAnnotation,
-    );
-    assert_eq!(
-        mixed
-            .enhanced_for_warning_with_origin(db.db(), WarningEnhancementOrigin::JavaAnnotation)
-            .nullability(db.db()),
-        Nullability::Nullable
-    );
-    assert_eq!(
-        mixed
-            .enhanced_for_warning_with_origin(
-                db.db(),
-                WarningEnhancementOrigin::ExplicitTypeArgument
-            )
-            .nullability(db.db()),
-        Nullability::Unknown
-    );
 }
 
 #[test]
@@ -765,6 +729,23 @@ fn a_type_with_more_paths_than_can_be_counted_is_walked() {
     assert!(!of(string).contains_platform_nullability(db));
     assert!(of(platform).contains_platform_nullability(db));
     assert_eq!(of(warned).enhanced_for_warning(db), of(string));
+}
+
+/// An enhancement that says what the type itself says is none, also where the
+/// type carried another one before.
+#[test]
+fn an_enhancement_equal_to_its_type_leaves_it_without_one() {
+    let db = TestDb::default();
+    let db = db.db();
+    let string = named(db, "p", "S", vec![]);
+    let platform = string.with_top_nullability(db, Nullability::Unknown);
+    let origin = WarningEnhancementOrigin::JavaAnnotation;
+    let warned = platform.with_warning_enhancement(db, string, origin);
+    assert_ne!(warned, platform);
+    for before in [platform, warned] {
+        let after = before.with_warning_enhancement(db, platform, origin);
+        assert_eq!(after, platform, "{before:?}");
+    }
 }
 
 /// `leaf` in two hundred thousand arrays.

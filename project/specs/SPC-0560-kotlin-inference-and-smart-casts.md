@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2250,
@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crate and modules | `vlie-inference-bodies` (body worklist), `vlie-inference-context` (per-body inference state), `vlie-inference-constraints-kotlin` (constraint policy), `vlie-inference-flow-facts` (flow graph, joins, and writes), `vlie-inference-flow-attribution` (contract, condition, loop, and smart-cast attribution), `vlie-inference-branch-coverage` (match exhaustiveness), `vlie-inference-contract-attribution-kotlin` (contracts and stable places), `vlie-inference-expression-disambiguation` (references and candidate discovery), `vlie-inference-call-completion` (call, lambda, and receiver completion), `vlie-inference-call-selection` (call selection and diagnostics), `vlie-inference-receiver-lookup` (receiver tower), `vlie-inference-expressions` (expression and statement attribution), `vlie-inference-functional` (functional targets), `vlie-inference-member-attribution` (member resolution), `vlie-inference-dataframe-kotlin` (schema refinements), `vlie-declaration-index` and `vlie-hir-queries` (contracts) |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crate and modules | `vlie-inference-bodies`: `flow_match.rs`, `inline_argument.rs`, `schema_properties.rs`, `walk/assign_plugin.rs`, `walk/dataframe.rs`, `walk/receivers.rs`, `walk/receivers/tower.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/nullable_inference.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-inference-constraints-kotlin`; `vlie-inference-flow-facts`: `inference_flow.rs`, `flow_state.rs`, `graph.rs`, `aliases.rs`, `facts.rs`, `join.rs`, `narrowed_types.rs`, `value_implications.rs`, `loop_refinement_edges.rs`, `try_edges.rs`, `ordering.rs`; `vlie-inference-flow-attribution`: `refinements_conditions.rs`; `vlie-inference-context`: `refinements/facts.rs`, `refinements/assigned_targets.rs`, `refinements/writes.rs`, `refinements/writes/scan.rs`, `refinements/writes/order.rs`, `refinements/writes/stability.rs`; `vlie-declaration-index`: `contracts.rs`; `vlie-hir-queries`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -87,13 +87,14 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   Phase 2 deferred lambdas (Case C) before walking the lambda body.
 - Call signature resolution must run before lambda argument scheduling
   so the expected `T. -> R` receiver is on `expected_stack` when
-  `schedule_lambda` runs. `InferenceContext::fixup` keeps the solved
-  receiver types and effective labels of `lambda_receiver_scopes` as
-  `InferenceExtras::lambda_receivers` (`LambdaReceiverEntry`), which the
-  members of a local or anonymous class read in O(1) per enclosing
-  lambda scope, since they have those receivers and labels too, and
-  which name completion reads (`SPC-0300`). A receiver that still holds
-  an inference variable is left out.
+  `schedule_lambda` runs. `InferenceContext::fixup_with_lowering_facts`
+  keeps the solved receiver types and effective labels of
+  `lambda_receiver_scopes` as `InferenceExtras::lambda_receivers`
+  (`LambdaReceiverEntry`), which the members of a local or anonymous
+  class read in O(1) per enclosing lambda scope, since they have those
+  receivers and labels too, and which name completion reads
+  (`SPC-0300`). A receiver that still holds an inference variable is
+  left out.
 - Compiled Kotlin metadata (JVM bytecode and metadata fragments)
   supplies callback parameters' declared extension receivers separately
   from their ordinary parameter types and suspend status (`SPC-0730`).
@@ -123,9 +124,9 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   no dependency on the diagnostic graph of `vlie-cfg-queries`
   (`REQ-7900`).
 - Kotlin generic call solving runs through `KotlinPolicy`
-  (`crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`) on the
-  shared constraint engine, keeping nullability significant and omitting
-  Java boxing/unboxing rewrites.
+  (`crates/infer/vlie-inference-constraints-kotlin/src/policy.rs`) on
+  the shared constraint engine, keeping nullability significant and
+  omitting Java boxing/unboxing rewrites.
 
 ## Behaviour
 
@@ -408,17 +409,18 @@ return the property's type with receiver arguments substituted.
   `KotlinCallMode::PclaPostponedCall` only when their arguments or
   target carry an enclosing call's postponed variable
   (`type_contains_outer_postponed`).
-- `InferenceContext::fixup` takes completed invocation substitutions,
-  including every informed variable of a committed body call decided by
-  the outer candidate. It runs `substitute_solved_infer_vars`
-  unconditionally throughout compound types, including definitely
-  non-null intersections, so any unsolved `BuilderReceiver` variable
-  becomes `TypeKind::Error` and never escapes into `InferenceResult`
-  (`REQ-8467`, `REQ-2401`). When a solved Kotlin type argument is
-  `T & Any` for a type parameter whose upper bounds admit `null`,
-  `T & Any` was not explicitly supplied by the arguments, and the call's
-  result type uses that parameter in an invariant or contravariant
-  position (receiver lookup's `widen_to_type_variables`), the result
+- `InferenceContext::fixup_with_lowering_facts` takes completed
+  invocation substitutions, including every informed variable of a
+  committed body call decided by the outer candidate. It runs
+  `substitute_solved_infer_vars` unconditionally throughout compound
+  types, including definitely non-null intersections, so any unsolved
+  `BuilderReceiver` variable becomes `TypeKind::Error` and never escapes
+  into `InferenceResult` (`REQ-8467`, `REQ-2401`). When a solved Kotlin
+  type argument is `T & Any` for a type parameter whose upper bounds
+  admit `null`, `T & Any` was not explicitly supplied by the arguments,
+  and the call's result type uses that parameter in an invariant or
+  contravariant position
+  (`walk/nullable_inference.rs::widen_to_type_variables`), the result
   widens `T & Any` back to `T` across compound types (including
   enclosing `outer` types, intersections, and flexible types) using
   bounded iterative traversal (`MAX_TYPE_VISIT_NODES = 512`, returning
@@ -971,12 +973,12 @@ return the property's type with receiver arguments substituted.
   unannotated Java type variable (`Nullability::Unknown`) keeps its
   platform nullability for every non-null replacement and is nullable
   for a nullable one, whether the declaring class or an enclosing one
-  declares it (`Type::with_platform_occurrence` in
-  `substitute_owner_type_params`, SPC-0510), and so in a Java SAM
-  signature (functional descriptor attribution). `java.util.function.*`
-  SAM constructors still enforce their strict or warning
-  return-nullability gate against the non-nullized SAM return type
-  (`vlie-inference-call-selection`, `java_nullability_sam.rs`).
+  declares it (`Type::at_occurrence` in `substitute_owner_type_params`,
+  SPC-0510), and so in a Java SAM signature
+  (`vlie-inference-type-attribution/src/functional_targets.rs`).
+  `java.util.function.*` SAM constructors still enforce their strict or
+  warning return-nullability gate against the non-nullized SAM return
+  type (`java_nullability/sam.rs`).
 - **Java library nullness (`member_parameters/java_enhancements.rs`)**:
   `java.util.Optional` never holds null, so `Optional.of` takes a
   non-null value, `ofNullable` takes a `T?` and gives an
@@ -1095,25 +1097,26 @@ in JVM bytecode while preserving the `suspend` flag and
 
 The forward walk in `vlie-inference-bodies` keeps path facts separate
 from the declared types in `InferenceContext::binding_types`
-(`REQ-8383`). An append-only `RefinementGraph`
-(`vlie-inference-flow-facts/src/graph.rs`) associates expression entry
-and exit points with persistent flow facts and reads structural
-predecessors from the cached HIR graph. Deferred continuations, lambda
-entries, and abrupt exits refer to graph nodes by `FlowNodeId`. Joins
-derive their facts from incoming graph nodes, ignoring dead paths when
-another path reaches the join. The type facts, alias relation and value
-implications use separate shared maps and copy on write in `FlowFacts`.
-Reachability belongs to the graph node and its incoming edges. The graph
-owns pending branch continuations, try and loop regions, and the node
-pairs for safe-call result facts. The `InferenceFlow` wrapper supplies
-the transfer policy and subtype view. Inference publishes type-dependent
-dead expression exits for the diagnostic CFG (`REQ-7900`).
+(`REQ-8383`). An append-only `RefinementGraph` (`graph.rs` of
+`vlie-inference-flow-facts`) keeps the persistent flow facts of each
+state and, for each attributed expression, the state at its exit. The
+cached HIR graph supplies the targets of jumps and the calls that take a
+literal. Deferred continuations, lambda entries, and abrupt exits refer
+to graph nodes by `FlowNodeId`. Joins derive their facts from incoming
+graph nodes, ignoring dead paths when another path reaches the join. The
+type facts, alias relation and value implications use separate shared
+maps and copy on write in `FlowFacts`. Reachability belongs to the graph
+node and its incoming edges. The graph owns pending branch
+continuations, try and loop regions, and the node pairs for safe-call
+result facts. The `InferenceFlow` wrapper supplies the transfer policy
+and subtype view. Inference publishes type-dependent dead expression
+exits for the diagnostic CFG (`REQ-7900`).
 
 ```rust
-pub(crate) struct InferenceFlow<'db> {
+pub struct InferenceFlow<'db> {
     db: &'db dyn Db,
     graph: RefinementGraph<'db>,
-    view: vlie_def::ClassViewKey<'db>,
+    view: ClassViewKey<'db>,
 }
 
 pub enum PropertyReceiver<'db> {
@@ -1332,8 +1335,8 @@ pub(crate) enum Narrowing<'db> {
   surviving copy still holds that value; joins keep implications that
   hold on both paths.
 - A class declared in a body starts from the facts that hold at its
-  declaration (`vlie-inference-type-attribution`, `class_facts.rs`): the
-  members of an object literal or a local class keep a guard's smart
+  declaration (`vlie-inference-type-attribution/src/class_facts.rs`):
+  the members of an object literal or a local class keep a guard's smart
   cast of a captured value, of a property read through it, and of an
   implicit receiver. A local's type fact is a candidate at a member
   read. The member tests the declaring body's capture relation in
@@ -1347,9 +1350,12 @@ pub(crate) enum Narrowing<'db> {
   the normal-exit facts and aliases. Member revalidation uses the same
   explicit lexical environments as captured writes; method and
   local-class bodies retain their deferred semantics.
-- `IsType(T)` selects a subtype or forms an intersection. When Kotlin
-  `T` excludes null, the original type in the intersection is also
-  non-null. `IsNotType(T)` records exclusion while preserving the
+- `IsType(T)` selects the more specific of the original type and `T`, or
+  forms an intersection of unrelated types. When one of the two Kotlin
+  types excludes null, both parts are non-null. An intersection of two
+  nullable types is nullable, and another one with a platform type is a
+  platform type. `T` with an unresolved or unsolved part is not dropped
+  as a supertype. `IsNotType(T)` records exclusion while preserving the
   effective type, including any positive narrowing. It cannot trigger a
   stability diagnostic by itself.
 - `NotEqualTo(case)` records that a place compared unequal to a value a
@@ -1417,24 +1423,26 @@ pub(crate) enum Narrowing<'db> {
   establishes `NotNull` on the unequal path and `Null` on the equal
   path. A null-only value meets its declared type with Kotlin's
   `Nothing?`, so it fits any nullable parameter and retains its declared
-  members for access checks. A capturing write that can break the
-  null-only smart cast prevents using that read as a null proof. A
-  subjectful `when` matching a known-null value applies the same facts.
-  Equality with a non-null literal establishes `NotNull` on the equal
-  path regardless of the other operand's type. For two non-literal
-  Kotlin operands, the equal path establishes it on the other operand
-  when exactly one type lacks a nullable marker. After a successful
-  `x!!`, both the expression and subsequent reads of the target are
-  non-null (`REQ-2251`). `NotNull` strips nullable and platform
-  nullability by making every component of an intersection non-null, as
-  FIR does. A non-null guard on a null-only value keeps `Nothing` as an
-  intersection component, so the impossible branch can use that value at
-  any expected type while retaining its declared member scope. For a
-  potentially unstable captured local, `!!` accepts the declared operand
-  type and computes its non-null result. A stable narrowing contributes
-  its type to the result. When stability is undecided, a consumer that
-  needs the narrower result demands a stability check, settled when
-  closure classification is complete (`SPC-1680`).
+  members for access checks. The null fact and a positive `Nothing?`
+  type fact produced by a flow join describe the same narrowing. A
+  capturing write that can break the null-only smart cast prevents using
+  that read as a null proof. A subjectful `when` matching a known-null
+  value applies the same facts. Equality with a non-null literal
+  establishes `NotNull` on the equal path regardless of the other
+  operand's type. For two non-literal Kotlin operands, the equal path
+  establishes it on the other operand when exactly one type lacks a
+  nullable marker. After a successful `x!!`, both the expression and
+  subsequent reads of the target are non-null (`REQ-2251`). `NotNull`
+  strips nullable and platform nullability by making every component of
+  an intersection non-null, as FIR does. A non-null guard on a null-only
+  value keeps `Nothing` as an intersection component, so the impossible
+  branch can use that value at any expected type while retaining its
+  declared member scope. For a potentially unstable captured local, `!!`
+  accepts the declared operand type and computes its non-null result. A
+  stable narrowing contributes its type to the result. When stability is
+  undecided, a consumer that needs the narrower result demands a
+  stability check, settled when closure classification is complete
+  (`SPC-1680`).
 - Simple and compound assignments and prefix and postfix increments and
   decrements clear every fact for the resolved target after operand
   evaluation (`REQ-2252`). In Kotlin the written value then smart casts
@@ -1451,29 +1459,32 @@ pub(crate) enum Narrowing<'db> {
   from a closure: the lambdas and local functions around it that the
   local's scope strictly encloses, or a deferred member body of a class
   the body declares, which `vlie_hir_queries::inner_class_bodies` lists.
-  A body without a lambda or member placement skips the lookup of writes
-  on later closure continuations. Each candidate identifies the
-  performing body and write expression. The first inference stage
-  records the assigned value type (the write-back result for updates),
-  and the completing stage loads those grounded types from this body and
-  its member bodies and revalidates member values against the completed
+  A body without a lambda or member placement skips the structural order
+  of its writes and closures. Each candidate identifies the performing
+  body and write expression. The first inference stage records the
+  assigned value type (the write-back result for updates), and the
+  completing stage loads those grounded types from this body and its
+  member bodies and revalidates member values against the completed
   lexical environment. A candidate invalidates a needed narrowing when
   its stored type fails the flexible Kotlin subtype check or is
   unresolved at the read. A resolved error type supplies no additional
   stability error. An assignment operator does not write back, so it
   supplies no type proof for capture stability. An update operator
   callable on the declared receiver requires no smart cast when the same
-  operator is selected on that receiver. Capture alone does not make an
-  absent operator's selection unknown, so a resolved assignment operator
-  can still be selected when its value operator is absent. A direct
-  untyped local copy requires identity stability and takes the declared
-  type when an escaping reassignment can change the copied local. A
-  direct anonymous-object `init` block or property initializer runs in
-  place when constructed and counts only through its enclosing lambdas;
-  a deferred member body enters at the outermost non-in-place enclosing
-  lambda or else at the class declaration. A write counts from where the
-  outermost of its lambdas that its callee doesn't run in place
-  (`in_place_closures`,
+  operator is selected on that receiver. A built-in compound value
+  operator checks the declared receiver's applicable member or extension
+  before it uses the narrowed receiver, as standalone operators do
+  (`String?.plus` can take a captured nullable string). Capture alone
+  does not make an absent operator's selection unknown, so a resolved
+  assignment operator can still be selected when its value operator is
+  absent. A direct untyped local copy requires identity stability and
+  takes the declared type when an escaping reassignment can change the
+  copied local. A direct anonymous-object `init` block or property
+  initializer runs in place when constructed and counts only through its
+  enclosing lambdas; a deferred member body enters at the outermost
+  non-in-place enclosing lambda or else at the class declaration. A
+  write counts from where the outermost of its lambdas that its callee
+  doesn't run in place (`in_place_closures`,
   `vlie-inference-contract-attribution-kotlin/src/contracts.rs`) is
   entered, and a write all of whose lambdas run in place, as in
   `run { x = "a" }` or an inlined lambda, is a write of the code around
@@ -1483,8 +1494,8 @@ pub(crate) enum Narrowing<'db> {
   lambda arguments complete classification even when no contract
   candidate exists; without an in-place classification they count as
   escaping. Demanded `K17005`/`K17006` stability checks settle at
-  `InferenceContext::fixup` once every call in the body is classified
-  (`SPC-1680`).
+  `InferenceContext::fixup_with_lowering_facts` once every call in the
+  body is classified (`SPC-1680`).
 
 - `InferenceResult::smart_casts` lists the Kotlin reads whose type a
   narrowing changes: a local, a captured local, a property, the implicit
@@ -1519,15 +1530,13 @@ pub(crate) enum Narrowing<'db> {
 #### Joins and divergence
 
 - `freeze_point` retains an immutable graph point by its `FlowNodeId`.
-  `follow_point` starts a successor at that point. `fork_condition`
-  attributes both structural `Outcome` points and follows the selected
-  branch. `defer_continuation` queues a graph node and
-  `follow_continuation` resumes it. `join_continuation` joins the
-  incoming flow states using `merge_facts`, keeping their exact common
-  facts and ignoring dead edges when a live edge reaches the join.
-  Kotlin joins also retain `NotNull` when both reachable paths exclude
-  null, including when a type fact on one path and a null check or a
-  different non-null type fact on the other establish it. A bounded
+  `follow_point` starts a successor at that point. `defer_continuation`
+  queues a graph node and `follow_continuation` resumes it.
+  `join_continuation` joins the incoming flow states, keeping their
+  exact common facts and ignoring dead edges when a live edge reaches
+  the join. Kotlin joins also retain `NotNull` when both reachable paths
+  exclude null, including when a type fact on one path and a null check
+  or a different non-null type fact on the other establish it. A bounded
   worklist proves Kotlin types exclude null through their shape: an
   intersection or type parameter needs a component or declared bound
   that excludes null, including `T & Any`. A flexible type or capture
@@ -1559,20 +1568,23 @@ pub(crate) enum Narrowing<'db> {
   intersects each path's positive type facts and computes their least
   upper bound using the shared type solver, including generic arguments,
   multiple shared interfaces, and type-parameter bounds, retaining
-  non-nullness when both paths exclude null. The same join merges
-  reachable branch, `when`, `try`, and loop exits. When the left operand
-  has a live exit and the right operand cannot complete, the
-  short-circuit outcome supplies the facts on normal continuation. An
-  expression in an already dead context still combines its condition
-  outcomes by these rules, and joins both paths for the continuation,
-  including possible writes in the right operand. Completion analysis
-  follows nested logical expressions and negation even when their result
-  type remains Boolean. A literal `false` operand of `||` or `true`
-  operand of `&&` retains the other operand's outcomes. This transfer
-  applies to branch and loop conditions and to the next logical operand.
-  A write in a later operand invalidates earlier facts for that target
-  and every place read through it on paths that evaluate the operand
-  (`REQ-2252`).
+  non-nullness when both paths exclude null. A path on which the place
+  equals null has the type `Nothing?`, so `x == null || x is String`
+  proves `String?`. The common supertype of a platform type is a
+  platform type unless the other path's type is nullable. An unresolved
+  or unsolved type takes no part. The same join merges reachable branch,
+  `when`, `try`, and loop exits. When the left operand has a live exit
+  and the right operand cannot complete, the short-circuit outcome
+  supplies the facts on normal continuation. An expression in an already
+  dead context still combines its condition outcomes by these rules, and
+  joins both paths for the continuation, including possible writes in
+  the right operand. Completion analysis follows nested logical
+  expressions and negation even when their result type remains Boolean.
+  A literal `false` operand of `||` or `true` operand of `&&` retains
+  the other operand's outcomes. This transfer applies to branch and loop
+  conditions and to the next logical operand. A write in a later operand
+  invalidates earlier facts for that target and every place read through
+  it on paths that evaluate the operand (`REQ-2252`).
 - The logical right operand, Elvis fallback, and safe-call operation
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
@@ -1716,19 +1728,18 @@ pub(crate) enum Narrowing<'db> {
   mutually exclusive sibling. A failed pattern condition, a failed
   guard, or a Java case that falls through can change what the next arm
   reads. An empty match completes with `Unit`.
-- `begin_try` associates the statement's structural owner with pending
-  exceptional flow nodes. The graph attributes the catch dispatch point
-  before following a catch continuation. A `try` builds its normal
-  continuation from the `try` body's normal exit (omitted when the body
-  diverges with non-null `Never`) joined with each non-diverging `catch`
-  exit. Entry facts minus targets written in the `try` body seed every
-  `catch` clause and the exceptional entry into `finally`; targets
-  written in any `catch` body are also cleared from `finally`'s
-  exceptional entry without clearing facts on the normal continuation.
-  When a `finally` block is present, it runs against the intersection of
-  the reachable normal continuation and the exceptional entry, and its
-  own writes and facts update the normal continuation (or leave the
-  `try` diverging when `finally` diverges).
+- `begin_try` saves the entry of the statement for its exceptional
+  continuations. A `try` builds its normal continuation from the `try`
+  body's normal exit (omitted when the body diverges with non-null
+  `Never`) joined with each non-diverging `catch` exit. Entry facts
+  minus targets written in the `try` body seed every `catch` clause and
+  the exceptional entry into `finally`; targets written in any `catch`
+  body are also cleared from `finally`'s exceptional entry without
+  clearing facts on the normal continuation. When a `finally` block is
+  present, it runs against the intersection of the reachable normal
+  continuation and the exceptional entry, and its own writes and facts
+  update the normal continuation (or leave the `try` diverging when
+  `finally` diverges).
 - A loop prepass uses a worklist to collect written targets, including
   writes in nested expressions. Java collects written local bindings,
   including increment, decrement, and augmented assignment targets.
@@ -1751,10 +1762,18 @@ pub(crate) enum Narrowing<'db> {
   no continuing path. A jump across a `finally` drops facts invalidated
   by its writes, gains facts established by its normal completion, and
   has no exit when the `finally` diverges. Java loop exit restores the
-  cleared entry. Kotlin loop entry clears local bindings with ordinary
-  assignments in the repeatable region. FIR's assignment prepass
-  excludes increment, decrement, and augmented assignments (KT-57563).
-  Property and operator writes still transfer facts at execution.
+  cleared entry, and ends the flow if no test or `break` can leave the
+  loop. A Java labeled block or `switch` joins its normal end with the
+  `break` and `yield` jumps that leave it, each with its own facts. The
+  switch's normal end joins the normally completing arms and includes a
+  selector bypass only if the switch lacks a structural default and is
+  not required to be exhaustive. A colon-form fallthrough enters the
+  next arm; its facts do not bypass that arm. The in-progress and
+  published exhaustiveness decisions use the same Java switch rule.
+  Kotlin loop entry clears local bindings with ordinary assignments in
+  the repeatable region. FIR's assignment prepass excludes increment,
+  decrement, and augmented assignments (KT-57563). Property and operator
+  writes still transfer facts at execution.
 - A loop has type `Unit` if a break can target it and non-null `Never`
   otherwise. Unlabeled breaks target the innermost loop or Java switch
   statement. Labeled breaks use HIR label identity. The Kotlin walk

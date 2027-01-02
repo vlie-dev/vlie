@@ -1,0 +1,16 @@
+## Source
+//! varies: the declared bound of the captured parameter isn't below the target's
+//! verdict: javac 27.0.1.1 reject h=8649e5d95bc3d8ac compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@9:59
+class DeclaredBound {
+    static class Single<A, B extends Number> {}
+
+    static native <T> Single<T, ?> single(T first);
+
+    static void assigned() {
+        Single<String, ? extends Runnable> single = single("a"); //~ J08001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'Single<String, capture#1 of ? extends Number>' cannot be converted to 'Single<String, ? extends Runnable>'. Convert the value, or change the declared type.  9:53..9:64    "single("a")"

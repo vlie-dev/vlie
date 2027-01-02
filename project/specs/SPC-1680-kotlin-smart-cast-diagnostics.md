@@ -87,7 +87,8 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### Shared machinery
 
-- `InferenceFlow` (`crates/infer/vlie-inference-flow-facts/src/lib.rs`)
+- `InferenceFlow`
+  (`crates/infer/vlie-inference-flow-facts/src/inference_flow.rs`)
   applies smart-cast transfers to the persistent `FlowFacts` of graph
   nodes. Facts and implications use their value representative as a key.
   Locals use `BindingId` and properties use receiver identity and
@@ -126,20 +127,20 @@ lint category, and `Counterpart::Kotlinc` in
   `LocalRef` (`walk::expr::eval_one`) reads, defers `K17005` stability
   checks for bindings with candidate closure writes
   (`pending_local_smartcasts`, keyed by the read) until
-  `InferenceContext::fixup`, where `captured_mutable_locals` judges
-  every recorded read against the body's complete `in_place_closures`
-  set and grounded stored-value types, clears
-  `InferenceResult::smart_casts` for every unstable read (`SPC-0560`),
-  and emits `K17005` only when `suppress_diagnostic` is false. A use
-  that takes the declared type sets that flag and leaves the record
-  (Values under an unstable smart cast); no use suppresses a `K17006`
-  implicit-invoke check. It is not applied to a plain assignment target
-  (looking through `Annotated`). An update also reads its target and can
-  require a smart cast when the operator depends on the narrowed type.
-  `local_property_instability` recognizes property bindings in this
-  local-looking representation, including mutable primary constructor
-  properties read in member initializers and `init` blocks. Constructor
-  header reads remain parameter reads.
+  `InferenceContext::fixup_with_lowering_facts`, where
+  `captured_mutable_locals` judges every recorded read against the
+  body's complete `in_place_closures` set and grounded stored-value
+  types, clears `InferenceResult::smart_casts` for every unstable read
+  (`SPC-0560`), and emits `K17005` only when `suppress_diagnostic` is
+  false. A use that takes the declared type sets that flag and leaves
+  the record (Values under an unstable smart cast); no use suppresses a
+  `K17006` implicit-invoke check. It is not applied to a plain
+  assignment target (looking through `Annotated`). An update also reads
+  its target and can require a smart cast when the operator depends on
+  the narrowed type. `local_property_instability` recognizes property
+  bindings in this local-looking representation, including mutable
+  primary constructor properties read in member initializers and `init`
+  blocks. Constructor header reads remain parameter reads.
 - `check_unsafe_implicit_invoke` (`vlie-inference-flow-attribution`,
   `smart_cast_invalidation.rs`) checks a bare-call local callee (`g`),
   reporting `K12006` when the narrowed type stays `Nullable` and
@@ -412,15 +413,17 @@ kotlinc does, and the first that applies names the code:
   changes the type of a local `var` that a closure reassigns, when the
   read is unstable as **Position** describes. (REQ-6405, REQ-8517)
 - **Capture scan**: `compute_captured_mutated_locals`
-  (`crates/infer/vlie-inference-context/src/refinements/writes/scan.rs`)
-  runs once per Kotlin body before the inference walk and returns
-  `CapturedLocals`: each captured binding with its capturing writes,
-  each with the closure it runs in and the body and expression that
-  store the value. A write is an `Assign`, `CompoundAssign`, or
-  increment/decrement whose target names a mutable local of the body.
-  The local and captured binding lookup skips same-named local
-  functions. It captures the local when it can run after the code around
-  it, following kotlinc's `FirLocalVariableAssignmentAnalyzer`:
+  (`crates/infer/vlie-inference-context/src/refinements/writes/scan.rs`,
+  with the structural order of a body in `writes/order.rs` and the
+  stability rule in `writes/stability.rs`) runs once per Kotlin body
+  before the inference walk and returns `CapturedLocals`: each captured
+  binding with its capturing writes, each with the closure it runs in
+  and the body and expression that store the value. A write is an
+  `Assign`, `CompoundAssign`, or increment/decrement whose target names
+  a mutable local of the body. The local and captured binding lookup
+  skips same-named local functions. It captures the local when it can
+  run after the code around it, following kotlinc's
+  `FirLocalVariableAssignmentAnalyzer`:
   - The write is inside an `Expr::Lambda` (a lambda literal or a local
     function) that the local's declaring scope strictly encloses. The
     closure is the outermost such lambda. A lambda passed as a call
@@ -438,18 +441,23 @@ kotlinc does, and the first that applies names the code:
   - A write written directly in an anonymous object's `init` block,
     property initializer (`InnerMember::ClassInit`,
     `InnerMember::Property`), or accessor (`InnerMember::Accessor`)
-    captures nothing, because kotlinc runs the first two in place and
-    records no capture for an accessor body.
-- **Writes after a closure**: The capture relation also reads the HIR
-  `flow_skeleton` for writes that may run after a local function,
-  lambda, or class is declared. It follows abrupt jump destinations,
-  including paths that leave a loop, and lexical continuations needed by
-  the compiler's conservative pre-resolution assignment analysis. A
-  non-in-place closure inherits these potential writes from enclosing
-  closures. The check compares the resolution position of a write with
-  the position of the read. Every active write breaks alias identity,
-  even one that preserves the narrowed type. Copy identity and typed
-  read stability are separate demands on the same ordered assignment
+    captures nothing for the code outside that object, because kotlinc
+    runs the first two in place and records no capture for an accessor
+    body. Inside the object, a write in one part of it breaks a smart
+    cast that a read in another part needs.
+- **Writes after a closure**: A closure that does not run in place can
+  run after any write that follows its creation. `Order::of` derives
+  what follows from the structure of the body alone, as kotlinc's
+  analyzer, which runs before resolution, does: no jump, throw, or
+  `return` ends a path; the branches of one `if` or `when`, each with
+  its condition, and the `catch` clauses of one `try` exclude each
+  other; and a loop repeats every write in it, except writes of a local
+  that the loop body declares, since each iteration has its own. A
+  non-in-place closure inherits these writes from enclosing closures.
+  The check compares the resolution position of a write with the
+  position of the read. Every active write breaks alias identity, even
+  one that preserves the narrowed type. Copy identity and typed read
+  stability are separate demands on the same ordered assignment
   relation.
 - **Stored values**: a capturing write breaks a smart cast when its
   stored type fails Kotlin's subtype check against the narrowed type,
@@ -457,7 +465,10 @@ kotlinc does, and the first that applies names the code:
   platform types participate in that check. A resolved error type
   carries its own diagnostic and does not cause a second stability
   error. A write unresolved at the read, or one with no value type
-  (including `plusAssign`), cannot establish preservation. An operator
+  (including `plusAssign`), cannot establish preservation. An increment
+  or a decrement reads its own operand with the type of its result
+  known. An augmented assignment does not: in `{ if (x is Int) x += 1 }`
+  the read of `x` comes before the write has a type. An operator
   receiver needs no smart cast if selecting the operator on its declared
   type yields the same applicable function. A prefix update's implicit
   post-write read yields the declared local type when its candidate
@@ -500,24 +511,33 @@ kotlinc does, and the first that applies names the code:
   member-body write, or when it is inside a closure that the local's
   declaring scope encloses and that does not run in place, since such a
   closure can run after any narrowing-breaking capturing write. A
-  closure runs in place when it is a lambda argument whose every callee
-  candidate declares `callsInPlace` of any kind for its parameter, or
-  inlines it (an `inline` function whose parameter is neither `noinline`
-  nor `crossinline`);
+  function (a lambda, local function, method, constructor, or accessor)
+  inside the receiver or the arguments of a call is also unstable for
+  the writes of every other lambda argument of that call, since the call
+  can run its arguments in any order, in place or not. The receiver of a
+  safe call is evaluated first and does not count. The supertype
+  arguments of an anonymous object run in its constructor, which kotlinc
+  enters as a function. A read in them is unstable for every write that
+  can follow the object and for every write in any part of it. A write
+  in them captures nothing for the code after the object. A closure runs
+  in place when it is a lambda argument whose every callee candidate
+  declares `callsInPlace` of any kind for its parameter, or inlines it
+  (an `inline` function whose parameter is neither `noinline` nor
+  `crossinline`);
   `vlie-inference-contract-attribution-kotlin/src/contracts.rs` records
   these in `in_place_closures`. Any other narrowed read keeps its smart
   cast, including a read before the first capturing closure and a read
   in an in-place lambda such as `run { }` or `forEach { }`. A `var`
   declared and reassigned within the same lambda, or only read by a
   closure, is not captured. Position is resolution order: the body's
-  ordinary call arguments precede its delayed lambdas, and the written
-  order distinguishes two lambda arguments of one call. A class
-  transfers its declaration facts and the enclosing capture relation to
-  its members; a member read tests the same ordered writes, including
-  those unresolved at its read. The read's consumer settles stability
-  through the same demand mechanism as a local read. Facts about
-  properties through a reassignable local still require stable receiver
-  identity.
+  ordinary call arguments precede its delayed lambdas. The written order
+  of two lambda arguments of one call decides only whether the type of a
+  stored value is known at a read. A class transfers its declaration
+  facts and the enclosing capture relation to its members; a member read
+  tests the same ordered writes, including those unresolved at its read.
+  The read's consumer settles stability through the same demand
+  mechanism as a local read. Facts about properties through a
+  reassignable local still require stable receiver identity.
 - **In-place lambdas**: a write in a lambda that runs in place, through
   a `callsInPlace` contract (from `@kotlin.Metadata` or a source
   `contract { ... }` block, including `InvocationKind.UNKNOWN`) or an

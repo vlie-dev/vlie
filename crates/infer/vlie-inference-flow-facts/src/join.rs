@@ -17,7 +17,7 @@ use super::{NarrowTarget, Narrowing};
 
 /// The guarantees on a place that hold on both paths. Java keeps its
 /// definite-match facts; Kotlin also joins the types proved by each path.
-pub fn join_narrowings<'db>(
+pub(crate) fn join_narrowings<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     left: &[Narrowing<'db>],
@@ -45,14 +45,22 @@ pub fn join_narrowings<'db>(
         && let Some(b) = upper_type(db, view, right, right_non_null)
     {
         let mut checker = checker_for(db, view, [a, b]);
-        let joined = checker.jls_lub(&[a, b]);
+        let mut joined = checker.jls_lub(&[a, b]);
+        if joined.nullability(db) == Nullability::NotNull
+            && [a, b]
+                .iter()
+                .any(|ty| ty.nullability(db) == Nullability::Unknown)
+        {
+            joined = as_platform_type(db, joined);
+        }
         // A recovery or unresolved type must not create a new guarantee.
         if !is_top(db, joined)
             && !joined.has_error(db)
             && checker.is_subtype(a, joined)
             && checker.is_subtype(b, joined)
-            && !common.iter().any(|fact| {
-                matches!(fact, Narrowing::IsType(ty) if !ty.has_error(db) && checker.is_subtype(*ty, joined))
+            && !common.iter().any(|fact| match fact {
+                Narrowing::IsType(ty) => !ty.has_error(db) && checker.is_subtype(*ty, joined),
+                _ => false,
             })
         {
             common.push(Narrowing::IsType(joined));
@@ -62,6 +70,18 @@ pub fn join_narrowings<'db>(
         common.push(Narrowing::NotNull);
     }
     common
+}
+
+/// The platform type of `ty`. A common supertype of a platform type is one
+/// too, which the JLS has no notion of.
+fn as_platform_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<'db> {
+    let platform = |ty: Type<'db>| ty.with_top_nullability(db, Nullability::Unknown);
+    if let TypeKind::Intersection(parts) = ty.kind(db) {
+        let parts = parts.iter().map(|part| platform(*part)).collect();
+        Type::new(db, TypeKind::Intersection(parts), Nullability::Unknown)
+    } else {
+        platform(ty)
+    }
 }
 
 fn is_top<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
@@ -82,48 +102,59 @@ pub fn checker_for<'db>(
     SubtypeChecker::with_distinct_rigid(db, view, owners)
 }
 
-/// Intersect the positive type tests on one path. A separate non-null fact
-/// also constrains every upper bound, including a nullable tested type.
-pub fn upper_type<'db>(
+/// Intersect the positive type tests on one path, where a null check is a
+/// test for `Nothing?`. A separate non-null fact also constrains every upper
+/// bound, including a nullable tested type. An unresolved or unsolved type
+/// and the non-null bottom type of a dead path bound nothing.
+fn upper_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     facts: &[Narrowing<'db>],
     non_null: bool,
 ) -> Option<Type<'db>> {
-    let mut types = facts.iter().filter_map(|fact| match fact {
-        Narrowing::IsType(ty)
-            if !ty.has_error(db)
-                && !matches!(ty.kind(db), TypeKind::Never | TypeKind::InferVar { .. })
-                && !ty.is_bare(db, WellKnownType::KotlinNothing) =>
-        {
-            Some(if non_null {
-                kotlin_nullability::non_null(db, view, *ty)
+    facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Narrowing::Null => Some(Type::null_type(db)),
+            Narrowing::IsType(ty)
+                if !ty.has_error(db) && !ty.has_infer_var(db) && !ty.is_nothing(db) =>
+            {
+                Some(*ty)
+            }
+            _ => None,
+        })
+        .map(|ty| {
+            if non_null {
+                kotlin_nullability::non_null(db, view, ty)
             } else {
-                *ty
-            })
-        }
-        _ => None,
-    });
-    let first = types.next()?;
-    Some(types.fold(first, |a, b| {
-        let mut checker = checker_for(db, view, [a, b]);
-        if checker.is_subtype(a, b) {
-            a
-        } else if checker.is_subtype(b, a) {
-            b
-        } else {
-            let nullability = if non_null {
-                Nullability::NotNull
-            } else {
-                match (a.nullability(db), b.nullability(db)) {
-                    (Nullability::Nullable, Nullability::Nullable) => Nullability::Nullable,
-                    (Nullability::Unknown, Nullability::Unknown) => Nullability::Unknown,
-                    _ => Nullability::NotNull,
-                }
-            };
-            Type::new(db, TypeKind::Intersection(Box::new([a, b])), nullability)
-        }
-    }))
+                ty
+            }
+        })
+        .reduce(|a, b| intersect(db, view, a, b))
+}
+
+/// The type of an instance of both `a` and `b`.
+fn intersect<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    a: Type<'db>,
+    b: Type<'db>,
+) -> Type<'db> {
+    let mut checker = checker_for(db, view, [a, b]);
+    if checker.is_subtype(a, b) {
+        return a;
+    }
+    if checker.is_subtype(b, a) {
+        return b;
+    }
+    // A platform type neither accepts nor excludes null, so it leaves the
+    // nullability of the intersection open.
+    let nullability = match (a.nullability(db), b.nullability(db)) {
+        (Nullability::Nullable, Nullability::Nullable) => Nullability::Nullable,
+        (Nullability::NotNull, _) | (_, Nullability::NotNull) => Nullability::NotNull,
+        _ => Nullability::Unknown,
+    };
+    Type::new(db, TypeKind::Intersection(Box::new([a, b])), nullability)
 }
 
 /// Join the facts about every place mentioned on both alternative paths.
@@ -147,19 +178,16 @@ pub fn common_facts_with<'db>(
         }
         by_target
     };
-    let left_grouped = group(left);
+    let mut left_grouped = group(left);
     let right_grouped = group(right);
-    let mut seen = FxHashSet::default();
     let mut common = Vec::new();
     for (target, _) in left {
-        if !seen.insert(target) {
-            continue;
-        }
-        if let (Some(left_facts), Some(right_facts)) =
-            (left_grouped.get(target), right_grouped.get(target))
+        // The first fact about a place gives the order of its group.
+        if let Some(left_facts) = left_grouped.remove(target)
+            && let Some(right_facts) = right_grouped.get(target)
         {
             common.extend(
-                join_narrowings(db, view, left_facts, right_facts)
+                join_narrowings(db, view, &left_facts, right_facts)
                     .into_iter()
                     .map(|fact| (target.clone(), fact)),
             );

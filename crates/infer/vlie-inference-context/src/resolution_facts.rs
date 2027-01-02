@@ -15,8 +15,9 @@
 //! inference graph.
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_hir_queries::{ExprId, FunctionLoc};
+use vlie_hir_queries::{Body, Expr, ExprId, FunctionLoc, InferenceResult};
 use vlie_salsa::Db;
+use vlie_type_model::Type;
 
 use crate::context::InferenceContext;
 
@@ -26,24 +27,35 @@ pub fn switch_is_enhanced_in<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     switch: ExprId<'db>,
-    infer: &vlie_hir_queries::InferenceResult<'db>,
+    infer: &InferenceResult<'db>,
 ) -> bool {
-    let bwsm = vlie_hir_queries::function_body(db, func);
-    let idx = u32::from(switch.into_raw()) as usize;
-    if idx >= bwsm.body.exprs.len() {
-        return false;
-    }
-    let vlie_hir_queries::Expr::Match { scrutinee, .. } = &bwsm.body.exprs[switch] else {
-        return false;
-    };
     let view = ClassViewKey::of_file(db, func.file(db));
-    infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-        vlie_name_resolution::completion::selector_type_is_enhanced(
-            db,
-            view,
-            ty.capture_upper_bound(db),
-        )
-    })
+    selector_of(&vlie_hir_queries::function_body(db, func).body, switch)
+        .and_then(|selector| infer.expr_types.get(selector))
+        .is_some_and(|ty| is_enhanced_by(db, view, ty))
+}
+
+/// The selector of the `switch` of `body`, `None` for an expression that is
+/// no switch of it.
+fn selector_of<'db>(body: &Body<'db>, switch: ExprId<'db>) -> Option<ExprId<'db>> {
+    let index = u32::from(switch.into_raw()) as usize;
+    if index >= body.exprs.len() {
+        return None;
+    }
+    match &body.exprs[switch] {
+        Expr::Match { scrutinee, .. } => Some(*scrutinee),
+        _ => None,
+    }
+}
+
+/// Whether a selector of type `ty` makes its switch enhanced. A captured type
+/// is read as its upper bound.
+fn is_enhanced_by<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    vlie_name_resolution::completion::selector_type_is_enhanced(
+        db,
+        view,
+        ty.capture_upper_bound(db),
+    )
 }
 
 /// Live [`vlie_name_resolution::ResolutionFacts`] during an active inference walk.
@@ -60,7 +72,7 @@ pub struct WalkFacts<'a, 'db> {
 }
 
 impl<'a, 'db> WalkFacts<'a, 'db> {
-    pub fn new(ctx: &'a InferenceContext<'db>) -> Self {
+    pub(crate) fn new(ctx: &'a InferenceContext<'db>) -> Self {
         Self { ctx }
     }
 }
@@ -73,25 +85,10 @@ impl<'db> vlie_name_resolution::ResolutionFacts<'db> for WalkFacts<'_, 'db> {
         switch: ExprId<'db>,
     ) -> bool {
         if func == self.ctx.func {
-            let idx = u32::from(switch.into_raw()) as usize;
-            if idx >= self.ctx.bwsm.body.exprs.len() {
-                return false;
-            }
-            let vlie_hir_queries::Expr::Match { scrutinee, .. } = &self.ctx.bwsm.body.exprs[switch]
-            else {
-                return false;
-            };
-            let Some(ty) = self.ctx.in_progress.expr_tys.get(*scrutinee) else {
-                return false;
-            };
-            let Some(resolved) = self.ctx.table.peek_resolved(ty, db) else {
-                return false;
-            };
-            return vlie_name_resolution::completion::selector_type_is_enhanced(
-                db,
-                self.ctx.view,
-                resolved.capture_upper_bound(db),
-            );
+            return selector_of(&self.ctx.bwsm.body, switch)
+                .and_then(|selector| self.ctx.in_progress.expr_tys.get(selector))
+                .and_then(|ty| self.ctx.table.peek_resolved(ty, db))
+                .is_some_and(|ty| is_enhanced_by(db, self.ctx.view, ty));
         }
         switch_is_enhanced_in(
             db,

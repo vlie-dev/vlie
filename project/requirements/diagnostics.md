@@ -602,9 +602,10 @@ reference compiler doesn't report as an error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+  tests/crates/vlie-inference-nullability-kotlin-tests/tests/it/conventions/extension_receivers.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_not_a_kotlinc_name_of_the_error.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_suppressed_by_file.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_suppression_ends_with_its_declaration.kt,
@@ -613,6 +614,7 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-declaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-expression.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-parameters.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_extension-receiver-suppression.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedClassSuppressedHasUnsuppressedSibling.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedNotSuppressedByCodeOrAll.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedSuppressedByKotlincName.kt,
@@ -626,9 +628,11 @@ reference compiler doesn't report as an error.
 
 When a Kotlin declaration, expression, accessor, parameter, or file
 carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST
-match the name against the descriptor's kotlinc names ignoring ASCII
+match the name against the occurrence's kotlinc names ignoring ASCII
 case and suppress each match in that scope whose per-file base level is
-configurable. The names `"warnings"` and `"infos"`, in lower case, MUST
+configurable. The occurrence uses its descriptor's names unless it
+corresponds to another compiler warning while retaining its Vlie code
+and message. The names `"warnings"` and `"infos"`, in lower case, MUST
 suppress every configurable diagnostic that has a kotlinc name and that
 per-file base level. A kotlinc name of an invisible reference, setter,
 or type (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) or of an

@@ -1,0 +1,27 @@
+[package]
+name = "vlie-inference-call-snapshots-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public speculative call state snapshot and restoration tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

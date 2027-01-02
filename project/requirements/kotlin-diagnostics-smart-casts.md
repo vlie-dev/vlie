@@ -127,10 +127,17 @@ interface is open, and an `override` property is open unless it is
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  [tests/crates/vlie-inference-context-tests/tests/it/refinements/captured_writes.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/concurrent_lambdas.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/facts.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/later_writes.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/object_bodies.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/resolution_order.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/stored_types.rs,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVarAssignedAndReadInSameLambda.kt,
@@ -194,13 +201,17 @@ or local function in the same body, a method of an anonymous object or
 any member body of a local class declared in the body, or a closure
 inside one of those member bodies. A write directly in an anonymous
 object's `init` block, property initializer or accessor is not in a
-closure. A lambda argument enters after its call's other arguments, and
-it runs in place when its callee declares `callsInPlace` for it or
-inlines it. Any other read keeps its smart cast. An explicit `!!` on a
-captured nullable local MUST accept its declared type when the only
-refinement needed is non-nullness, including after a type test. Its
-non-null result MUST satisfy the consuming expression's type
-requirements.
+closure, but it can break a smart cast in another part of the same
+object. A write in a lambda argument of a call can break a smart cast in
+any other function inside the operands of that call, whether or not the
+lambdas run in place. A read in the supertype arguments of an anonymous
+object is in a closure that doesn't run in place. A lambda argument
+enters after its call's other arguments, and it runs in place when its
+callee declares `callsInPlace` for it or inlines it. Any other read
+keeps its smart cast. An explicit `!!` on a captured nullable local MUST
+accept its declared type when the only refinement needed is
+non-nullness, including after a type test. Its non-null result MUST
+satisfy the consuming expression's type requirements.
 
 A smart cast MUST remain stable when every relevant capturing
 reassignment stores a subtype of its narrowed type. This rule applies to
