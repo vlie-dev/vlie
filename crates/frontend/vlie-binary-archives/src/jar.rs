@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::verified::{IO_CHUNK_BYTES, VerifiedFile};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -40,6 +41,8 @@ pub enum JarBytes {
     Verified(BufReader<VerifiedFile>),
     /// A repaired copy of the jar's bytes.
     Repaired(Cursor<Vec<u8>>),
+    /// An in-memory archive buffer supplied through an archive reader port.
+    Memory(Cursor<Arc<[u8]>>),
 }
 
 impl Read for JarBytes {
@@ -48,6 +51,7 @@ impl Read for JarBytes {
             JarBytes::File(r) => r.read(buf),
             JarBytes::Verified(r) => r.read(buf),
             JarBytes::Repaired(r) => r.read(buf),
+            JarBytes::Memory(r) => r.read(buf),
         }
     }
 }
@@ -58,6 +62,7 @@ impl Seek for JarBytes {
             JarBytes::File(r) => r.seek(pos),
             JarBytes::Verified(r) => r.seek(pos),
             JarBytes::Repaired(r) => r.seek(pos),
+            JarBytes::Memory(r) => r.seek(pos),
         }
     }
 }
@@ -83,6 +88,15 @@ pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
 /// Returns the archive or I/O error when the file cannot be read.
 pub fn open_archive_file(file: File) -> Result<ZipArchive<JarBytes>, JarReadError> {
     open_archive_impl(file, false).map(|(archive, _)| archive)
+}
+
+/// Open a ZIP archive from an in-memory buffer and return its content identity.
+pub fn open_archive_memory(
+    bytes: Arc<[u8]>,
+) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
+    let identity = ContentHash::of_bytes(&bytes);
+    let archive = ZipArchive::new(JarBytes::Memory(Cursor::new(bytes)))?;
+    Ok((archive, Some(identity)))
 }
 
 /// Open a ZIP archive and identify the central directory actually parsed.
@@ -593,6 +607,18 @@ impl JarReader<JarBytes> {
     /// of its central directory if the read established one.
     pub fn from_path_identified(path: &Path) -> Result<(Self, Option<ContentHash>), JarReadError> {
         let (archive, identity) = open_archive_identified(path)?;
+        Ok((
+            Self {
+                archive,
+                metadata: MetadataBudget::default(),
+            },
+            identity,
+        ))
+    }
+
+    /// Open an in-memory archive buffer and return its content identity.
+    pub fn from_memory(bytes: Arc<[u8]>) -> Result<(Self, Option<ContentHash>), JarReadError> {
+        let (archive, identity) = open_archive_memory(bytes)?;
         Ok((
             Self {
                 archive,

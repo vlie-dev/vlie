@@ -11,7 +11,7 @@
 
 pub mod call;
 pub mod conflicts;
-pub mod declaration;
+pub(crate) mod declaration;
 mod default_check;
 mod defaults;
 pub mod doc;
@@ -35,11 +35,12 @@ use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 use declaration::{Declaration, LANGUAGES};
 
-pub use vlie_ide_edit::code_action_api::{MoveDirection, Refusal};
+use vlie_ide_edit::code_action_api::MoveDirection;
+pub use vlie_ide_edit::code_action_api::Refusal;
 
 /// A change of a parameter list.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Change<'a> {
+pub(crate) enum Change<'a> {
     /// The parameter at the index goes.
     Remove(usize),
     /// The parameters at the index and after it trade places.

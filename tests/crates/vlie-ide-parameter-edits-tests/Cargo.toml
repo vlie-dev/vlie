@@ -1,0 +1,32 @@
+[package]
+name = "vlie-ide-parameter-edits-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public unit tests for parameter removal, reordering, and default parameter edits."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+smol_str = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }
+vlie-gold = { path = "../vlie-gold" }
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-parameter-edits = { path = "../../../crates/ide/vlie-ide-parameter-edits" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-tests = { path = "../vlie-ide-tests" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }

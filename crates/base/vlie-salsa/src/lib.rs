@@ -141,13 +141,14 @@ pub use draft::AnalysisDraft;
 #[cfg(feature = "test-utils")]
 pub use draft::observe_draft_queries;
 pub use inputs::{
-    ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation, CompilationId,
-    CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile,
-    ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics, ExternalPosition,
-    FileCompilations, GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates,
-    ModuleAssignments, ModulePlacement, ModulePlacements, OptionsOwner, PatchArchive, Persisted,
-    PersistedReader, PlatformArchive, Producer, ReparseBase, SharedArtifacts, SharedContent,
-    SourceFile, SourcePaths, TokenCacheSnapshot, UsageCounts, Workspace,
+    ArchiveReader, ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation,
+    CompilationId, CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig,
+    ExtensionConfigFile, ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics,
+    ExternalPosition, FileCompilations, GeneratedClassFile, JarEntry, LanguageVersions,
+    MavenCoordinates, ModuleAssignments, ModulePlacement, ModulePlacements, OptionsOwner,
+    PatchArchive, Persisted, PersistedReader, PlatformArchive, Producer, ReparseBase,
+    SharedArtifacts, SharedContent, SourceFile, SourcePaths, TokenCacheSnapshot, UsageCounts,
+    Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
 pub use interned::{InternedPath, JarId, Name, TypeId};
@@ -233,6 +234,10 @@ pub trait Db: salsa::Database {
     fn rename_options(&self) -> vlie_core::config_defaults::RenameOptions;
     /// Apply the workspace rename options.
     fn set_rename_options(&mut self, options: vlie_core::config_defaults::RenameOptions);
+    /// Optional archive reader port for serving binary archives without disk I/O.
+    fn archive_reader(&self) -> Option<&dyn ArchiveReader> {
+        None
+    }
     /// Options for extract local variable.
     fn extract_local_options(&self) -> vlie_core::config_defaults::ExtractLocalOptions;
     /// Apply extract local configuration.

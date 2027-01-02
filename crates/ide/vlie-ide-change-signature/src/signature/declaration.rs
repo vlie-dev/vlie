@@ -167,6 +167,13 @@ fn edit_java_access(ctx: &JavaDeclCtx<'_, '_>, edits: &mut Edits) {
     if ctx.entry.is_interface_member {
         // An instance method with a body is `private` or `default` (JLS 9.4).
         if let Some(default) = keyword(DEFAULT_KW) {
+            if let Some(public) = keyword(PUBLIC_KW) {
+                let end = public
+                    .next_token()
+                    .filter(|next| next.kind() == WHITESPACE)
+                    .map_or(public.text_range().end(), |ws| ws.text_range().end());
+                edits.replace(TextRange::new(public.text_range().start(), end), "");
+            }
             edits.replace(default.text_range(), "private");
             return;
         }

@@ -1786,9 +1786,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
+- tests: [tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs]
 
 `textDocument/prepareRename` MUST return the identifier's range and
 current name for a symbol rename accepts, and an error stating the
@@ -1902,17 +1901,17 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   crates/ide/vlie-ide-rename/src/file_moves.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/physical_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/effects_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/file_move_work_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/joined_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/file_move_work_contract.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_file_moves.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_file_moves/effects_tests.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_file_moves/joined_tests.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_file_moves/physical_tests.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_package_names.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
-  tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs]
+  tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs]
 
 When the client is about to rename or move a directory under a source
 root, `workspace/willRenameFiles` MUST return the edit that changes the
@@ -1935,10 +1934,10 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_file_ops_guard.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_package_names.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 
 When the client creates an empty `.java` or `.kt` file under a source
@@ -2396,11 +2395,11 @@ the user wait for the workspace to load gives them nothing in return.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests: [tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
-  tests/layers/semantic/java/ReferencesToKotlin.java,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
+  tests/layers/semantic/java/ReferencesToKotlin.java]
 
 Find references on a Kotlin declaration MUST include every Java use of
 it through its JVM name, such as a file facade class `FooKt`, a property
@@ -2798,12 +2797,12 @@ LSP 3.18 sections:
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-symbols/src/argument_labels.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-lsp-tests/tests/it/constructor_calls.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -3387,10 +3386,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
-  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_getter_of_java_property.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_class_file_setter.kt,
@@ -3401,6 +3397,8 @@ LSP 3.18 sections:
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_pairs_with_open_nullness.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter_distinct_nullness.kt,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/jvm_names.rs]
 
 In a Kotlin file, a write to the property of a Java getter (REQ-9917),

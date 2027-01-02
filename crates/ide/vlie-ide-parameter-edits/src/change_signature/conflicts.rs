@@ -79,7 +79,7 @@ pub fn member_signatures<'db, T: Clone>(
 /// # Errors
 ///
 /// What has it already.
-pub fn signature(declaration: &Declaration<'_>, change: Change<'_>) -> Result<(), Refusal> {
+pub(crate) fn signature(declaration: &Declaration<'_>, change: Change<'_>) -> Result<(), Refusal> {
     let (db, view, owner) = (declaration.db, declaration.view, declaration.member.owner);
     let index = declaration.member.index;
     let receivers = usize::from(declaration.item.receiver_type.is_some());

@@ -69,7 +69,6 @@ use calls::rewrite_all_calls;
 use clash::signature_clash;
 use declaration::edit_declaration_header;
 use exceptions::check_bodies_throw_less;
-pub use exceptions::throws_more;
 use family::{
     FamilyMember, member_constructor_item, member_function_item, override_family, param_node_name,
     value_parameter_nodes,
@@ -301,10 +300,10 @@ pub fn change_signature(
     let primary = primary_member(&family, target).ok_or(Refusal::SyntaxError)?;
     let current = read_current_signature(db, primary).ok_or(Refusal::SyntaxError)?;
     let mut resolved = resolve_signature(db, primary, &current, options)?;
-    check_declaration_rules(db, &family, &resolved)?;
+    check_declaration_rules(db, primary, &family, &resolved)?;
     check_written_names(db, &family, &resolved)?;
     signature_clash(db, &family, &resolved)?;
-    check_delegating_call(db, &family, &resolved)?;
+    check_delegating_call(db, primary, &resolved)?;
     resolved.after = After::of(db, &family, &resolved);
     resolved.after.check_other_calls(db, &family, &resolved)?;
 

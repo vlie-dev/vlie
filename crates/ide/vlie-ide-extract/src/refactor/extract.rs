@@ -489,10 +489,15 @@ fn declaration(
             .unwrap_or(&base);
         let mut chars = base.chars();
         let base = format!("{}{}", chars.next()?.to_lowercase(), chars.as_str());
-        let base = if file.language(db) == Language::Java
-            && !java::valid_name(db, file, &base)
-            && !java::valid_name(db, file, &format!("{base}2"))
-        {
+        let base = if !match file.language(db) {
+            Language::Java => {
+                java::valid_name(db, file, &base) || java::valid_name(db, file, &format!("{base}2"))
+            }
+            Language::Kotlin | Language::KotlinScript => {
+                kotlin::plain_name(&base) || kotlin::plain_name(&format!("{base}2"))
+            }
+            _ => true,
+        } {
             "value".to_owned()
         } else {
             base
@@ -504,6 +509,7 @@ fn declaration(
                 !names.contains(name.as_str())
                     && match file.language(db) {
                         Language::Java => java::valid_name(db, file, name),
+                        Language::Kotlin | Language::KotlinScript => kotlin::plain_name(name),
                         _ => true,
                     }
             })?
@@ -626,7 +632,7 @@ fn compute(
     );
     let import = super::types::import_edit(db, file, &declaration.imports, options);
     if let Some((import_range, import_text)) = import {
-        if range == import_range && range.is_empty() {
+        if import_range.is_empty() && range.start() == import_range.start() {
             text.insert_str(0, &import_text);
         } else {
             tx.edit(db, id, import_range, import_text)?;

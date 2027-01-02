@@ -101,7 +101,7 @@ impl PackageName {
     }
 
     /// The highest Java source level this package was checked against.
-    pub fn release(&self) -> JavaVersion {
+    pub(crate) fn release(&self) -> JavaVersion {
         self.release
     }
 

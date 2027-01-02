@@ -716,8 +716,8 @@ the changed file.
 - verifier: person
 - tests: [tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-ide-extract-tests/tests/it/extract_local.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
-  tests/crates/vlie-ide-tests/tests/it/extract_local.rs,
   tests/crates/vlie-ide-tests/tests/it/splice.rs,
   tests/crates/vlie-parser-tests/tests/it/java_make.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs]

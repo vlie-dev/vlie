@@ -707,10 +707,11 @@ A Java constant is depended on when it is one of these:
   or anonymous class too.
 
 The extract-local conditions are exercised by
-`tests/crates/vlie-ide-tests/tests/it/extract_local.rs`,
-`tests/crates/vlie-ide-tests/tests/it/extract_local/constants.rs` and
-`tests/crates/vlie-ide-tests/tests/it/extract_local/movement.rs`, the
-provider fixtures in
+`tests/crates/vlie-ide-extract-tests/tests/it/extract_local.rs`,
+`tests/crates/vlie-ide-extract-tests/tests/it/extract_local/constants.rs`
+and
+`tests/crates/vlie-ide-extract-tests/tests/it/extract_local/movement.rs`,
+the provider fixtures in
 `tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`,
 and the session checks in
 `tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs`.
@@ -927,8 +928,8 @@ function's Javadoc or KDoc comment. A documentation link that writes the
 parameter types, such as `{@link Box#size(int, int)}`, stays as written.
 
 The conditions are exercised by
-`crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/`, the
-provider fixtures in
+`tests/crates/vlie-ide-parameter-edits-tests/tests/it/`, the provider
+fixtures in
 `tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`,
 and the session checks in
 `tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs`.
@@ -1235,18 +1236,18 @@ Additional `change_signature::Refusal` variants for `ChangeSignature`:
 | `NoChange`            | The requested signature is identical to the current signature.                                              |
 
 The conditions are exercised by
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/callers.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract/edge_cases.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/imports.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/names.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/overloads.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/own_calls.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract/rewrites.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract/safety.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/thrown.rs`,
-`tests/crates/vlie-ide-tests/tests/it/change_signature_public/types.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/callers.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/defaults.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract/edge_cases.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/imports.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/names.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/overloads.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/own_calls.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract/rewrites.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract/safety.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/thrown.rs`,
+`tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/types.rs`,
 and the provider fixtures in
 `tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`.
 

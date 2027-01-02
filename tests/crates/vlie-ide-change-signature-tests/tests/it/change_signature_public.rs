@@ -206,9 +206,9 @@ fn render_workspace(writer: &GoldWriter) -> String {
 
 #[test]
 fn override_family_refuses_library_supertype_and_changes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
+    let archives = std::sync::Arc::new(vlie_test_mocks::MemoryArchiveReader::new());
     let jar =
-        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Runner", &[("execute", "(I)I")]);
+        archives.insert_abstract_class("/memory/runner.jar", "lib/Runner", &[("execute", "(I)I")]);
     let src = "\
 package p;
 public class Impl extends lib.Runner {
@@ -216,6 +216,7 @@ public class Impl extends lib.Runner {
 }
 ";
     let mut db = TestDb::new();
+    db.db_mut().set_archive_reader(archives);
     let (file, _) = db.add_file_at("p/Impl.java", src, Language::Java);
     db.seal_workspace();
     let cp = ClasspathInput::new(db.db(), vec![jar].into());

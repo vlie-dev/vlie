@@ -193,7 +193,7 @@ impl<'a, 'db> Reader<'a, 'db> {
         // member is read without coming here.
         let is_known = if self.class_of(node).is_some() {
             node.parent()
-                .is_some_and(|parent| parent.kind() == METHOD_REF_EXPR)
+                .is_some_and(|parent| matches!(parent.kind(), METHOD_REF_EXPR | CLASS_LITERAL_EXPR))
         } else {
             // `name` says what to do about a name that means nothing.
             let means_nothing = node.kind() == NAME_EXPR

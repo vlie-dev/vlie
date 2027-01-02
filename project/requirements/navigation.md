@@ -198,8 +198,8 @@ its getter name, and its setter name.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
@@ -716,9 +716,9 @@ rebuilt, leaving library symbol indexes untouched.
   tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_member_identity.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_member_identity.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 

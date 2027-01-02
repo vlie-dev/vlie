@@ -215,9 +215,8 @@ fn check_related<'db>(
     sig: &ResolvedSignature<'db>,
     family_members: &FxHashSet<MemberId<'db>>,
 ) -> Result<(), Refusal> {
-    let not_inherited = member_function_item(db, entry.member).is_some_and(|item| {
-        item.modifiers.contains(Modifiers::STATIC) || item.visibility == Visibility::Private
-    });
+    let not_inherited = member_function_item(db, entry.member)
+        .is_some_and(|item| item.visibility == Visibility::Private);
     let new = [new_param_types(db, entry, sig)];
     let changed = ChangedMethod::new(db, entry.view, entry.member, &new);
     for (view, class) in crate::implementation::related_classes(db, entry.view, entry.owner) {

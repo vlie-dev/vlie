@@ -48,6 +48,8 @@ pub struct VlieDatabase {
     /// Opaque library-cache lease kept alive while this database and its
     /// snapshots remain live.
     library_cache_lease: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Optional archive reader port for serving binary archives from memory.
+    archive_reader: Option<Arc<dyn crate::ArchiveReader>>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -150,6 +152,7 @@ impl VlieDatabase {
             extension_host: Arc::new(vlie_extension_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
             library_cache_lease: None,
+            archive_reader: None,
         };
         let handles = Handles::builder(
             None,
@@ -175,6 +178,11 @@ impl VlieDatabase {
         db.handles = Some(handles);
         db.set_call(crate::CallCancellation::current());
         db
+    }
+
+    /// Install a custom archive reader port (e.g. an in-memory substitute in unit tests).
+    pub fn set_archive_reader(&mut self, reader: Arc<dyn crate::ArchiveReader>) {
+        self.archive_reader = Some(reader);
     }
 
     /// Associate this handle and its future clones with the current call.
@@ -753,6 +761,10 @@ impl crate::Db for VlieDatabase {
     fn set_library_cache_lease(&mut self, lease: Option<Arc<dyn std::any::Any + Send + Sync>>) {
         self.library_cache_lease = lease;
     }
+
+    fn archive_reader(&self) -> Option<&dyn crate::ArchiveReader> {
+        self.archive_reader.as_deref()
+    }
 }
 
 impl Clone for VlieDatabase {
@@ -767,6 +779,7 @@ impl Clone for VlieDatabase {
             extension_host: Arc::clone(&self.extension_host),
             stale_load_revision: Arc::clone(&self.stale_load_revision),
             library_cache_lease: self.library_cache_lease.clone(),
+            archive_reader: self.archive_reader.clone(),
         };
         db.set_call(self.call.clone());
         db

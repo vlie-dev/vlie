@@ -7,7 +7,12 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `tests/crates/vlie-ide-tests/tests/it/signature_list_text_contract.rs::items_keep_their_comments_and_the_list_its_lines` |
+//! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `tests/crates/vlie-ide-change-signature-tests/tests/it/signature_list_text_contract.rs::items_keep_their_comments_and_the_list_its_lines` |
+//! | Override-family discovery finds the root declaration and all workspace overriders. | a pure data structure or algorithm | REQ-9802 | `tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract.rs::override_family_finds_declaration_and_two_overriders` |
+//! | Signature edits update Java and Kotlin override families and callers together in one transaction. | a pure data structure or algorithm | REQ-9802 | `tests/crates/vlie-ide-change-signature-tests/tests/it/sig_exceptions_and_resolve/entry.rs::multi_file_transaction_updates_java_interface_impl_kotlin_impl_and_all_callers` |
+//! | Existing overload and erasure clashes are refused before any edit. | a pure data structure or algorithm | REQ-1440 | `tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract.rs::signature_clash_refuses_existing_overload_and_erasure_clash` |
+//! | Illegal access narrowing and duplicate delegating-overload erasure are refused before any edit. | a pure data structure or algorithm | REQ-1440 | `tests/crates/vlie-ide-change-signature-tests/tests/it/change_signature_public/typed_contract.rs::signature_clash_refuses_illegal_access_and_duplicate_delegating_erasure` |
+//! | Adding a checked exception is refused when a caller or constructor does not handle or declare it. | a pure data structure or algorithm | REQ-1440 | `tests/crates/vlie-ide-change-signature-tests/tests/it/sig_exceptions_and_resolve/exceptions.rs::add_checked_exception_in_instance_field_and_initializer_requires_all_non_this_ctors` |
 
 #[path = "signature/mod.rs"]
 pub mod refactor_signature;

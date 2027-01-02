@@ -636,9 +636,13 @@ fn declared_type_params(node: &SyntaxNode) -> impl Iterator<Item = String> + use
             let name = param
                 .children()
                 .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME));
-            name.and_then(|name| name.first_token())
-                .or_else(|| navigation::header_name(&param))
-                .map(|token| vlie_parse_queries::identifier_name(token.text()).to_owned())
+            name.and_then(|name| {
+                name.children_with_tokens()
+                    .filter_map(rowan::NodeOrToken::into_token)
+                    .find(|t| !t.kind().is_trivia())
+            })
+            .or_else(|| navigation::header_name(&param))
+            .map(|token| vlie_parse_queries::identifier_name(token.text()).to_owned())
         })
 }
 

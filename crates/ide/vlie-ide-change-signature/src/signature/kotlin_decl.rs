@@ -149,14 +149,14 @@ fn edit_kotlin_param<'db>(
     writer: &mut TypeWriter<'db>,
     edits: &mut Edits,
 ) -> Result<(), Refusal> {
+    let mut add_vararg = false;
     if param.vararg_changed {
         let vararg_tok = old_node
             .descendants_with_tokens()
             .filter_map(rowan::NodeOrToken::into_token)
             .find(|t| t.text() == "vararg");
         if param.is_vararg && vararg_tok.is_none() {
-            let name_tok = header_name(old_node).ok_or(Refusal::SyntaxError)?;
-            edits.insert(name_tok.text_range().start(), "vararg ");
+            add_vararg = true;
         } else if !param.is_vararg
             && let Some(tok) = vararg_tok
         {
@@ -167,7 +167,16 @@ fn edit_kotlin_param<'db>(
             edits.replace(TextRange::new(tok.text_range().start(), end), "");
         }
     }
-    if param.name_changed {
+    if add_vararg && param.name_changed {
+        let name_tok = header_name(old_node).ok_or(Refusal::SyntaxError)?;
+        edits.replace(
+            name_tok.text_range(),
+            format!("vararg {}", kotlin_name(&param.name)),
+        );
+    } else if add_vararg {
+        let name_tok = header_name(old_node).ok_or(Refusal::SyntaxError)?;
+        edits.insert(name_tok.text_range().start(), "vararg ");
+    } else if param.name_changed {
         let name_tok = header_name(old_node).ok_or(Refusal::SyntaxError)?;
         edits.replace(name_tok.text_range(), kotlin_name(&param.name));
     }

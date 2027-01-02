@@ -36,13 +36,3 @@ rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 smol_str = { workspace = true }
-
-[dev-dependencies]
-zip = { workspace = true }
-vlie-ide-edit = { path = "../vlie-ide-edit", features = ["test-utils"] }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-gold = { path = "../../../tests/crates/vlie-gold" }
-serde_json = { workspace = true }
-tempfile = "3"
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }

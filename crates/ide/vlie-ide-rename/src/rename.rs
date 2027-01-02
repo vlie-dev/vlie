@@ -31,7 +31,7 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 /// Why a rename or a file move is refused before `FullSemantic`: its edit
 /// needs every reference, which only the analyzed workspace finds, and a
 /// partial edit is never made (REQ-6047).
-pub const UNANALYZED: RenameError = RenameError::NotRenamable {
+pub(crate) const UNANALYZED: RenameError = RenameError::NotRenamable {
     reason: "before the workspace is analyzed",
 };
 
@@ -634,7 +634,7 @@ fn class_file_rename(
 /// The facade class of the Kotlin file `file` and the name it takes once
 /// the file is named `file_name` (ADR-0439), or `None` when the file has no
 /// facade or the name stays, as `@file:JvmName` keeps it.
-pub fn renamed_facade<'db>(
+pub(crate) fn renamed_facade<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     file_name: &str,
@@ -651,7 +651,7 @@ pub fn renamed_facade<'db>(
 /// The edits that follow the facade class of `file` to the name it takes
 /// once the file is named `file_name`: every Java name of it, imports
 /// included.
-pub fn facade_edits(
+pub(crate) fn facade_edits(
     db: &VlieDatabase,
     file: SourceFile,
     file_name: &str,
@@ -691,11 +691,13 @@ use conflicts::conflict;
 pub use edits::name_slot;
 use edits::rename_uses;
 use hiding::hiding;
-pub use hiding::{local_changes, surroundings};
+pub(crate) use hiding::{local_changes, surroundings};
 use occurrences::text_occurrences;
 use override_names::FamilyNames;
 use shadowing::{expression_scopes, in_scope, is_simple_name, scopes_overlap, shadowing};
 pub use vlie_ide_symbol_queries::identifier::{
-    fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name,
-    kotlin_path, kotlin_quoted,
+    fits_java_slot, is_identifier, kotlin_name, kotlin_path,
+};
+pub(crate) use vlie_ide_symbol_queries::identifier::{
+    is_plain_identifier, is_restricted_type_name, kotlin_quoted,
 };

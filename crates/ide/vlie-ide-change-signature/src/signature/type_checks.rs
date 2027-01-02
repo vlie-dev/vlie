@@ -152,6 +152,11 @@ impl<'a, 'db> TypeChecks<'a, 'db> {
                     return Err(self.unfit(value, "an argument"));
                 };
                 let fits = if spreads.is_some() {
+                    let actual = if self.kotlin {
+                        vlie_inference_bodies::type_node_for_java_source(db, actual, false)
+                    } else {
+                        actual
+                    };
                     self.converts(actual, array)
                 } else if param.is_vararg {
                     // Java passes one array as all the elements.
@@ -387,19 +392,65 @@ impl<'a, 'db> TypeChecks<'a, 'db> {
             // The arguments of the changed function are checked with its call.
             return true;
         }
+        let named_label = (holder.kind() == KT_VALUE_ARG)
+            .then(|| crate::refactor::change_signature::call::label(holder))
+            .flatten();
         found.overloads.into_iter().any(|member| {
             let written =
                 crate::moniker::param_type_refs(self.db, access.view, member.owner, member.index);
             let imports = member_imports(self.db, member, self.file);
-            written.get(position).is_some_and(|written| {
+            let member_decl = crate::navigation::type_decl(self.db, access.view, member.owner)
+                .member(self.db, member.index);
+            let is_vararg = !written.is_empty()
+                && member_decl.as_ref().is_some_and(|decl| {
+                    decl.modifiers.contains(vlie_item_tree::Modifiers::VARARG)
+                        || match &decl.kind {
+                            vlie_declaration_types::MemberDeclKind::Method { params, .. }
+                            | vlie_declaration_types::MemberDeclKind::Constructor { params } => {
+                                params.last().is_some_and(|p| p.is_vararg)
+                            }
+                            _ => false,
+                        }
+                });
+            let param_index = if let Some((label, _)) = named_label.as_ref() {
+                member_decl.and_then(|decl| match &decl.kind {
+                    vlie_declaration_types::MemberDeclKind::Method { params, .. }
+                    | vlie_declaration_types::MemberDeclKind::Constructor { params } => params
+                        .iter()
+                        .position(|param| param.name.as_str() == label.as_str()),
+                    _ => None,
+                })
+            } else if position < written.len() {
+                Some(position)
+            } else if is_vararg {
+                Some(written.len() - 1)
+            } else {
+                None
+            };
+            let Some(param_index) = param_index else {
+                return false;
+            };
+            written.get(param_index).is_some_and(|written_ref| {
                 vlie_inference_bodies::resolve_member_type_ref(
                     self.db,
                     &imports,
                     member.owner,
                     member.index,
-                    written,
+                    written_ref,
                 )
-                .is_some_and(|target| self.converts(new, target))
+                .is_some_and(|target| {
+                    if is_vararg && param_index + 1 == written.len() {
+                        match target.kind(self.db) {
+                            TypeKind::Array(elem) => {
+                                self.converts(new, *elem)
+                                    || (position + 1 == written.len() && self.converts(new, target))
+                            }
+                            _ => self.converts(new, target),
+                        }
+                    } else {
+                        self.converts(new, target)
+                    }
+                })
             })
         })
     }

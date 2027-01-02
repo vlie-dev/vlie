@@ -50,6 +50,15 @@ pub(super) fn converts<'db>(
                 },
             ) if owner == other_owner && index == other_index => {}
             (_, TypeKind::TypeParam { .. }) => return false,
+            (
+                _,
+                TypeKind::Captured {
+                    lower: Some(lower), ..
+                },
+            ) => {
+                pending.push((from, *lower));
+            }
+            (_, TypeKind::Captured { lower: None, .. }) => return false,
             (TypeKind::Array(from), TypeKind::Array(to)) => pending.push((*from, *to)),
             (_, TypeKind::Applied { base, args, .. }) if !args.is_empty() => {
                 let Some(given) = arguments(db, view, from, *base) else {
@@ -102,9 +111,24 @@ fn arguments<'db>(
         } if *class == base => Some(args.to_vec()),
         _ => None,
     };
-    of(ty).or_else(|| {
-        parameterized_supertypes(db, view, ty)
-            .iter()
-            .find_map(|&ty| of(ty))
-    })
+    of(ty)
+        .or_else(|| {
+            parameterized_supertypes(db, view, ty)
+                .iter()
+                .find_map(|&ty| of(ty))
+        })
+        .or_else(|| {
+            let TypeKind::TypeParam { owner, index } = ty.kind(db) else {
+                return None;
+            };
+            vlie_inference_bodies::type_parameter_upper_bounds(db, view, *owner, *index)
+                .into_iter()
+                .find_map(|bound| {
+                    of(bound).or_else(|| {
+                        parameterized_supertypes(db, view, bound)
+                            .iter()
+                            .find_map(|&sup| of(sup))
+                    })
+                })
+        })
 }

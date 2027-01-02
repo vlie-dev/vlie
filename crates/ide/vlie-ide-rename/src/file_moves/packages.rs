@@ -89,9 +89,16 @@ pub(super) fn package_edits(
     if old_packages.is_empty() {
         return Ok((edits, RewrittenImports::default()));
     }
+    let stayed_stems: FxHashMap<FileId, SmolStr> = moves
+        .iter()
+        .filter_map(|m| {
+            let id = m.file.file_id(db);
+            (!old_packages.contains_key(&id)).then(|| m.stem.clone().map(|stem| (id, stem)))?
+        })
+        .collect();
     let plan = Plan {
         db,
-        moved_ids: moves.iter().map(|m| m.file.file_id(db)).collect(),
+        stayed_stems,
         files: db
             .workspace()
             .map(|w| w.files(db).to_vec())
@@ -147,11 +154,7 @@ fn moved_names<'db>(
                 crate::rename::renamed_facade(db, file, &format!("{stem}.kt"))
                     .map_or_else(|| name.clone(), |(_, renamed)| renamed)
             }
-            (Some(stem), Some(DefKind::Type(_)))
-                if name == file_stem(db, file).unwrap_or_default() =>
-            {
-                stem.clone()
-            }
+            (Some(stem), Some(DefKind::Type(_))) if name == file_stem(db, file) => stem.clone(),
             _ => name.clone(),
         };
         if matches!(symbol, Some(DefKind::Type(_))) {
@@ -215,7 +218,8 @@ thread_local! {
 /// A move of files between packages.
 pub(super) struct Plan<'a, 'db> {
     pub(super) db: &'db VlieDatabase,
-    moved_ids: FxHashSet<FileId>,
+    /// Files that stay in their package while renaming their file stem.
+    stayed_stems: FxHashMap<FileId, SmolStr>,
     /// Every file of the workspace.
     pub(super) files: Vec<FileId>,
     pub(super) destinations: Destinations<'a>,
@@ -339,7 +343,7 @@ impl<'db> Plan<'_, 'db> {
             }
         }
         for &other in &self.files {
-            if self.moved_ids.contains(&other) {
+            if self.old_packages.contains_key(&other) {
                 continue;
             }
             let Some(source) = db.lookup_file(other) else {
@@ -350,6 +354,10 @@ impl<'db> Plan<'_, 'db> {
                 continue;
             };
             db.unwind_if_revision_cancelled();
+            let stayed_stem = self.stayed_stems.get(&other);
+            let facade =
+                stayed_stem.and_then(|_| vlie_declaration_index::source_facade_name(db, source));
+            let old_stem = stayed_stem.map(|_| file_stem(db, source));
             for (name, symbol) in top_level(db, source) {
                 let Some(symbol) = symbol else {
                     continue;
@@ -359,7 +367,17 @@ impl<'db> Plan<'_, 'db> {
                 if !spelled.contains(filter_word(&name)) {
                     continue;
                 }
-                self.import_left_name(&old_package, &name, &symbol, added)?;
+                let import_name = match (stayed_stem, &symbol) {
+                    (Some(stem), DefKind::Type(_)) if facade.as_ref() == Some(&name) => {
+                        crate::rename::renamed_facade(db, source, &format!("{stem}.kt"))
+                            .map_or(name, |(_, renamed)| renamed)
+                    }
+                    (Some(stem), DefKind::Type(_)) if old_stem.as_ref() == Some(&name) => {
+                        stem.clone()
+                    }
+                    _ => name,
+                };
+                self.import_left_name(&old_package, &import_name, &symbol, added)?;
             }
         }
         Ok(())

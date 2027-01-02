@@ -11,7 +11,7 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
 /// Whether `ty` is a non-null primitive (or Kotlin unboxed primitive) type.
-pub fn primitive(db: &dyn Db, ty: Type<'_>) -> bool {
+pub(crate) fn primitive(db: &dyn Db, ty: Type<'_>) -> bool {
     if ty.nullability(db) != Nullability::NotNull {
         return false;
     }

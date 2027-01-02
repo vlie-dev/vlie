@@ -9,7 +9,7 @@ use std::sync::Arc;
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::MemberId;
-use vlie_item_tree::{ConstructorItem, FunctionItem, MemberItem, Modifiers, TypeRef};
+use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, TypeRef};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_type_model::{Type, TypeKind};
@@ -89,19 +89,6 @@ fn member_function_item(db: &dyn Db, member: MemberId<'_>) -> Option<FunctionIte
     }
 }
 
-/// The item-tree constructor item of `member`, if it is a source constructor.
-fn member_constructor_item(db: &dyn Db, member: MemberId<'_>) -> Option<ConstructorItem> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return None;
-    };
-    let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
-    let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
-    match class.members.get(member.index as usize)? {
-        MemberItem::Constructor(ctor) => Some(ctor.clone()),
-        _ => None,
-    }
-}
-
 /// The import map of the file declaring `member`, falling back to `file`.
 fn member_imports<'db>(
     db: &'db dyn Db,
@@ -126,7 +113,6 @@ fn declared_exceptions<'db>(
 ) -> Vec<Type<'db>> {
     let written: Vec<TypeRef> = member_function_item(db, member)
         .map(|item| item.throws.to_vec())
-        .or_else(|| member_constructor_item(db, member).map(|item| item.throws.to_vec()))
         .or_else(|| {
             type_decl(db, symbol_view(db, file), member.owner)
                 .member_throws(db, member.index)

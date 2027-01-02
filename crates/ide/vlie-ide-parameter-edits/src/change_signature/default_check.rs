@@ -256,6 +256,53 @@ impl<'a, 'db> Value<'a, 'db> {
                 return Err(invalid("it calls a suspending function"));
             }
         }
+        let db = self.declaration.db;
+        let body = &self.detached.body.body;
+        let scopes = &self.detached.body.scopes;
+        for (call_id, expr) in body.exprs.iter() {
+            let Expr::Call {
+                receiver,
+                method_name,
+                ..
+            } = expr
+            else {
+                continue;
+            };
+            let invokes_suspend = match receiver {
+                Some(recv) => self
+                    .types
+                    .expr_types
+                    .get(*recv)
+                    .is_some_and(|ty| is_suspending(db, ty)),
+                None => {
+                    let resolved_binding = match self.types.call_resolutions.get(call_id) {
+                        Some(target) => match target.kind {
+                            DefKind::Local { binding, .. } => Some(binding),
+                            _ => None,
+                        },
+                        None => scopes
+                            .bindings_named(scopes.scope_of(call_id), method_name)
+                            .next()
+                            .map(|(_, binding)| binding),
+                    };
+                    resolved_binding.is_some_and(|binding| {
+                        self.types
+                            .binding_types
+                            .get(binding)
+                            .is_some_and(|ty| is_suspending(db, *ty))
+                    })
+                }
+            };
+            if invokes_suspend
+                && !self.node_of(call_id).is_some_and(|node| {
+                    self.around(&node)
+                        .filter_map(|outer| self.type_of(&outer))
+                        .any(|ty| is_suspending(db, ty))
+                })
+            {
+                return Err(invalid("it calls a suspending function"));
+            }
+        }
         Ok(())
     }
 
@@ -494,6 +541,18 @@ impl Added<'_> {
     /// The type of the parameter, which is that of the variable in `value`.
     fn written_type<'db>(&self, value: &Value<'_, 'db>) -> Option<Type<'db>> {
         let body = &value.detached.body.body;
+        if let Some(root) = body.body_expr
+            && let Expr::Block { stmts, .. } = &body.exprs[root]
+        {
+            for stmt in stmts.iter().rev() {
+                if let vlie_hir_queries::Stmt::Let { pat, .. } = &body.stmts[*stmt]
+                    && let Pat::Bind { binding, .. } = body.pats[*pat]
+                    && body.bindings[binding].name == self.name
+                {
+                    return value.types.binding_types.get(binding).copied();
+                }
+            }
+        }
         let (binding, _) = body
             .bindings
             .iter()
