@@ -287,3 +287,165 @@ fn labeled_returns_match_the_expression_body_function_frame() {
         );
     }
 }
+
+#[test]
+fn return_outside_function_covers_top_level_initializers_defaults_and_nested_scopes() {
+    use DiagnosticKind as D;
+    use vlie_core::{KotlinCompilerVersion, KotlinVersion, TargetVersions};
+
+    for (source, expected) in [
+        ("val x = return 1", &["return 1"][..]),
+        ("class C { val x = return 1 }", &["return 1"]),
+        ("class C { init { return } }", &["return"]),
+        ("object O { init { return } }", &["return"]),
+        ("val o = object { init { return } }", &["return"]),
+        ("fun f(x: Int = return 1) {}", &["return 1"]),
+        ("class C(val x: Int = return 1)", &["return 1"]),
+        // Nested class inside function resets return_allowed to false.
+        (
+            "fun f() { class Local { val x = return 1; init { return } } }",
+            &["return 1", "return"],
+        ),
+        // Allowed return frames: fun, anonymous fun, getter, setter, secondary constructor,
+        // and labeled returns (which belong to resolution / flow checks).
+        ("fun f() { return }", &[]),
+        ("val g = fun() { return }", &[]),
+        ("val p: Int get() { return 1 }", &[]),
+        ("var p: Int = 0\nset(v) { return }", &[]),
+        ("class C { constructor() { return } }", &[]),
+        ("fun f() { run { return } }", &[]),
+        ("val x = run { return@run 1 }", &[]),
+        // Break and continue are not owned by KControlFlow.
+        ("class C { init { while (true) { break; continue } } }", &[]),
+    ] {
+        super::assert_ranges(source, D::KReturnOutsideFunction, expected);
+    }
+
+    // Parameter-default lambda follows KotlincChange::ReturnInInlinedDefault.
+    let default_lambda = "fun f(x: Int = run { return 1 }) {}";
+    let before = TargetVersions {
+        kotlin: KotlinVersion::V2_0,
+        kotlin_compiler: Some(KotlinCompilerVersion::new(2, 0, 10)),
+        ..Default::default()
+    };
+    let after = TargetVersions {
+        kotlin: KotlinVersion::V2_4,
+        kotlin_compiler: Some(KotlinCompilerVersion::new(2, 4, 0)),
+        ..Default::default()
+    };
+    super::assert_ranges_with_version(default_lambda, D::KReturnOutsideFunction, before, &[]);
+    super::assert_ranges_with_version(
+        default_lambda,
+        D::KReturnOutsideFunction,
+        after,
+        &["return 1"],
+    );
+}
+
+#[test]
+fn expression_body_returns_stop_at_every_nested_return_frame_boundary() {
+    use DiagnosticKind as D;
+    use vlie_core::{KotlinVersion, TargetVersions};
+
+    let v2_2 = TargetVersions {
+        kotlin: KotlinVersion::V2_2,
+        ..Default::default()
+    };
+    // Returns inside nested frames target those frames, not the outer expression body.
+    for source in [
+        "fun f() = { return@f 1 }",
+        "fun f() = fun() { return }",
+        "fun f() = object { fun g() { return } }",
+        "fun f() = object { val p: Int get() { return 1 } }",
+        "fun f() = object { var p: Int = 0\nset(v) { return } }",
+        "fun f() = object { init { return } }",
+        "fun f() = run { fun local() { return }; 1 }",
+        "fun f() = run { class Local { constructor() { return } }; 1 }",
+        "fun f() = run { object Local { fun m() { return } }; 1 }",
+    ] {
+        super::assert_ranges_with_version(
+            source,
+            D::KReturnInFunctionWithExpressionBody,
+            v2_2,
+            &[],
+        );
+    }
+
+    // Backticked function names and extension receivers on getters do not count as explicit return types.
+    super::assert_ranges_with_version(
+        "fun `my fun`() = return@`my fun` 1",
+        D::KReturnInFunctionWithExpressionBody,
+        v2_2,
+        &["return@`my fun` 1"],
+    );
+    super::assert_ranges_with_version(
+        "val String.prop get() = return 1",
+        D::KReturnInFunctionWithExpressionBody,
+        TargetVersions {
+            kotlin: KotlinVersion::V2_4,
+            ..Default::default()
+        },
+        &["return 1"],
+    );
+    // Multiple returns in one expression body are each reported.
+    super::assert_ranges_with_version(
+        "fun f(a: Boolean, b: Boolean) = if (a) return 1 else if (b) return 2 else 3",
+        D::KReturnInFunctionWithExpressionBody,
+        v2_2,
+        &["return 1", "return 2"],
+    );
+}
+
+#[test]
+fn multiple_labels_forbidden_reports_each_chained_label_and_partial_cst_fallback() {
+    use rowan::{GreenNodeBuilder, SyntaxKind as RawKind};
+    use vlie_syntax::parser::SyntaxNode;
+    use vlie_syntax_kind::SyntaxKind as K;
+
+    super::assert_ranges(
+        "fun f() { a@ b@ c@ while (true) {} }",
+        DiagnosticKind::KMultipleLabelsForbidden,
+        &["a", "b"],
+    );
+    super::assert_ranges(
+        "fun f() { a@ while (true) { b@ while (true) {} } }",
+        DiagnosticKind::KMultipleLabelsForbidden,
+        &[],
+    );
+
+    // Partial CST without a KT_NAME child falls back to the labeled expression's full range.
+    let mut builder = GreenNodeBuilder::new();
+    builder.start_node(RawKind(K::KT_LABELED_EXPR as u16));
+    builder.token(RawKind(K::AT as u16), "@");
+    builder.start_node(RawKind(K::KT_LABELED_EXPR as u16));
+    builder.token(RawKind(K::AT as u16), "@");
+    builder.finish_node();
+    builder.finish_node();
+    let root = SyntaxNode::new_root(builder.finish());
+    let diagnostics = super::run_check_on_root(&root, "KMultipleLabelsForbidden");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0].kind,
+        DiagnosticKind::KMultipleLabelsForbidden
+    );
+    assert_eq!(&root.text().to_string()[diagnostics[0].range], "@@");
+}
+
+#[test]
+fn control_flow_checks_apply_in_kotlin_scripts() {
+    super::assert_script_ranges(
+        "return 1",
+        DiagnosticKind::KReturnOutsideFunction,
+        &["return 1"],
+    );
+    super::assert_script_ranges(
+        "a@ b@ while (true) {}",
+        DiagnosticKind::KMultipleLabelsForbidden,
+        &["a"],
+    );
+    super::assert_script_ranges(
+        "fun f() = return 1",
+        DiagnosticKind::KReturnInFunctionWithExpressionBody,
+        &["return 1"],
+    );
+}

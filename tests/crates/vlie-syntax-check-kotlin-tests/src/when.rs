@@ -358,3 +358,226 @@ fn all_short_when_entry_sequences_report_each_unconditional_else_in_source_order
         super::assert_ranges(&source, D::KElseBranchNotLast, &misplaced);
     }
 }
+
+#[test]
+fn multiple_else_and_else_not_last_cover_three_elses_and_guarded_else() {
+    use DiagnosticKind as D;
+
+    // Three unguarded elses report the 2nd and 3rd as MultipleElseBranches,
+    // and the 1st and 2nd as ElseBranchNotLast.
+    super::assert_ranges(
+        "val x = when (y) { else -> 1; else -> 2; else -> 3 }",
+        D::KMultipleElseBranches,
+        &["else -> 2", "else -> 3"],
+    );
+    super::assert_ranges(
+        "val x = when (y) { else -> 1; else -> 2; else -> 3 }",
+        D::KElseBranchNotLast,
+        &["else -> 1", "else -> 2"],
+    );
+
+    // An unguarded else followed by a guarded else is still not last,
+    // whereas a guarded else followed by an unguarded else is fine.
+    super::assert_ranges(
+        "val x = when (y) { else -> 1; else if flag -> 2 }",
+        D::KElseBranchNotLast,
+        &["else -> 1"],
+    );
+    super::assert_ranges(
+        "val x = when (y) { else -> 1; else if flag -> 2 }",
+        D::KMultipleElseBranches,
+        &[],
+    );
+    super::assert_ranges(
+        "val x = when (y) { else if flag -> 1; else -> 2 }",
+        D::KElseBranchNotLast,
+        &[],
+    );
+}
+
+#[test]
+fn no_else_in_when_rejects_guarded_else_only_and_covers_nested_value_positions() {
+    use DiagnosticKind as D;
+
+    for (source, expected) in [
+        // A guarded `else if` does not make a subjectless `when` exhaustive.
+        ("val x = when { else if flag -> 1 }", &["when"][..]),
+        (
+            "fun f() = try { when { a -> 1 } } catch (e: E) { 2 }",
+            &["when"],
+        ),
+        (
+            "fun f() = when (y) { 1 -> when { a -> 2 }; else -> 3 }",
+            &["when"],
+        ),
+        ("fun f() { while (when { a -> true }); }", &["when"]),
+        // Statement positions and subject-ful `when` stay silent.
+        ("fun f() { when { a -> 1 } }", &[]),
+        ("fun f() = when (y) { 1 -> 2 }", &[]),
+        ("val x = when {}", &[]),
+        ("val x = when { a -> 1; else -> 2 }", &[]),
+    ] {
+        super::assert_ranges(source, D::KNoElseInWhen, expected);
+    }
+}
+
+#[test]
+fn when_structure_error_covers_trailing_commas_guards_and_multiple_entries() {
+    use DiagnosticKind as D;
+
+    for (source, expected) in [
+        // Trailing comma in subjectless when is also a comma condition without subject.
+        (
+            "val x = when { true, -> 1; else -> 2 }",
+            &["true, -> 1"][..],
+        ),
+        // Multiple comma-separated conditions combined with a guard on subject-ful when.
+        (
+            "val x = when (y) { 1, 2, 3 if flag -> 2; else -> 3 }",
+            &["1, 2, 3 if flag -> 2"],
+        ),
+        // Guarded else without a subject.
+        (
+            "val x = when { else if flag -> 1; else -> 2 }",
+            &["else if flag -> 1"],
+        ),
+        // Multiple offending entries in one when report each entry.
+        (
+            "val x = when { 1, 2 -> 3; 4 if flag -> 5; else -> 6 }",
+            &["1, 2 -> 3", "4 if flag -> 5"],
+        ),
+        // Valid forms with subject.
+        ("val x = when (y) { 1, 2, -> 3; else -> 4 }", &[]),
+        (
+            "val x = when (y) { is String if y.isNotEmpty() -> 1; else -> 0 }",
+            &[],
+        ),
+        ("val x = when (y) { else if flag -> 1; else -> 2 }", &[]),
+    ] {
+        super::assert_ranges(source, D::KWhenStructureError, expected);
+    }
+}
+
+#[test]
+fn illegal_declaration_in_when_subject_respects_compiler_version_for_var_destructuring() {
+    use DiagnosticKind as D;
+    use vlie_core::{KotlinCompilerVersion, KotlinVersion, TargetVersions};
+
+    let before = TargetVersions {
+        kotlin: KotlinVersion::V2_0,
+        kotlin_compiler: Some(KotlinCompilerVersion::new(2, 0, 19)),
+        ..Default::default()
+    };
+    let after = TargetVersions {
+        kotlin: KotlinVersion::V2_0,
+        kotlin_compiler: Some(KotlinCompilerVersion::new(2, 0, 20)),
+        ..Default::default()
+    };
+    // Before 2.0.20, a compiler that accepted destructured subjects accepted `var` there too.
+    let var_destruct = "fun f() = when (var (a, b) = pair) { else -> a }";
+    super::assert_ranges_with_version(
+        var_destruct,
+        D::KIllegalDeclarationInWhenSubject,
+        before,
+        &[],
+    );
+    super::assert_ranges_with_version(
+        var_destruct,
+        D::KIllegalDeclarationInWhenSubject,
+        after,
+        &["var"],
+    );
+
+    // Non-declaration expression subjects and subjectless `when` never fire.
+    super::assert_ranges(
+        "fun f(x: Int) = when (x) { else -> 1 }",
+        D::KIllegalDeclarationInWhenSubject,
+        &[],
+    );
+    super::assert_ranges(
+        "fun f() = when { else -> 1 }",
+        D::KIllegalDeclarationInWhenSubject,
+        &[],
+    );
+}
+
+#[test]
+fn when_checks_apply_in_kotlin_scripts() {
+    use DiagnosticKind as D;
+
+    // Top-level `when {}` in a script is a statement; assigned `val x = when {}` is an expression.
+    super::assert_script_ranges("when {}", D::KEmptyWhenExpression, &[]);
+    super::assert_script_ranges("val x = when {}", D::KEmptyWhenExpression, &["when {}"]);
+    super::assert_script_ranges("val x = when { true -> 1 }", D::KNoElseInWhen, &["when"]);
+    super::assert_script_ranges(
+        "val x = when (y) { else -> 1; else -> 2 }",
+        D::KMultipleElseBranches,
+        &["else -> 2"],
+    );
+    super::assert_script_ranges(
+        "val x = when (y) { else -> 1; 2 -> 3 }",
+        D::KElseBranchNotLast,
+        &["else -> 1"],
+    );
+    super::assert_script_ranges(
+        "when (var x = 1) { else -> x }",
+        D::KIllegalDeclarationInWhenSubject,
+        &["var"],
+    );
+    super::assert_script_ranges(
+        "val x = when { 1, 2 -> 3; else -> 4 }",
+        D::KWhenStructureError,
+        &["1, 2 -> 3"],
+    );
+}
+
+#[test]
+fn nested_when_and_subject_priority_and_expression_slots() {
+    use DiagnosticKind as D;
+
+    // Outer statement `when` holding an inner value `when {}` flags only the inner one,
+    // and vice versa.
+    super::assert_ranges(
+        "fun f() { when (x) { else -> { val y = when {} } } }",
+        D::KEmptyWhenExpression,
+        &["when {}"],
+    );
+    super::assert_ranges(
+        "fun f() = when (x) { else -> { when {}; 1 } }",
+        D::KEmptyWhenExpression,
+        &[],
+    );
+    // Empty `when` in call argument, return, elvis, binary operand, and getter.
+    for source in [
+        "fun f() { g(when {}) }",
+        "fun f(): Any { return when {} }",
+        "fun f(x: Any?) = x ?: when {}",
+        "fun f() = 1 + when {}",
+        "val p get() = when {}",
+        "fun f(x: Int) = when (x) {}",
+    ] {
+        let diags = check_kotlin(source, D::KEmptyWhenExpression);
+        assert_eq!(diags.len(), 1, "{source}: {diags:?}");
+    }
+
+    // Subject priority: `var x by d` reports `var` first; typed `val x: Int = 1` is legal.
+    super::assert_ranges(
+        "fun f() = when (var x by d) { else -> x }",
+        D::KIllegalDeclarationInWhenSubject,
+        &["var"],
+    );
+    super::assert_ranges(
+        "fun f() = when (val x: Int = 1) { else -> x }",
+        D::KIllegalDeclarationInWhenSubject,
+        &[],
+    );
+
+    // Empty `when (x) {}` has no entries so WhenStructureError stays silent;
+    // multi-condition `1, 2, 3 ->` without subject fires once for the entry.
+    super::assert_ranges("val x = when (y) {}", D::KWhenStructureError, &[]);
+    super::assert_ranges(
+        "val x = when { 1, 2, 3 -> 4; else -> 5 }",
+        D::KWhenStructureError,
+        &["1, 2, 3 -> 4"],
+    );
+}

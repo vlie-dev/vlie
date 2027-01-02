@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bcad04b59adc3020",
+"files":["VarianceOnTypeParameterNotAllowed_typealias-recovery.kt"],
+"records":[
+["6:16-22","e","kotlin.String!"],
+["6:16-22","x","kotlin.Int!"]
+]
+}

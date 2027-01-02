@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c52ac5d6d804034f",
+"files":["EmptyWhenExpression_empty_body_loop_recovery.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:15-6:2","e","kotlin.Unit!"],
+["3:12-23","e","kotlin.Unit!"],
+["3:18-19","e","kotlin.Int!"],
+["5:20-26","e","kotlin.String!"],
+["5:20-26","x","kotlin.Int!"]
+]
+}

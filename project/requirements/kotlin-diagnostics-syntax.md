@@ -874,11 +874,14 @@ it, the syntax analysis MUST report K01064 SuperIsNotAnExpression.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs,
   tests/diagnostics/kotlin/01-syntax/AnnotatedAssignmentStatementIsClean.kt,
+  tests/diagnostics/kotlin/01-syntax/AssignmentInExpressionContext_empty_body_loop_headers.kt,
+  tests/diagnostics/kotlin/01-syntax/AssignmentInExpressionContext_loop_bodies.kt,
   tests/diagnostics/kotlin/01-syntax/AssignmentInIfConditionIsFlagged.kt,
   tests/diagnostics/kotlin/01-syntax/AssignmentInWhileConditionIsFlagged.kt]
 

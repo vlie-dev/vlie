@@ -337,6 +337,17 @@ Conditions and exclusions for codes with explicit condition lists
 | `K01068` | -                                | configured: fixed `Error` severity; non-configurable                                                                                                                        |
 | `K01068` | -                                | suppressed: fixed `Error` severity; non-suppressible                                                                                                                        |
 
+Assignment-in-expression-context conditions:
+
+| Code     | Condition                  | Kind        | What the fixture shows / exclusion reason                                                                                                          |
+| -------- | -------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K01065` | `empty-body-loop-headers`  | `fires`     | Assignments in empty-body `while`, `do`-`while`, and `for` headers (`AssignmentInExpressionContext_empty_body_loop_headers.kt`)                    |
+| `K01065` | `loop-bodies`              | `near-miss` | Assignments as `while`, `do`-`while`, and `for` loop bodies (`AssignmentInExpressionContext_loop_bodies.kt`)                                       |
+| `K01065` | `empty-body-loop-recovery` | `recovery`  | Each loop-header assignment is reported once and a later type error is still analyzed (`AssignmentInExpressionContext_empty_body_loop_headers.kt`) |
+| `K01065` | -                          | `unknown`   | syntax-analysis rule reads CST parent slots only; no symbol or type lookup                                                                         |
+| `K01065` | -                          | `gate`      | unconditional across supported Kotlin language versions                                                                                            |
+| `K01065` | -                          | `binary`    | syntax-analysis rule reads source CST only, never class files                                                                                      |
+
 Expected-token codes:
 
 | Code     | Condition                     | Kind        | What the fixture shows                                                                                                                    |

@@ -218,3 +218,239 @@ fn accessor_contracts_require_contracts_import_and_feature() {
         );
     }
 }
+
+#[test]
+fn local_type_aliases_cover_every_local_scope_and_exclude_file_and_class_bodies() {
+    use DiagnosticKind as D;
+
+    for source in [
+        "fun f() { typealias Local = Int }",
+        "val l = run { typealias Local = Int }",
+        "class C { init { typealias Local = Int } }",
+        "class C { constructor() { typealias Local = Int } }",
+        "val p: Int get() { typealias Local = Int; return 1 }",
+        "var p: Int = 0\nset(v) { typealias Local = Int }",
+    ] {
+        assert_eq!(
+            codes(source, KotlinVersion::LATEST, &[]),
+            vec![(D::KLocalTypeAliasNotEnabled, "typealias Local = Int".into())],
+            "{source}"
+        );
+        for flag in ["-Xlocal-type-aliases", "-XXLanguage:+LocalTypeAliases"] {
+            assert!(
+                codes(source, KotlinVersion::LATEST, &[flag]).is_empty(),
+                "{source} {flag}"
+            );
+        }
+    }
+
+    // Top-level and class/interface/object-body typealiases are not local typealiases.
+    for source in [
+        "typealias Top = Int",
+        "class C { typealias Nested = Int }",
+        "interface I { typealias Nested = Int }",
+        "object O { typealias Nested = Int }",
+    ] {
+        assert!(
+            codes(source, KotlinVersion::MIN, &[]).is_empty(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn collection_literals_allow_file_annotations_and_annotation_defaults_but_flag_bodies() {
+    use DiagnosticKind as D;
+
+    // Allowed annotation contexts: regular annotation, file annotation, annotation class default.
+    for source in [
+        "@file:Suppress(\"A\")\n@A([1, 2]) class C",
+        "@file:A([1, 2])\nclass C",
+        "annotation class A(val xs: IntArray = [1, 2], val ys: Array<String> = [\"a\"])",
+        "@A(xs = [1, [2]]) fun f() {}",
+    ] {
+        assert!(
+            codes(source, KotlinVersion::LATEST, &[]).is_empty(),
+            "{source}"
+        );
+    }
+
+    // Disallowed non-annotation contexts report only the outermost collection literal.
+    for (source, expected) in [
+        ("val xs = [1, 2, 3]", "[1, 2, 3]"),
+        ("fun f() { val xs = [[1], [2, [3]]] }", "[[1], [2, [3]]]"),
+        ("class C { val xs = [1, 2] }", "[1, 2]"),
+        ("fun f() = [\"a\", \"b\"]", "[\"a\", \"b\"]"),
+    ] {
+        assert_eq!(
+            codes(source, KotlinVersion::LATEST, &[]),
+            vec![(D::KCollectionLiteralNotEnabled, expected.into())],
+            "{source}"
+        );
+        for flag in ["-Xcollection-literals", "-XXLanguage:+CollectionLiterals"] {
+            assert!(
+                codes(source, KotlinVersion::LATEST, &[flag]).is_empty(),
+                "{source} {flag}"
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_backing_field_gate_checks_versions_and_language_switches() {
+    use DiagnosticKind as D;
+
+    let source =
+        "class C {\n    val items: List<String>\n        field = mutableListOf<String>()\n}";
+    for version in [
+        KotlinVersion::V2_0,
+        KotlinVersion::V2_1,
+        KotlinVersion::V2_2,
+        KotlinVersion::V2_3,
+    ] {
+        assert_eq!(
+            codes(source, version, &[]),
+            vec![(
+                D::KExplicitBackingFieldBelowMinVersion,
+                "field = mutableListOf<String>()".into()
+            )],
+            "{version:?}"
+        );
+        for flag in [
+            "-Xexplicit-backing-fields",
+            "-XXLanguage:+ExplicitBackingFields",
+        ] {
+            assert!(
+                codes(source, version, &[flag]).is_empty(),
+                "{version:?} {flag}"
+            );
+        }
+    }
+    assert!(codes(source, KotlinVersion::V2_4, &[]).is_empty());
+    assert!(codes(source, KotlinVersion::V2_5, &[]).is_empty());
+    assert_eq!(
+        codes(
+            source,
+            KotlinVersion::V2_4,
+            &["-XXLanguage:-ExplicitBackingFields"]
+        )
+        .len(),
+        1
+    );
+}
+
+#[test]
+fn contract_import_matching_handles_comments_and_backticks() {
+    use DiagnosticKind as D;
+
+    for import in [
+        "import kotlin. /* comment */ contracts.*",
+        "import `kotlin`.`contracts`.*",
+        "import kotlin.contracts.returns as ret",
+    ] {
+        let source = format!("{import}\nfun f() contract [returns()] {{}}");
+        assert_eq!(
+            codes(&source, KotlinVersion::LATEST, &[]),
+            vec![(D::KContractSyntaxNotEnabled, "[returns()]".into())],
+            "{source}"
+        );
+    }
+
+    // Multiple non-contract imports plus one contract import still activates the check.
+    let multi =
+        "import kotlin.collections.*\nimport kotlin.contracts.*\nfun f() contract [returns()] {}";
+    assert_eq!(
+        codes(multi, KotlinVersion::LATEST, &[]),
+        vec![(D::KContractSyntaxNotEnabled, "[returns()]".into())]
+    );
+}
+
+#[test]
+fn feature_gates_apply_in_kotlin_scripts() {
+    use DiagnosticKind as D;
+
+    let v2_1 = kotlin(2, 1);
+    let diags = super::check_kotlin_script_with_version(
+        "val s = $$\"$$x\"\nval xs = [1, 2]\nfun f() { typealias T = Int }",
+        "KFeatureGateCheck",
+        v2_1,
+    );
+    let kinds: Vec<_> = diags.iter().map(|d| d.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            D::KMultiDollarInterpolationBelowMinVersion,
+            D::KCollectionLiteralNotEnabled,
+            D::KLocalTypeAliasNotEnabled,
+        ]
+    );
+}
+
+#[test]
+fn feature_gate_edge_cases_cover_nested_templates_defaults_and_non_clause_contracts() {
+    use DiagnosticKind as D;
+
+    // Nested multi-dollar template inside ordinary string template reports the inner `$$`.
+    assert_eq!(
+        codes("val s = \"${$$\"a\"}\"", KotlinVersion::V2_1, &[]),
+        vec![(D::KMultiDollarInterpolationBelowMinVersion, "$$".into())]
+    );
+    assert!(codes("val s = \"${$$\"a\"}\"", KotlinVersion::V2_2, &[]).is_empty());
+
+    // Collection literal as default value of a regular class or function parameter IS gated,
+    // unlike an annotation class parameter default.
+    for source in [
+        "class C(val xs: IntArray = [1, 2])",
+        "fun f(xs: IntArray = [1, 2]) {}",
+    ] {
+        assert_eq!(
+            codes(source, KotlinVersion::LATEST, &[]),
+            vec![(D::KCollectionLiteralNotEnabled, "[1, 2]".into())],
+            "{source}"
+        );
+    }
+
+    // Multiple explicit backing fields in one class report each `field = ...`.
+    let two_fields =
+        "class C {\n    val a: Any\n        field = 1\n    val b: Any\n        field = 2\n}";
+    assert_eq!(
+        codes(two_fields, KotlinVersion::V2_3, &[]),
+        vec![
+            (D::KExplicitBackingFieldBelowMinVersion, "field = 1".into()),
+            (D::KExplicitBackingFieldBelowMinVersion, "field = 2".into()),
+        ]
+    );
+
+    // Local typealiases inside control-flow blocks (if, when, try, for).
+    for source in [
+        "fun f(c: Boolean) { if (c) { typealias T = Int } }",
+        "fun f(x: Int) { when (x) { else -> { typealias T = Int } } }",
+        "fun f() { try { typealias T = Int } finally {} }",
+        "fun f() { for (i in xs) { typealias T = Int } }",
+    ] {
+        assert_eq!(
+            codes(source, KotlinVersion::LATEST, &[]),
+            vec![(D::KLocalTypeAliasNotEnabled, "typealias T = Int".into())],
+            "{source}"
+        );
+    }
+
+    // Calling `contract { ... }` in a body is not a `contract [...]` clause,
+    // and recovered getter contract clause anchors `[`.
+    assert!(
+        codes(
+            "import kotlin.contracts.*\nfun f() { contract { returns() } }",
+            KotlinVersion::LATEST,
+            &[],
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        codes(
+            "import kotlin.contracts.*\nval x: Int get() contract [returns()",
+            KotlinVersion::LATEST,
+            &[],
+        ),
+        vec![(D::KContractSyntaxNotEnabled, "[".into())]
+    );
+}

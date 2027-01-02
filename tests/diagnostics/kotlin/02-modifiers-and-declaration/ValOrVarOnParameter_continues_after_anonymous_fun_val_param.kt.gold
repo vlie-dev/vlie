@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=e3653e9f18e72db7 VAL_OR_VAR_ON_FUN_PARAMETER@2:13 INITIALIZER_TYPE_MISMATCH@7:14
+val f = fun(val x: Int): Int {
+         // ^^^ K02028 continues-after-anonymous-fun-val-param
+    return x + 1
+}
+
+val bad: Int = "text" //~ K08001
+
+## Diagnostics
+  (count: 2)
+K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  2:13..2:16    "val"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:16..7:22    ""text""

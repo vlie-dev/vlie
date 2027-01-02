@@ -1168,8 +1168,8 @@ diagnostics! {
     KMultipleVarargParameters = "K02023" => kotlinc["MULTIPLE_VARARG_PARAMETERS"], "A function can have at most one 'vararg' parameter. Remove the extra 'vararg'.";
     KReifiedWithoutInline = "K09001" => kotlinc["REIFIED_TYPE_PARAMETER_NO_INLINE"], "'reified' type parameter requires 'inline' function";
     /// A declaration-site variance modifier (`in`/`out`) is placed on a type
-    /// parameter of a function or property, where it is never allowed.
-    KVarianceOnTypeParameterNotAllowed = "K09004" => kotlinc["VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED"], "Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.";
+    /// parameter of a function, property, or typealias, where it is never allowed.
+    KVarianceOnTypeParameterNotAllowed = "K09004" => kotlinc["VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED"], "Variance modifier 'in'/'out' is not allowed on the type parameter of a function, property, or typealias. Declaration-site variance can only be used on classes and interfaces.";
     /// A local variable declares type parameters, which are never allowed.
     KLocalVariableWithTypeParameters = "K09005" => kotlinc["LOCAL_VARIABLE_WITH_TYPE_PARAMETERS"], "A local variable cannot declare type parameters. Remove the type parameters.";
     /// A type argument is not a subtype of its type parameter's upper bound.

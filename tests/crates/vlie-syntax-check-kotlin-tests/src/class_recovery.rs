@@ -358,3 +358,142 @@ fn value_and_inline_classes_must_be_final() {
         }
     }
 }
+
+#[test]
+fn object_and_companion_and_init_contexts_cover_nested_boundaries() {
+    use DiagnosticKind as D;
+    for (source, code, expected) in [
+        // Companion object inside object, anonymous object, or function is invalid.
+        (
+            "object Outer { companion object Inner {} }",
+            D::KCompanionObjectInInvalidContext,
+            &["companion object Inner {}"][..],
+        ),
+        (
+            "val o = object { companion object Inner {} }",
+            D::KCompanionObjectInInvalidContext,
+            &["companion object Inner {}"],
+        ),
+        (
+            "fun f() { companion object Local {} }",
+            D::KCompanionObjectInInvalidContext,
+            &["companion object Local {}"],
+        ),
+        // Three companion objects report the second and third.
+        (
+            "class C { companion object A {}; companion object B {}; companion object C {} }",
+            D::KMultipleCompanionObjects,
+            &["companion object B {}", "companion object C {}"],
+        ),
+        // Nested class with its own companion does not collide with outer class companion.
+        (
+            "class Outer { companion object {}; class Inner { companion object {} } }",
+            D::KMultipleCompanionObjects,
+            &[],
+        ),
+        // Init blocks in object, enum, companion, and nested class inside interface are valid.
+        ("object O { init {} }", D::KInitBlockInInvalidContext, &[]),
+        (
+            "class C { companion object { init {} } }",
+            D::KInitBlockInInvalidContext,
+            &[],
+        ),
+        (
+            "enum class E { A; init {} }",
+            D::KInitBlockInInvalidContext,
+            &[],
+        ),
+        (
+            "interface I { class Nested { init {} }; companion object { init {} } }",
+            D::KInitBlockInInvalidContext,
+            &[],
+        ),
+        // Secondary constructor in companion object and anonymous object literal.
+        (
+            "class C { companion object { constructor() } }",
+            D::KConstructorInObjectOrInterface,
+            &["constructor"],
+        ),
+        (
+            "val x = object { constructor() }",
+            D::KConstructorInObjectOrInterface,
+            &["constructor"],
+        ),
+        // Primary constructor on interface with explicit `constructor` keyword vs bare parens.
+        (
+            "interface I constructor(val x: Int)",
+            D::KConstructorInObjectOrInterface,
+            &["constructor"],
+        ),
+        (
+            "interface I(val x: Int)",
+            D::KConstructorInObjectOrInterface,
+            &["(val x: Int)"],
+        ),
+        // Multiple supertype initializers without primary constructor: only initialized ones fire.
+        (
+            "class C : Base(1), Iface, Other(2) { constructor() : super(1) }",
+            D::KSupertypeInitializedWithoutPrimaryConstructor,
+            &["Base(1)", "Other(2)"],
+        ),
+        // Sealed class primary and secondary constructor visibility boundaries.
+        (
+            "sealed class S internal constructor(val x: Int) {\n\
+                public constructor() : this(0)\n\
+                protected constructor(s: String) : this(s.length)\n\
+                private constructor(b: Boolean) : this(1)\n\
+             }",
+            D::KNonPrivateOrProtectedConstructorInSealed,
+            &["internal", "public"],
+        ),
+        // Object type parameters ignore object literals and normal objects.
+        (
+            "object O<T> { val x = 1 }",
+            D::KTypeParametersInObject,
+            &["<T>"],
+        ),
+        (
+            "val x = object { fun <T> f(t: T) = t }",
+            D::KTypeParametersInObject,
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, code, expected);
+    }
+}
+
+#[test]
+fn class_object_checks_apply_in_kotlin_scripts() {
+    use DiagnosticKind as D;
+    super::assert_script_ranges(
+        "companion object Top {}",
+        D::KCompanionObjectInInvalidContext,
+        &["companion object Top {}"],
+    );
+    super::assert_script_ranges(
+        "class C { companion object A {}; companion object B {} }",
+        D::KMultipleCompanionObjects,
+        &["companion object B {}"],
+    );
+    super::assert_script_ranges(
+        "interface I { init {} }",
+        D::KInitBlockInInvalidContext,
+        &["init {}"],
+    );
+    super::assert_script_ranges(
+        "object O { constructor() }",
+        D::KConstructorInObjectOrInterface,
+        &["constructor"],
+    );
+    super::assert_script_ranges("object O<T>", D::KTypeParametersInObject, &["<T>"]);
+    super::assert_script_ranges(
+        "class C : B(1) { constructor() : super(1) }",
+        D::KSupertypeInitializedWithoutPrimaryConstructor,
+        &["B(1)"],
+    );
+    super::assert_script_ranges(
+        "sealed class S public constructor()",
+        D::KNonPrivateOrProtectedConstructorInSealed,
+        &["public"],
+    );
+}

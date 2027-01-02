@@ -352,3 +352,255 @@ fn concurrent_property_rules_keep_their_own_diagnostic_anchors() {
         assert_eq!(actual, expected, "{source}");
     }
 }
+
+#[test]
+fn val_with_setter_reports_every_setter_and_allows_var_setters() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("class C { val x: Int = 1\n set(v) {} }", &["set(v) {}"][..]),
+        ("val x: Int = 1\n set(v) = Unit", &["set(v) = Unit"]),
+        (
+            "class C { val x: Int = 1\n set(a) {}\n set(b) {} }",
+            &["set(a) {}", "set(b) {}"],
+        ),
+        ("class C { var x: Int = 1\n set(v) { field = v } }", &[]),
+        ("class C { val x: Int get() = 1 }", &[]),
+    ] {
+        super::assert_ranges(source, D::KValWithSetter, expected);
+    }
+}
+
+#[test]
+fn const_without_initializer_defers_to_delegate_and_checks_type_only_declarations() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("const val x: Int", &["const val x: Int"][..]),
+        ("const val x", &["const val x"]),
+        ("object O { const val A: String }", &["const val A: String"]),
+        // Delegated const is handled by delegate rules rather than missing-initializer.
+        ("const val x by lazy { 1 }", &[]),
+        ("const val x: Int = 1", &[]),
+        ("val x: Int", &[]),
+    ] {
+        super::assert_ranges(source, D::KConstWithoutInitializer, expected);
+    }
+}
+
+#[test]
+fn const_in_wrong_scope_checks_every_kotlin_declaration_container() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        // Allowed scopes: file top level, named object, companion object.
+        ("const val A = 1", &[][..]),
+        ("object O { const val A = 1 }", &[]),
+        ("class C { companion object { const val A = 1 } }", &[]),
+        ("interface I { companion object { const val A = 1 } }", &[]),
+        // Forbidden scopes: class, interface, enum, anonymous object, function, lambda, init, accessors.
+        ("class C { const val A = 1 }", &["const val A = 1"]),
+        ("interface I { const val A = 1 }", &["const val A = 1"]),
+        ("enum class E { X; const val A = 1 }", &["const val A = 1"]),
+        ("val o = object { const val A = 1 }", &["const val A = 1"]),
+        ("fun f() { const val A = 1 }", &["const val A = 1"]),
+        ("val l = run { const val A = 1 }", &["const val A = 1"]),
+        ("class C { init { const val A = 1 } }", &["const val A = 1"]),
+        (
+            "val p: Int get() { const val A = 1; return A }",
+            &["const val A = 1"],
+        ),
+        (
+            "object O { fun f() { const val A = 1 } }",
+            &["const val A = 1"],
+        ),
+    ] {
+        super::assert_ranges(source, D::KConstInWrongScope, expected);
+    }
+}
+
+#[test]
+fn abstract_property_with_initializer_checks_initializer_and_accessor_bodies() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        (
+            "abstract class C { abstract val x: Int = 1 }",
+            &["abstract val x: Int = 1"][..],
+        ),
+        (
+            "abstract class C { abstract val x: Int\n get() = 1 }",
+            &["abstract val x: Int\n get() = 1"],
+        ),
+        (
+            "abstract class C { abstract val x: Int\n get() { return 1 } }",
+            &["abstract val x: Int\n get() { return 1 }"],
+        ),
+        (
+            "abstract class C { abstract var x: Int\n set(v) = Unit }",
+            &["abstract var x: Int\n set(v) = Unit"],
+        ),
+        (
+            "abstract class C { abstract var x: Int\n set(v) {} }",
+            &["abstract var x: Int\n set(v) {}"],
+        ),
+        // Bodyless accessors and delegates do not trigger this diagnostic.
+        ("abstract class C { abstract var x: Int\n get\n set }", &[]),
+        (
+            "abstract class C { abstract val x: Int by lazy { 1 } }",
+            &[],
+        ),
+        ("abstract class C { abstract val x: Int }", &[]),
+    ] {
+        super::assert_ranges(source, D::KAbstractPropertyWithInitializer, expected);
+    }
+}
+
+#[test]
+fn lateinit_rules_report_val_and_initializer_independently() {
+    use DiagnosticKind as D;
+    // A `lateinit val x = 1` violates BOTH rules independently.
+    super::assert_ranges(
+        "class C { lateinit val x: String = \"a\" }",
+        D::KLateinitOnVal,
+        &["lateinit val x: String = \"a\""],
+    );
+    super::assert_ranges(
+        "class C { lateinit val x: String = \"a\" }",
+        D::KLateinitWithInitializer,
+        &["lateinit val x: String = \"a\""],
+    );
+    super::assert_ranges("class C { lateinit var x: String }", D::KLateinitOnVal, &[]);
+    super::assert_ranges(
+        "class C { lateinit var x: String }",
+        D::KLateinitWithInitializer,
+        &[],
+    );
+    // Delegated lateinit is not an initializer.
+    super::assert_ranges(
+        "class C { lateinit var x: String by lazy { \"a\" } }",
+        D::KLateinitWithInitializer,
+        &[],
+    );
+}
+
+#[test]
+fn abstract_property_scope_allows_abstract_interface_enum_and_sealed_only() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("abstract val top: Int", &["abstract val top: Int"][..]),
+        ("class C { abstract val x: Int }", &["abstract val x: Int"]),
+        ("object O { abstract val x: Int }", &["abstract val x: Int"]),
+        (
+            "val o = object { abstract val x: Int }",
+            &["abstract val x: Int"],
+        ),
+        ("fun f() { abstract val x: Int }", &["abstract val x: Int"]),
+        ("abstract class C { abstract val x: Int }", &[]),
+        ("interface I { abstract val x: Int }", &[]),
+        ("sealed class S { abstract val x: Int }", &[]),
+        (
+            "enum class E { A { override val x = 1 }; abstract val x: Int }",
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, D::KAbstractPropertyInNonAbstractClass, expected);
+    }
+}
+
+#[test]
+fn variable_with_no_type_no_initializer_distinguishes_all_value_sources() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("val x", &["val x"][..]),
+        ("var y", &["var y"]),
+        ("fun f() { var z }", &["var z"]),
+        // Setter alone does not provide a property type.
+        ("var x\n set(v) {}", &["var x\n set(v) {}"]),
+        // Accessor return type is distinct from property type, yet getter still types the property.
+        ("val x get(): Int = 1", &[]),
+        // When-subject delegate cannot type the subject variable.
+        ("fun f() = when (val x by d) { else -> x }", &["val x by d"]),
+        // Valid value sources.
+        ("val x: Int", &[]),
+        ("val x = 1", &[]),
+        ("val x by lazy { 1 }", &[]),
+        ("val x get() = 1", &[]),
+        // Destructuring is owned by KInitializerRequiredForDestructuringDeclaration, not here.
+        ("fun f() { val (a, b) }", &[]),
+    ] {
+        super::assert_ranges(source, D::KVariableWithNoTypeNoInitializer, expected);
+    }
+}
+
+#[test]
+fn interface_property_initializer_only_flags_direct_non_abstract_interface_members() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        (
+            "interface I { val x: Int = 1; var y = 2 }",
+            &["val x: Int = 1", "var y = 2"][..],
+        ),
+        // Explicitly abstract interface property is owned by KAbstractPropertyWithInitializer.
+        ("interface I { abstract val x: Int = 1 }", &[]),
+        // Nested class, object, companion, accessor local, and method local have their own storage.
+        ("interface I { class Nested { val x = 1 } }", &[]),
+        ("interface I { object Nested { val x = 1 } }", &[]),
+        ("interface I { companion object { val x = 1 } }", &[]),
+        (
+            "interface I { val x: Int get() { val local = 1; return local } }",
+            &[],
+        ),
+        ("interface I { fun f() { val local = 1 } }", &[]),
+        ("interface I { val x: Int get() = 1 }", &[]),
+        ("interface I { val x: Int }", &[]),
+    ] {
+        super::assert_ranges(source, D::KPropertyInitializerError, expected);
+    }
+}
+
+#[test]
+fn getter_with_explicit_parameters_ignores_comments_and_empty_parens() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("val x: Int get(a: Int) = a", &["(a: Int)"][..]),
+        (
+            "val x: Int get(a: Int, b: String) = a",
+            &["(a: Int, b: String)"],
+        ),
+        ("val x: Int get(/* empty */) = 1", &[]),
+        ("val x: Int get(   ) = 1", &[]),
+        ("val x: Int get() = 1", &[]),
+        ("val x: Int = 1\n get", &[]),
+    ] {
+        super::assert_ranges(source, D::KGetterWithExplicitParameters, expected);
+    }
+}
+
+#[test]
+fn property_checks_apply_in_kotlin_scripts() {
+    use DiagnosticKind as D;
+    super::assert_script_ranges(
+        "val x: Int = 1\n set(v) {}",
+        D::KValWithSetter,
+        &["set(v) {}"],
+    );
+    super::assert_script_ranges(
+        "const val x: Int",
+        D::KConstWithoutInitializer,
+        &["const val x: Int"],
+    );
+    super::assert_script_ranges("const val x = 1", D::KConstInWrongScope, &[]);
+    super::assert_script_ranges(
+        "lateinit val x: String = \"a\"",
+        D::KLateinitOnVal,
+        &["lateinit val x: String = \"a\""],
+    );
+    super::assert_script_ranges(
+        "val (a, b)",
+        D::KInitializerRequiredForDestructuringDeclaration,
+        &["val (a, b)"],
+    );
+    super::assert_script_ranges("val x", D::KVariableWithNoTypeNoInitializer, &["val x"]);
+    super::assert_script_ranges(
+        "val x: Int get(p: Int) = p",
+        D::KGetterWithExplicitParameters,
+        &["(p: Int)"],
+    );
+}

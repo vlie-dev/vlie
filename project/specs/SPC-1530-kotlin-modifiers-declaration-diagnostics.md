@@ -86,8 +86,8 @@ illegal or missing bodies; property and accessor shape; `const`,
   `K02004`, `K02007`, and `K02008` are parser-stage twins of `K02028`.
   To prevent double-reporting against parser-owned `K02004`, `K02007`,
   and `K02008`, `K02028` (`ValOrVarOnParameter`) stays strictly scoped
-  to `KT_PARAM` inside a `KT_PARAM_LIST` owned by `KT_FUN_DECL` or
-  `KT_SECONDARY_CONSTRUCTOR`.
+  to `KT_PARAM` inside a `KT_PARAM_LIST` owned by `KT_FUN_DECL`,
+  `KT_ANONYMOUS_FUN_EXPR`, or `KT_SECONDARY_CONSTRUCTOR`.
 - Theme `02` defines no umbrella `AbstractDeclarationShape` code because
   `K02015`, `K02019`, `K02020`, and `K02022` already cover each distinct
   abstract-declaration violation and an umbrella would double-report
@@ -273,16 +273,17 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `"A function can have at most one 'vararg' parameter. Remove the extra 'vararg'."`;
   `kotlinc` `MULTIPLE_VARARG_PARAMETERS`.
 - **`K02028` `ValOrVarOnParameter`** (`REQ-5678`): `ValOrVarOnParameter`
-  on `KT_PARAM` inside a `KT_PARAM_LIST` owned by `KT_FUN_DECL` or
-  `KT_SECONDARY_CONSTRUCTOR` flags a direct `KT_VAL_KW` or `KT_VAR_KW`
-  token. Message:
+  on `KT_PARAM` inside a `KT_PARAM_LIST` owned by `KT_FUN_DECL`,
+  `KT_ANONYMOUS_FUN_EXPR`, or `KT_SECONDARY_CONSTRUCTOR` flags a direct
+  `KT_VAL_KW` or `KT_VAR_KW` token. Message:
   `"'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property)."`;
   `kotlinc` `VAL_OR_VAR_ON_FUN_PARAMETER`,
   `VAL_OR_VAR_ON_SECONDARY_CONSTRUCTOR_PARAMETER`.
 - **`K02029` `InlineParameterModifierWithoutInline`** (`REQ-5679`): On
-  `KT_PARAM` inside a `KT_PARAM_LIST` whose parent `KT_FUN_DECL` lacks
-  `inline`, flags each `noinline` or `crossinline` modifier token
-  (`KT_CONTEXT_RECEIVER_LIST` entries are excluded). Message:
+  `KT_PARAM` inside a `KT_PARAM_LIST` owned by a non-`inline`
+  `KT_FUN_DECL` or a `KT_ANONYMOUS_FUN_EXPR`, flags each `noinline` or
+  `crossinline` modifier token (`KT_CONTEXT_RECEIVER_LIST` entries are
+  excluded). Message:
   `"'noinline'/'crossinline' is only allowed on a parameter of an 'inline' function. Mark the function 'inline', or remove the modifier."`;
   `kotlinc` `ILLEGAL_INLINE_PARAMETER_MODIFIER`.
 
@@ -292,196 +293,202 @@ Each condition each code's rule has, and so each fixture the theme needs
 (`REQ-3435`, `REQ-9433`). A near miss is a condition `kotlinc` accepts,
 tested by a fixture that names it with `//! tests:` and expects nothing.
 
-| Code     | Condition                                | Kind        | What the fixture shows                                                                              |
-| -------- | ---------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------- |
-| `K02001` | `duplicate-suspend`                      | `fires`     | a function type carries `suspend` twice                                                             |
-| `K02001` | `single-suspend`                         | `near-miss` | a function type carries `suspend` once                                                              |
-| `K02001` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02001` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02001` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02001` | `continues-after-duplicate`              | `recovery`  | the duplicate is reported once and the declaration after it is still analyzed                       |
-| `K02002` | `default-value`                          | `fires`     | a function-type parameter has an `= expr` default value                                             |
-| `K02002` | `named-param-without-default`            | `near-miss` | a named function-type parameter has no default value                                                |
-| `K02002` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02002` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02002` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02002` | `continues-after-default`                | `recovery`  | the default is absorbed and the next parameter and declaration are still analyzed                   |
-| `K02003` | `modifier-on-param`                      | `fires`     | a modifier other than `suspend` precedes a function-type parameter                                  |
-| `K02003` | `suspend-nested-fun-type`                | `near-miss` | a nested `suspend` function type or soft keyword used as a parameter name                           |
-| `K02003` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02003` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02003` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02003` | `continues-after-modifier`               | `recovery`  | the illegal modifier is reported once and subsequent parameters and declarations are still analyzed |
-| `K02004` | `val-or-var-on-param`                    | `fires`     | `val` or `var` precedes a function-type parameter                                                   |
-| `K02004` | `plain-named-param`                      | `near-miss` | named function-type parameters without `val` or `var`                                               |
-| `K02004` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02004` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02004` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02004` | `continues-after-val-var`                | `recovery`  | the keyword is reported once and subsequent parameters and declarations are still analyzed          |
-| `K02005` | `default-value`                          | `fires`     | a `catch` parameter has an `= expr` default value                                                   |
-| `K02005` | `plain-catch-param`                      | `near-miss` | a `catch` parameter without a default value                                                         |
-| `K02005` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02005` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02005` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02005` | `continues-after-default`                | `recovery`  | the default is absorbed and the statement after the `try` is still analyzed                         |
-| `K02006` | `modifier-on-loop-var`                   | `fires`     | a modifier precedes a `for`-loop variable binding                                                   |
-| `K02006` | `soft-keyword-as-name`                   | `near-miss` | a soft keyword used as the `for`-loop variable name before `in`                                     |
-| `K02006` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02006` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02006` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02006` | `continues-after-modifier`               | `recovery`  | the modifier is reported once and the statement after the loop is still analyzed                    |
-| `K02007` | `val-or-var-on-loop-var`                 | `fires`     | `val` or `var` precedes a `for`-loop variable binding                                               |
-| `K02007` | `implicit-loop-var`                      | `near-miss` | plain and destructuring `for`-loop variables without `val` or `var`                                 |
-| `K02007` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02007` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02007` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02007` | `continues-after-val-var`                | `recovery`  | the keyword is reported once and the statement after the loop is still analyzed                     |
-| `K02008` | `val-or-var-on-catch-param`              | `fires`     | `val` or `var` precedes a `catch` parameter name                                                    |
-| `K02008` | `plain-catch-param`                      | `near-miss` | a `catch` parameter without `val` or `var`                                                          |
-| `K02008` | -                                        | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                             |
-| `K02008` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02008` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02008` | `continues-after-val-var`                | `recovery`  | the keyword is reported once and the statement after the `try` is still analyzed                    |
-| `K02009` | `repeated-modifier`                      | `fires`     | the same modifier appears twice on one declaration                                                  |
-| `K02009` | `distinct-modifiers`                     | `near-miss` | distinct compatible modifiers on one declaration                                                    |
-| `K02009` | -                                        | `unknown`   | syntax-analysis rule reads CST modifier tokens only; no symbol or type lookup                       |
-| `K02009` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02009` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02009` | `continues-after-duplicate`              | `recovery`  | the duplicate is reported once and the class body is still analyzed                                 |
-| `K02010` | `conflicting-visibility`                 | `fires`     | two visibility modifiers appear on the same declaration                                             |
-| `K02010` | `conflicting-modality`                   | `fires`     | `abstract` + `final` or `open` + `final` appear on the same declaration                             |
-| `K02010` | `modality-pair`                          | `fires`     | conflicting modality modifiers on a declaration inside a `.kts` script                              |
-| `K02010` | `compatible-modifiers`                   | `near-miss` | compatible modifiers (`public open`, `abstract override`) on a declaration                          |
-| `K02010` | -                                        | `unknown`   | syntax-analysis rule reads CST modifier tokens only; no symbol or type lookup                       |
-| `K02010` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02010` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02010` | `continues-after-conflict`               | `recovery`  | the conflict is reported once and the class body is still analyzed                                  |
-| `K02011` | `wrong-modifier-target`                  | `fires`     | a visibility modifier on a primary-constructor parameter without `val` or `var`                     |
-| `K02011` | `wrong-declaration-kind`                 | `fires`     | `const`, `lateinit`, or `tailrec` on a declaration kind that does not accept it                     |
-| `K02011` | `star-projection`                        | `fires`     | `in` or `out` on the star projection of a type, alone, repeated and conflicting                     |
-| `K02011` | `applicable-modifiers`                   | `near-miss` | `const`, `lateinit`, `vararg`, and visibility modifiers on valid targets                            |
-| `K02011` | -                                        | `unknown`   | syntax-analysis rule reads CST parent kind only; no symbol or type lookup                           |
-| `K02011` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02011` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02011` | `continues-after-inapplicable`           | `recovery`  | the modifier is reported once and later references to the declaration still analyze                 |
-| `K02012` | `val-property-with-setter`               | `fires`     | a `val` property declares a `set` accessor                                                          |
-| `K02012` | `var-property-with-setter`               | `near-miss` | a `var` property declares a `set` accessor                                                          |
-| `K02012` | -                                        | `unknown`   | syntax-analysis rule reads CST property tokens only; no symbol or type lookup                       |
-| `K02012` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02012` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02012` | `continues-after-setter`                 | `recovery`  | the setter is reported once and subsequent members are still analyzed                               |
-| `K02013` | `missing-initializer`                    | `fires`     | a `const val` property lacks an `=` initializer                                                     |
-| `K02013` | `const-with-initializer`                 | `near-miss` | a `const val` property has a constant initializer                                                   |
-| `K02013` | -                                        | `unknown`   | syntax-analysis rule checks CST `EQ` token only; no symbol or type lookup                           |
-| `K02013` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02013` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02013` | `continues-after-missing`                | `recovery`  | the missing initializer is reported once and later declarations are still analyzed                  |
-| `K02014` | `const-in-class`                         | `fires`     | `const val` declared in a class body or inside a function                                           |
-| `K02014` | `const-in-object-and-top-level`          | `near-miss` | `const val` at top level, in an `object`, and in a `companion object`                               |
-| `K02014` | -                                        | `unknown`   | syntax-analysis rule checks enclosing CST scope only; no symbol or type lookup                      |
-| `K02014` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02014` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02014` | `continues-after-wrong-scope`            | `recovery`  | the misplaced `const val` is reported once and subsequent members are still analyzed                |
-| `K02015` | `abstract-with-initializer`              | `fires`     | an `abstract` property has an `=` initializer                                                       |
-| `K02015` | `abstract-with-delegate-or-accessor`     | `fires`     | an `abstract` property has a getter or setter body; `K16008` owns a delegate                        |
-| `K02015` | `abstract-without-body`                  | `near-miss` | `abstract` properties without initializers, delegates, or accessor bodies                           |
-| `K02015` | -                                        | `unknown`   | syntax-analysis rule reads CST property children only; no symbol or type lookup                     |
-| `K02015` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02015` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02015` | `continues-after-initializer`            | `recovery`  | the property is reported once and subsequent members are still analyzed                             |
-| `K02016` | `lateinit-val`                           | `fires`     | `lateinit` applied to a `val` property                                                              |
-| `K02016` | `lateinit-var`                           | `near-miss` | `lateinit` applied to a `var` property                                                              |
-| `K02016` | -                                        | `unknown`   | syntax-analysis rule reads CST property tokens only; no symbol or type lookup                       |
-| `K02016` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02016` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02016` | `continues-after-lateinit-val`           | `recovery`  | `lateinit val` is reported once and subsequent members are still analyzed                           |
-| `K02017` | `lateinit-var-with-initializer`          | `fires`     | a `lateinit var` property has an `=` initializer                                                    |
-| `K02017` | `lateinit-var-uninitialized`             | `near-miss` | a `lateinit var` property without an initializer                                                    |
-| `K02017` | -                                        | `unknown`   | syntax-analysis rule checks CST `EQ` token only; no symbol or type lookup                           |
-| `K02017` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02017` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02017` | `continues-after-initializer`            | `recovery`  | the initializer is reported once and subsequent members are still analyzed                          |
-| `K02018` | `getter-with-param`                      | `fires`     | a property `get(...)` accessor declares explicit parameters                                         |
-| `K02018` | `getter-empty-params`                    | `near-miss` | a property `get()` accessor with an empty parameter list                                            |
-| `K02018` | -                                        | `unknown`   | syntax-analysis rule reads CST parameter list tokens only; no symbol or type lookup                 |
-| `K02018` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02018` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02018` | `continues-after-getter`                 | `recovery`  | the getter parameter list is reported once and subsequent members are still analyzed                |
-| `K02019` | `concrete-class`                         | `fires`     | an `abstract` property inside a concrete class                                                      |
-| `K02019` | `abstract-or-sealed-class`               | `near-miss` | `abstract` properties inside `abstract`, `sealed`, and `interface` declarations                     |
-| `K02019` | -                                        | `unknown`   | syntax-analysis rule checks enclosing CST declaration only; no symbol or type lookup                |
-| `K02019` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02019` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02019` | `continues-after-abstract`               | `recovery`  | the abstract property is reported once and subsequent members are still analyzed                    |
-| `K02020` | `block-and-expression-body`              | `fires`     | `abstract` functions with a block body or an `=` expression body                                    |
-| `K02020` | `abstract-without-body`                  | `near-miss` | an `abstract` function with no body beside a concrete function with a body                          |
-| `K02020` | -                                        | `unknown`   | syntax-analysis rule checks CST body presence only; no symbol or type lookup                        |
-| `K02020` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02020` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02020` | `continues-after-body`                   | `recovery`  | the body is reported once and subsequent members are still analyzed                                 |
-| `K02021` | `external-with-body`                     | `fires`     | `external` functions with a block body or an `=` expression body                                    |
-| `K02021` | `external-without-body`                  | `near-miss` | an `external` function without a body                                                               |
-| `K02021` | -                                        | `unknown`   | syntax-analysis rule checks CST body tokens only; no symbol or type lookup                          |
-| `K02021` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02021` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02021` | `continues-after-body`                   | `recovery`  | the body is reported once and subsequent declarations are still analyzed                            |
-| `K02022` | `concrete-class`                         | `fires`     | an `abstract` function inside a concrete class                                                      |
-| `K02022` | `abstract-or-interface`                  | `near-miss` | `abstract` functions inside an `abstract` class and an `interface`                                  |
-| `K02022` | -                                        | `unknown`   | syntax-analysis rule checks enclosing CST declaration only; no symbol or type lookup                |
-| `K02022` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02022` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02022` | `continues-after-abstract`               | `recovery`  | the abstract function is reported once and subsequent members are still analyzed                    |
-| `K02023` | `in-function`                            | `fires`     | a function declares more than one `vararg` parameter                                                |
-| `K02023` | `in-primary-constructor`                 | `fires`     | a primary constructor declares more than one `vararg` parameter                                     |
-| `K02023` | `in-secondary-constructor`               | `fires`     | a secondary constructor declares more than one `vararg` parameter                                   |
-| `K02023` | `single-vararg`                          | `near-miss` | a constructor with a single `vararg` parameter                                                      |
-| `K02023` | -                                        | `unknown`   | syntax-analysis rule counts `vararg` modifiers in CST only; no symbol or type lookup                |
-| `K02023` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02023` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02023` | `continues-after-extra-vararg`           | `recovery`  | the extra `vararg` is reported once and the function body is still analyzed                         |
-| `K02024` | `missing-local-body`                     | `fires`     | A local function has no body.                                                                       |
-| `K02024` | `missing-member-body`                    | `fires`     | a concrete member function has no body                                                              |
-| `K02024` | `missing-top-level-body`                 | `fires`     | a concrete top-level function has no body                                                           |
-| `K02024` | `abstract-external-and-interface`        | `near-miss` | `abstract`, `external`, and interface functions without bodies                                      |
-| `K02024` | -                                        | `unknown`   | parser rule checks enclosing declaration modifiers only; no symbol or type lookup                   |
-| `K02024` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02024` | -                                        | `binary`    | parser rule reads source tokens only, never class files                                             |
-| `K02024` | `continues-after-missing-body`           | `recovery`  | the missing body is reported once and the following function is still analyzed                      |
-| `K02025` | `missing-initializer`                    | `fires`     | a destructuring declaration has no `=` initializer                                                  |
-| `K02025` | `with-initializer`                       | `near-miss` | a destructuring declaration with an `=` initializer                                                 |
-| `K02025` | -                                        | `unknown`   | syntax-analysis rule checks CST `EQ` token only; no symbol or type lookup                           |
-| `K02025` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02025` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02025` | `continues-after-destructuring`          | `recovery`  | the destructuring declaration is reported once and subsequent statements are still analyzed         |
-| `K02026` | `no-type-no-initializer`                 | `fires`     | a `val` declaration has neither a type annotation nor an initializer, delegate, or getter           |
-| `K02026` | `delegated-when-subject`                 | `fires`     | a delegated `when` subject without a type annotation                                                |
-| `K02026` | `typed-or-initialized`                   | `near-miss` | local variables with a declared type, an initializer, or a delegate                                 |
-| `K02026` | -                                        | `unknown`   | syntax-analysis rule checks CST property slots only; no symbol or type lookup                       |
-| `K02026` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02026` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02026` | `continues-after-untyped`                | `recovery`  | the untyped variable is reported once and subsequent statements are still analyzed                  |
-| `K02027` | `interface-property-initializer`         | `fires`     | a non-`abstract` property in an interface carries an `=` initializer                                |
-| `K02027` | `interface-property-with-getter`         | `near-miss` | interface properties with a custom getter or no initializer                                         |
-| `K02027` | `interface-local-initializer`            | `near-miss` | initialized locals of interface accessors and lambdas, and properties of nested object literals     |
-| `K02027` | -                                        | `unknown`   | syntax-analysis rule checks enclosing CST interface and `EQ` token only; no symbol or type lookup   |
-| `K02027` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02027` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02027` | `continues-after-initializer`            | `recovery`  | the initializer is reported once and subsequent interface members are still analyzed                |
-| `K02028` | `val-on-function-parameter`              | `fires`     | `val` on a function value parameter                                                                 |
-| `K02028` | `var-on-secondary-constructor-parameter` | `fires`     | `var` on a secondary-constructor value parameter                                                    |
-| `K02028` | `val-on-primary-constructor-parameter`   | `near-miss` | `val` on a primary-constructor parameter                                                            |
-| `K02028` | `plain-function-parameter`               | `near-miss` | function parameters without `val` or `var`                                                          |
-| `K02028` | -                                        | `unknown`   | syntax-analysis rule reads CST parameter tokens only; no symbol or type lookup                      |
-| `K02028` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02028` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02028` | `continues-after-val-param`              | `recovery`  | the `val` keyword is reported once and the function body still references the parameter             |
-| `K02029` | `noinline-without-inline`                | `fires`     | `noinline` on a parameter of a non-`inline` function                                                |
-| `K02029` | `crossinline-without-inline`             | `fires`     | `crossinline` on a parameter of a non-`inline` function                                             |
-| `K02029` | `inline-function-params`                 | `near-miss` | `noinline` and `crossinline` on parameters of an `inline` function                                  |
-| `K02029` | -                                        | `unknown`   | syntax-analysis rule checks enclosing CST function modifiers only; no symbol or type lookup         |
-| `K02029` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
-| `K02029` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
-| `K02029` | `continues-after-modifier`               | `recovery`  | the modifier is reported once and the function body still invokes the parameter                     |
+| Code     | Condition                                    | Kind        | What the fixture shows                                                                                 |
+| -------- | -------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `K02001` | `duplicate-suspend`                          | `fires`     | a function type carries `suspend` twice                                                                |
+| `K02001` | `single-suspend`                             | `near-miss` | a function type carries `suspend` once                                                                 |
+| `K02001` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02001` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02001` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02001` | `continues-after-duplicate`                  | `recovery`  | the duplicate is reported once and the declaration after it is still analyzed                          |
+| `K02002` | `default-value`                              | `fires`     | a function-type parameter has an `= expr` default value                                                |
+| `K02002` | `named-param-without-default`                | `near-miss` | a named function-type parameter has no default value                                                   |
+| `K02002` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02002` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02002` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02002` | `continues-after-default`                    | `recovery`  | the default is absorbed and the next parameter and declaration are still analyzed                      |
+| `K02003` | `modifier-on-param`                          | `fires`     | a modifier other than `suspend` precedes a function-type parameter                                     |
+| `K02003` | `suspend-nested-fun-type`                    | `near-miss` | a nested `suspend` function type or soft keyword used as a parameter name                              |
+| `K02003` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02003` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02003` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02003` | `continues-after-modifier`                   | `recovery`  | the illegal modifier is reported once and subsequent parameters and declarations are still analyzed    |
+| `K02004` | `val-or-var-on-param`                        | `fires`     | `val` or `var` precedes a function-type parameter                                                      |
+| `K02004` | `plain-named-param`                          | `near-miss` | named function-type parameters without `val` or `var`                                                  |
+| `K02004` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02004` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02004` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02004` | `continues-after-val-var`                    | `recovery`  | the keyword is reported once and subsequent parameters and declarations are still analyzed             |
+| `K02005` | `default-value`                              | `fires`     | a `catch` parameter has an `= expr` default value                                                      |
+| `K02005` | `plain-catch-param`                          | `near-miss` | a `catch` parameter without a default value                                                            |
+| `K02005` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02005` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02005` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02005` | `continues-after-default`                    | `recovery`  | the default is absorbed and the statement after the `try` is still analyzed                            |
+| `K02006` | `modifier-on-loop-var`                       | `fires`     | a modifier precedes a `for`-loop variable binding                                                      |
+| `K02006` | `soft-keyword-as-name`                       | `near-miss` | a soft keyword used as the `for`-loop variable name before `in`                                        |
+| `K02006` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02006` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02006` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02006` | `continues-after-modifier`                   | `recovery`  | the modifier is reported once and the statement after the loop is still analyzed                       |
+| `K02007` | `val-or-var-on-loop-var`                     | `fires`     | `val` or `var` precedes a `for`-loop variable binding                                                  |
+| `K02007` | `implicit-loop-var`                          | `near-miss` | plain and destructuring `for`-loop variables without `val` or `var`                                    |
+| `K02007` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02007` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02007` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02007` | `continues-after-val-var`                    | `recovery`  | the keyword is reported once and the statement after the loop is still analyzed                        |
+| `K02008` | `val-or-var-on-catch-param`                  | `fires`     | `val` or `var` precedes a `catch` parameter name                                                       |
+| `K02008` | `plain-catch-param`                          | `near-miss` | a `catch` parameter without `val` or `var`                                                             |
+| `K02008` | -                                            | `unknown`   | parser rule reads tokens only; no symbol or type lookup                                                |
+| `K02008` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02008` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02008` | `continues-after-val-var`                    | `recovery`  | the keyword is reported once and the statement after the `try` is still analyzed                       |
+| `K02009` | `repeated-modifier`                          | `fires`     | the same modifier appears twice on one declaration                                                     |
+| `K02009` | `distinct-modifiers`                         | `near-miss` | distinct compatible modifiers on one declaration                                                       |
+| `K02009` | -                                            | `unknown`   | syntax-analysis rule reads CST modifier tokens only; no symbol or type lookup                          |
+| `K02009` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02009` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02009` | `continues-after-duplicate`                  | `recovery`  | the duplicate is reported once and the class body is still analyzed                                    |
+| `K02010` | `conflicting-visibility`                     | `fires`     | two visibility modifiers appear on the same declaration                                                |
+| `K02010` | `conflicting-modality`                       | `fires`     | `abstract` + `final` or `open` + `final` appear on the same declaration                                |
+| `K02010` | `modality-pair`                              | `fires`     | conflicting modality modifiers on a declaration inside a `.kts` script                                 |
+| `K02010` | `compatible-modifiers`                       | `near-miss` | compatible modifiers (`public open`, `abstract override`) on a declaration                             |
+| `K02010` | -                                            | `unknown`   | syntax-analysis rule reads CST modifier tokens only; no symbol or type lookup                          |
+| `K02010` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02010` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02010` | `continues-after-conflict`                   | `recovery`  | the conflict is reported once and the class body is still analyzed                                     |
+| `K02011` | `wrong-modifier-target`                      | `fires`     | a visibility modifier on a primary-constructor parameter without `val` or `var`                        |
+| `K02011` | `wrong-declaration-kind`                     | `fires`     | `const`, `lateinit`, or `tailrec` on a declaration kind that does not accept it                        |
+| `K02011` | `star-projection`                            | `fires`     | `in` or `out` on the star projection of a type, alone, repeated and conflicting                        |
+| `K02011` | `applicable-modifiers`                       | `near-miss` | `const`, `lateinit`, `vararg`, and visibility modifiers on valid targets                               |
+| `K02011` | -                                            | `unknown`   | syntax-analysis rule reads CST parent kind only; no symbol or type lookup                              |
+| `K02011` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02011` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02011` | `continues-after-inapplicable`               | `recovery`  | the modifier is reported once and later references to the declaration still analyze                    |
+| `K02012` | `val-property-with-setter`                   | `fires`     | a `val` property declares a `set` accessor                                                             |
+| `K02012` | `var-property-with-setter`                   | `near-miss` | a `var` property declares a `set` accessor                                                             |
+| `K02012` | -                                            | `unknown`   | syntax-analysis rule reads CST property tokens only; no symbol or type lookup                          |
+| `K02012` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02012` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02012` | `continues-after-setter`                     | `recovery`  | the setter is reported once and subsequent members are still analyzed                                  |
+| `K02013` | `missing-initializer`                        | `fires`     | a `const val` property lacks an `=` initializer                                                        |
+| `K02013` | `const-with-initializer`                     | `near-miss` | a `const val` property has a constant initializer                                                      |
+| `K02013` | -                                            | `unknown`   | syntax-analysis rule checks CST `EQ` token only; no symbol or type lookup                              |
+| `K02013` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02013` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02013` | `continues-after-missing`                    | `recovery`  | the missing initializer is reported once and later declarations are still analyzed                     |
+| `K02014` | `const-in-class`                             | `fires`     | `const val` declared in a class body or inside a function                                              |
+| `K02014` | `const-in-object-and-top-level`              | `near-miss` | `const val` at top level, in an `object`, and in a `companion object`                                  |
+| `K02014` | -                                            | `unknown`   | syntax-analysis rule checks enclosing CST scope only; no symbol or type lookup                         |
+| `K02014` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02014` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02014` | `continues-after-wrong-scope`                | `recovery`  | the misplaced `const val` is reported once and subsequent members are still analyzed                   |
+| `K02015` | `abstract-with-initializer`                  | `fires`     | an `abstract` property has an `=` initializer                                                          |
+| `K02015` | `abstract-with-delegate-or-accessor`         | `fires`     | an `abstract` property has a getter or setter body; `K16008` owns a delegate                           |
+| `K02015` | `abstract-without-body`                      | `near-miss` | `abstract` properties without initializers, delegates, or accessor bodies                              |
+| `K02015` | -                                            | `unknown`   | syntax-analysis rule reads CST property children only; no symbol or type lookup                        |
+| `K02015` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02015` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02015` | `continues-after-initializer`                | `recovery`  | the property is reported once and subsequent members are still analyzed                                |
+| `K02016` | `lateinit-val`                               | `fires`     | `lateinit` applied to a `val` property                                                                 |
+| `K02016` | `lateinit-var`                               | `near-miss` | `lateinit` applied to a `var` property                                                                 |
+| `K02016` | -                                            | `unknown`   | syntax-analysis rule reads CST property tokens only; no symbol or type lookup                          |
+| `K02016` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02016` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02016` | `continues-after-lateinit-val`               | `recovery`  | `lateinit val` is reported once and subsequent members are still analyzed                              |
+| `K02017` | `lateinit-var-with-initializer`              | `fires`     | a `lateinit var` property has an `=` initializer                                                       |
+| `K02017` | `lateinit-var-uninitialized`                 | `near-miss` | a `lateinit var` property without an initializer                                                       |
+| `K02017` | -                                            | `unknown`   | syntax-analysis rule checks CST `EQ` token only; no symbol or type lookup                              |
+| `K02017` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02017` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02017` | `continues-after-initializer`                | `recovery`  | the initializer is reported once and subsequent members are still analyzed                             |
+| `K02018` | `getter-with-param`                          | `fires`     | a property `get(...)` accessor declares explicit parameters                                            |
+| `K02018` | `getter-empty-params`                        | `near-miss` | a property `get()` accessor with an empty parameter list                                               |
+| `K02018` | -                                            | `unknown`   | syntax-analysis rule reads CST parameter list tokens only; no symbol or type lookup                    |
+| `K02018` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02018` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02018` | `continues-after-getter`                     | `recovery`  | the getter parameter list is reported once and subsequent members are still analyzed                   |
+| `K02019` | `concrete-class`                             | `fires`     | an `abstract` property inside a concrete class                                                         |
+| `K02019` | `abstract-or-sealed-class`                   | `near-miss` | `abstract` properties inside `abstract`, `sealed`, and `interface` declarations                        |
+| `K02019` | -                                            | `unknown`   | syntax-analysis rule checks enclosing CST declaration only; no symbol or type lookup                   |
+| `K02019` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02019` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02019` | `continues-after-abstract`                   | `recovery`  | the abstract property is reported once and subsequent members are still analyzed                       |
+| `K02020` | `block-and-expression-body`                  | `fires`     | `abstract` functions with a block body or an `=` expression body                                       |
+| `K02020` | `abstract-without-body`                      | `near-miss` | an `abstract` function with no body beside a concrete function with a body                             |
+| `K02020` | -                                            | `unknown`   | syntax-analysis rule checks CST body presence only; no symbol or type lookup                           |
+| `K02020` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02020` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02020` | `continues-after-body`                       | `recovery`  | the body is reported once and subsequent members are still analyzed                                    |
+| `K02021` | `external-with-body`                         | `fires`     | `external` functions with a block body or an `=` expression body                                       |
+| `K02021` | `external-without-body`                      | `near-miss` | an `external` function without a body                                                                  |
+| `K02021` | -                                            | `unknown`   | syntax-analysis rule checks CST body tokens only; no symbol or type lookup                             |
+| `K02021` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02021` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02021` | `continues-after-body`                       | `recovery`  | the body is reported once and subsequent declarations are still analyzed                               |
+| `K02022` | `concrete-class`                             | `fires`     | an `abstract` function inside a concrete class                                                         |
+| `K02022` | `abstract-or-interface`                      | `near-miss` | `abstract` functions inside an `abstract` class and an `interface`                                     |
+| `K02022` | -                                            | `unknown`   | syntax-analysis rule checks enclosing CST declaration only; no symbol or type lookup                   |
+| `K02022` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02022` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02022` | `continues-after-abstract`                   | `recovery`  | the abstract function is reported once and subsequent members are still analyzed                       |
+| `K02023` | `in-function`                                | `fires`     | a function declares more than one `vararg` parameter                                                   |
+| `K02023` | `in-primary-constructor`                     | `fires`     | a primary constructor declares more than one `vararg` parameter                                        |
+| `K02023` | `in-secondary-constructor`                   | `fires`     | a secondary constructor declares more than one `vararg` parameter                                      |
+| `K02023` | `single-vararg`                              | `near-miss` | a constructor with a single `vararg` parameter                                                         |
+| `K02023` | -                                            | `unknown`   | syntax-analysis rule counts `vararg` modifiers in CST only; no symbol or type lookup                   |
+| `K02023` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02023` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02023` | `continues-after-extra-vararg`               | `recovery`  | the extra `vararg` is reported once and the function body is still analyzed                            |
+| `K02024` | `missing-local-body`                         | `fires`     | A local function has no body.                                                                          |
+| `K02024` | `missing-member-body`                        | `fires`     | a concrete member function has no body                                                                 |
+| `K02024` | `missing-top-level-body`                     | `fires`     | a concrete top-level function has no body                                                              |
+| `K02024` | `abstract-external-and-interface`            | `near-miss` | `abstract`, `external`, and interface functions without bodies                                         |
+| `K02024` | -                                            | `unknown`   | parser rule checks enclosing declaration modifiers only; no symbol or type lookup                      |
+| `K02024` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02024` | -                                            | `binary`    | parser rule reads source tokens only, never class files                                                |
+| `K02024` | `continues-after-missing-body`               | `recovery`  | the missing body is reported once and the following function is still analyzed                         |
+| `K02025` | `missing-initializer`                        | `fires`     | a destructuring declaration has no `=` initializer                                                     |
+| `K02025` | `with-initializer`                           | `near-miss` | a destructuring declaration with an `=` initializer                                                    |
+| `K02025` | -                                            | `unknown`   | syntax-analysis rule checks CST `EQ` token only; no symbol or type lookup                              |
+| `K02025` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02025` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02025` | `continues-after-destructuring`              | `recovery`  | the destructuring declaration is reported once and subsequent statements are still analyzed            |
+| `K02026` | `no-type-no-initializer`                     | `fires`     | a `val` declaration has neither a type annotation nor an initializer, delegate, or getter              |
+| `K02026` | `delegated-when-subject`                     | `fires`     | a delegated `when` subject without a type annotation                                                   |
+| `K02026` | `typed-or-initialized`                       | `near-miss` | local variables with a declared type, an initializer, or a delegate                                    |
+| `K02026` | -                                            | `unknown`   | syntax-analysis rule checks CST property slots only; no symbol or type lookup                          |
+| `K02026` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02026` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02026` | `continues-after-untyped`                    | `recovery`  | the untyped variable is reported once and subsequent statements are still analyzed                     |
+| `K02027` | `interface-property-initializer`             | `fires`     | a non-`abstract` property in an interface carries an `=` initializer                                   |
+| `K02027` | `interface-property-with-getter`             | `near-miss` | interface properties with a custom getter or no initializer                                            |
+| `K02027` | `interface-local-initializer`                | `near-miss` | initialized locals of interface accessors and lambdas, and properties of nested object literals        |
+| `K02027` | -                                            | `unknown`   | syntax-analysis rule checks enclosing CST interface and `EQ` token only; no symbol or type lookup      |
+| `K02027` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02027` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02027` | `continues-after-initializer`                | `recovery`  | the initializer is reported once and subsequent interface members are still analyzed                   |
+| `K02028` | `val-on-function-parameter`                  | `fires`     | `val` on a function value parameter                                                                    |
+| `K02028` | `var-on-secondary-constructor-parameter`     | `fires`     | `var` on a secondary-constructor value parameter                                                       |
+| `K02028` | `val-or-var-on-anonymous-function-parameter` | `fires`     | `val` and `var` on anonymous-function value parameters                                                 |
+| `K02028` | `val-on-primary-constructor-parameter`       | `near-miss` | `val` on a primary-constructor parameter                                                               |
+| `K02028` | `plain-function-parameter`                   | `near-miss` | function parameters without `val` or `var`                                                             |
+| `K02028` | `plain-anonymous-function-parameter`         | `near-miss` | anonymous-function parameters without `val` or `var`                                                   |
+| `K02028` | -                                            | `unknown`   | syntax-analysis rule reads CST parameter tokens only; no symbol or type lookup                         |
+| `K02028` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02028` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02028` | `continues-after-val-param`                  | `recovery`  | the `val` keyword is reported once and the function body still references the parameter                |
+| `K02028` | `continues-after-anonymous-fun-val-param`    | `recovery`  | the `val` keyword on an anonymous-function parameter is reported once and later code is still analyzed |
+| `K02029` | `noinline-without-inline`                    | `fires`     | `noinline` on a parameter of a non-`inline` function                                                   |
+| `K02029` | `crossinline-without-inline`                 | `fires`     | `crossinline` on a parameter of a non-`inline` function                                                |
+| `K02029` | `anonymous-function-params`                  | `fires`     | `noinline` and `crossinline` on anonymous-function parameters, including inside an `inline` function   |
+| `K02029` | `inline-function-params`                     | `near-miss` | `noinline` and `crossinline` on parameters of an `inline` function                                     |
+| `K02029` | `plain-anonymous-function-param`             | `near-miss` | anonymous-function parameter without `noinline` or `crossinline`                                       |
+| `K02029` | -                                            | `unknown`   | syntax-analysis rule checks enclosing CST function modifiers only; no symbol or type lookup            |
+| `K02029` | -                                            | `gate`      | unconditional across Kotlin language versions                                                          |
+| `K02029` | -                                            | `binary`    | syntax-analysis rule reads source CST only, never class files                                          |
+| `K02029` | `continues-after-modifier`                   | `recovery`  | the modifier is reported once and the function body still invokes the parameter                        |
+| `K02029` | `continues-after-anonymous-fun-modifier`     | `recovery`  | the modifier on an anonymous-function parameter is reported once and later code is still analyzed      |
 
 Conditions of a getter with parameters (`REQ-3435`):
 

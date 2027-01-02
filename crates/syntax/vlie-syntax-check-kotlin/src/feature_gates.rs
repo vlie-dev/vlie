@@ -139,6 +139,13 @@ fn contract_clause(node: &SyntaxNode) -> Option<TextRange> {
     imports_contracts(node).then_some(range)
 }
 
+fn name_ref_is(node: &SyntaxNode, expected: &str) -> bool {
+    node.children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|t| t.kind() == SyntaxKind::IDENT)
+        .is_some_and(|t| vlie_lexing::identifier_name(t.text()) == expected)
+}
+
 fn imports_contracts(node: &SyntaxNode) -> bool {
     node.ancestors()
         .last()
@@ -149,10 +156,10 @@ fn imports_contracts(node: &SyntaxNode) -> bool {
             let mut segments = import
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF);
-            segments
-                .next()
-                .is_some_and(|n| n.text().to_string().trim() == "kotlin")
-                && segments.next().is_some_and(|n| n.text() == "contracts")
+            segments.next().is_some_and(|n| name_ref_is(&n, "kotlin"))
+                && segments
+                    .next()
+                    .is_some_and(|n| name_ref_is(&n, "contracts"))
         })
 }
 

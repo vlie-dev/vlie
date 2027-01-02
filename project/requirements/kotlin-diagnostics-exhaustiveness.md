@@ -40,12 +40,18 @@ the syntax analysis MUST report K22003 ElseBranchNotLast.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_empty_body_loop_headers.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_empty_body_loop_recovery.kt,
+  tests/layers/items/kotlin/EmptyBodyLoopHeaderWhen.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_recovered_loop_bodies.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_loop_bodies.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_expression_body.kt]
 
 When a Kotlin when with no entries appears in a value-required position,

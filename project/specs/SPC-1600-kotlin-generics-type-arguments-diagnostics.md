@@ -2,7 +2,7 @@
 id: SPC-1600
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6001,
@@ -196,11 +196,11 @@ carry `Counterpart::Kotlinc` in
 
 - Trigger: a `KT_TYPE_PARAM` modifier list carries `out` (an `IDENT`) or
   `in` (`KT_IN_KW` or `IDENT`) and the nearest declaration is a
-  `KT_FUN_DECL` or `KT_PROPERTY_DECL`; silent for class, object, and
-  file declarations, so a local class's type parameter attributes to the
-  class. (REQ-6004)
+  `KT_FUN_DECL`, `KT_PROPERTY_DECL`, or `KT_TYPEALIAS_DECL`; silent for
+  class, object, and file declarations, so a local class's type
+  parameter attributes to the class. (REQ-6004)
 - Message:
-  `"Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces."`
+  `"Variance modifier 'in'/'out' is not allowed on the type parameter of a function, property, or typealias. Declaration-site variance can only be used on classes and interfaces."`
 - Emission: syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/function.rs`); FIR
   `VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED`.
@@ -491,11 +491,14 @@ coverage (`REQ-9433`).
 | `K09004` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09004` | -                                                                  | unknown    | The syntax check reads variance modifiers and the declaration kind.                               |
 | `K09004` | `invariant-function-type-parameter`                                | near-miss  | Invariant Function Type Parameter.                                                                |
+| `K09004` | `invariant-typealias-type-parameter`                               | near-miss  | Invariant type parameters on top-level and nested `typealias` declarations.                       |
 | `K09004` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09004` | `typealias-recovery`                                               | recovery   | A later independent initializer is checked after a `typealias` variance error.                    |
 | `K09004` | `variance-on-class-and-interface`                                  | near-miss  | Variance On Class And Interface.                                                                  |
 | `K09004` | `variance-on-extension-property-type-parameter`                    | fires      | Variance On Extension Property Type Parameter.                                                    |
 | `K09004` | `variance-on-function-type-parameter`                              | fires      | Variance On Function Type Parameter.                                                              |
 | `K09004` | `variance-on-local-class`                                          | near-miss  | Variance On Local Class.                                                                          |
+| `K09004` | `variance-on-typealias-type-parameter`                             | fires      | Declaration-site variance on top-level and nested `typealias` type parameters.                    |
 | `K09005` | -                                                                  | binary     | Local type-parameter declarations occur in source bodies.                                         |
 | `K09005` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09005` | -                                                                  | unknown    | The syntax check reads whether the local declaration writes a type-parameter list.                |

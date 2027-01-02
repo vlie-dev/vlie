@@ -9,7 +9,7 @@
 //! Label structure in the Kotlin CST:
 //!
 //! - **Definition site**: `loop@ while(true) {}` → `KT_LABELED_EXPR` node with:
-//!   - direct `IDENT` token child (label name, e.g. "loop")
+//!   - `KT_NAME` child holding the `IDENT` token (label name, e.g. "loop")
 //!   - direct `AT` token child
 //!   - inner statement/expression child
 //!
