@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b101362b24f9a866",
+"files":["WhenNonNullSubjectNarrowsConditionValue.kt"],
+"records":[
+["3:29-6:2","e","kotlin.Int!"],
+["3:29-6:2","x","kotlin.Int!"],
+["3:35-36","e","kotlin.Int!"],
+["4:5-6","e","kotlin.Int!"],
+["4:5-6","e","kotlin.Int?"],
+["4:10-11","e","kotlin.Int!"],
+["4:10-17","e","kotlin.Int!"],
+["4:10-17","s","f(;;kotlin.Int!)"],
+["5:13-14","e","kotlin.Int!"],
+["8:36-11:2","e","kotlin.Int!"],
+["8:36-11:2","x","kotlin.Int!"],
+["8:42-43","e","Open!"],
+["9:5-6","e","Open!"],
+["9:5-6","e","Open?"],
+["9:10-11","e","Open!"],
+["9:10-18","e","kotlin.Int!"],
+["10:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["4:5-6","e",["kotlin.Int!","kotlin.Int?"],["kotlin.Int?"],3796,"The compiler records both the condition value and its matching outcome at the same range."],
+["9:5-6","e",["Open!","Open?"],["Open?"],3796,"The compiler records both the condition value and its matching outcome at the same range."]
+]
+}

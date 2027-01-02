@@ -86,8 +86,10 @@ fn apply_member_smartcast<
     let InferTy::Resolved(t) = base else {
         return base;
     };
-    ctx.smart_casts.remove(&expr_id);
+    note_smart_cast(ctx, expr_id, t, t);
     ctx.property_receivers.remove(&expr_id);
+    ctx.in_progress.unstable_smartcasts.remove(&expr_id);
+    ctx.in_progress.unstable_type_tests.remove(&expr_id);
     let Some(target) =
         vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<Walk>(
             ctx, expr_id,

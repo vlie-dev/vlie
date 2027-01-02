@@ -62,15 +62,15 @@ pub fn alias_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// The callee is a bare name that resolves to a local binding (`binding`).
 /// `Expr::Call` has no separate callee `ExprId` for a bare call, so this is the
 /// only site that narrows/checks the callee's stability — the ordinary local
-/// read checks in `resolve::local_smartcast` never run for it, matching
+/// read checks in `apply_local_smartcast` never run for it, matching
 /// kotlinc's FIR treating `SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER` as
 /// a distinct factory from plain-read `SMARTCAST_IMPOSSIBLE`.
 ///
 /// - If the flow-narrowed type is still `Nullable`, invoking it implicitly is
 ///   unsafe outright: K12006 (`g?.invoke()`/`g!!()` required).
-/// - If narrowing did reach non-null, but only because the binding is a
-///   captured-and-reassigned `var` ([`InferenceContext::captured_mutable_locals`]),
-///   the narrowing cannot be trusted at the call site: K17006.
+/// - If reaching a non-null function type requires narrowing a binding
+///   with candidate closure writes, defer its stability check to fixup
+///   (K17006).
 /// - Otherwise the call is sound; no diagnostic.
 pub fn check_unsafe_implicit_invoke<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -145,7 +145,8 @@ pub fn check_unsafe_implicit_invoke<'db>(
         ctx.smart_casts.remove(&call_expr);
         return;
     }
-    if base.nullability(ctx.db) == Nullability::Nullable
+    if (base.nullability(ctx.db) == Nullability::Nullable
+        || !matches!(base.kind(ctx.db), TypeKind::Function { .. }))
         && ctx.has_capture_candidates(owner, binding)
     {
         let read = vlie_inference_context::refinements::LocalRead {

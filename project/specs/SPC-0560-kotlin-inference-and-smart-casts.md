@@ -914,7 +914,8 @@ return the property's type with receiver arguments substituted.
   parameter on source file facades), resolves `is`/`!is` target types in
   the callee's own scope (`resolve_kotlin_member_type_ref` /
   `resolve_top_level_contract_type`, preserving Kotlin nullability) with
-  method and owner class type-argument substitution, completing bare
+  method and owner class type-argument substitution, retaining modeled
+  Kotlin builtin types without a library declaration, and completing bare
   generic targets from the narrowed argument through
   `vlie-inference-type-lookup`, `bare_type.rs`, and walks `&&`/`||`/`!`
   conclusions with an explicit worklist (`REQ-2257`, `REQ-9889`). Reads
@@ -927,7 +928,8 @@ return the property's type with receiver arguments substituted.
   type arguments substituted. The property read establishes facts only
   about the receiver it reads, on the matching result branch.
   Unconditional `returns() implies` effects narrow `ctx.refinements`
-  immediately after the call or getter read (including non-null argument
+  immediately after the call or getter read (including null-result
+  implications of a mapped local argument and non-null argument
   transfers through `non_null_facts` for `requireNotNull`/`checkNotNull`
   and boolean parameter arguments such as `require(cond)` and
   `check(cond)`, which apply `narrowings_of(cond)`). Conditional
@@ -1244,7 +1246,8 @@ pub(crate) enum Narrowing<'db> {
   literal strings and interpolated templates as `StringConcat`; the
   synthetic literal text parts distinguish a string literal from an
   interpolation. Interpolated templates follow the typed rule.
-  Subject-based `when` entries use the same rule for their subject. An
+  Subject-based `when` entries use the same rule for both their subject
+  and their condition value. An
   explicitly nullable type or unresolved expression supplies no such
   fact. Equality accepts nullable operands, so a read with an unstable
   smart cast keeps its declared type for the comparison, including the
@@ -1282,8 +1285,9 @@ pub(crate) enum Narrowing<'db> {
 - Equality also gives each Kotlin operand the type of the other
   (`vlie-inference-flow-attribution`, `equality.rs`) on the equal
   outcome of `===`, `==`, their negations and a `when` condition, whose
-  subject is the left operand. The redundancy check treats the operands'
-  type parameters as rigid, so distinct parameterizations of a generic
+  subject is the left operand. Equality with a non-null subject also
+  establishes that a nullable condition value is non-null on a match.
+  The redundancy check treats the operands' type parameters as rigid, so distinct parameterizations of a generic
   type contribute their respective types to the intersection. `===`
   always does. `==` does when the `equals` of the left operand accepts
   no value of another class: its type, or a bound or component of it, is
@@ -1301,7 +1305,9 @@ pub(crate) enum Narrowing<'db> {
   a safe cast applied directly to a place, including a safe-call
   selector's place, establishes its non-null target type through
   `IsType`. An outer cast of a cast result proves that the inner result
-  is non-null. Safe-call facts come from the chain's last selector's
+  is non-null. A resolved modeled Kotlin builtin can give the same
+  type fact without a classpath declaration. Safe-call facts come from
+  the chain's last selector's
   exit, so writes invalidate earlier facts about the written place or
   its descendants. The transfer applies ordinary stability checks at
   each read. A null result gives no fact about the cast's success. On a
@@ -1622,7 +1628,9 @@ pub(crate) enum Narrowing<'db> {
   completing fallback joins with the non-null path. If it also proves
   `x` non-null, that fact survives the join. A Boolean literal fallback
   proves the left operand non-null on the opposite Boolean outcome,
-  including when it is a safe call. An Elvis in an already dead context
+  including when it is a safe call. Writes by the left operand remove
+  non-null implication facts about the affected places. An Elvis in an
+  already dead context
   also joins both paths, including fallback writes, even when the
   fallback returns or has type non-null `Nothing`. A null-only left
   operand closes the non-null bypass. When the left operand's return

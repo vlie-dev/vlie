@@ -91,7 +91,9 @@ MUST report K22006 NoElseInWhen.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_alternative_write.kt]
 
 When a Kotlin when without a subject has a guarded or comma-separated
 entry, or any entry combines a comma-separated condition with a guard,

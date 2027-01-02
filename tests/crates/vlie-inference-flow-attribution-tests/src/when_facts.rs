@@ -134,7 +134,8 @@ fn subjectless_when_combines_failed_conditions_and_intersects_matched_conditions
 fn boolean_subject_activates_contract_or_local_implication_only_for_known_outcome() {
     for (condition, expected) in [("true", true), ("false", false)] {
         let source = format!(
-            "fun f(b: Boolean?, x: String?) {{ when(b) {{ {condition} -> {{}}; else -> {{}} }} }}"
+            "fun f(b: Boolean?, x: String?, y: String?) {{ \
+             when(b) {{ {condition} -> {{}}; else -> {{}} }} }}"
         );
         let (mut fixture, sf) = TestDb::single_kotlin(&source);
         fixture.seal_workspace();
@@ -183,17 +184,29 @@ fn boolean_subject_activates_contract_or_local_implication_only_for_known_outcom
             local(&ctx, "b"),
             Narrowing::NotEqualTo(WhenCase::Boolean(expected))
         )));
+        let y = local(&ctx, "y");
         ctx.call_contract_narrowings.insert(
             subject,
             CallContractNarrowings {
-                on_true: vec![(x.clone(), Narrowing::NotNull)],
-                on_false: vec![(x, Narrowing::Null)],
+                on_true: vec![(y.clone(), Narrowing::NotNull)],
+                on_false: vec![(y.clone(), Narrowing::Null)],
                 ..CallContractNarrowings::default()
             },
         );
+        let (contract_match, contract_fail) = if expected {
+            ((y.clone(), Narrowing::NotNull), (y, Narrowing::Null))
+        } else {
+            ((y.clone(), Narrowing::Null), (y, Narrowing::NotNull))
+        };
         let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
-        assert!(facts.matched.contains(&matches));
-        assert!(facts.failed.contains(&fails));
+        assert!(facts.matched.contains(&matches), "{condition}");
+        assert!(facts.failed.contains(&fails), "{condition}");
+        assert!(facts.matched.contains(&contract_match), "{condition}");
+        assert!(facts.failed.contains(&contract_fail), "{condition}");
+        record(&mut ctx, subject, bool_nullable);
+        let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+        assert!(facts.matched.contains(&contract_match), "{condition}");
+        assert!(!facts.failed.contains(&contract_fail), "{condition}");
     }
 }
 
@@ -394,5 +407,188 @@ fn when_null_condition_transfers_local_implications_and_else_adds_no_facts() {
     assert_eq!(facts.failed, [(x, Narrowing::NotNull), (y, Narrowing::NotNull)]);
     let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, otherwise);
     assert!(facts.matched.is_empty());
+    assert!(facts.failed.is_empty());
+}
+
+#[test]
+fn non_null_subject_narrows_nullable_value_even_without_equal_type_facts() {
+    for (subject_text, setup, item, name) in [
+        ("1", "", 0, "Int"),
+        ("a", "open class Open\n", 1, "Open"),
+    ] {
+        let source = if item == 0 {
+            "fun f(x: Int?) = when(1) { x -> 1; else -> 2 }".to_owned()
+        } else {
+            format!("{setup}fun f(a: Open, x: Open?) = when(a) {{ x -> 1; else -> 2 }}")
+        };
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let mut ctx = context(db, sf, item);
+        let when = ctx.bwsm.body.body_expr.expect("when");
+        let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else {
+            panic!("when");
+        };
+        let subject = *scrutinee;
+        let pat = arms[0].pat;
+        let Pat::Literal(value) = ctx.bwsm.body.pats[pat] else {
+            panic!("value");
+        };
+        let package = if item == 0 { "kotlin" } else { "" };
+        let nullable = named(&ctx, package, name, Nullability::Nullable);
+        let nonnull = named(&ctx, package, name, Nullability::NotNull);
+        record(&mut ctx, subject, nonnull);
+        record(&mut ctx, value, nullable);
+        let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+        assert_eq!(facts.matched, [(local(&ctx, "x"), Narrowing::NotNull)], "{subject_text}");
+        assert!(facts.failed.is_empty(), "{subject_text}");
+    }
+}
+
+#[test]
+fn when_membership_test_and_subjectless_else_supply_no_equality_facts() {
+    for source in [
+        "fun f(x: Int?) = when(x) { in 1..4 -> 1; else -> 2 }",
+        "fun f(x: Int?) = when { else -> 2 }",
+    ] {
+        let (mut fixture, sf) = TestDb::single_kotlin(source);
+        fixture.seal_workspace();
+        let mut ctx = context(fixture.db(), sf, 0);
+        let when = ctx.bwsm.body.body_expr.expect("when");
+        let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else { panic!("when"); };
+        let subject = *scrutinee;
+        let pat = arms[0].pat;
+        let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+        assert!(facts.matched.is_empty(), "{source}");
+        assert!(facts.failed.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn when_comparison_uses_unstable_operand_declared_type_before_extracting_facts() {
+    use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+    use vlie_inference_context::context::UnstableSmartcast;
+    use vlie_type_model::InferTy;
+
+    let source = "open class Open\nclass C(var p: Open?)\n\
+        fun f(x: Open?, c: C) = when(x) { c.p -> 1; else -> 2 }";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 2);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else { panic!("when"); };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let Pat::Literal(value) = ctx.bwsm.body.pats[pat] else { panic!("value"); };
+    let declared = named(&ctx, "", "Open", Nullability::Nullable);
+    record(&mut ctx, subject, declared);
+    record(&mut ctx, value, declared.with_top_nullability(db, Nullability::NotNull));
+    ctx.in_progress.unstable_smartcasts.insert(value, UnstableSmartcast {
+        declared,
+        report: Diagnostic::with_args(DiagnosticKind::KMutablePropertySmartcastImpossible,
+            ctx.expr_diagnostic_range(value), ["Open".into(), "p".into()]),
+    });
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+    assert!(facts.matched.is_empty());
+    assert!(facts.failed.is_empty());
+    assert_eq!(ctx.expr_ty(value), InferTy::Resolved(declared));
+    assert!(!ctx.in_progress.unstable_smartcasts.contains_key(&value));
+}
+
+#[test]
+fn nullable_type_test_and_non_place_subject_do_not_prove_non_null_source() {
+    for (subject_text, is_place) in [("x", true), ("make()", false)] {
+        let source = format!(
+            "class C\nfun make(): Any? = null\n\
+             fun f(x: Any?) = when({subject_text}) {{ is C? -> 1; else -> 2 }}"
+        );
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let mut ctx = context(db, sf, 2);
+        let when = ctx.bwsm.body.body_expr.expect("when");
+        let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else { panic!("when"); };
+        let subject = *scrutinee;
+        let pat = arms[0].pat;
+        let c = named(&ctx, "", "C", Nullability::Nullable);
+        let any = named(&ctx, "kotlin", "Any", Nullability::Nullable);
+        record(&mut ctx, subject, any);
+        ctx.in_progress.type_ref_resolutions.insert(TypeRefSource::Pattern { pat }, c);
+        let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+        let expected = is_place.then_some((local(&ctx, "x"), Narrowing::IsType(c))).into_iter().collect::<Vec<_>>();
+        assert_eq!(facts.matched, expected, "{subject_text}");
+        let expected = is_place.then_some((local(&ctx, "x"), Narrowing::IsNotType(c))).into_iter().collect::<Vec<_>>();
+        assert_eq!(facts.failed, expected, "{subject_text}");
+    }
+}
+
+#[test]
+fn subjectful_or_condition_write_clears_previous_failure_and_matching_subject_facts() {
+    let source = "fun f(p: String?) { var x = p; \
+        when(x) { null, run { x = null; \"a\" } -> 1; else -> 2 } }";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 0);
+    let when = expr(&ctx, |e| matches!(e, Expr::Match { .. }));
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else { panic!("when"); };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let Pat::Or(conditions) = &ctx.bwsm.body.pats[pat] else { panic!("alternative"); };
+    let first = conditions[0];
+    let Pat::Literal(second) = ctx.bwsm.body.pats[conditions[1]] else { panic!("value"); };
+    let nullable = named(&ctx, "kotlin", "String", Nullability::Nullable);
+    record(&mut ctx, subject, nullable);
+    record(&mut ctx, second, nullable.with_top_nullability(db, Nullability::NotNull));
+    let x = local(&ctx, "x");
+    let before = of_entry::<InferenceWalk>(&mut ctx, when, subject, first);
+    assert_eq!(before.failed, [(x, Narrowing::NotNull)]);
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+    assert!(facts.matched.is_empty());
+    assert!(facts.failed.is_empty());
+}
+
+#[test]
+fn null_condition_on_call_transfers_matching_and_failed_contract_outcomes() {
+    let source = "fun probe(): String? = null\n\
+        fun f(x: String?, y: String?) = when(probe()) { null -> 1; else -> 2 }";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 1);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else { panic!("when"); };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let x = local(&ctx, "x");
+    let y = local(&ctx, "y");
+    ctx.call_contract_narrowings.insert(subject, CallContractNarrowings {
+        on_null: vec![(x.clone(), Narrowing::Null)],
+        on_not_null: vec![(y.clone(), Narrowing::NotNull)], ..Default::default()
+    });
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+    assert_eq!(facts.matched, [(x, Narrowing::Null)]);
+    assert_eq!(facts.failed, [(y, Narrowing::NotNull)]);
+}
+
+#[test]
+fn equality_condition_transfers_final_subject_type_to_value() {
+    let source = "class C\nfun f(c: C, value: Any) = when(c) { value -> 1; else -> 2 }";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.add_kotlin("package kotlin\nopen class Any");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else { panic!("when"); };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let Pat::Literal(value) = ctx.bwsm.body.pats[pat] else { panic!("condition"); };
+    let class = named(&ctx, "", "C", Nullability::NotNull);
+    let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
+    record(&mut ctx, subject, class);
+    record(&mut ctx, value, any);
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+    assert_eq!(facts.matched, [(local(&ctx, "value"), Narrowing::IsType(class))]);
     assert!(facts.failed.is_empty());
 }

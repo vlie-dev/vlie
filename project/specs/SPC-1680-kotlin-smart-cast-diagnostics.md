@@ -26,8 +26,8 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                              |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                      |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                            |
-| Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                  |
-| Emitting crate    | `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-expressions` (`flow.rs`), `vlie-inference-call-selection` (`unstable_smartcast.rs`) |
+| Gold fixtures     | `257` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                  |
+| Emitting crate    | `vlie-inference-flow-attribution` (`smart_cast_application.rs`, `smart_cast_invalidation.rs`), `vlie-inference-type-attribution` (`member_type_projection.rs`), `vlie-inference-context` (`context/fixup.rs`), `vlie-inference-call-selection` (`unstable_smartcast.rs`) |
 
 ## Scope
 
@@ -41,8 +41,10 @@ reason.
 
 - Every code in this theme is a model by-product of
   `vlie-inference-bodies`, emitted during the inference walk
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs` and
-  `crates/infer/vlie-inference-expressions/src/statement_attribution.rs`).
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`
+  and `smart_cast_invalidation.rs`) or settled in
+  `vlie-inference-context`, `context/fixup.rs`, and
+  `vlie-inference-call-selection`, `unstable_smartcast.rs`.
 - `kotlinc` reports member and captured-local stability failures through
   FIR `SMARTCAST_IMPOSSIBLE` (distinguished by reason description) plus
   `SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER`; Vlie assigns each
@@ -98,10 +100,10 @@ lint category, and `Counterpart::Kotlinc` in
   explicit reads of a single receiver, including labeled `this`
   (`SPC-0560`). Facts transferred from a non-null safe-call or safe-cast
   result use these same keys and stability checks.
-- `resolve::member_smartcast`
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), invoked
+- `member_smartcast`
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`), invoked
   for `ResolvedName::Member` and `ResolvedName::Extension`
-  single-segment paths and (through `resolve::field_smartcast`) for
+  single-segment paths and (through `field_smartcast`) for
   field-access reads, `this.x` and qualified paths `a.x` and `a.b.x`
   (`SPC-0560`), checks for an active narrowing first and only then
   queries `member_property_stability` or
@@ -117,9 +119,11 @@ lint category, and `Counterpart::Kotlinc` in
   recovery searches the components of a narrowed intersection in the
   ordinary lookup order. It returns the base type unchanged when the
   expression is an assignment target, which is a write to which no
-  narrowing applies.
-- `resolve::local_smartcast`
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), invoked
+  narrowing applies. Re-attribution clears the earlier expression's
+  smart-cast marker, lowering type record, and deferred member stability
+  demands before computing new ones.
+- `apply_local_smartcast`
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`), invoked
   for `Path` (`infer_path`) and `LocalRef` (`walk::expr::eval_one`)
   reads, defers `K17005` stability checks for bindings with candidate
   closure writes (`pending_local_smartcasts`, keyed by the read) until
@@ -137,18 +141,18 @@ lint category, and `Counterpart::Kotlinc` in
   local-looking representation, including mutable primary constructor
   properties read in member initializers and `init` blocks. Constructor
   header reads remain parameter reads.
-- `flow::check_unsafe_implicit_invoke`
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`)
+- `check_unsafe_implicit_invoke`
+  (`vlie-inference-flow-attribution`, `smart_cast_invalidation.rs`)
   checks a bare-call local callee (`g`), reporting `K12006` when the
   narrowed type stays `Nullable` and deferring `K17006` to `fixup` via
-  `pending_local_smartcasts` when the base type is `Nullable`, the
-  narrowing reaches non-null, and the binding has candidate closure
-  writes. A local-looking property invokes with its appropriate property
-  stability diagnostic instead.
+  `pending_local_smartcasts` when the base type is nullable or is not
+  a function type, the narrowing reaches a non-null function type,
+  and the binding has candidate closure writes. A local-looking property
+  invokes with its appropriate property stability diagnostic instead.
 
-- `resolve::member_callee_cast`
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`) and
-  `invoke::invoke_member_callee`
+- `member_callee_cast`
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`) and
+  `invoke_member_callee`
   (`crates/infer/vlie-inference-candidate-mapping/src/property_invoke_candidates.rs`)
   check a member property called as a value, bare (`f()`), through
   `this` (`this.f()`), or through a qualified receiver (`c.f()`). A
@@ -295,7 +299,7 @@ kotlinc does, and the first that applies names the code:
   stability report is dropped, so an unstable property read cannot prove
   another receiver non-null through a comparison. (REQ-6401)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); anchored
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
   on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that."`
@@ -310,7 +314,7 @@ kotlinc does, and the first that applies names the code:
   property among them, or on a delegated property of a class file.
   (REQ-6402)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); anchored
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
   on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a property with a custom getter. Copy it to a local 'val' first, then use that."`
@@ -327,7 +331,7 @@ kotlinc does, and the first that applies names the code:
   version before 2.3 a class-delegated property reports nothing, as
   kotlinc only warns there. (REQ-6403)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); anchored
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
   on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a delegated property. Copy it to a local 'val' first, then use that."`
@@ -345,7 +349,7 @@ kotlinc does, and the first that applies names the code:
   and so is any of these read through a value of a final type, such as a
   final subclass or an object. (REQ-6404)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); anchored
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
   on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is an open property that a subclass could override. Copy it to a local 'val' first, then use that."`
@@ -363,7 +367,7 @@ kotlinc does, and the first that applies names the code:
   or anonymous class is source in its enclosing body's module.
   (REQ-6407)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); anchored
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
   on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that."`
@@ -381,7 +385,8 @@ kotlinc does, and the first that applies names the code:
   delegation, custom getter and openness are judged by the ordinary
   property stability rule.
 - `member_type_from_index` and `lookup_field_in_type` in
-  `crates/infer/vlie-inference-receiver-lookup/src/lib.rs` read
+  `vlie-inference-overload-applicability`, `member_type_lookup.rs`, and
+  `vlie-inference-candidate-preparation`, `value_member_lookup.rs`, read
   `member_type_ref` for non-`Source` owners so both unqualified reads
   and `this`-qualified reads of members inherited from classpath
   bytecode ancestors resolve to their declared types. Bytecode-origin
@@ -526,8 +531,9 @@ kotlinc does, and the first that applies names the code:
   `K17005`/`K17006` stability settles at `fixup` once
   `in_place_closures` covers every call in the body.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); anchored
-  on the local-read expression.
+  (`vlie-inference-type-attribution`, `member_type_projection.rs`, and
+  `vlie-inference-context`, `context/fixup.rs`); anchored on the
+  local-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that."`
 - **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs`
@@ -535,21 +541,21 @@ kotlinc does, and the first that applies names the code:
 
 #### K17006 SmartcastImpossibleOnImplicitInvokeReceiver
 
-- **Trigger**: in `flow::check_unsafe_implicit_invoke`, a bare call
-  (`g`) invokes a local binding of nullable function type whose
-  narrowing reaches non-null, at a call that the `K17005` capture scan
+- **Trigger**: in `check_unsafe_implicit_invoke`, a bare call
+  (`g`) invokes a local binding whose narrowing is needed to reach a
+  non-null function type, at a call that the `K17005` capture scan
   and position rule judge unstable. A member-property callee reports its
   member-property code instead (`member_callee_cast`). (REQ-6406,
   REQ-8517)
 - **Structural separation**: `K17006` stays separate from `K17005`
   because `Expr::Call` carries no callee `ExprId` for a bare
   implicit-invoke call (`g`), so stability is checked in
-  `flow::check_unsafe_implicit_invoke` rather than
-  `resolve::local_smartcast`. An explicit assertion followed by
+  `check_unsafe_implicit_invoke` rather than
+  `apply_local_smartcast`. An explicit assertion followed by
   invocation (`g!!()`) uses the assertion result as its receiver and
   needs no implicit non-null refinement of the captured local.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`);
+  (`vlie-inference-flow-attribution`, `smart_cast_invalidation.rs`);
   anchored on the call expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible for the implicit 'invoke' receiver '{1}' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that."`

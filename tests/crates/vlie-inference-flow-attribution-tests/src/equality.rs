@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_core::{KotlinCompilerVersion, TargetVersions};
 use vlie_hir_queries::Expr;
 use vlie_inference_flow_attribution::refinements_conditions::extract_narrowings;
 use vlie_inference_flow_facts::Narrowing;
 use vlie_test_mocks::{InferenceWalk, TestDb};
-use vlie_type_model::{Nullability, Type};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 use crate::fixture::{context, expr, local, named, record};
 
@@ -97,7 +98,10 @@ fn structural_equality_depends_on_the_effective_equals_declaration() {
         ("class Plain", 1, "Plain", true),
         ("enum class Mode { ON, OFF }", 1, "Mode", true),
         ("expect enum class Mode { ON, OFF }", 1, "Mode", false),
-        ("interface Marker\nclass Plain : Marker", 2, "Plain", true),
+        ("expect interface Marker\nclass Plain : Marker", 2, "Plain", true),
+        ("value class Value(val n: Int)", 1, "Value", false),
+        ("expect class Expect", 1, "Expect", false),
+        ("class Extension { fun String.equals(other: Any?) = true }", 1, "Extension", true),
         (
             "class Overloaded { fun equals(other: Overloaded) = true }",
             1,
@@ -122,7 +126,9 @@ fn structural_equality_depends_on_the_effective_equals_declaration() {
         let source = format!("{declarations}\nfun f(a: {class}, b: Any) = a == b");
         let (mut fixture, sf) = TestDb::single_kotlin(&source);
         fixture.add_kotlin(
-            "package kotlin\nopen class Any { open fun equals(other: Any?): Boolean = false }\nabstract class Enum<E> : Any()",
+            r#"package kotlin
+            open class Any { open fun equals(other: Any?): Boolean = false }
+            abstract class Enum<E> : Any()"#,
         );
         fixture.seal_workspace();
         let db = fixture.db();
@@ -147,16 +153,14 @@ fn structural_equality_depends_on_the_effective_equals_declaration() {
 
 #[test]
 fn type_parameter_equality_depends_on_the_compiler_and_the_parameter_bound() {
-    use vlie_core::{KotlinCompilerVersion, TargetVersions};
-    use vlie_type_model::TypeKind;
-
     for (compiler, bound, narrows) in [
         (KotlinCompilerVersion::new(2, 3, 21), "Marker", true),
         (KotlinCompilerVersion::new(2, 4, 0), "Marker", false),
         (KotlinCompilerVersion::new(2, 4, 0), "Plain", true),
     ] {
         let source = format!(
-            "interface Marker\nclass Plain\nclass Generic<T : {bound}>\nfun f(a: Any?, b: Any) = a == b"
+            "interface Marker\nclass Plain\nclass Generic<T : {bound}>\n\
+             fun f(a: Any?, b: Any) = a == b"
         );
         let (mut fixture, sf) = TestDb::single_kotlin(&source);
         fixture.add_kotlin("package kotlin\nopen class Any");
@@ -189,33 +193,130 @@ fn type_parameter_equality_depends_on_the_compiler_and_the_parameter_bound() {
         record(&mut ctx, lhs, parameter);
         record(&mut ctx, rhs, any);
         let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
-        assert_eq!(
-            yes.contains(&(local(&ctx, "b"), Narrowing::IsType(parameter))),
-            narrows,
-            "{compiler:?}, {bound}"
-        );
-        assert!(no.is_empty());
+        let expected = narrows.then_some((local(&ctx, "b"), Narrowing::IsType(parameter)))
+            .into_iter().collect::<Vec<_>>();
+        assert_eq!(yes, expected, "{compiler:?}, {bound}");
+        assert!(no.is_empty(), "{compiler:?}, {bound}");
     }
 }
 
 #[test]
 fn java_reference_equality_does_not_transfer_kotlin_equal_type_facts() {
-    let (mut fixture, sf) = TestDb::single_java(
-        "class C { boolean f(C a, Object b) { return a == b; } }",
+    for java in [false, true] {
+        let (mut fixture, sf) = if java {
+            TestDb::single_java(
+                "class A { boolean f(B b, A a) { return b == a; } } \
+                 final class B extends A {}",
+            )
+        } else {
+            TestDb::single_kotlin("open class A\nclass B: A()\nfun f(b: B, a: A) = b == a")
+        };
+        fixture.add_java("package java.lang; public class Object {}");
+        fixture.add_kotlin("package kotlin\nopen class Any");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let mut ctx = context(db, sf, if java { 0 } else { 2 });
+        let id = expr(&ctx, |e| matches!(e, Expr::BinaryOp { .. }));
+        let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else {
+            panic!("comparison");
+        };
+        let a = named(&ctx, "", "A", Nullability::NotNull);
+        let b = named(&ctx, "", "B", Nullability::NotNull);
+        record(&mut ctx, lhs, b);
+        record(&mut ctx, rhs, a);
+        let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
+        let expected = (!java).then_some((local(&ctx, "a"), Narrowing::IsType(b)))
+            .into_iter().collect::<Vec<_>>();
+        assert_eq!(yes, expected, "java={java}");
+        assert!(no.is_empty(), "java={java}");
+    }
+}
+
+#[test]
+fn equality_refines_non_null_left_with_nullable_right_type_without_propagating_nullability() {
+    let (mut fixture, sf) = TestDb::single_kotlin(
+        "open class A\nclass B: A()\nfun f(a: A, b: B?) = a === b",
     );
-    fixture.add_java("package java.lang; public class Object {}");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 2);
+    let id = ctx.bwsm.body.body_expr.expect("comparison");
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+    let a = named(&ctx, "", "A", Nullability::NotNull);
+    let b = named(&ctx, "", "B", Nullability::Nullable);
+    record(&mut ctx, lhs, a);
+    record(&mut ctx, rhs, b);
+    let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
+    let a_place = local(&ctx, "a");
+    let b_place = local(&ctx, "b");
+    assert_eq!(yes, [(b_place.clone(), Narrowing::NotNull),
+        (a_place, Narrowing::IsType(b.with_top_nullability(db, Nullability::NotNull))),
+        (b_place, Narrowing::IsType(a))]);
+    assert!(no.is_empty());
+}
+
+#[test]
+fn right_operand_write_drops_left_equal_type_fact() {
+    let source = "open class A\nclass B: A()\n\
+        fun f(p: A, b: B) { var a = p; a === run { a = p; b } }";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 2);
+    let id = expr(&ctx, |e| matches!(e, Expr::BinaryOp { op: vlie_hir_queries::BinaryOp::RefEq, .. }));
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+    let a = named(&ctx, "", "A", Nullability::NotNull);
+    let b = named(&ctx, "", "B", Nullability::NotNull);
+    record(&mut ctx, lhs, a);
+    record(&mut ctx, rhs, b);
+    let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
+    assert!(yes.is_empty());
+    assert!(no.is_empty());
+}
+
+#[test]
+fn numeric_literal_identity_and_ordinary_numeric_equality_do_not_transfer_types() {
+    for (condition, literal) in [("1 === b", true), ("a == b", false)] {
+        let source = format!("fun f(a: Int, b: Any) = {condition}");
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.add_kotlin("package kotlin\nopen class Any\nclass Int");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let mut ctx = context(db, sf, 0);
+        let id = ctx.bwsm.body.body_expr.expect("comparison");
+        let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+        let number = named(&ctx, "kotlin", "Int", Nullability::NotNull);
+        let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
+        record(&mut ctx, lhs, number);
+        record(&mut ctx, rhs, any);
+        let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
+        let expected = literal.then_some((local(&ctx, "b"), Narrowing::NotNull)).into_iter().collect::<Vec<_>>();
+        assert_eq!(yes, expected, "{condition}");
+        assert!(no.is_empty(), "{condition}");
+    }
+}
+
+#[test]
+fn kotlin_equality_of_final_java_class_ignores_static_equals_method() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f(a: J, b: Any) = a == b");
+    fixture.add_java(
+        "package java.lang; public class Object { \
+         public boolean equals(Object o) { return false; } }",
+    );
+    fixture.add_java(
+        "public final class J { public static boolean equals(Object other) { return true; } }",
+    );
+    fixture.add_kotlin("package kotlin\nopen class Any");
     fixture.seal_workspace();
     let db = fixture.db();
     let mut ctx = context(db, sf, 0);
-    let id = expr(&ctx, |e| matches!(e, Expr::BinaryOp { .. }));
-    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else {
-        panic!("comparison");
-    };
-    let class = named(&ctx, "", "C", Nullability::NotNull);
-    let object = named(&ctx, "java.lang", "Object", Nullability::NotNull);
-    record(&mut ctx, lhs, class);
-    record(&mut ctx, rhs, object);
+    let id = ctx.bwsm.body.body_expr.expect("comparison");
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+    let j = named(&ctx, "", "J", Nullability::NotNull);
+    let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
+    record(&mut ctx, lhs, j);
+    record(&mut ctx, rhs, any);
     let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
-    assert!(yes.is_empty());
+    assert_eq!(yes, [(local(&ctx, "b"), Narrowing::IsType(j))]);
     assert!(no.is_empty());
 }

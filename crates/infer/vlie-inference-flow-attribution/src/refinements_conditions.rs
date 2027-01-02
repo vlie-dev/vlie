@@ -204,9 +204,10 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     // A value different from the literal fallback must have
                     // come from the non-null left operand.
                     facts.outcome(fallback).clear();
-                    facts
-                        .outcome(!fallback)
-                        .extend(non_null_facts::<Walk>(ctx, lhs));
+                    let mut proved = ConditionFacts::default();
+                    proved.outcome(!fallback).extend(non_null_facts::<Walk>(ctx, lhs));
+                    proved.clear_written(&facts.writes);
+                    facts.outcome(!fallback).append(proved.outcome(!fallback));
                 }
             }
             Step::CompareBool {
@@ -348,7 +349,8 @@ fn equality_value_is_non_null<'db>(ctx: &InferenceContext<'db>, operand: ExprId<
                     .table
                     .peek_resolved(&ctx.expr_ty(operand), ctx.db)
                     .is_some_and(|ty| {
-                        !ty.has_error(ctx.db) && compares_as_non_null(ctx, operand, ty)
+                        !vlie_inference_constraints::contains_unresolved_type(ctx.db, ty)
+                            && compares_as_non_null(ctx, operand, ty)
                     })
         }
     }

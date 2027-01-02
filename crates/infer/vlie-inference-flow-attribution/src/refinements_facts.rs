@@ -50,7 +50,7 @@ pub fn non_null_facts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 ..
             } => {
                 if let InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
-                    && !cast_ty.has_error(ctx.db)
+                    && !vlie_inference_constraints::contains_unresolved_type(ctx.db, cast_ty)
                     && let Some(target) =
                         resolve_fact_target::<Walk>(ctx, place_read(body, *operand))
                 {

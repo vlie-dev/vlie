@@ -301,8 +301,11 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     all.value.failed = non_null_facts::<Walk>(ctx, *value);
                 }
                 _ => {
-                    all.matched_non_null =
-                        equality_non_null_subject(ctx, &subject, value) == Some(subject);
+                    let non_null = equality_non_null_subject(ctx, &subject, value);
+                    all.matched_non_null = non_null == Some(subject);
+                    if non_null == Some(*value) {
+                        all.value.matched.extend(non_null_facts::<Walk>(ctx, *value));
+                    }
                     let (of_subject, of_value) = crate::equality::equal_type_facts::<Walk>(
                         ctx,
                         subject,
@@ -310,7 +313,7 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         crate::equality::Equality::Structural,
                     );
                     facts.matched.extend(of_subject);
-                    all.value.matched = of_value;
+                    all.value.matched.extend(of_value);
                     let case = vlie_inference_context::when_case::case_in_progress(ctx, *value);
                     facts.failed.extend(
                         target

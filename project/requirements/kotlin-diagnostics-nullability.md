@@ -136,6 +136,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_read_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_alternative_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_boolean_subject.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_join_without_else.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,

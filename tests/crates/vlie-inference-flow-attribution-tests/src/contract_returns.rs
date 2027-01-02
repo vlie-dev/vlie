@@ -7,7 +7,7 @@ use vlie_inference_contract_attribution_kotlin::contracts::ContractSource;
 use vlie_inference_flow_attribution::contract_returns::{
     apply_getter_contracts, apply_return_contracts,
 };
-use vlie_inference_flow_facts::Narrowing;
+use vlie_inference_flow_facts::{Narrowing, VariableImplications};
 use vlie_name_resolution::ResolvedName;
 use vlie_test_mocks::{InferenceWalk, TestDb};
 
@@ -134,7 +134,9 @@ fn unresolved_calls_and_calls_without_contracts_leave_facts_unchanged() {
 #[test]
 fn invalid_argument_mapping_does_not_apply_selected_contract() {
     let (mut fixture, sf) = TestDb::single_kotlin(
-        "import kotlin.contracts.*\nfun guard(a: String?) { contract { returns() implies (a != null) } }\nfun f(x: String?) = guard(unknown = x)",
+        r#"import kotlin.contracts.*
+        fun guard(a: String?) { contract { returns() implies (a != null) } }
+        fun f(x: String?) = guard(unknown = x)"#,
     );
     fixture.seal_workspace();
     let mut ctx = context(fixture.db(), sf, 1);
@@ -543,6 +545,13 @@ fn implicit_extension_receiver_contract_proves_null_and_type_outcomes_for_its_pl
     assert_eq!(negative, conditional.on_false);
     assert!(!ctx.refinements.has_narrowing(&receiver));
     assert!(!ctx.refinements.has_narrowing(&other));
+    let facade = vlie_declaration_index::source_facade(db, sf).expect("facade");
+    let member_index = ctx.type_decl(facade).members(db).iter().find(|m| m.name.as_str() == "check").expect("extension").member_index;
+    ctx.call_contract_narrowings.remove(&call);
+    ctx.in_progress.path_resolutions.insert(call, ResolvedName::Extension { receiver: facade, member_index });
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &[], &[]);
+    let conditional = ctx.call_contract_narrowings.get(&call).expect("extension-path facts");
+    assert_eq!(conditional.on_true, [(receiver.clone(), Narrowing::NotNull), (receiver, Narrowing::IsType(sub))]);
 }
 
 #[test]
@@ -747,4 +756,270 @@ fn facade_contract_uses_default_parameter_mapping_and_boolean_argument_negation(
     assert_eq!(facts.on_true, [(local(&ctx, "x"), Narrowing::NotNull)]);
     assert_eq!(facts.on_false, [(local(&ctx, "x"), Narrowing::Null)]);
     assert!(!ctx.refinements.has_narrowing(&local(&ctx, "x")));
+}
+
+#[test]
+fn null_return_contract_transfers_local_and_argument_null_implications() {
+    let source = r#"
+        import kotlin.contracts.*
+        fun guard(a: String?): Boolean {
+            contract { returns(true) implies (a == null) }
+            return a == null
+        }
+        fun f(x: String?, y: String?, z: String?) = guard(x)
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 1);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
+    let args = args.clone();
+    let x = local(&ctx, "x");
+    let y = local(&ctx, "y");
+    let z = local(&ctx, "z");
+    let binding = crate::fixture::binding(&ctx, "x");
+    ctx.refinements.record_implications(binding, VariableImplications {
+        on_null: vec![(y.clone(), Narrowing::Null)],
+        ..Default::default()
+    });
+    ctx.call_contract_narrowings.insert(args[0], CallContractNarrowings {
+        on_null: vec![(z.clone(), Narrowing::Null)],
+        ..Default::default()
+    });
+    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
+        file: ctx.file, item_index: 0,
+    });
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+    let facts = ctx.call_contract_narrowings.get(&call).expect("conditional facts");
+    assert_eq!(facts.on_true, [(y, Narrowing::Null), (x, Narrowing::Null), (z, Narrowing::Null)]);
+    assert!(facts.on_false.is_empty());
+}
+
+#[test]
+fn invocation_only_and_mixed_contracts_apply_only_return_effects() {
+    for mixed in [false, true] {
+        let extra = if mixed { "; returns() implies (x != null)" } else { "" };
+        let source = format!(r#"
+            import kotlin.contracts.*
+            inline fun guard(x: String?, block: () -> Unit) {{
+                contract {{ callsInPlace(block, InvocationKind.EXACTLY_ONCE){extra} }}
+                block()
+            }}
+            fun f(a: String?) = guard(a) {{}}
+        "#);
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let mut ctx = context(fixture.db(), sf, 1);
+        let call = ctx.bwsm.body.body_expr.expect("call");
+        let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+        let args = args.clone();
+        ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
+            file: ctx.file, item_index: 0,
+        });
+        let a = local(&ctx, "a");
+        apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+        let expected = mixed.then_some((a, Narrowing::NotNull)).into_iter().collect::<Vec<_>>();
+        assert_eq!(ctx.refinements.facts().collect::<Vec<_>>(), expected, "mixed={mixed}");
+        assert!(ctx.call_contract_narrowings.is_empty(), "mixed={mixed}");
+    }
+}
+
+#[test]
+fn selected_member_path_maps_value_parameters_and_negated_conjunction_proves_nothing() {
+    let source = r#"
+        import kotlin.contracts.*
+        class C {
+            fun probe(a: String?, b: String?): Boolean {
+                contract { returns(true) implies !(a != null && b != null)
+                           returns(false) implies (a != null && b != null) }
+                return true
+            }
+        }
+        fun f(c: C, x: String?, y: String?) = c.probe(b = x, a = y)
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, receiver, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let args = args.clone();
+    let receiver = *receiver;
+    let ty = crate::fixture::named(&ctx, "", "C", vlie_type_model::Nullability::NotNull);
+    let vlie_type_model::TypeKind::Applied { base: owner, .. } = ty.kind(db) else { panic!("class"); };
+    let member_index = ctx.type_decl(*owner).members(db).iter().find(|m| m.name.as_str() == "probe").expect("member").member_index;
+    ctx.in_progress.path_resolutions.insert(call, ResolvedName::Member { owner: *owner, member_index });
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, receiver, &args, &[]);
+    let facts = ctx.call_contract_narrowings.get(&call).expect("contract");
+    assert!(facts.on_true.is_empty());
+    assert_eq!(facts.on_false, [(local(&ctx, "y"), Narrowing::NotNull), (local(&ctx, "x"), Narrowing::NotNull)]);
+}
+
+#[test]
+fn facade_contract_uses_named_parameter_after_vararg_and_resolves_type_conclusion() {
+    let source = r#"
+        import kotlin.contracts.*
+        fun guard(vararg numbers: Int, x: Any?) {
+            contract { returns() implies (x is String) }
+        }
+        fun f(a: Any?) = guard(1, 2, x = a)
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let args = args.clone();
+    let owner = vlie_declaration_index::source_facade(db, sf).expect("facade");
+    ctx.in_progress.call_resolutions.insert(call, Some((owner, 0)));
+    let string = crate::fixture::named(&ctx, "kotlin", "String", vlie_type_model::Nullability::NotNull);
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+    assert_eq!(ctx.refinements.facts().collect::<Vec<_>>(), [(local(&ctx, "a"), Narrowing::IsType(string))]);
+    assert!(ctx.call_contract_narrowings.is_empty());
+}
+
+#[test]
+fn java_call_does_not_apply_selected_kotlin_return_contract() {
+    let (mut fixture, sf) = TestDb::single_java("class J { void f(String x) { guard(x); } }");
+    let (_, contract_file) = fixture.add_kotlin(r#"
+        import kotlin.contracts.*
+        fun guard(a: String?) { contract { returns() implies (a != null) } }
+    "#);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let call = expr(&ctx, |e| matches!(e, Expr::Call { method_name, .. } if method_name == "guard"));
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let args = args.clone();
+    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn { file: contract_file, item_index: 0 });
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+    assert!(ctx.refinements.facts().next().is_none());
+    assert!(ctx.call_contract_narrowings.is_empty());
+}
+
+#[test]
+fn getter_contract_preserves_modeled_builtin_and_rejects_missing_class() {
+    use vlie_type_model::Nullability;
+
+    for (name, resolves) in [("String", true), ("Missing", false)] {
+        let source = format!(r#"
+            import kotlin.contracts.*
+            val Any?.verified: Boolean
+                get() {{ contract {{ returns(true) implies (this@verified is {name}) }}
+                         return false }}
+            fun f(x: Any?) = x.verified
+        "#);
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let mut ctx = context(db, sf, 1);
+        let read = ctx.bwsm.body.body_expr.expect("getter");
+        let Expr::FieldAccess { receiver, .. } = ctx.bwsm.body.exprs[read] else { panic!("property read"); };
+        let receiver_type = crate::fixture::named(&ctx, "kotlin", "Any", Nullability::Nullable);
+        let owner = vlie_declaration_index::source_facade(db, sf).expect("facade");
+        let member_index = ctx.type_decl(owner).members(db).iter().find(|m| m.name.as_str() == "verified").expect("getter").member_index;
+        crate::fixture::record(&mut ctx, receiver, receiver_type);
+        apply_getter_contracts::<InferenceWalk>(&mut ctx, read, receiver, ContractSource::Getter {
+            owner, member_index, receiver: receiver_type, dispatch: None,
+        });
+        if resolves {
+            let string = crate::fixture::named(&ctx, "kotlin", "String", Nullability::NotNull);
+            let facts = ctx.call_contract_narrowings.get(&read).expect("contract");
+            assert_eq!(facts.on_true, [(local(&ctx, "x"), Narrowing::IsType(string))], "{name}");
+        } else {
+            assert!(!ctx.call_contract_narrowings.contains_key(&read), "{name}");
+        }
+    }
+}
+
+#[test]
+fn generic_member_getter_substitutes_class_type_arguments() {
+    use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
+
+    let source = r#"
+        import kotlin.contracts.*
+        class Payload
+        open class Box<T> {
+            val isLeaf: Boolean get() {
+                contract { returns(true) implies (this@Box is Leaf<T>) }
+                return this is Leaf<*>
+            }
+        }
+        class Leaf<T>: Box<T>()
+        fun f(b: Box<Payload>) = b.isLeaf
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 3);
+    let read = ctx.bwsm.body.body_expr.expect("getter");
+    let Expr::FieldAccess { receiver, .. } = ctx.bwsm.body.exprs[read] else { panic!("getter"); };
+    let box_ty = crate::fixture::named(&ctx, "", "Box", Nullability::NotNull);
+    let leaf_ty = crate::fixture::named(&ctx, "", "Leaf", Nullability::NotNull);
+    let payload = crate::fixture::named(&ctx, "", "Payload", Nullability::NotNull);
+    let TypeKind::Applied { base: owner, .. } = box_ty.kind(db) else { panic!("Box"); };
+    let TypeKind::Applied { base: leaf, .. } = leaf_ty.kind(db) else { panic!("Leaf"); };
+    let applied = |base| Type::new(db, TypeKind::Applied { base, outer: None,
+        args: Box::new([TypeArg::Invariant(payload)]) }, Nullability::NotNull);
+    let receiver_type = applied(*owner);
+    let member_index = ctx.type_decl(*owner).members(db).iter().find(|m| m.name.as_str() == "isLeaf").expect("member").member_index;
+    crate::fixture::record(&mut ctx, receiver, receiver_type);
+    apply_getter_contracts::<InferenceWalk>(&mut ctx, read, receiver, ContractSource::Getter {
+        owner: *owner, member_index, receiver: receiver_type, dispatch: None,
+    });
+    assert_eq!(ctx.call_contract_narrowings.get(&read).expect("contract").on_true,
+        [(local(&ctx, "b"), Narrowing::IsType(applied(*leaf)))]);
+}
+
+#[test]
+fn member_contract_substitutes_outer_receiver_arguments_or_rejects_leaked_parameter() {
+    use vlie_salsa::{FqName, TypeId};
+    use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
+
+    let source = r#"
+        import kotlin.contracts.*
+        class Payload
+        class Leaf<T>
+        class Outer<T> {
+            inner class Inner {
+                fun check(x: Any?): Boolean {
+                    contract { returns(true) implies (x is Leaf<T>) }
+                    return false
+                }
+            }
+        }
+        fun f(i: Outer<Payload>.Inner, x: Any?) = i.check(x)
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 3);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, receiver: Some(receiver), .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let args = args.clone();
+    let receiver = *receiver;
+    let outer_ty = crate::fixture::named(&ctx, "", "Outer", Nullability::NotNull);
+    let leaf_ty = crate::fixture::named(&ctx, "", "Leaf", Nullability::NotNull);
+    let payload = crate::fixture::named(&ctx, "", "Payload", Nullability::NotNull);
+    let TypeKind::Applied { base: outer, .. } = outer_ty.kind(db) else { panic!("outer"); };
+    let TypeKind::Applied { base: leaf, .. } = leaf_ty.kind(db) else { panic!("leaf"); };
+    let inner = TypeId::new(db, outer.origin(db), FqName::from_segments("", &["Outer", "Inner"]));
+    let applied = |base| Type::new(db, TypeKind::Applied { base, outer: None,
+        args: Box::new([TypeArg::Invariant(payload)]) }, Nullability::NotNull);
+    let member_index = ctx.type_decl(inner).members(db).iter().find(|m| m.name.as_str() == "check").expect("member").member_index;
+    ctx.in_progress.call_resolutions.insert(call, Some((inner, member_index)));
+    for (enclosing, resolves) in [(Some(applied(*outer)), true), (None, false)] {
+        let ty = Type::new(db, TypeKind::Applied { base: inner, outer: enclosing, args: Box::new([]) }, Nullability::NotNull);
+        crate::fixture::record(&mut ctx, receiver, ty);
+        ctx.call_contract_narrowings.remove(&call);
+        apply_return_contracts::<InferenceWalk>(&mut ctx, call, Some(receiver), &args, &[]);
+        if resolves {
+            assert_eq!(ctx.call_contract_narrowings.get(&call).expect("substituted outer parameter").on_true,
+                [(local(&ctx, "x"), Narrowing::IsType(applied(*leaf)))]);
+        } else {
+            assert!(!ctx.call_contract_narrowings.contains_key(&call));
+        }
+    }
 }

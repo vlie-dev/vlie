@@ -86,7 +86,6 @@ mod infer_compat {
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
         pub use vlie_inference_diagnostics::lint;
-        pub use vlie_inference_flow_attribution::when_facts;
         pub use vlie_inference_member_attribution::class_ref;
         pub use vlie_inference_receiver_lookup::implicit_parameter_types as implicit_it;
         pub use vlie_inference_receiver_lookup::nullable_inference;
@@ -203,8 +202,6 @@ mod walk_deprecation;
 mod walk_dsl_scope;
 #[path = "restored/walk_entry.rs"]
 mod walk_entry;
-#[path = "restored/walk_equality.rs"]
-mod walk_equality;
 #[path = "restored/walk_extension.rs"]
 mod walk_extension;
 #[path = "restored/walk_flow.rs"]
@@ -251,5 +248,3 @@ mod walk_serial_access;
 mod walk_solve;
 #[path = "restored/walk_switch_labels.rs"]
 mod walk_switch_labels;
-#[path = "restored/walk_when_facts.rs"]
-mod walk_when_facts;
