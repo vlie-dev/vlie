@@ -47,9 +47,11 @@ impl<'db> ConvertedParameters<'db> {
         let mut java_sam = false;
         let converted = params
             .iter()
-            .zip(types)
             .enumerate()
-            .map(|(i, (&param, &arg))| {
+            .map(|(i, &param)| {
+                let Some(&arg) = types.get(i) else {
+                    return param;
+                };
                 let callback = matches!(arg.kind(ctx.db), TypeKind::Function { .. })
                     || vlie_type_relations::subtype_checker::function_value_signature(
                         ctx.db, arg, true,
@@ -329,7 +331,7 @@ pub fn inherited_members<'db>(
 /// The JVM signature of a variable-arity declaration has an array parameter
 /// regardless of its vararg flag. A Kotlin source candidate carries its
 /// element type, while Java and class-file candidates carry the array.
-pub fn override_parameter_erasures<'db>(
+fn override_parameter_erasures<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &Candidate<'db>,
     erased: &[Type<'db>],
@@ -386,7 +388,7 @@ pub fn override_parameter_erasures<'db>(
 /// Whether `sub` overrides `sup`, checking both `sup`'s own instantiation and
 /// (when an intersection bound has a more generic supertype like `Slot<T>`
 /// beside `IntSlot : Slot<Int>`) `sup` instantiated at `sub`'s supertype `sup_via`.
-pub fn overrides_member<'db>(
+fn overrides_member<'db>(
     ctx: &InferenceContext<'db>,
     (sub, sub_erased, sub_ty): (&Candidate<'db>, &[Type<'db>], Type<'db>),
     (sup, sup_erased, sup_ty): (&Candidate<'db>, &[Type<'db>], Type<'db>),

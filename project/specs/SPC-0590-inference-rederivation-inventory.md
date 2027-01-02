@@ -2,7 +2,7 @@
 id: SPC-0590
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-2416,
@@ -28,10 +28,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)                                                                                                                                                         |
-| Owning crate and modules | `vlie-inference-constraints` (`src/`), `vlie-inference-overload-applicability` (`solve/mod.rs`), `vlie-inference-member-attribution` (`overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-type-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
+| Property                 | Value                                                                                                                                                                                                                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)                                                                                                                                                                    |
+| Owning crate and modules | `vlie-inference-constraints` (`src/`), `vlie-inference-overload-applicability` (`call_constraints/mod.rs`), `vlie-inference-member-attribution` (`overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-type-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
 
 All 29 inventory behaviors are implemented in the constraint engine
 (`SPC-0570`, `SPC-0580`), covering capture conversion, `throws`

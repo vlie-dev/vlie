@@ -14,7 +14,7 @@ use vlie_inference_candidate_preparation::extension_property_lookup::taking_rece
 use vlie_inference_overload_applicability::source_extension_property::Property;
 
 /// Search the property tower with the invocation's applicability predicate.
-pub fn on_receiver_matching<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn on_receiver_matching<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,

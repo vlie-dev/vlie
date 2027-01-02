@@ -402,7 +402,7 @@ pub fn applicable_by_phase<'a, 'db>(
 }
 
 /// The indices into `lists` of the candidates applicable in `phase`.
-pub fn applicable_in<'db>(
+fn applicable_in<'db>(
     ctx: &InferenceContext<'db>,
     lists: &[Candidate<'db>],
     args: &[Type<'db>],
@@ -422,7 +422,7 @@ pub fn applicable_in<'db>(
 }
 
 /// [`applicable_by_phase`] as indices into `lists`.
-pub fn applicable_indices<'db>(
+fn applicable_indices<'db>(
     ctx: &InferenceContext<'db>,
     lists: &[Candidate<'db>],
     args: &[Type<'db>],
@@ -464,7 +464,7 @@ pub fn candidate_param_lists<'db>(
 /// its declared parameter types are the function type's, and each result
 /// expression is compatible with the function type's result. A formal whose
 /// function type can't be read decides nothing.
-pub fn explicit_lambda_fits<'db>(
+fn explicit_lambda_fits<'db>(
     ctx: &InferenceContext<'db>,
     lambda: &vlie_inference_context::state::JoinedLambda<'db>,
     param: Type<'db>,
@@ -531,13 +531,13 @@ pub fn explicit_lambda_fits<'db>(
     })
 }
 
-/// Fallback specificity selection when [`java_most_specific`] finds no unique
+/// Fallback specificity selection when `java_most_specific` finds no unique
 /// winner: a later candidate replaces the current best only on a strict,
 /// asymmetric win, so ties keep declaration order — two same-shaped
 /// zero-parameter overloads are each "more specific" than the other — and of
 /// two mutually more specific candidates the one that isn't abstract wins.
 /// The winner's position in `applicable`.
-pub fn fallback_most_specific<'db>(
+fn fallback_most_specific<'db>(
     ctx: &InferenceContext<'db>,
     phase: Phase,
     applicable: &[&Candidate<'db>],
@@ -564,7 +564,7 @@ pub fn fallback_most_specific<'db>(
 /// returns `void`, or both return values and `sa`'s is a subtype of `sb`'s. So
 /// `() -> assertThrows(...)` takes the `ThrowingSupplier<T>` overload over the
 /// `Executable` one. Java only.
-pub fn functional_more_specific<'db>(
+fn functional_more_specific<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
     sa: Type<'db>,
@@ -883,7 +883,7 @@ pub fn is_applicable<'db>(
 /// `value(p: Handler)` is no candidate for `value { v -> v.length }` when
 /// `Handler` is a Kotlin interface declared without `fun`, which leaves its
 /// `value(p: (String) -> Int)` overload, as kotlinc picks.
-pub fn is_never_functional<'db>(
+fn is_never_functional<'db>(
     ctx: &InferenceContext<'db>,
     ty: Type<'db>,
     own_owner: Option<TypeId<'db>>,
@@ -928,10 +928,10 @@ pub fn is_never_functional<'db>(
 /// other, javac folds each into the choice so far ([`Tie`]): one that wins
 /// against every method of an ambiguity replaces it, one that loses against
 /// none joins it. An ambiguity of several abstract methods is still one
-/// choice when [`merge_abstracts`] merges it. So `m(T)` and `m(String)` of a
+/// choice when `merge_abstracts` merges it. So `m(T)` and `m(String)` of a
 /// `C<String>` are ambiguous, and `m(List)` and `<T> m(List<T>)` inherited
 /// from two interfaces are one choice.
-pub fn java_most_specific<'db>(
+fn java_most_specific<'db>(
     ctx: &InferenceContext<'db>,
     phase: Phase,
     applicable: &[&Candidate<'db>],
@@ -969,7 +969,7 @@ pub fn java_most_specific<'db>(
 /// regardless of which target it was pushed against — structurally rules out
 /// a candidate whose declared SAM method returns `void` when the lambda is
 /// value-compatible only, or vice versa. Shared between
-/// [`select_best_candidate`]'s own phased resolution and
+/// `select_best_candidate`'s own phased resolution and
 /// `diagnose_call_application`'s independent ambiguity check, so a
 /// SAM-shape-incompatible candidate is filtered out of both consistently.
 /// `args` is empty for a caller that doesn't have the raw argument
@@ -1005,7 +1005,7 @@ pub fn lambda_shapes_match<'db>(
 /// How the argument expression `leaf` meets `param`, a formal of the
 /// candidate under test, `generic_param` when it names the candidate's own
 /// type parameters (JLS 15.12.2.2, 18.5.1).
-pub fn leaf_meets_formal<'db>(
+fn leaf_meets_formal<'db>(
     ctx: &InferenceContext<'db>,
     leaf: ExprId<'db>,
     param: Type<'db>,
@@ -1084,7 +1084,7 @@ pub fn leaf_meets_formal<'db>(
 /// both inherited by `K`, are erased to `m(Object)` and `m(String)`. The
 /// selected method throws what each tied one allows, which the exception
 /// check reads from the receiver's other abstract methods.
-pub fn merge_abstracts<'db>(
+fn merge_abstracts<'db>(
     ctx: &InferenceContext<'db>,
     applicable: &[&Candidate<'db>],
     tied: &[usize],
@@ -1152,7 +1152,7 @@ pub fn merge_abstracts<'db>(
 /// results of both kinds makes neither more specific. `None` when both
 /// function types return primitives or both references, or a result's type
 /// isn't known.
-pub fn mixed_result_more_specific<'db>(
+fn mixed_result_more_specific<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
     ret_a: Type<'db>,
@@ -1310,7 +1310,7 @@ pub fn more_specific<'db>(
 /// minimized to what its return type reaches, solved with `‹R θ → formal›`.
 /// Memoized per argument, formal and phase for the body's inference, as
 /// javac caches a deferred argument's speculative type per candidate.
-pub fn nested_call_fits<'db>(
+fn nested_call_fits<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
     call: &vlie_inference_context::state::NestedCall<'db>,
@@ -1326,8 +1326,8 @@ pub fn nested_call_fits<'db>(
     fits
 }
 
-/// [`nested_call_fits`] without the memo.
-pub fn nested_problem_fits<'db>(
+/// `nested_call_fits` without the memo.
+fn nested_problem_fits<'db>(
     ctx: &InferenceContext<'db>,
     call: &vlie_inference_context::state::NestedCall<'db>,
     formal: Type<'db>,
@@ -1374,7 +1374,7 @@ pub fn nested_problem_fits<'db>(
 
 /// Whether `arg` is a Java explicitly typed lambda or exact method reference,
 /// the arguments §15.12.2.5 compares functional interfaces for.
-pub fn pertinent_functional_arg<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
+fn pertinent_functional_arg<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
     if !vlie_inference_context::utils::is_java(ctx) {
         return false;
     }
@@ -1446,7 +1446,7 @@ pub fn potentially_applicable<'db>(
 /// conditional or `switch` argument in `args` (JLS 15.12.2.1: a conditional
 /// is potentially compatible when each of its results is, and javac checks a
 /// switch expression's results one by one). Empty for any other argument.
-pub fn result_shapes<'db>(
+fn result_shapes<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
 ) -> Vec<Vec<LambdaShape<'db>>> {
@@ -1469,9 +1469,9 @@ pub fn result_shapes<'db>(
 }
 
 /// Whether the results of each conditional or `switch` argument, by their
-/// shapes in `results` ([`result_shapes`]), each meet the parameter at its
+/// shapes in `results` (`result_shapes`), each meet the parameter at its
 /// position.
-pub fn result_shapes_match<'db>(
+fn result_shapes_match<'db>(
     ctx: &InferenceContext<'db>,
     results: &[Vec<LambdaShape<'db>>],
     params: &[Type<'db>],
@@ -1489,7 +1489,7 @@ pub fn result_shapes_match<'db>(
 /// specific methods and no rule of JLS 15.12.2.5 picks one: the search a
 /// method reference's compile-time declaration comes from then finds none,
 /// javac's `ref.ambiguous` (JLS 15.13.1).
-pub fn search_is_ambiguous<'db>(
+pub(crate) fn search_is_ambiguous<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[ResolvedName<'db>],
     arg_tys: &[InferTy<'db>],
@@ -1515,7 +1515,7 @@ pub fn search_is_ambiguous<'db>(
 /// diagnostic (do not). `type_args` are the call's explicit type arguments,
 /// from [`vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types`]; see
 /// [`vlie_inference_functional::java_poly_arguments::with_explicit_type_args`].
-pub fn select_best_candidate<'db>(
+pub(crate) fn select_best_candidate<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[ResolvedName<'db>],
     arg_tys: &[InferTy<'db>],
@@ -1544,7 +1544,7 @@ pub fn select_best_candidate<'db>(
 /// as an index into `lists`, paired with whether [`java_most_specific`]
 /// identified a unique most specific applicable candidate (otherwise falling
 /// back to [`fallback_most_specific`]).
-pub fn select_most_specific_index<'db>(
+fn select_most_specific_index<'db>(
     ctx: &InferenceContext<'db>,
     lists: &[Candidate<'db>],
     phase: Phase,
@@ -1561,7 +1561,7 @@ pub fn select_most_specific_index<'db>(
 
 /// Whether a lambda or method reference of `shape` is potentially compatible
 /// with `param_ty` (JLS 15.12.2.1).
-pub fn shape_matches<'db>(
+fn shape_matches<'db>(
     ctx: &InferenceContext<'db>,
     shape: &LambdaShape<'db>,
     param_ty: Type<'db>,

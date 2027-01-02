@@ -92,10 +92,11 @@ DelegationInExpectClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_independent_delegates.kt,
+  [tests/crates/vlie-inference-call-selection-tests/tests/it/delegate_operator_selection/applies_and_members.rs,
+  tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_independent_delegates.kt,
   tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_library_delegate.kt,
   tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_no_get_value.kt,
   tests/diagnostics/kotlin/16-delegation/DelegateOperatorNoneApplicable_extension_receivers.kt,

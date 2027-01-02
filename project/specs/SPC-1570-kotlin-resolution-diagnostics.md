@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5851,
@@ -50,11 +50,12 @@ states:
 - `vlie-inference-member-attribution` (`call.rs`),
   `vlie-inference-receiver-lookup` (`lib.rs`),
   `vlie-inference-call-selection` (`kotlin_call_diagnostics.rs`,
-  `delegate.rs`), `vlie-inference-expression-disambiguation`
-  (`callable_ref_mod.rs`), `vlie-inference-candidate-mapping`
-  (`setter_access.rs`), `vlie-inference-functional` (`func.rs`),
-  `vlie-inference-expressions` (`convention.rs`, `flow.rs`): `K06004`,
-  `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
+  `delegate_operator_selection.rs`),
+  `vlie-inference-expression-disambiguation` (`callable_ref_mod.rs`),
+  `vlie-inference-candidate-mapping` (`setter_access.rs`),
+  `vlie-inference-functional` (`func.rs`), `vlie-inference-expressions`
+  (`convention.rs`, `flow.rs`): `K06004`, `K06006`–`K06009`, `K06011`,
+  `K06012`, `K06015`–`K06017`.
 - `vlie-analysis-declarations-kotlin` (`semantic/resolution.rs`,
   `semantic/resolution_labels.rs`): `K06001`–`K06003`, `K06008`,
   `K06010`.

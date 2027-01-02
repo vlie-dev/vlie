@@ -372,7 +372,7 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
             if ambiguous(params, None, receiver) {
                 return Declaration::Ambiguous;
             }
-            return found(search(params, None, receiver));
+            return found(search(params, None, receiver).filter(|&m| is_static(m)));
         };
         let second_receiver = Some(self.second_search_type(ctx, first_param));
         let second_runs = self.second_search_runs(ctx, first_param);
@@ -405,17 +405,17 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
             }
             return Declaration::Ambiguous;
         }
-        match (first_match, second_match) {
-            (Some(first), _) if is_static(first) && second(Some(false)).is_none() => {
+        let valid_first = first_match.filter(|&m| is_static(m));
+        let valid_second = second_match.filter(|&m| !is_static(m));
+        match (valid_first, valid_second) {
+            (Some(first), None) if second(Some(false)).is_none() => {
                 Declaration::Found(first.0, first.1)
             }
-            (_, Some(second))
-                if !is_static(second) && search(params, Some(true), receiver).is_none() =>
-            {
+            (None, Some(second)) if search(params, Some(true), receiver).is_none() => {
                 Declaration::Found(second.0, second.1)
             }
-            (Some(_), Some(_)) => Declaration::Ambiguous,
-            _ => Declaration::Missing,
+            (Some(_), _) | (_, Some(_)) => Declaration::Ambiguous,
+            (None, None) => Declaration::Missing,
         }
     }
 
@@ -580,7 +580,7 @@ impl<'db> ReferencedMethodOps<'db> for vlie_inference_context::state::Referenced
 /// What `arities`, those of the methods `name` of `qualifier`, become with
 /// the overloads that a change gives the reference to them. The declaration
 /// that it has for a function type isn't searched among those.
-pub fn arities_after<'db>(
+fn arities_after<'db>(
     ctx: &InferenceContext<'db>,
     (self_ty, qualifier): (Type<'db>, Type<'db>),
     name: &str,
@@ -642,7 +642,7 @@ pub fn arities_after<'db>(
 /// constructors, its implicit zero-argument default constructor (JLS 8.8.9).
 /// Records are left inexact because their implicit canonical constructor is
 /// not carried in `decl.members()`.
-pub fn exact_constructor<'db>(
+fn exact_constructor<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     tid: TypeId<'db>,
@@ -725,14 +725,19 @@ pub fn exact_constructor<'db>(
         vlie_inference_member_attribution::member_access_and_type_resolution::java_captured_type_args(
             ctx, tid, qualifier,
         );
+    let enclosing =
+        vlie_inference_type_lookup::body_scope_type_lookup::EnclosingTypes::of(ctx, tid, qualifier);
     let params = read
         .filter(|r| !r.varargs && !r.is_generic())
         .map(|r| -> Box<[Type<'db>]> {
             r.types
                 .iter()
-                .map(|&t| match &class_args {
-                    Some(args) => substitute_type_params(ctx, tid, t, args),
-                    None => t,
+                .map(|&t| {
+                    let t = match &class_args {
+                        Some(args) => substitute_type_params(ctx, tid, t, args),
+                        None => t,
+                    };
+                    enclosing.substitute(db, t)
                 })
                 .collect()
         })
@@ -756,7 +761,7 @@ pub fn exact_constructor<'db>(
 /// class's type variables, so `r::set` with an `AtomicReference<Integer> r`
 /// takes an `Integer`. `arities` are the site's candidates, so exactness
 /// counts the same members every other rule of the site reads.
-pub fn exact_method<'db>(
+fn exact_method<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     (tid, bound, qualifier): (TypeId<'db>, bool, Type<'db>),
@@ -804,9 +809,19 @@ pub fn exact_method<'db>(
             .then(|| vlie_inference_member_attribution::member_access_and_type_resolution::java_captured_type_args(ctx, class, qualifier))
             .flatten()
     };
-    let as_member = |class: TypeId<'db>, args: &Option<Vec<Type<'db>>>, t: Type<'db>| match args {
-        Some(args) => substitute_type_params(ctx, class, t, args),
-        None => t,
+    let as_member = |class: TypeId<'db>, args: &Option<Vec<Type<'db>>>, t: Type<'db>| {
+        let t = match args {
+            Some(args) => substitute_type_params(ctx, class, t, args),
+            None => t,
+        };
+        if is_static {
+            t
+        } else {
+            vlie_inference_type_lookup::body_scope_type_lookup::EnclosingTypes::of(
+                ctx, class, qualifier,
+            )
+            .substitute(db, t)
+        }
     };
     let class_args = receiver_args(tid);
     let params = read
@@ -903,7 +918,7 @@ pub fn exact_method_ref_function_type<'db>(
 /// method or constructor, a parameter whose type names a type variable the
 /// receiver or qualifier doesn't give, or an unbound reference whose qualifier
 /// names a type variable.
-pub fn exact_method_ref_params<'db>(
+pub(crate) fn exact_method_ref_params<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
 ) -> Option<ExactMethodRef<'db>> {
@@ -921,7 +936,7 @@ pub fn exact_method_ref_params<'db>(
 /// `void`, a primitive or a class or array type with no type variable in it:
 /// what the reference returns whatever function type it meets (JLS 15.13.2),
 /// so `counter::incrementAndGet` gives `int` and fits no `ListenableFuture`.
-pub fn exact_method_ref_result<'db>(
+pub(crate) fn exact_method_ref_result<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
 ) -> Option<Type<'db>> {

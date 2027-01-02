@@ -10,10 +10,11 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
+  [tests/crates/vlie-inference-call-selection-tests/tests/it/java_nullability_sam/flexibility_checks.rs,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-nullable-result.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_unknown-result.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_recovery.kt,
@@ -71,7 +72,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
@@ -141,6 +142,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nested-result-sequence-map-not-null.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-call-on-nullable-map-element.kt,
+  tests/crates/vlie-inference-invocation-checks-tests/tests/it/assignment_and_nullability_checks.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When a Kotlin member call or property access without a safe call or

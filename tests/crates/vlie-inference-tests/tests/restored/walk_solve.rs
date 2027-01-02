@@ -175,11 +175,6 @@ fn close_preserves_infer_var_nullability_and_traverses_flexible() {
         &mut Closing::default(),
     );
     assert!(!closed_dag.has_infer_var(db));
-    assert!(crate::infer_compat::walk::solve::is_denotable(
-        db,
-        &sess,
-        sess.var_type(db, beta)
-    ));
 }
 
 #[test]

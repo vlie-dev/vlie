@@ -123,7 +123,7 @@ pub fn callback_at<'db>(
 ///
 /// `None` for a constructor with type parameters of its own, an unknown
 /// origin, or a parameter count the function type doesn't match.
-pub fn constructor_ref_signature<'db>(
+fn constructor_ref_signature<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     member_idx: u32,
@@ -755,11 +755,20 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_inference_context::ExprWalk<'db>
                 args if args.len() == class_count && !is_static => args,
                 _ => vec![Type::new_error(ctx.db); class_count],
             };
+            let enclosing = (!is_static).then_some(member_of).flatten().map(|recv| {
+                vlie_inference_type_lookup::body_scope_type_lookup::EnclosingTypes::of(
+                    ctx, owner_tid, recv,
+                )
+            });
             let substitute = |t: Type<'db>| {
-                if class_args.is_empty() {
+                let t = if class_args.is_empty() {
                     t
                 } else {
                     substitute_type_params(ctx, owner_tid, t, &class_args)
+                };
+                match &enclosing {
+                    Some(enclosing) => enclosing.substitute(ctx.db, t),
+                    None => t,
                 }
             };
             let params: Vec<Type<'db>> = params.into_iter().map(substitute).collect();
@@ -790,7 +799,7 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_inference_context::ExprWalk<'db>
 
 /// A resolved descriptor that supplies no function type. Unknown types,
 /// including a candidate's own type parameters, remain possible targets.
-pub fn known_non_functional_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+fn known_non_functional_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     matches!(
         vlie_inference_overload_applicability::functional_descriptors::target_descriptor(ty, ctx),
         vlie_inference_overload_applicability::functional_descriptors::Descriptor::NotFunctional(_)
@@ -848,15 +857,22 @@ pub fn potentially_applicable<'db>(
             Some(i)
         };
         // A lambda is never the varargs array itself, so past the fixed
-        // parameters its target is the array's element type.
+        // parameters its target is the array's element type (or, for a Kotlin
+        // source vararg — including local and captured functions — the declared
+        // element type directly without unwrapping an element that is itself an
+        // `Array<...>`).
         let param = match slot.and_then(|slot| params.get(slot)) {
             Some(p) if !(candidate.varargs && slot == last) => *p,
-            _ if candidate.varargs => {
-                match last.and_then(|l| params.get(l)).map(|p| p.kind(ctx.db)) {
-                    Some(TypeKind::Array(element)) => *element,
-                    _ => return true,
+            _ if candidate.varargs => match last.and_then(|l| params.get(l)) {
+                Some(p) if candidate_vararg_is_element(ctx, &candidate.name) => *p,
+                Some(p) => {
+                    match vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, *p) {
+                        Some(element) => element,
+                        None => return true,
+                    }
                 }
-            }
+                None => return true,
+            },
             _ => return true,
         };
         if vlie_type_views::kotlin_view::primitive_of(ctx.db, param).is_some()
@@ -881,6 +897,32 @@ pub fn potentially_applicable<'db>(
         lambda
             .is_none_or(|count| literal_meets_function_type(ctx, *a, count, param).unwrap_or(true))
     })
+}
+
+/// Whether `name`'s `Candidate` stores a `vararg` parameter directly as its
+/// declared element type (`true` for Kotlin source declarations, including
+/// local and captured functions) rather than as an array type (`false` for
+/// Java and bytecode declarations).
+fn candidate_vararg_is_element<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
+    if vlie_inference_receiver_lookup::call_site::is_local_function_declaration(ctx, name) {
+        return true;
+    }
+    let file = match *name {
+        ResolvedName::TopLevelFn { file, .. } => file,
+        ResolvedName::Member { owner, .. }
+        | ResolvedName::Extension {
+            receiver: owner, ..
+        } => match owner.origin(ctx.db) {
+            DeclOrigin::Source(file)
+            | DeclOrigin::Local { file, .. }
+            | DeclOrigin::Anonymous { file, .. } => file,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    ctx.db
+        .lookup_file(file)
+        .is_some_and(|sf| sf.language(ctx.db) != vlie_salsa::Language::Java)
 }
 
 /// Per-argument disagreement flags across `candidates`, comparing their
@@ -964,7 +1006,7 @@ pub fn projected_disagreements<'db>(
 /// described by.
 ///
 /// [`Candidate`]: vlie_inference_context::state::Candidate
-pub fn referenced_method<'db>(
+fn referenced_method<'db>(
     ctx: &InferenceContext<'db>,
     owner_tid: TypeId<'db>,
     member_idx: u32,
@@ -1052,11 +1094,18 @@ pub fn referenced_method<'db>(
     } else {
         cls_solved
     };
+    let enclosing = receiver.map(|recv| {
+        vlie_inference_type_lookup::body_scope_type_lookup::EnclosingTypes::of(ctx, owner_tid, recv)
+    });
     let substitute = |t: Type<'db>| -> Type<'db> {
-        if class_args.is_empty() {
+        let t = if class_args.is_empty() {
             t
         } else {
             substitute_type_params(ctx, owner_tid, t, &class_args)
+        };
+        match &enclosing {
+            Some(enclosing) => enclosing.substitute(ctx.db, t),
+            None => t,
         }
     };
     let (own_owner, declared_bounds) = match declared.type_params {

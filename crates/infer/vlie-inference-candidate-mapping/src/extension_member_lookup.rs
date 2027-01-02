@@ -103,7 +103,7 @@ pub fn all_member_extensions<'db>(
 /// The extension functions named `name` that `class` declares and the code
 /// can access through `site_ty`, the class it is reached through (whose
 /// parameterized supertypes are `supers`).
-pub fn declared_extension_functions<'db>(
+fn declared_extension_functions<'db>(
     ctx: &InferenceContext<'db>,
     site_ty: Type<'db>,
     supers: &[Type<'db>],
@@ -198,7 +198,7 @@ pub fn member_property<'db>(
 /// The declarations of `members` without those an earlier one has the
 /// signature of: a receiver's member scope holds one for an override and the
 /// declaration it overrides, or for the same one of two bounds.
-pub fn one_per_signature<'db>(
+fn one_per_signature<'db>(
     ctx: &InferenceContext<'db>,
     members: impl Iterator<Item = (ResolvedName<'db>, Option<Candidate<'db>>)>,
 ) -> Vec<ResolvedName<'db>> {

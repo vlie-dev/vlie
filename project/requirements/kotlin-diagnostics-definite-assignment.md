@@ -68,9 +68,10 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-inference-candidate-mapping-tests/tests/it/setter_access/java_and_scripts.rs,
   tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_init-block-property-parameter-means-the-property.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_finally.kt,
@@ -87,6 +88,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_dead_code_after_jump_dead_code_after_return_of_value.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_diverging_initializer.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_inapplicable_assign.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_undecided_compound.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_in_place_lambda_paths.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_local_under_assignment_plugin.kt,

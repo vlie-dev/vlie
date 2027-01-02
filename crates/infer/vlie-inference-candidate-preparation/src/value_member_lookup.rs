@@ -39,7 +39,7 @@ use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
 
 /// The best field named `field_name` over `class`'s direct supertypes: the
 /// first accessible hit, else the first inaccessible one.
-pub fn java_field_in_supertypes<'db>(
+fn java_field_in_supertypes<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     field_name: &str,
@@ -87,7 +87,7 @@ pub fn java_field_in_supertypes<'db>(
 /// found through another direct supertype, such as an interface constant.
 /// It is still the selection when nothing beats it, so the access reports
 /// J04001 rather than an unresolved name.
-pub fn java_inherited_field_owner<'db>(
+fn java_inherited_field_owner<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     field_name: &str,
@@ -572,7 +572,7 @@ pub fn select_field_for_use<'db>(
 /// flexible Kotlin receiver's lower bound):
 /// prefers accessible mutable properties, then the most specific read type
 /// across the bounds, falling back to an inaccessible match when necessary.
-pub fn select_field_on_receiver<'db>(
+pub(crate) fn select_field_on_receiver<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
     name: &str,
@@ -587,7 +587,7 @@ pub fn select_field_on_receiver<'db>(
     )
 }
 
-/// Like [`select_field_on_receiver`], observing Kotlin API-version bounds for
+/// Like `select_field_on_receiver`, observing Kotlin API-version bounds for
 /// `use_site`.
 pub fn select_field_on_receiver_for_use<'db>(
     ctx: &InferenceContext<'db>,

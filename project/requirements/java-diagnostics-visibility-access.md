@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-visibility-access
-revised: 2026-12-20
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Visibility Access requirements
@@ -10,12 +10,13 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/InaccessibleMember.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_002.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java,
+  tests/diagnostics/java/04-visibility-and-access/ProtectedAnonymousDiamondCrossPackage.java]
 
 When a field access or method call resolves to a source member that is
 `private` and declared in a different file, or package-private and

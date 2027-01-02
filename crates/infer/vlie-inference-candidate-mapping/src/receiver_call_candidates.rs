@@ -102,7 +102,7 @@ impl<'db> ReceiverMiss<'db> {
 /// whose own methods live in the body declaring it, which the member
 /// closure doesn't read: its own methods of the name, then those of each
 /// supertype, nearest first, a local or anonymous one's read from its body
-/// in turn and any other's from its member closure ([`closure_methods`]).
+/// in turn and any other's from its member closure (`closure_methods`).
 /// No supertype's private method is a member of `owner` (JLS 8.2), so
 /// `new L2().m()` finds no method when `L2 extends L1` and `m` is private
 /// to `L1`. A supertype's method a subtype already met overrides, one whose
@@ -110,7 +110,7 @@ impl<'db> ReceiverMiss<'db> {
 /// declared by a subclass or subinterface of its class, is no member of
 /// `owner` (JLS 8.4.2, 8.4.8.1, 9.4.1.1): `add(String)` of
 /// `class L extends ArrayList<String>` overrides `ArrayList.add(E)`.
-pub fn body_class_call_candidates<'db>(
+fn body_class_call_candidates<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     method_name: &str,
@@ -214,7 +214,7 @@ pub fn body_class_call_candidates<'db>(
 /// The methods named `method_name` the member closure of `owner`, a class
 /// the item tree or a class file declares, gives a call from the body:
 /// its own and inherited ones the call can access.
-pub fn closure_methods<'db>(
+fn closure_methods<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     method_name: &str,
@@ -260,7 +260,7 @@ pub fn has_static_property<'db>(ctx: &InferenceContext<'db>, class: Type<'db>, n
 /// so a call naming only those finds no method, as javac's
 /// `Symbol.isInheritedIn` decides. Each part of a Kotlin multi-file facade
 /// owns the methods it declares.
-pub fn inaccessible_inherited_methods<'db>(
+fn inaccessible_inherited_methods<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     method_name: &str,
@@ -331,7 +331,7 @@ pub fn inaccessible_inherited_methods<'db>(
 /// javac's `Resolve.findMethod` weighs those and folds an inaccessible one
 /// into the inapplicable candidates it reports (JDK-8255968). When that
 /// leaves none, the candidates are the methods of the name `owner` inherits
-/// and the call can't access ([`inaccessible_inherited_methods`]), which
+/// and the call can't access (`inaccessible_inherited_methods`), which
 /// the call is reported against as javac reports them.
 pub fn receiver_call_candidates<'db>(
     ctx: &InferenceContext<'db>,

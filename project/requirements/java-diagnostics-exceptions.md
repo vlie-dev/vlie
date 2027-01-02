@@ -202,8 +202,10 @@ its variable, off by default, matching javac 25's `Attr.visitTry` and
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/23-exceptions/FunctionalDescriptorThrowsIntersection.java]
 
 When a method reference names a method or constructor whose `throws`
 clause declares a checked exception that no type in its function type's

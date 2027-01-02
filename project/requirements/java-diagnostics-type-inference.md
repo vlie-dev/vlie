@@ -129,7 +129,8 @@ otherwise inference supplies its type arguments.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
+  [tests/crates/vlie-inference-candidate-preparation-tests/tests/it/candidate_preparation/diamond_constructors.rs,
+  tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
@@ -156,7 +157,8 @@ without setting aside constructors by arity.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  [tests/crates/vlie-inference-candidate-preparation-tests/tests/it/candidate_preparation/diamond_selection_and_applicability.rs,
+  tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 

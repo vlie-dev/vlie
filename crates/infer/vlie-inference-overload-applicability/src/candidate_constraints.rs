@@ -1071,7 +1071,7 @@ impl<'db> Declared<'db> {
 }
 
 /// Operations on [`vlie_inference_context::state::Site`].
-pub trait SiteOps<'db>: Sized {
+pub(crate) trait SiteOps<'db>: Sized {
     /// The site of a member extension of `owner` whose dispatch receiver has
     /// the type `whole`; as declared when that type has no such member.
     fn dispatched(ctx: &InferenceContext<'db>, whole: Type<'db>, owner: TypeId<'db>) -> Self;

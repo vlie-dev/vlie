@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-smart-casts
-revised: 2026-12-30
+revised: 2027-01-02
 ---
 
 # Kotlin Diagnostics Smart Casts requirements
@@ -10,10 +10,12 @@ revised: 2026-12-30
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/JavaBytecodeUnannotatedParamAcceptsNullableVar.kt,
+  [tests/crates/vlie-inference-call-selection-tests/tests/it/unstable_smartcast/search_and_arguments.rs,
+  tests/crates/vlie-inference-contract-attribution-kotlin-tests/tests/it/narrow_places/stable_sinks.rs,
+  tests/diagnostics/kotlin/17-smart-casts/JavaBytecodeUnannotatedParamAcceptsNullableVar.kt,
   tests/diagnostics/kotlin/17-smart-casts/JavaSourceUnannotatedParamAcceptsNullableVar.kt,
   tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
   tests/diagnostics/kotlin/17-smart-casts/LambdaReturnOwnershipSmartcastDemand.kt,
@@ -41,6 +43,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverTakenByDeclaredTypeIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableSmartcastNotDemandedByNullableOrPlatformTarget.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableSuperclassArgument.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableTypeTestCallbackSearchAndRecovery.kt,
   tests/layers/types/kotlin/UnstableArgumentScopeTower.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentOfLocalCallableIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentOfLocalCallableNeedsSmartcast.kt,
@@ -126,7 +129,8 @@ interface is open, and an `override` property is open unless it is
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  [tests/crates/vlie-inference-contract-attribution-kotlin-tests/tests/it/contracts/in_place_recording.rs,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVarAssignedAndReadInSameLambda.kt,

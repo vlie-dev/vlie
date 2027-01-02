@@ -1,0 +1,41 @@
+[package]
+name = "vlie-inference-invocation-checks-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Java assignment, nullable receiver, lambda congruence, invocation check, and constructor selection tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-inference-invocation-checks = { path = "../../../crates/infer/vlie-inference-invocation-checks" }
+vlie-inference-receiver-constraints = { path = "../../../crates/infer/vlie-inference-receiver-constraints" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

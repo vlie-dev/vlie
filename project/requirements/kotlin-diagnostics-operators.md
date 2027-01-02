@@ -85,10 +85,11 @@ semantic analysis MUST report K18004 InapplicableInfixModifier.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_library_operators.kt,
+  [tests/crates/vlie-inference-call-selection-tests/tests/it/invoke_modifier_checks.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_library_operators.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_plus.kt]
 
 When no `operator` function takes the operands of a Kotlin operator and

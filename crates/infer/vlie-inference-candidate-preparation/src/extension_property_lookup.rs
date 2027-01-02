@@ -266,7 +266,7 @@ pub fn on_receiver_matching_for_use<'db, Walk: vlie_inference_context::ExprWalk<
 /// and precedes source or binary extensions of the same name.
 /// Like an ordinary non-null extension it answers a nullable access only
 /// through the caller's recovery path.
-pub fn schema_property<'db>(
+fn schema_property<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
     receiver: Type<'db>,

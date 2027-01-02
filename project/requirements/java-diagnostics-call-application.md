@@ -13,7 +13,8 @@ revised: 2026-12-20
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/InvalidArgumentCount_missing_argument.java,
+  [tests/crates/vlie-inference-candidate-preparation-tests/tests/it/candidate_diagnostics/arity_and_type_args.rs,
+  tests/diagnostics/java/01-syntax/InvalidArgumentCount_missing_argument.java,
   tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_all_default_primary_constructor.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount.java,
@@ -36,7 +37,8 @@ from the source MUST NOT report it.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java,
+  [tests/crates/vlie-inference-candidate-preparation-tests/tests/it/candidate_diagnostics/access_and_creations.rs,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java,
   tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_first_error_at_the_creation.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_exact_method_ref_parameters_verbose.java,
   tests/diagnostics/java/11-call-application/NestedVarargPolicy.java,

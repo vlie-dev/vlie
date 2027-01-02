@@ -100,7 +100,7 @@ pub fn overload<'db>(
 /// The argument a receiver of type `receiver` decides for each type parameter
 /// of the extension `name`, `None` when it is no extension that takes the
 /// receiver. One whose receiver type can't be told takes any.
-pub fn receiver_type_args<'db>(
+fn receiver_type_args<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
     receiver: Type<'db>,

@@ -277,7 +277,7 @@ fn declared_result<'db>(
 /// `ty` as the class that has the members of a value of that type, without
 /// what says where it comes from. A Kotlin `vararg` and a Java array have an
 /// `Array<out E>`.
-pub fn bare_receiver<'db>(ctx: &InferenceContext<'db>, mut ty: Type<'db>) -> Type<'db> {
+fn bare_receiver<'db>(ctx: &InferenceContext<'db>, mut ty: Type<'db>) -> Type<'db> {
     let mut visited: smallvec::SmallVec<[Type<'db>; 4]> = smallvec::SmallVec::new();
     loop {
         let next = match ty.kind(ctx.db) {

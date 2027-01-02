@@ -654,14 +654,22 @@ fn local_candidate<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     call: &ReceiverCall<'_, 'db>,
 ) -> Option<vlie_inference_context::state::Candidate<'db>> {
     let declared = local_function_parameters(&ctx.bwsm, binding, params.len());
+    let mut params = params.to_vec();
+    // Match `Candidate::function_value` and `Candidate::of`: a Kotlin source
+    // `vararg` formal in `Candidate::params` stores its element type directly.
+    let vararg = declared.iter().position(|p| p.is_vararg);
+    if let Some(param) = vararg.and_then(|index| params.get_mut(index)) {
+        *param =
+            vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, *param).unwrap_or(*param);
+    }
     let candidate = vlie_inference_context::state::Candidate {
         name: ResolvedName::Local(binding),
         method_name: ctx.bwsm.body.bindings[binding].name.clone(),
         type_params: None,
-        params: params.to_vec(),
+        params,
         kotlin_mapping: None,
         result: vlie_inference_context::state::CandidateResult::declared(ret),
-        varargs: declared.iter().any(|p| p.is_vararg),
+        varargs: vararg.is_some_and(|index| index + 1 == declared.len()),
         polymorphic_signature: false,
         throws: Vec::new(),
         thrown: Vec::new(),

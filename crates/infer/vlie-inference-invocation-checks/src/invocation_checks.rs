@@ -241,7 +241,7 @@ pub fn member_accessible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedN
 
 /// Whether two Java candidates' signatures are override-equivalent (JLS
 /// 8.4.2): either is a subsignature of the other.
-pub fn override_equivalent<'db>(
+fn override_equivalent<'db>(
     ctx: &InferenceContext<'db>,
     a: &Candidate<'db>,
     b: &Candidate<'db>,
@@ -255,7 +255,7 @@ pub fn override_equivalent<'db>(
 /// overridden there, and `a`'s signature is a subsignature of `b`'s. A
 /// method of an interface never overrides one of a class, so an interface's
 /// abstract `toString()` leaves `Object`'s the concrete choice.
-pub fn overrides<'db>(ctx: &InferenceContext<'db>, a: &Candidate<'db>, b: &Candidate<'db>) -> bool {
+fn overrides<'db>(ctx: &InferenceContext<'db>, a: &Candidate<'db>, b: &Candidate<'db>) -> bool {
     let (
         ResolvedName::Member { owner: oa, .. },
         ResolvedName::Member {

@@ -2,7 +2,7 @@
 id: SPC-1670
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 ---
@@ -54,7 +54,9 @@ contract. It defines seventeen implemented error codes (`K16001` through
   initialization, and `post_let`
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`)
   checks each with
-  `crates/infer/vlie-inference-call-selection/src/delegate_operator_selection.rs::check_delegate_contract`:
+  `crates/infer/vlie-inference-expressions/src/delegate_contract_attribution.rs::check_delegate_contract`
+  (delegating operator lookup to
+  `crates/infer/vlie-inference-call-selection/src/delegate_operator_selection.rs::lookup_operator`):
   `K16007` for a property of a class at any depth and `K16006` for any
   other.
 - **Arity-only sound-subset rationale and trade-off:**

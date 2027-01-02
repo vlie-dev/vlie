@@ -52,6 +52,18 @@ name = "Inference: Call completion"
 packages = ["vlie-inference-call-completion-tests"]
 
 [[group]]
+name = "Inference: Overloads and call candidates"
+packages = [
+    "vlie-inference-call-selection-tests",
+    "vlie-inference-callback-attribution-tests",
+    "vlie-inference-candidate-mapping-tests",
+    "vlie-inference-candidate-preparation-tests",
+    "vlie-inference-contract-attribution-kotlin-tests",
+    "vlie-inference-invocation-checks-tests",
+    "vlie-inference-overload-applicability-tests",
+]
+
+[[group]]
 name = "Types"
 packages = ["vlie-type-tests"]
 

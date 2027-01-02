@@ -10,7 +10,7 @@ use vlie_inference_context::context::InferenceContext;
 /// Whether member `index` of `owner` is a property with an explicit backing
 /// field, which an assignment in its class initializes whatever type the
 /// property declares.
-pub fn has_explicit_field<'db>(
+pub(crate) fn has_explicit_field<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     index: u32,

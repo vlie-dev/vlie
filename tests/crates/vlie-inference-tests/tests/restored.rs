@@ -80,7 +80,6 @@ mod infer_compat {
 
     pub mod walk {
         pub use vlie_inference_bodies::entry;
-        pub use vlie_inference_candidate_mapping::captured_type;
         pub use vlie_inference_candidate_mapping::operator_extension_lookup as operator_selection;
         pub use vlie_inference_context::pcla::{self, complete_body_variables};
         pub use vlie_inference_context::state::*;
@@ -149,10 +148,6 @@ mod infer_compat {
 
         pub mod callable_ref {
             pub use vlie_inference_callback_attribution::callable_ref_target as target;
-        }
-
-        pub mod kotlin_call {
-            pub use vlie_inference_candidate_mapping::kotlin_call_candidate as candidate;
         }
     }
 }
@@ -223,8 +218,6 @@ mod walk_invoke;
 mod walk_java_call;
 #[path = "restored/walk_java_property.rs"]
 mod walk_java_property;
-#[path = "restored/walk_kotlin_call_candidate.rs"]
-mod walk_kotlin_call_candidate;
 #[path = "restored/walk_kotlin_call_postponed.rs"]
 mod walk_kotlin_call_postponed;
 #[path = "restored/walk_kotlin_call_selection.rs"]

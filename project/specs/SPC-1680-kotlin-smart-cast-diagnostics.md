@@ -2,7 +2,7 @@
 id: SPC-1680
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-6401,
@@ -165,15 +165,17 @@ lint category, and `Counterpart::Kotlinc` in
 A read whose smart cast isn't stable, of a member property or a captured
 local, has its declared type, and a use that takes that type needs no
 smart cast. The use alone decides the report, in
-`walk/unstable_smartcast.rs`:
+`crates/infer/vlie-inference-call-selection/src/unstable_smartcast.rs`:
 
 - **Calls**: A Kotlin call offers each argument by its declared type
-  first. `unstable_smartcast::searches` gives the argument types of two
+  first. `unstable_smartcast::searches` and
+  `unstable_smartcast::search_known` supply the argument types of two
   searches of the whole scope tower, the declared ones and then the
-  narrowed ones, and a candidate that needs an unstable smart cast ends
-  no search while one further out needs none (`SPC-0550`). With a
-  nullable key, `m[k]` and `m.get(k)` on a `Map<K, V>` call the
-  extension `Map<out K, V>.get`, `k in list` calls
+  narrowed ones (including `UnstableTypeTest` narrowings when declared
+  types match the known slice), and a candidate that needs an unstable
+  smart cast ends no search while one further out needs none
+  (`SPC-0550`). With a nullable key, `m[k]` and `m.get(k)` on a
+  `Map<K, V>` call the extension `Map<out K, V>.get`, `k in list` calls
   `Iterable<T>.contains`, and `pick(name)` calls an outer `pick(Any?)`
   before a local `pick(String)`.
 - **Selected function**: `unstable_smartcast::settle_arguments` judges
