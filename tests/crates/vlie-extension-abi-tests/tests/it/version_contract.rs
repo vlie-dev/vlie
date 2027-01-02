@@ -49,24 +49,29 @@ fn abi_version_display_round_trips_unsigned_boundaries() {
 
 #[test]
 fn abi_compatible_is_independent_of_patch_and_build_metadata() {
+    let minor_cases = [
+        (0, true),
+        (API_VERSION.minor.saturating_sub(1), true),
+        (API_VERSION.minor, true),
+        (
+            API_VERSION.minor.saturating_add(1),
+            API_VERSION.minor == u64::MAX,
+        ),
+        (u64::MAX, API_VERSION.minor == u64::MAX),
+    ];
     for major in [
         0,
+        API_VERSION.major.saturating_sub(1),
         API_VERSION.major,
         API_VERSION.major.saturating_add(1),
         u64::MAX,
     ] {
-        for minor in [
-            0,
-            API_VERSION.minor,
-            API_VERSION.minor.saturating_add(1),
-            u64::MAX,
-        ] {
+        for (minor, minor_accepted) in minor_cases {
             for patch in [0, API_VERSION.patch, u64::MAX] {
                 for suffix in ["", "+build.1", "-alpha", "-rc.1+build.1"] {
                     let pack = Version::parse(&format!("{major}.{minor}.{patch}{suffix}")).unwrap();
-                    let expected = major == API_VERSION.major
-                        && minor <= API_VERSION.minor
-                        && !suffix.starts_with('-');
+                    let expected =
+                        major == API_VERSION.major && minor_accepted && !suffix.starts_with('-');
                     assert_eq!(compatible(&pack), expected, "{pack}");
                 }
             }
