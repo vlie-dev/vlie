@@ -3,7 +3,7 @@
 
 //! Focused branch and boundary cases for the registered syntax checks.
 
-use super::{assert_ranges, check_kotlin, check_kotlin_with_version};
+use super::{ExpectedDiagnostic, assert_ranges, check_kotlin, check_kotlin_with_version};
 use vlie_core::{KotlinVersion, TargetVersions};
 use vlie_diagnostics::DiagnosticKind as D;
 
@@ -178,7 +178,7 @@ fn property_decisions_distinguish_initializers_accessors_and_delegates() {
 
 #[test]
 fn modifier_reports_conflicts_at_most_once_per_token() {
-    let cases: &[(&str, &[(D, usize, usize)])] = &[
+    let cases: &[(&str, &[ExpectedDiagnostic])] = &[
         (
             "public private protected class C",
             &[
@@ -539,7 +539,7 @@ fn modifier_compatibility_is_symmetric_and_checks_every_conflict_group() {
                 for (first, second) in [(left, right), (right, left)] {
                     let source = format!("{prefix}{first} {second}{suffix}");
                     let second_start = prefix.len() + first.len() + 1;
-                    let expected: &[(D, usize, usize)] = if conflicting {
+                    let expected: &[ExpectedDiagnostic] = if conflicting {
                         &[
                             (
                                 D::KConflictingModifiers,

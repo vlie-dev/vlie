@@ -4,7 +4,7 @@
 use vlie_core::{KotlinCompilerVersion, KotlinVersion, TargetVersions};
 use vlie_diagnostics::DiagnosticKind;
 
-use super::check_kotlin_with_version;
+use super::{ExpectedDiagnostic, check_kotlin_with_version};
 
 #[test]
 fn inline_value_conflicts_where_the_compiler_says_so() {
@@ -49,7 +49,7 @@ fn inline_value_conflicts_where_the_compiler_says_so() {
                     )
                 })
                 .collect();
-            let expected: &[(DiagnosticKind, usize, usize)] = if conflict {
+            let expected: &[ExpectedDiagnostic] = if conflict {
                 &[
                     (DiagnosticKind::KConflictingModifiers, 0, first.len()),
                     (

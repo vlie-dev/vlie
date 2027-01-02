@@ -177,8 +177,8 @@ fn kotlin_and_java_source_map_keeps_comments_and_significant_tokens() {
     ] {
         let printed = format_source(source, language, &FormatOptions::default()).unwrap();
         let mapped: Vec<_> = printed
-            .source_map
-            .chunks_exact(2)
+            .spans()
+            .iter()
             .map(|pair| {
                 let start = usize::from(pair[0].source_offset);
                 let end = usize::from(pair[1].source_offset);

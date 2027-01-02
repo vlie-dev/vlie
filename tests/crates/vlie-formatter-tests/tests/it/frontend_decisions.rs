@@ -32,7 +32,7 @@ fn kotlin(source: &str, expected: &str) {
 fn java_root_separates_packages_import_sections_and_types() {
     java(
         "package p;import q.X;import q.Y;class A{}class B{}",
-        concat!("package p;\n\nimport q.X;\nimport q.Y;\n\nclass A {}\n\nclass B {}\n"),
+        "package p;\n\nimport q.X;\nimport q.Y;\n\nclass A {}\n\nclass B {}\n",
     );
 }
 
@@ -40,7 +40,7 @@ fn java_root_separates_packages_import_sections_and_types() {
 fn kotlin_root_separates_packages_imports_and_function_declarations() {
     kotlin(
         "package p\nimport q.X\nimport q.Y\nfun a()=1\nfun b()=2",
-        concat!("package p\n\nimport q.X\nimport q.Y\n\nfun a() = 1\n\nfun b() = 2\n"),
+        "package p\n\nimport q.X\nimport q.Y\n\nfun a() = 1\n\nfun b() = 2\n",
     );
 }
 

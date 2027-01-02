@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::ExpectedDiagnostic;
 use super::check_kotlin as run_check;
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
@@ -9,7 +10,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 fn class_modality_has_no_unexpected_modifier_diagnostics() {
     use DiagnosticKind::{KConflictingModifiers, KDuplicateModifier};
 
-    let cases: &[(&str, &[(DiagnosticKind, usize, usize)])] = &[
+    let cases: &[(&str, &[ExpectedDiagnostic])] = &[
         ("open open class Foo", &[(KDuplicateModifier, 5, 9)]),
         ("open class Foo", &[]),
         (

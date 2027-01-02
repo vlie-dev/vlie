@@ -17,6 +17,9 @@ use vlie_syntax::analysis::{ParentMap, run_checks};
 use vlie_syntax::parser::{AstNode, ParseMode};
 use vlie_syntax_check_kotlin::all_checks;
 
+/// Expected diagnostic kind and its byte range.
+type ExpectedDiagnostic = (DiagnosticKind, usize, usize);
+
 #[derive(Clone, Copy)]
 enum Selection {
     Named(&'static str),
