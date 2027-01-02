@@ -407,17 +407,19 @@ current entries (`SPC-0770`).
   and leading indentation. Inside a block or body, it selects only the
   covered siblings. Neighboring recovery nodes are one sibling. A
   request in blank space selects the declaration after it, and after the
-  last declaration nothing. A request for the whole file, or in a file
-  that holds only comments, formats the file. The replacement spans the
-  earliest output start through the latest output end of all selected
-  tokens and comments. If punctuation moves before a trailing comment,
-  the edit includes the original punctuation and keeps following code
-  outside the comment. An unchanged selection returns `None`, as does
-  one with text that has no entry of its own in the source map: an edit
-  never drops source text. A range request pays whole-file print time;
-  the edit is trimmed through the source map and reaches past the
-  expanded span only to replace punctuation that moves before a trailing
-  comment (`tests/crates/vlie-formatter-tests/tests/it/range.rs`,
+  last declaration nothing. At a token boundary, a cursor selects the
+  token on its right, or the sole token at the end of the file. A
+  request for the whole file, or in a file that holds only comments,
+  formats the file. The replacement spans the earliest output start
+  through the latest output end of all selected tokens and comments. If
+  punctuation moves before a trailing comment, the edit includes the
+  original punctuation and keeps following code outside the comment. An
+  unchanged selection returns `None`, as does one with text that has no
+  entry of its own in the source map: an edit never drops source text. A
+  range request pays whole-file print time; the edit is trimmed through
+  the source map and reaches past the expanded span only to replace
+  punctuation that moves before a trailing comment
+  (`tests/crates/vlie-formatter-tests/tests/it/range.rs`,
   `tests/fixtures/range/`).
 - **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
   tree once and returns one edit per `SplicedRegion`. An edit for an
@@ -438,7 +440,10 @@ current entries (`SPC-0770`).
   (formatting directly for non-empty lines and using an in-memory
   line-comment probe for blank lines), returning `None` inside `ERROR`
   recovery regions so `vlie_ide_edit::on_type::indent_edit` falls back
-  cleanly to open-bracket depth.
+  cleanly to open-bracket depth. It looks up the first non-whitespace
+  source offset in the source map, using the next mapped endpoint when
+  that offset falls within a multiline span. The on-type caller leaves
+  lines starting inside literals or comments untouched.
 
 ### CLI (`vlie fmt`) and service/LSP integration
 

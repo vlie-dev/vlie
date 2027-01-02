@@ -38,20 +38,18 @@ impl PropertySummary {
     fn from_node(node: &SyntaxNode) -> Self {
         let mut summary = Self::default();
         for element in node.children_with_tokens() {
-            if let Some(token) = element.as_token() {
-                match token.kind() {
-                    SyntaxKind::KT_VAL_KW => summary.is_val = true,
-                    SyntaxKind::EQ => summary.has_initializer = true,
-                    // A `:` directly inside the property declaration introduces its
-                    // type annotation (accessor return types sit inside KT_GETTER).
-                    SyntaxKind::COLON => summary.has_type = true,
-                    _ => {}
+            let child = match element {
+                rowan::NodeOrToken::Token(token) => {
+                    match token.kind() {
+                        SyntaxKind::KT_VAL_KW => summary.is_val = true,
+                        SyntaxKind::EQ => summary.has_initializer = true,
+                        // A property type annotation is distinct from an accessor return type.
+                        SyntaxKind::COLON => summary.has_type = true,
+                        _ => {}
+                    }
+                    continue;
                 }
-                continue;
-            }
-
-            let Some(child) = element.into_node() else {
-                continue;
+                rowan::NodeOrToken::Node(child) => child,
             };
             match child.kind() {
                 SyntaxKind::KT_MODIFIER_LIST => {
@@ -122,16 +120,6 @@ impl SyntaxCheck for PropertyDeclCheck {
 
     fn languages(&self) -> &'static [Language] {
         crate::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        _node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        _out: &mut Vec<Diagnostic>,
-    ) {
     }
 
     fn visit_with_context(

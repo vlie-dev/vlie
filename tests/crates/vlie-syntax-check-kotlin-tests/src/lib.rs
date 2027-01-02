@@ -79,6 +79,7 @@ fn check_kotlin_with_version(
 }
 
 mod class_object;
+mod class_recovery;
 mod control_flow;
 mod feature_gates;
 mod function;

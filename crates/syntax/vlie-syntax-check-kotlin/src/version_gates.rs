@@ -69,24 +69,6 @@ impl SyntaxCheck for WhenGuardVersionCheck {
         super::LANGUAGES
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -122,24 +104,6 @@ impl SyntaxCheck for ContextReceiverVersionCheck {
 
     fn languages(&self) -> &'static [Language] {
         super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(
@@ -203,24 +167,6 @@ impl SyntaxCheck for NestedTypeAliasVersionCheck {
         super::LANGUAGES
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -280,24 +226,6 @@ impl SyntaxCheck for NameBasedDestructuringVersionCheck {
 
     fn languages(&self) -> &'static [Language] {
         super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(

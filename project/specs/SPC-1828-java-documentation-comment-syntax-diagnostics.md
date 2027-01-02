@@ -56,7 +56,7 @@ states:
   default.
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parse-queries` (`DocCommentSyntax` in
+- `vlie-syntax-check-java` (`DocCommentSyntax` in
   `crates/syntax/vlie-syntax-check-java/src/doc_comment.rs`, backed by
   `crates/syntax/vlie-documentation-comment/src/scan.rs` for `J28001`,
   `J28004`, `J28007`, `J28017`, and `J28018`;

@@ -51,51 +51,36 @@ fn integer_overflow(text: &str, kind: SyntaxKind) -> bool {
         prefix_text
     };
 
-    let is_decimal = radix == 10;
-
-    match kind {
-        SyntaxKind::INT_LITERAL if !has_long_suffix => {
-            // int literal:
-            //   decimal: signed i32 range (i32::MIN..=i32::MAX)
-            //   hex/binary/octal: unsigned 32-bit range (0..=0xFFFFFFFF)
-            //     per JLS §3.10.1: "The largest hexadecimal literal of type int is 0xFFFFFFFF"
-            match i64::from_str_radix(parse_text, radix) {
-                Ok(val) => {
-                    if is_decimal {
-                        val > i64::from(i32::MAX) || val < i64::from(i32::MIN)
-                    } else {
-                        val > 0xFFFF_FFFF_i64
-                    }
-                }
-                Err(e) => *e.kind() == IntErrorKind::PosOverflow,
-            }
+    // Signs are separate syntax tokens. Each integer token holds a magnitude;
+    // decimal literals have a signed upper bound, other radices fill all bits.
+    let is_long = kind == SyntaxKind::LONG_LITERAL || has_long_suffix;
+    let limit = match (is_long, radix == 10) {
+        (false, true) => u64::from(i32::MAX.unsigned_abs()),
+        (false, false) => u64::from(u32::MAX),
+        (true, true) => i64::MAX.unsigned_abs(),
+        (true, false) => u64::MAX,
+    };
+    match u64::from_str_radix(parse_text, radix) {
+        Ok(value) => value > limit,
+        Err(error) => {
+            // A malformed token is the lexer's responsibility, even when
+            // its valid prefix is large enough to overflow before a bad digit.
+            *error.kind() == IntErrorKind::PosOverflow
+                && parse_text.chars().all(|digit| digit.is_digit(radix))
         }
-        SyntaxKind::INT_LITERAL | SyntaxKind::LONG_LITERAL => {
-            // long literal:
-            //   decimal: signed i64 range (parse succeeds ↔ fits in i64)
-            //   hex/binary/octal: unsigned 64-bit range (0..=0xFFFFFFFFFFFFFFFF)
-            if is_decimal {
-                i64::from_str_radix(parse_text, radix).is_err()
-            } else {
-                u64::from_str_radix(parse_text, radix).is_err()
-            }
-        }
-        _ => false,
     }
 }
 
 fn unary_minus_min_value_literal(node: &SyntaxNode, text: &str, kind: SyntaxKind) -> bool {
     let normalized = without_underscores(text);
     let normalized = normalized.as_ref();
-    let min_value_literal = match kind {
-        SyntaxKind::INT_LITERAL => normalized == "2147483648",
-        SyntaxKind::LONG_LITERAL => {
-            let Some(prefix_text) = normalized.strip_suffix(['L', 'l']) else {
-                return false;
-            };
-            prefix_text == "9223372036854775808"
-        }
-        _ => false,
+    let min_value_literal = if kind == SyntaxKind::INT_LITERAL {
+        normalized == "2147483648"
+    } else {
+        let Some(prefix_text) = normalized.strip_suffix(['L', 'l']) else {
+            return false;
+        };
+        prefix_text == "9223372036854775808"
     };
     if !min_value_literal {
         return false;

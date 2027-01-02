@@ -87,9 +87,9 @@ carries the resolved compilation settings per file:
   below. A method whose result type is named `record` is read as a
   record at every release (`SPC-0430`).
 - **Script routing and Kotlin flags**: `builtin_syntax_checks`
-  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) returns the Kotlin
-  checks for `Language::KotlinScript` as for `Language::Kotlin`, so
-  `.kts` files run every CST version gate. `TargetVersions` models
+  (`crates/syntax/vlie-parse-queries/src/analysis.rs`) returns the
+  Kotlin checks for `Language::KotlinScript` as for `Language::Kotlin`,
+  so `.kts` files run every CST version gate. `TargetVersions` models
   `--enable-preview` and `-XDforcePreview` for Java, and in
   `kotlin_features` the language features that `-XXLanguage:+Feature`,
   `-XXLanguage:-Feature`, `-progressive` and opt-in flags such as
@@ -105,10 +105,11 @@ table defining every gated `JavaFeature`'s finalizing `release`,
 `preview` release window, diagnostic `code`, display `name`, and
 `every_use` flag:
 
-- `gate` / `gate_reported_at` (`analysis/java/version_gates.rs:40-105`)
-  evaluates `feature.status_in(context.target_versions)` and suppresses
-  duplicate reports of the same feature through a per-traversal set
-  (matching `javac`'s once-per-file reporting, except
+- `gate` / `gate_reported_at`
+  (`vlie-syntax-check-java/src/version_gates.rs`) evaluates
+  `feature.status_in(context.target_versions)` and suppresses duplicate
+  reports of the same feature through a per-traversal set (matching
+  `javac`'s once-per-file reporting, except
   `StaticMembersOfInnerClasses`, which reports each member):
 - `FeatureStatus::Final`: accepted with no diagnostic.
 - `FeatureStatus::Preview` at the compiling JDK’s feature version (or
@@ -203,20 +204,26 @@ at `LATEST` are re-checked for newly eligible features.
 | K27017 | `KContractSyntaxNotEnabled`                   | The `[...]` of a `contract` clause                                       | No `-XXLanguage:+ContractSyntaxV2`              | `REQ-6883` |
 | K27018 | `KNameBasedDestructuringBelowMinVersion`      | `KT_DESTRUCTURING_DECL` with `[` or parenthesized `val`/`var` components | Kotlin < 2.5, no `-Xname-based-destructuring`   | `REQ-8175` |
 
+`K27017` checks a function or accessor's contract clause only when the
+file imports from `kotlin.contracts`. If recovery leaves the opening
+bracket without a closing bracket, the diagnostic covers the opening
+bracket alone. The feature opt-in also admits a recovered clause.
+
 `CompanionObjectInInvalidContext` (`K14002`) has no version condition
 and accepts companion objects inside interfaces at every Kotlin target
 (`REQ-6252`).
 
 ### Release-dependent conditions on other checks
 
-- `VarCheck` (`analysis/java/var.rs`) applies `J02001`–`J02003`, and
-  `J01001` after a declaration they reject, from Java 10+
-  (`JavaVersion::restricts_type_name("var")`).
+- `VarCheck` (`vlie-syntax-check-java/src/var.rs`) applies
+  `J02001`–`J02003`, and `J01001` after a declaration they reject, from
+  Java 10+ (`JavaVersion::restricts_type_name("var")`).
 - `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
   `native strictfp` (`J02009`) on methods at every Java release (JLS
   8.4.3).
-- `RedundantStrictfp` (`analysis/java/modifier.rs:286-328`) is gated via
-  `vlie_salsa::check_enabled`, defaulting to enabled from Java 17+.
+- `RedundantStrictfp` (`vlie-syntax-check-java/src/modifier.rs`) is
+  gated via `vlie_salsa::check_enabled`, defaulting to enabled from Java
+  17+.
 - `queries::syntax_diagnostics` (`SPC-0470`) rewrites
   `JExtraneousSemicolon` to `JExtraneousSemicolonBeforeImport` below
   Java 21.

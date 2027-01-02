@@ -73,7 +73,8 @@ ConstructorInObjectOrInterface.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin data class primary-constructor parameter is vararg or is
 not a val or var property, the syntax analysis MUST report K14006
@@ -277,7 +278,8 @@ lambda, the syntax analysis MUST report K14020 LocalValueClass.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_component.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_component.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_copy.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_leading_zero.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_other_parameters.kt,

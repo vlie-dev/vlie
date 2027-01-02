@@ -293,7 +293,8 @@ category `deprecation`, off by default, because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When `@SafeVarargs` annotates a method or constructor whose varargs
@@ -784,7 +785,8 @@ declaration's whole body, initializer, and nested classes.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 - elaborates: [REQ-7200]
 
 The CST validator MUST report J15039 SafeVarargsOnNonVarargs at the

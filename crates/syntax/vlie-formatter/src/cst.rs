@@ -412,11 +412,8 @@ pub(crate) fn needs_space_between_elements(
     if next.kind() == SyntaxKind::TYPE_ARG_LIST && pk == SyntaxKind::NEW_KW {
         return true;
     }
-    // Never put a space after BOM or before terminating/tight punctuation,
-    // unless a comment comes first.
-    if pk == SyntaxKind::BOM {
-        return false;
-    }
+    // Never put a space before terminating/tight punctuation unless a
+    // comment comes first.
     let after_comment = comments.leads(next) || comments.has_token_leading(&next_tok);
     if !after_comment
         && matches!(

@@ -460,3 +460,103 @@ fn line_indentation_rejects_an_offset_inside_a_utf8_character() {
         Some(String::new())
     );
 }
+
+#[test]
+fn a_cursor_at_a_token_boundary_prefers_the_next_token_and_at_eof_keeps_the_last() {
+    for name in ["A.java", "A.kt"] {
+        let source = "class  A{}class  B{}";
+        let boundary = source.find("class  B").unwrap();
+        for offset in [boundary, source.len()] {
+            let edit = format(name, source, TextRange::empty(size(offset))).unwrap();
+            assert_eq!(replaced(source, &edit), "class  B{}", "{name}: {offset}");
+            assert_eq!(edit.new_text, "class B {}", "{name}: {offset}");
+        }
+    }
+}
+
+#[test]
+fn a_line_without_any_token_has_zero_target_indentation() {
+    for name in ["A.java", "A.kt"] {
+        let source = "";
+        let root = parse(name, source);
+        assert_eq!(
+            line_indentation(
+                &root,
+                source,
+                size(0),
+                language(name),
+                &FormatOptions::default(),
+            ),
+            Some(String::new()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn indentation_inside_multiline_verbatim_text_uses_its_mapped_end() {
+    for (name, source) in [
+        ("A.java", "class A {String s=\"\"\"\n  body\n    \"\"\";}"),
+        ("A.kt", "val s=\"\"\"\n  body\n    \"\"\""),
+    ] {
+        let root = parse(name, source);
+        for needle in ["body", "    \"\"\""] {
+            let offset = size(source.find(needle).unwrap());
+            assert_eq!(
+                line_indentation(
+                    &root,
+                    source,
+                    offset,
+                    language(name),
+                    &FormatOptions::default()
+                )
+                .as_deref(),
+                Some("    "),
+                "{name}: {needle:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_blank_line_probe_that_reenters_recovery_has_no_indentation() {
+    // A caller can supply a repaired tree before the formatter reparses the
+    // same text with a blank-line comment inserted. The probe must refuse a
+    // line that falls back into the parser's verbatim recovery region.
+    let source = "class A { }\n) (\n\n   ) x\n";
+    let original = parse("A.java", source);
+    let tokens = original
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .map(|token| rowan::NodeOrToken::Token(token.green().to_owned()))
+        .collect::<Vec<_>>();
+    let root = vlie_syntax::SyntaxNode::new_root(rowan::GreenNode::new(
+        rowan::SyntaxKind(SyntaxKind::SOURCE_FILE as u16),
+        tokens,
+    ));
+    let offset = size(source.find("\n\n").unwrap() + 1);
+    assert_eq!(
+        line_indentation(
+            &root,
+            source,
+            offset,
+            Language::Java,
+            &FormatOptions::default()
+        ),
+        None
+    );
+    let source = "class A {\n\n}";
+    let root = parse("A.java", source);
+    let offset = size(source.find("\n\n").unwrap() + 1);
+    assert_eq!(
+        line_indentation(
+            &root,
+            source,
+            offset,
+            Language::Java,
+            &FormatOptions::default()
+        )
+        .as_deref(),
+        Some("    ")
+    );
+}

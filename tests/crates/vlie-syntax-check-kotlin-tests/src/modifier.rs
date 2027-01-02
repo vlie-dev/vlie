@@ -102,3 +102,79 @@ fn function_modifiers_require_function_declarations() {
 fn check_kotlin(source: &str) -> Vec<Diagnostic> {
     run_check(source, "KModifierList")
 }
+
+#[test]
+fn reified_and_dangling_modifiers_use_their_owning_declaration() {
+    for (source, expected) in [
+        ("reified fun f() {}", &["reified"][..]),
+        ("inline fun <reified T> f() {}", &[][..]),
+        ("reified val x = 1", &["reified"][..]),
+        ("reified reified", &[][..]),
+        ("public public fun f() {}", &["public"][..]),
+    ] {
+        super::assert_ranges(source, "KModifierList", expected);
+    }
+}
+
+#[test]
+fn external_modifier_is_recognized_in_duplicates() {
+    let source = "external external fun f()";
+    let diagnostics = super::check_kotlin(source, "KModifierList");
+    assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
+    assert_eq!(
+        diagnostics[0].kind,
+        DiagnosticKind::KDuplicateModifier,
+        "{source}"
+    );
+    assert_eq!(
+        usize::from(diagnostics[0].range.start()),
+        "external ".len(),
+        "{source}"
+    );
+    assert!(super::check_kotlin("external fun f()", "KModifierList").is_empty());
+}
+
+#[test]
+fn unknown_tokens_in_partial_modifier_list_do_not_become_modifiers() {
+    use rowan::{GreenNodeBuilder, SyntaxKind as RawKind};
+    use vlie_core::{FileId, Language, TargetVersions};
+    use vlie_syntax::analysis::{ParentMap, run_checks};
+    use vlie_syntax::parser::SyntaxNode;
+    use vlie_syntax_kind::SyntaxKind as K;
+
+    // A real parse only includes recognized modifier keywords. Partial public
+    // CSTs can contain arbitrary identifier tokens, which must be ignored.
+    let mut builder = GreenNodeBuilder::new();
+    builder.start_node(RawKind(K::KT_FUN_DECL as u16));
+    builder.start_node(RawKind(K::KT_MODIFIER_LIST as u16));
+    for (index, modifier) in ["unknown", "unknown", "external", "external"]
+        .into_iter()
+        .enumerate()
+    {
+        if index != 0 {
+            builder.token(RawKind(K::WHITESPACE as u16), " ");
+        }
+        builder.token(RawKind(K::IDENT as u16), modifier);
+    }
+    builder.finish_node();
+    builder.finish_node();
+    let root = SyntaxNode::new_root(builder.finish());
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KModifierList")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].kind, DiagnosticKind::KDuplicateModifier);
+    assert_eq!(
+        usize::from(diagnostics[0].range.start()),
+        "unknown unknown external ".len()
+    );
+}

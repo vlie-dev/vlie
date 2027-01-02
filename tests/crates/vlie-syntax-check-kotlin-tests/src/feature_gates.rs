@@ -147,3 +147,74 @@ fn multi_dollar_ignores_ordinary_templates_and_literal_dollars() {
         assert!(multi_dollar(source, kotlin(2, 1)).is_empty(), "{source}");
     }
 }
+
+#[test]
+fn recovered_contract_clause_anchors_the_opening_bracket() {
+    let source = "import kotlin.contracts.*\nfun f() contract [returns()";
+    let diagnostics = check_kotlin_with_version(source, "KFeatureGateCheck", kotlin(2, 4));
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(
+        diagnostics[0].kind,
+        DiagnosticKind::KContractSyntaxNotEnabled
+    );
+    assert_eq!(&source[diagnostics[0].range], "[");
+
+    let mut enabled = kotlin(2, 4);
+    enabled.kotlin_features =
+        KotlinFeatures::from_compiler_args(&["-XXLanguage:+ContractSyntaxV2"]);
+    assert!(check_kotlin_with_version(source, "KFeatureGateCheck", enabled).is_empty());
+    assert!(
+        check_kotlin_with_version(
+            "fun f() contract [returns()",
+            "KFeatureGateCheck",
+            kotlin(2, 4),
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn accessor_contracts_require_contracts_import_and_feature() {
+    let property = concat!(
+        "var value: Int\n    get() contract [returns()] = 1\n",
+        "    set(v) contract [returns()] {}"
+    );
+    for import in [
+        "import kotlin.contracts.*",
+        "import kotlin.contracts.returns",
+    ] {
+        let source = format!("{import}\n{property}");
+        let expected = vec![
+            (
+                DiagnosticKind::KContractSyntaxNotEnabled,
+                "[returns()]".into()
+            );
+            2
+        ];
+        assert_eq!(
+            codes(&source, KotlinVersion::V2_4, &[]),
+            expected,
+            "{source}"
+        );
+        assert!(
+            codes(
+                &source,
+                KotlinVersion::V2_4,
+                &["-XXLanguage:+ContractSyntaxV2"]
+            )
+            .is_empty(),
+            "{source}"
+        );
+    }
+    for import in [
+        "import kotlin.collections.*",
+        "import example.contracts.*",
+        "import kotlin.*",
+    ] {
+        let source = format!("{import}\n{property}");
+        assert!(
+            codes(&source, KotlinVersion::V2_4, &[]).is_empty(),
+            "{source}"
+        );
+    }
+}

@@ -4,8 +4,11 @@
 //! Small Java and Kotlin CST inputs exercise shared list, chain and sequence
 //! layout and the distinct spacing rules of each frontend.
 
+use rowan::{GreenNode, GreenToken, NodeOrToken};
 use vlie_core::Language;
-use vlie_formatter::{FormatOptions, format_source, format_source_at};
+use vlie_formatter::{FormatOptions, format_node_with_source, format_source, format_source_at};
+use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind as K;
 
 fn assert_layout(language: Language, source: &str, width: u16, expected: &str) {
     let options = FormatOptions {
@@ -425,5 +428,215 @@ fn java_type_use_annotation_keeps_spaces_between_array_dimensions() {
     java(
         "class A{int[][] x=new int[1][];}",
         "class A {\n    int[][] x = new int[1][];\n}\n",
+    );
+}
+
+#[test]
+fn kotlin_recovered_trailing_lambda_sequence_keeps_every_lambda_separated() {
+    kotlin("val x=f(){1}{2}", "val x = f() { 1 } { 2 }\n");
+    kotlin("val x=f(){1}", "val x = f() { 1 }\n");
+}
+
+#[test]
+fn java_generic_method_keeps_annotation_after_type_parameters() {
+    java(
+        "class A{<T>@X T f(){return null;}}",
+        "class A {\n    <T> @X T f() {\n        return null;\n    }\n}\n",
+    );
+    java(
+        "class A{<T>T f(){return null;}}",
+        "class A {\n    <T> T f() {\n        return null;\n    }\n}\n",
+    );
+}
+
+#[test]
+fn kotlin_property_accessors_preserve_the_following_semicolon() {
+    kotlin("val x:Int get()=1;", "val x: Int\n    get() = 1;\n");
+    kotlin("val x:Int get()=1", "val x: Int\n    get() = 1\n");
+
+    // A splicer can put a property's semicolon back inside the declaration,
+    // after its accessor. Keep the actual parsed getter and reparent only
+    // the terminating token.
+    let root = crate::support::parse("A.kt", "val x:Int get()=1");
+    let property = root
+        .children()
+        .find(|child| child.kind() == K::KT_PROPERTY_DECL)
+        .expect("parsed property");
+    let green = property.green();
+    let with_semicolon = green.insert_child(green.children().len(), token(K::SEMICOLON, ";"));
+    repaired(
+        Language::Kotlin,
+        NodeOrToken::Node(with_semicolon),
+        "val x: Int\n    get() = 1;\n",
+    );
+}
+
+#[test]
+fn kotlin_empty_when_body_remains_compact() {
+    kotlin("fun f(x:Int)=when(x){}", "fun f(x: Int) = when (x) {}\n");
+    kotlin(
+        "fun f(x:Int)=when(x){else->1}",
+        "fun f(x: Int) = when (x) {\n    else -> 1\n}\n",
+    );
+}
+
+#[test]
+fn java_unclosed_empty_body_retains_its_line_comment_and_final_break() {
+    java("class A {// why", "class A { // why\n");
+    java("class A {}// why", "class A {} // why\n");
+}
+
+fn token(kind: K, text: &str) -> NodeOrToken<GreenNode, GreenToken> {
+    NodeOrToken::Token(GreenToken::new(rowan::SyntaxKind(kind as u16), text))
+}
+
+fn node(
+    kind: K,
+    children: impl IntoIterator<Item = NodeOrToken<GreenNode, GreenToken>, IntoIter: ExactSizeIterator>,
+) -> NodeOrToken<GreenNode, GreenToken> {
+    NodeOrToken::Node(GreenNode::new(rowan::SyntaxKind(kind as u16), children))
+}
+
+fn repaired(language: Language, child: NodeOrToken<GreenNode, GreenToken>, expected: &str) {
+    let root_kind = if language == Language::Java {
+        K::SOURCE_FILE
+    } else {
+        K::KT_SOURCE_FILE
+    };
+    let root = SyntaxNode::new_root(GreenNode::new(rowan::SyntaxKind(root_kind as u16), [child]));
+    let source = root.text().to_string();
+    let printed =
+        format_node_with_source(&root, &source, language, &FormatOptions::default()).unwrap();
+    assert_eq!(printed.code, expected, "{source:?}: {language:?}");
+}
+
+#[test]
+fn recovered_siblings_keep_general_reference_and_closing_brace_spacing() {
+    for (tokens, expected) in [
+        (
+            vec![
+                token(K::IDENT, "x"),
+                token(K::WHITESPACE, " "),
+                token(K::COLON_COLON, "::"),
+                token(K::WHITESPACE, " "),
+                token(K::IDENT, "f"),
+            ],
+            "x::f\n",
+        ),
+        (
+            vec![token(K::R_BRACE, "}"), token(K::IDENT, "after")],
+            "} after\n",
+        ),
+        (
+            vec![
+                token(K::R_BRACE, "}"),
+                token(K::WHITESPACE, " "),
+                token(K::SEMICOLON, ";"),
+            ],
+            "};\n",
+        ),
+    ] {
+        repaired(Language::Java, node(K::EXPR_STMT, tokens), expected);
+    }
+}
+
+#[test]
+fn a_repaired_call_or_operator_without_its_operator_keeps_the_operand() {
+    let java_operand = || node(K::NAME_EXPR, [token(K::IDENT, "x")]);
+    for kind in [K::CALL_EXPR, K::BINARY_EXPR, K::TERNARY_EXPR] {
+        repaired(Language::Java, node(kind, [java_operand()]), "x\n");
+    }
+    repaired(
+        Language::Java,
+        node(K::CALL_EXPR, [token(K::IDENT, "f")]),
+        "f\n",
+    );
+    let kotlin_operand = || node(K::KT_NAME_REF, [token(K::IDENT, "x")]);
+    for kind in [
+        K::KT_CALL_EXPR,
+        K::KT_BINARY_EXPR,
+        K::KT_INFIX_EXPR,
+        K::KT_ELVIS_EXPR,
+    ] {
+        repaired(Language::Kotlin, node(kind, [kotlin_operand()]), "x\n");
+    }
+}
+
+#[test]
+fn repaired_expression_siblings_without_operator_tokens_remain_separated() {
+    for kind in [K::BINARY_EXPR, K::TERNARY_EXPR] {
+        repaired(
+            Language::Java,
+            node(
+                kind,
+                [
+                    node(
+                        K::NAME_EXPR,
+                        [token(K::IDENT, "a"), token(K::WHITESPACE, " ")],
+                    ),
+                    node(K::NAME_EXPR, [token(K::IDENT, "b")]),
+                ],
+            ),
+            "a b\n",
+        );
+        repaired(
+            Language::Java,
+            node(
+                kind,
+                [
+                    node(K::BLOCK, [token(K::L_BRACE, "{"), token(K::R_BRACE, "}")]),
+                    node(K::NAME_EXPR, [token(K::IDENT, "b")]),
+                ],
+            ),
+            "{} b\n",
+        );
+    }
+    repaired(
+        Language::Kotlin,
+        node(
+            K::KT_INFIX_EXPR,
+            [
+                node(K::KT_NAME_REF, [token(K::IDENT, "a")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "b")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "c")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "d")]),
+            ],
+        ),
+        "a b c d\n",
+    );
+    repaired(
+        Language::Kotlin,
+        node(
+            K::KT_BINARY_EXPR,
+            [
+                node(K::KT_NAME_REF, [token(K::IDENT, "a")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "b")]),
+            ],
+        ),
+        "a b\n",
+    );
+}
+
+#[test]
+fn repaired_string_pieces_and_lambda_without_opener_keep_their_contents() {
+    repaired(
+        Language::Kotlin,
+        node(
+            K::KT_PROPERTY_DECL,
+            [
+                token(K::STRING_TEMPLATE_START, "\""),
+                token(K::STRING_TEMPLATE_PART, " x "),
+                token(K::STRING_TEMPLATE_END, "\""),
+            ],
+        ),
+        "\" x \"\n",
+    );
+    repaired(
+        Language::Kotlin,
+        node(
+            K::KT_LAMBDA_EXPR,
+            [node(K::KT_BLOCK, [token(K::IDENT, "x")])],
+        ),
+        "x\n",
     );
 }

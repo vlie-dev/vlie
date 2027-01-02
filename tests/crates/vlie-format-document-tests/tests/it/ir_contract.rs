@@ -341,3 +341,144 @@ fn empty_text_inside_a_variant_does_not_take_a_column() {
     assert_eq!(print(&doc, &width(2)).code, "ab");
     assert_eq!(print(&doc, &width(1)).code, "x");
 }
+
+#[test]
+fn group_counts_an_explicit_space_at_the_width_limit() {
+    let doc = ir::group(ir::list(vec![
+        text("ab"),
+        ir::soft_line(),
+        text("cd"),
+        ir::space(),
+    ]));
+    assert_eq!(print(&doc, &width(5)).code, "abcd");
+    assert_eq!(print(&doc, &width(4)).code, "ab\ncd");
+}
+
+#[test]
+fn first_line_of_multiline_variant_must_fit() {
+    let doc = ir::best_fitting(vec![text("long\nx"), text("ok")]);
+    assert_eq!(print(&doc, &width(4)).code, "long\nx");
+    assert_eq!(print(&doc, &width(3)).code, "ok");
+}
+
+#[test]
+fn nested_choice_measures_its_first_variant() {
+    let doc = ir::best_fitting(vec![
+        ir::list(vec![
+            text("a"),
+            ir::space(),
+            ir::best_fitting(vec![text("bc"), text("c")]),
+        ]),
+        text("x"),
+    ]);
+    assert_eq!(print(&doc, &width(4)).code, "a bc");
+    assert_eq!(print(&doc, &width(3)).code, "x");
+}
+
+#[test]
+fn flat_soft_space_never_indents_a_line_start() {
+    let body = ir::group(ir::list(vec![
+        ir::soft_line_or_space(),
+        text("a"),
+        ir::soft_line_or_space(),
+        text("b"),
+    ]));
+    assert_eq!(print(&body, &width(20)).code, "a b");
+    let after_break = ir::list(vec![text("x"), ir::hard_line(), body]);
+    assert_eq!(print(&after_break, &width(20)).code, "x\na b");
+}
+
+#[test]
+fn no_break_is_widthless_in_group_and_variant_measurement() {
+    let content = ir::list(vec![
+        text("ab"),
+        ir::soft_line(),
+        ir::no_break(),
+        text("cd"),
+    ]);
+    let doc = ir::best_fitting(vec![content.clone(), text("x")]);
+    assert_eq!(print(&doc, &width(4)).code, "abcd");
+    assert_eq!(print(&doc, &width(3)).code, "x");
+    let doc = ir::group(ir::list(vec![text("x"), ir::soft_line_or_space(), content]));
+    assert_eq!(print(&doc, &width(6)).code, "x abcd");
+    assert_eq!(print(&doc, &width(5)).code, "x\nabcd");
+}
+
+#[test]
+fn a_pending_suffix_boundary_distinguishes_group_and_continuation() {
+    let queued = || ir::line_suffix(ir::list(vec![ir::space(), text("/*c*/")]));
+    let pair = || ir::list(vec![text("a"), ir::soft_line_or_space(), text("b")]);
+    let inside = ir::list(vec![
+        text("x"),
+        queued(),
+        ir::group(ir::list(vec![
+            pair(),
+            ir::line_suffix_boundary(),
+            text("c"),
+        ])),
+    ]);
+    assert_eq!(print(&inside, &width(80)).code, "xa /*c*/\nbc");
+    let outside = ir::list(vec![
+        text("x"),
+        queued(),
+        ir::group(pair()),
+        ir::line_suffix_boundary(),
+        text("c"),
+    ]);
+    assert_eq!(print(&outside, &width(80)).code, "xa b /*c*/\nc");
+}
+
+#[test]
+fn a_suffix_group_does_not_measure_beyond_its_queued_newline() {
+    let suffix = ir::group(ir::list(vec![
+        ir::space(),
+        text("a"),
+        ir::soft_line_or_space(),
+        text("b"),
+    ]));
+    let doc = ir::list(vec![
+        text("x"),
+        ir::line_suffix(suffix),
+        ir::hard_line(),
+        text("longer"),
+    ]);
+    assert_eq!(print(&doc, &width(5)).code, "x a b\nlonger");
+    assert_eq!(print(&doc, &width(4)).code, "x a\nb\nlonger");
+}
+
+#[test]
+fn empty_nested_choice_takes_no_width_in_variant_measurement() {
+    let doc = ir::best_fitting(vec![
+        ir::list(vec![text("ab"), ir::best_fitting(vec![]), text("cd")]),
+        text("x"),
+    ]);
+    assert_eq!(print(&doc, &width(4)).code, "abcd");
+    assert_eq!(print(&doc, &width(3)).code, "x");
+}
+
+#[test]
+fn shared_nested_group_keeps_its_break_requirement_in_each_alternative() {
+    let shared = ir::best_fitting(vec![
+        ir::group(ir::list(vec![
+            text("a"),
+            ir::soft_line_or_space(),
+            text("z"),
+            ir::hard_line(),
+            text("b"),
+        ])),
+        text("unused"),
+    ]);
+    let doc = ir::best_fitting(vec![
+        ir::list(vec![
+            text("q"),
+            ir::soft_line_or_space(),
+            shared.clone(),
+            text("long"),
+        ]),
+        ir::list(vec![text("q"), ir::soft_line_or_space(), shared, text("c")]),
+        text("x"),
+    ]);
+    assert_eq!(print(&doc, &width(5)).code, "q\na\nz\nblong");
+    assert_eq!(print(&doc, &width(2)).code, "q\na\nz\nbc");
+    assert_eq!(print(&doc, &width(1)).code, "x");
+}

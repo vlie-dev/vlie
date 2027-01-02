@@ -209,6 +209,14 @@ next `'`, and one error covers it.
 | `J00029` | FloatOverflow   | the parsed floating-point value exceeds the type's finite range | `compiler.err.fp.number.too.large`  | REQ-4067 |
 | `J00030` | FloatUnderflow  | non-zero source text rounds to zero in the target type          | `compiler.err.fp.number.too.small`  | REQ-4068 |
 
+Integer tokens hold unsigned magnitudes. Decimal literals have the
+signed upper bound of their declared `int` or `long` type; hexadecimal,
+binary, and octal literals can fill every bit of that type. The exact
+minimum signed magnitude with a directly applied unary minus is
+accepted. An invalid radix digit or an empty digit sequence is a lexical
+error and does not also produce `J00028`, even if the valid prefix alone
+is too large to represent.
+
 ### Text-block whitespace, from the CST validator
 
 | Code     | Name                             | Severity / lint           | Fires when                                                                                                                                                                                | javac ref                                            | Req      |

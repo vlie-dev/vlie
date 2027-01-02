@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rowan::GreenNodeBuilder;
 use text_size::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_formatter::{FormatOptions, TextEdit, format_range, format_source};
+use vlie_formatter::{
+    FormatOptions, TextEdit, format_node_with_source, format_range, format_source,
+};
+use vlie_syntax::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::support::parse;
@@ -189,5 +193,105 @@ fn kotlin_and_java_source_map_keeps_comments_and_significant_tokens() {
             })
             .collect();
         assert_eq!(mapped, expected);
+    }
+}
+
+#[test]
+fn multiline_comment_normalizes_crlf_and_lone_carriage_return() {
+    let options = FormatOptions::default();
+    for (language, source, expected) in [
+        (
+            Language::Java,
+            "/* a\r\nb\rc */\nclass A{}",
+            "/* a\nb\nc */\nclass A {}\n",
+        ),
+        (
+            Language::Kotlin,
+            "/* a\r\nb\rc */\nclass A{}",
+            "/* a\nb\nc */\nclass A {}\n",
+        ),
+    ] {
+        let printed = format_source(source, language, &options).unwrap();
+        assert_eq!(printed.code, expected, "{language:?}: {source:?}");
+        let end = TextSize::of(source.split_once("*/").unwrap().0) + TextSize::from(2);
+        assert!(
+            printed.spans().iter().any(|[first, last]| {
+                first.source_offset == 0.into() && last.source_offset == end
+            }),
+            "{language:?}: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_leading_a_direct_recovery_token_keeps_its_own_mapping() {
+    for (middle, expected, comment_start) in [
+        ("/* why */", "a/* why */ $  #\n", 1),
+        (" /* why */", "a /* why */ $  #\n", 2),
+    ] {
+        // A public caller can supply a repaired CST with lexically invalid
+        // sibling tokens rather than separate ERROR nodes. The formatter
+        // must preserve their intervening trivia and the outer comment.
+        let mut builder = GreenNodeBuilder::new();
+        builder.start_node(rowan::SyntaxKind(SyntaxKind::SOURCE_FILE as u16));
+        builder.start_node(rowan::SyntaxKind(SyntaxKind::EXPR_STMT as u16));
+        builder.token(rowan::SyntaxKind(SyntaxKind::IDENT as u16), "a");
+        if middle.starts_with(' ') {
+            builder.token(rowan::SyntaxKind(SyntaxKind::WHITESPACE as u16), " ");
+        }
+        builder.token(
+            rowan::SyntaxKind(SyntaxKind::BLOCK_COMMENT as u16),
+            "/* why */",
+        );
+        builder.token(rowan::SyntaxKind(SyntaxKind::ERROR as u16), "$");
+        builder.token(rowan::SyntaxKind(SyntaxKind::WHITESPACE as u16), "  ");
+        builder.token(rowan::SyntaxKind(SyntaxKind::ERROR as u16), "#");
+        builder.finish_node();
+        builder.finish_node();
+        let root = SyntaxNode::new_root(builder.finish());
+        let source = format!("a{middle}$  #");
+        let printed =
+            format_node_with_source(&root, &source, Language::Java, &FormatOptions::default())
+                .unwrap();
+        assert_eq!(printed.code, expected, "{source:?}");
+        let comment = printed
+            .spans()
+            .iter()
+            .find(|[first, _]| usize::from(first.source_offset) == comment_start)
+            .unwrap();
+        let [first, last] = comment;
+        assert_eq!(
+            &printed.code[usize::from(first.output_offset)..usize::from(last.output_offset)],
+            "/* why */",
+            "{source:?}"
+        );
+        let recovery = printed.spans().last().unwrap();
+        let [first, last] = recovery;
+        assert_eq!(
+            &printed.code[usize::from(first.output_offset)..usize::from(last.output_offset)],
+            "$  #",
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_detached_comment_only_fragment_formats_without_an_owner_token() {
+    for (kind, language) in [
+        (SyntaxKind::BLOCK, Language::Java),
+        (SyntaxKind::KT_BLOCK, Language::Kotlin),
+    ] {
+        let mut builder = GreenNodeBuilder::new();
+        builder.start_node(rowan::SyntaxKind(kind as u16));
+        builder.token(
+            rowan::SyntaxKind(SyntaxKind::BLOCK_COMMENT as u16),
+            "/* x */",
+        );
+        builder.finish_node();
+        let root = SyntaxNode::new_root(builder.finish());
+        let printed =
+            format_node_with_source(&root, "/* x */", language, &FormatOptions::default()).unwrap();
+        assert_eq!(printed.code, "/* x */\n", "{language:?}");
+        assert_eq!(printed.spans().len(), 1, "{language:?}");
     }
 }

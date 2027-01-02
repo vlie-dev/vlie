@@ -615,3 +615,261 @@ fn rejected_var_declarator_reports_missing_semicolon_at_last_token() {
         0,
     );
 }
+
+#[test]
+fn contextual_modifiers_detect_repetitions_and_conflicts_in_both_orders() {
+    for (modifiers, marker) in [
+        ("sealed sealed", "sealed"),
+        ("non-sealed non-sealed", "non-sealed"),
+    ] {
+        let source = format!("{modifiers} class A {{}}");
+        let diagnostics = super::check(
+            &source,
+            "ModifierList",
+            JDuplicateModifier,
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
+        let range = diagnostics[0].range;
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            marker,
+            "{source}"
+        );
+        assert_eq!(
+            usize::from(range.start()),
+            source.rfind(marker).unwrap(),
+            "{source}"
+        );
+    }
+    for (modifiers, marker) in [
+        ("final sealed", "sealed"),
+        ("sealed final", "final"),
+        ("final non-sealed", "non-sealed"),
+        ("non-sealed final", "final"),
+        ("sealed non-sealed", "non-sealed"),
+        ("non-sealed sealed", "sealed"),
+    ] {
+        let source = format!("{modifiers} class A {{}}");
+        let diagnostics = super::check(
+            &source,
+            "ModifierList",
+            JConflictingModifiers,
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
+        let range = diagnostics[0].range;
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            marker,
+            "{source}"
+        );
+    }
+    for (modifiers, marker) in [
+        ("default static", "static"),
+        ("static default", "default"),
+        ("default private", "private"),
+        ("private default", "default"),
+        ("default abstract", "abstract"),
+        ("abstract default", "default"),
+    ] {
+        let source = format!("interface A {{ {modifiers} void m() {{}} }}");
+        let diagnostics = super::check(
+            &source,
+            "ModifierList",
+            JConflictingModifiers,
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
+        let range = diagnostics[0].range;
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            marker,
+            "{source}"
+        );
+    }
+    for source in [
+        "sealed class A {}",
+        "non-sealed class A {}",
+        "final class A {}",
+        "interface A { default void m() {} }",
+        "interface A { static void m() {} }",
+    ] {
+        super::count(source, "ModifierList", JConflictingModifiers, 0);
+        super::count(source, "ModifierList", JDuplicateModifier, 0);
+    }
+}
+
+#[test]
+fn var_arrays_and_annotated_outer_brackets_have_distinct_parser_rules() {
+    for source in [
+        "class A { void m() { var[] a = new int[0]; } }",
+        "class A { void m() { var a[] = new int[0]; } }",
+        "class A { Object f = (var a[]) -> a; }",
+        "class A { void m() { var [] @TA [] a = new int[0][]; } }",
+    ] {
+        super::count_at(
+            source,
+            "Var",
+            JVarWithArrayNotation,
+            super::at_release(11),
+            1,
+        );
+        super::count_at(
+            source,
+            "Var",
+            JVarWithArrayNotation,
+            super::at_release(9),
+            0,
+        );
+    }
+    for source in [
+        "class A { void m() { var @TA [] a = new int[0]; } }",
+        "class A { void m() { var a @TA [] = new int[0]; } }",
+        "class A { void m() { var [] a @TA [] = new int[0][]; } }",
+        "class A { Object f = (var a) -> a; }",
+        "class A { void m() { int[] a = new int[0]; } }",
+    ] {
+        super::count_at(
+            source,
+            "Var",
+            JVarWithArrayNotation,
+            super::at_release(11),
+            0,
+        );
+    }
+    let resource = "class A { void m() { try (var a[] = open()) {} } }";
+    super::count_at(
+        resource,
+        "Var",
+        JVarWithArrayNotation,
+        super::at_release(11),
+        1,
+    );
+    super::count_at(
+        resource,
+        "Var",
+        JExpectedSemicolon,
+        super::at_release(11),
+        0,
+    );
+    let nonresource = "class A { void m() { var a[] = open() } }";
+    super::count_at(
+        nonresource,
+        "Var",
+        JVarWithArrayNotation,
+        super::at_release(11),
+        1,
+    );
+    super::count_at(
+        nonresource,
+        "Var",
+        JExpectedSemicolon,
+        super::at_release(11),
+        1,
+    );
+    // Missing declarators must still yield one declaration error.
+    let source = "class A { void m() { var a = 1, ; } }";
+    super::count_at(
+        source,
+        "Var",
+        JVarWithMultipleDeclarators,
+        super::at_release(11),
+        1,
+    );
+    super::count_at(
+        source,
+        "Var",
+        JVarWithoutInitializer,
+        super::at_release(11),
+        1,
+    );
+    super::count_at(
+        "class A { void m() { var a[] = null, b; } }",
+        "Var",
+        JVarWithMultipleDeclarators,
+        super::at_release(11),
+        0,
+    );
+    super::count_at(
+        "class A { void m() { var a[] = null, b; } }",
+        "Var",
+        JVarWithoutInitializer,
+        super::at_release(11),
+        1,
+    );
+}
+
+#[test]
+fn native_and_abstract_method_body_diagnostics_use_independent_ownership() {
+    super::count(
+        "interface A { abstract void m() {} }",
+        "JavaMethodDeclCheck",
+        JAbstractMethodWithBody,
+        0,
+    );
+    super::count(
+        "abstract class A { abstract void m() {} }",
+        "JavaMethodDeclCheck",
+        JAbstractMethodWithBody,
+        1,
+    );
+    super::count(
+        "class A { native void m(); }",
+        "JavaMethodDeclCheck",
+        JNativeMethodWithBody,
+        0,
+    );
+    super::count(
+        "class A { native void m() {} }",
+        "JavaMethodDeclCheck",
+        JNativeMethodWithBody,
+        1,
+    );
+    super::count(
+        "class A { void m() {} }",
+        "JavaMethodDeclCheck",
+        JNativeMethodWithBody,
+        0,
+    );
+}
+
+#[test]
+fn local_modifier_lists_and_lambda_varargs_respect_their_own_context() {
+    for modifier in ["public", "private", "static", "volatile", "transient"] {
+        let source = format!("class A {{ void m() {{ try (@A {modifier} R r = open()) {{}} }} }}");
+        let diagnostics = check(
+            &source,
+            "ModifierOnLocalVariable",
+            JModifierOnLocalVariable,
+            TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
+        let range = diagnostics[0].range;
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            modifier,
+            "{source}"
+        );
+    }
+    count(
+        "class A { void m() { final int a; } }",
+        "ModifierOnLocalVariable",
+        JModifierOnLocalVariable,
+        0,
+    );
+    let lambda = "class A { Object f = (int... a, int... b) -> a; }";
+    count(lambda, "VarargNotLastParameter", JVarargNotLastParameter, 0);
+    count(
+        lambda,
+        "MultipleVarargParameters",
+        JMultipleVarargParameters,
+        0,
+    );
+    count(
+        "class A { void m(int... a, int... b) {} }",
+        "MultipleVarargParameters",
+        JMultipleVarargParameters,
+        1,
+    );
+}

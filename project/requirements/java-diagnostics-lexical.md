@@ -164,7 +164,8 @@ ExpectedDigit.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalBinaryDigit_digit_above_one_after_prefix.java]
+  [tests/diagnostics/java/00-lexical/IllegalBinaryDigit_digit_above_one_after_prefix.java,
+  tests/diagnostics/java/00-lexical/IllegalBinaryDigit_long_suffix.java]
 
 When a binary literal after `0b` or `0B` contains a digit other than `0`
 or `1`, the lexer MUST report J00015 IllegalBinaryDigit.
@@ -337,14 +338,17 @@ IllegalLineContinuation.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
-  tests/diagnostics/java/00-lexical/FloatUnderflow_hexadecimal_boundaries_negative.java]
+  tests/diagnostics/java/00-lexical/FloatUnderflow_hexadecimal_boundaries_negative.java,
+  tests/diagnostics/java/00-lexical/IllegalBinaryDigit_long_suffix.java]
 
-When an integer literal's value is outside the representable range of
-its type, the syntax analysis MUST report J00028 IntegerOverflow, except
-when the Java literal `2147483648` is the operand of a unary minus,
-where it MUST NOT report J00028 IntegerOverflow so `Integer.MIN_VALUE`
-stays expressible.
+When a well-formed integer literal's value is outside the representable
+range of its type, the syntax analysis MUST report J00028
+IntegerOverflow. The literals `2147483648` and `9223372036854775808L` as
+the direct operand of unary minus MUST NOT report J00028, so the minimum
+signed values stay expressible. A token with no digits or an invalid
+digit for its radix MUST NOT also report J00028.
 
 ## REQ-4067
 
@@ -354,6 +358,7 @@ stays expressible.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
   tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_double_and_significand.java,
   tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_precision.java,

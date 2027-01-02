@@ -88,7 +88,8 @@ impl ParentMap {
 
 /// A single CST structural check using a visitor pattern.
 ///
-/// `visit()` is called for matching nodes in a single pre-order tree walk.
+/// `visit_with_context()` is called for matching nodes in a single pre-order tree walk.
+/// Implement either visit method according to the context the check needs.
 ///
 /// Implementations must be `Send + Sync` — checks may run on Salsa snapshots.
 /// Checks must not call any Salsa tracked queries.
@@ -120,17 +121,20 @@ pub trait SyntaxCheck: Send + Sync {
     /// that is off counts zero (REQ-3915).
     fn codes(&self) -> &'static [DiagnosticKind];
 
-    /// Visit one node from the single-pass traversal.
+    /// Visit one node without an active traversal context.
     ///
-    /// Append any diagnostics found for this node to `out`.
+    /// Append any diagnostics found for this node to `out`. The default
+    /// does nothing, allowing checks that require traversal state to
+    /// implement only `visit_with_context`.
     fn visit(
         &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    );
+        _node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        _out: &mut Vec<Diagnostic>,
+    ) {
+    }
 
     /// Visit one node with the traversal context maintained by `run_checks`.
     ///
@@ -139,22 +143,21 @@ pub trait SyntaxCheck: Send + Sync {
         &self,
         node: &SyntaxNode,
         parent_map: &ParentMap,
-        context: &SyntaxContext,
+        _context: &SyntaxContext,
         file: FileId,
         language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        let _ = context;
         self.visit(node, parent_map, file, language, out);
     }
 }
 
-struct KindScopedCheck<C> {
+struct KindScopedCheck<C, const DEFAULT_CONTEXT: bool> {
     check: C,
     kinds: &'static [SyntaxKind],
 }
 
-impl<C> SyntaxCheck for KindScopedCheck<C>
+impl<C, const DEFAULT_CONTEXT: bool> SyntaxCheck for KindScopedCheck<C, DEFAULT_CONTEXT>
 where
     C: SyntaxCheck,
 {
@@ -182,7 +185,18 @@ where
         language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        self.check.visit(node, parent_map, file, language, out);
+        if DEFAULT_CONTEXT {
+            self.check.visit_with_context(
+                node,
+                parent_map,
+                &SyntaxContext::new(TargetVersions::default()),
+                file,
+                language,
+                out,
+            );
+        } else {
+            self.check.visit(node, parent_map, file, language, out);
+        }
     }
 
     fn visit_with_context(
@@ -204,7 +218,21 @@ pub fn kind_scoped_check<C>(check: C, kinds: &'static [SyntaxKind]) -> Box<dyn S
 where
     C: SyntaxCheck + 'static,
 {
-    Box::new(KindScopedCheck { check, kinds })
+    Box::new(KindScopedCheck::<C, false> { check, kinds })
+}
+
+/// Wrap a context-aware check so a direct visit uses the default target
+/// versions and an otherwise empty traversal context. Use this only for
+/// checks whose direct visit is meaningful without ancestor summaries.
+/// A full traversal still uses its shared context and resolved targets.
+pub fn kind_scoped_check_with_default_context<C>(
+    check: C,
+    kinds: &'static [SyntaxKind],
+) -> Box<dyn SyntaxCheck>
+where
+    C: SyntaxCheck + 'static,
+{
+    Box::new(KindScopedCheck::<C, true> { check, kinds })
 }
 
 /// Indices into the applicable checks, so the walk can count each check's

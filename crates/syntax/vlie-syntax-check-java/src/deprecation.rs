@@ -68,13 +68,8 @@ impl SyntaxCheck for MissingDeprecatedAnnotation {
 
 /// Whether the declaration carries `@Deprecated` or `@java.lang.Deprecated`.
 fn annotated_deprecated(decl: &SyntaxNode) -> bool {
-    // A package or module takes its annotations as direct children.
-    let direct = decl
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION);
     modifier_annotations(decl)
         .map(|a| a.syntax().clone())
-        .chain(direct)
         .any(|a| {
             // The name is every token between the `@` and an argument list.
             let name: String = a

@@ -291,3 +291,68 @@ fn splice_gluing_distinguishes_token_seams_from_safe_punctuation() {
         assert_eq!(glues(left, right), expected, "{left:?} + {right:?}");
     }
 }
+
+#[test]
+fn a_splice_deletion_at_a_file_edge_removes_only_layout_trivia() {
+    for (name, marked, expected) in [
+        ("A.java", " \t«»  class A{}", "class A{}"),
+        ("A.kt", " \t«»  class A{}", "class A{}"),
+        ("A.java", "class A{} «»  ", "class A{}"),
+        ("A.kt", "class A{} «»  ", "class A{}"),
+        (
+            "A.java",
+            "class A {int x; «»\n  int y;}",
+            "class A {int x;\n  int y;}",
+        ),
+        (
+            "A.kt",
+            "class A {val x=1; «»\n  val y=2}",
+            "class A {val x=1;\n  val y=2}",
+        ),
+    ] {
+        assert_eq!(
+            splice(name, marked, false).as_deref(),
+            Some(expected),
+            "{marked:?}"
+        );
+    }
+}
+
+#[test]
+fn a_deletion_inside_an_ordinary_identifier_cannot_isolate_a_span() {
+    for (name, source, expected) in [
+        ("A.java", "class A{int ab«»cd;}", None),
+        ("A.kt", "val ab«»cd=1", None),
+        (
+            "A.java",
+            "class A{String s=\"\"\"\n  x «»\n  y\n  \"\"\";}",
+            None,
+        ),
+        ("A.java", "class A{int «»abcd;}", Some("class A{int abcd;}")),
+        ("A.kt", "val «»abcd=1", Some("val abcd=1")),
+    ] {
+        assert_eq!(splice(name, source, false).as_deref(), expected, "{source}");
+    }
+}
+
+#[test]
+fn a_spliced_region_rebases_dedented_lines_relative_to_its_first_token() {
+    assert_eq!(
+        splice(
+            "A.java",
+            "class A {\n  void f() {\n      «a();\n}\nint x;»\n}",
+            false
+        )
+        .as_deref(),
+        Some("class A {\n  void f() {\n      a();\n  }\n  int x;\n}")
+    );
+    assert_eq!(
+        splice(
+            "A.kt",
+            "class A {\n  fun f() {\n      «a()\n}\nval x=1»\n}",
+            false
+        )
+        .as_deref(),
+        Some("class A {\n  fun f() {\n      a()\n  }\n  val x = 1\n}")
+    );
+}

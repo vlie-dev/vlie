@@ -91,6 +91,7 @@ token.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java,
@@ -112,6 +113,8 @@ once for the first conflict.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_interface_member_type_access.java,
@@ -167,7 +170,8 @@ analysis MUST report J02013 AbstractSynchronized.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_003.java]
 
@@ -249,7 +253,8 @@ instead, and below release 10 `var` is an ordinary type name so
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_without_initializer.java,
@@ -264,9 +269,12 @@ declarator's name, because from release 10 javac 25 reports
 report J02002 for each such declarator of a declaration with several,
 such as both of `var j, k;`, beside the compound-declaration error, and
 in a file with an earlier syntax error, because javac attributes the
-declaration there too. A first declarator with array brackets after its
-name MUST report only the array-notation error, and below release 10
-`var x;` refers to a type named `var` and MUST NOT report J02002.
+declaration there too. If recovery has no name, the diagnostic uses the
+next significant token or the recovered declarator's own range at EOF.
+An empty recovered range is a missing-name point. A first declarator
+with array brackets after its name MUST report only the array-notation
+error, and below release 10 `var x;` refers to a type named `var` and
+MUST NOT report J02002.
 
 ## REQ-4220
 

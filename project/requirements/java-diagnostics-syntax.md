@@ -886,6 +886,7 @@ MixedSwitchStyles.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_type_before_release_10.java]
@@ -1184,7 +1185,8 @@ parameter the enclosing type itself, and javac 25 rejects either with
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_class_named_var.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type_java_8_negative.java,
@@ -1467,7 +1469,8 @@ reports `compiler.err.enum.constant.not.expected` there once per body
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When an annotation has two or more elements and one of them is a bare
 value rather than a `name = value` pair, Vlie MUST report J01101
@@ -1499,7 +1502,8 @@ them reports the same fault again, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When a member written `name(...)` with no result type stands in a class,
 enum or record whose name it isn't, or in an anonymous class or a
@@ -1717,7 +1721,8 @@ name is missing.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/01-syntax/ExpectedEq_element_pair_without_equals.java]
 
 When a field declarator in the body of an interface or an annotation

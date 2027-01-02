@@ -65,24 +65,6 @@ impl SyntaxCheck for RestrictedNameBelowRelease {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -205,24 +187,6 @@ impl SyntaxCheck for YieldTypeReference {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -271,24 +235,6 @@ impl SyntaxCheck for UnderscoreIdentifierBelowRelease9 {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -328,24 +274,6 @@ impl SyntaxCheck for FutureYieldStatement {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(

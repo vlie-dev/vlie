@@ -88,8 +88,8 @@ NotALoopLabel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/19-control-flow-jumps/NotAFunctionLabel_label_on_a_call.kt]
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs,
+  tests/diagnostics/kotlin/19-control-flow-jumps/NotAFunctionLabel_label_on_a_call.kt]
 
 When a labeled Kotlin return binds to an explicit label on a loop, a
 call or any other expression that isn't a function literal or an
@@ -152,6 +152,7 @@ function or class, the semantic analysis MUST report it.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs,
   tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalBreakInNonInlineLambda_crossinline_parameter.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalBreakInNonInlineLambda_noinline_parameter.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalBreakInNonInlineLambda_non_inline_function.kt]

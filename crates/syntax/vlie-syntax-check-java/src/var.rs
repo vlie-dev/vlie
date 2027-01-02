@@ -42,24 +42,6 @@ impl SyntaxCheck for VarCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -149,10 +131,12 @@ impl SyntaxCheck for VarCheck {
                 ));
             }
             if !has_initializer(variable) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::JVarWithoutInitializer,
-                    name_range(variable),
-                ));
+                let range = name_range(variable);
+                out.push(if range.is_empty() {
+                    Diagnostic::at_point(DiagnosticKind::JVarWithoutInitializer, range.start())
+                } else {
+                    Diagnostic::new(DiagnosticKind::JVarWithoutInitializer, range)
+                });
             }
         }
     }

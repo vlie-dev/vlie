@@ -154,24 +154,6 @@ impl SyntaxCheck for TextBlockCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            _parent_map,
-            &SyntaxContext::new(Default::default()),
-            _file,
-            _language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -245,24 +227,6 @@ impl SyntaxCheck for RecordVersionCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -296,24 +260,6 @@ impl SyntaxCheck for SealedClassVersionCheck {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(
@@ -409,24 +355,6 @@ impl SyntaxCheck for SwitchExpressionVersionCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -470,24 +398,6 @@ impl SyntaxCheck for PatternMatchingVersionCheck {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(
@@ -632,24 +542,6 @@ impl SyntaxCheck for ModuleImportVersionCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -684,24 +576,6 @@ impl SyntaxCheck for CompactSourceFileVersionCheck {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(
@@ -766,24 +640,6 @@ impl SyntaxCheck for UnderscoreCheck {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(
@@ -898,24 +754,6 @@ impl SyntaxCheck for FeatureGateCheck {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
     }
 
     fn visit_with_context(
@@ -1060,23 +898,20 @@ impl SyntaxCheck for FeatureGateCheck {
                     report_at(JavaFeature::CaseNull, null.text_range(), None);
                 }
             }
-            ENUM_DECL | RECORD_DECL | INTERFACE_DECL => {
-                // Records report their own code at any position.
-                if node.kind() != RECORD_DECL
-                    && node.parent().is_some_and(|p| {
-                        p.kind() == BLOCK
-                            || (node.kind() == ENUM_DECL
-                                && matches!(
-                                    p.kind(),
-                                    IF_STMT
-                                        | WHILE_STMT
-                                        | DO_WHILE_STMT
-                                        | FOR_STMT
-                                        | FOR_EACH_STMT
-                                        | LABELED_STMT
-                                ))
-                    })
-                {
+            ENUM_DECL | INTERFACE_DECL => {
+                if node.parent().is_some_and(|p| {
+                    p.kind() == BLOCK
+                        || (node.kind() == ENUM_DECL
+                            && matches!(
+                                p.kind(),
+                                IF_STMT
+                                    | WHILE_STMT
+                                    | DO_WHILE_STMT
+                                    | FOR_STMT
+                                    | FOR_EACH_STMT
+                                    | LABELED_STMT
+                            ))
+                }) {
                     report_at(
                         JavaFeature::LocalTypeDeclarations,
                         vlie_syntax::positioning::declaration_header(node),

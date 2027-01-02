@@ -178,7 +178,8 @@ classes reach.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java]
 
@@ -201,7 +202,8 @@ makes the first one dangle.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs]
 - elaborates: [REQ-9720]
 
 When a documentation comment outside a method, constructor, initializer
@@ -227,7 +229,8 @@ enum's constants with no `;` is never reported.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_queue.java]
@@ -248,7 +251,8 @@ has read the name and reports none that follows an unannotated one.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_local_type.java,

@@ -69,7 +69,8 @@ inference MUST report J10004 CannotInferLocalVariableType.
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When a Java lambda expression, with any parentheses around it, is an
 operand of a unary, postfix, binary or `instanceof` operator, or the
@@ -85,7 +86,8 @@ context and javac 25 reports `compiler.err.unexpected.lambda` for it.
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When a Java method reference, with any parentheses around it, is an
 operand of a unary, postfix, binary or `instanceof` operator, or the

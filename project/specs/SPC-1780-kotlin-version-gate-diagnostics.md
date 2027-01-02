@@ -30,14 +30,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                       |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `27` (`version-gates`, compiler rule)                                                                                       |
-| Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)                       |
-| Reserved codes    | `0`                                                                                                                         |
-| Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                           |
-| Gold fixtures     | `52` fixtures in the theme directory                                                                                        |
-| Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
+| Metric            | Value                                                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `27` (`version-gates`, compiler rule)                                                                                 |
+| Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)                 |
+| Reserved codes    | `0`                                                                                                                   |
+| Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                     |
+| Gold fixtures     | `52` fixtures in the theme directory                                                                                  |
+| Emitting crates   | `vlie-syntax-check-kotlin` (`src/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope
 
@@ -61,8 +61,8 @@ never reused (`REQ-0800`).
 - The Kotlin parser accepts every gated construct unconditionally
   regardless of target version (`REQ-1172`). Each check emits its error
   only when `SyntaxContext::kotlin_version`
-  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) is strictly below
-  the construct's stable-release threshold (`REQ-7220`).
+  (`crates/syntax/vlie-syntax/src/analysis/context.rs`) is strictly
+  below the construct's stable-release threshold (`REQ-7220`).
 - `K27005`, `K27006`, `K27009` and `K27018` run in syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`) as
   direct `SyntaxCheck` implementations matched on a dedicated CST node,
@@ -70,8 +70,8 @@ never reused (`REQ-0800`).
   destructuring and on each component's `val`/`var` for full-form
   parenthesized destructuring.
 - `K27011` and `K27014`–`K27017` are rows of the `GATES` table in
-  `analysis/kotlin/feature_gates.rs`. A row names the feature, its code
-  and the syntax that uses it, and
+  `crates/syntax/vlie-syntax-check-kotlin/src/feature_gates.rs`. A row
+  names the feature, its code and the syntax that uses it, and
   `TargetVersions::kotlin_feature_enabled` answers from
   `KOTLIN_FEATURES` (`SPC-0180`), which holds the release and the opt-in
   flag. `K27013` needs the call a lambda is passed to, so flow analysis
@@ -146,18 +146,18 @@ well for `K27016`) in
 
 ### Checks and thresholds
 
-| Code     | Check and trigger                                                                                                                                                                                                                 | Threshold | Kotlin feature                 |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------ |
-| `K27005` | `WhenGuardVersionCheck`: `KT_WHEN_GUARD`; anchored on `KT_WHEN_GUARD` (REQ-6855)                                                                                                                                                  | `V2_2`    | `WhenGuards`                   |
-| `K27006` | `ContextReceiverVersionCheck`: `KT_CONTEXT_RECEIVER_LIST` (covers `context(Type)` and `context(name: Type)`); anchored on the list (REQ-6856)                                                                                     | `V2_4`    | `ContextParameters`            |
-| `K27009` | `NestedTypeAliasVersionCheck`: `KT_TYPEALIAS_DECL` whose parent is `KT_CLASS_BODY`; anchored on `KT_TYPEALIAS_DECL` (REQ-6859)                                                                                                    | `V2_3`    | `NestedTypeAliases`            |
-| `K27011` | `KT_STRING_TEMPLATE_EXPR` with a direct `INTERPOLATION_PREFIX` token; anchored on the prefix (REQ-6863)                                                                                                                           | `V2_2`    | `MultiDollarInterpolation`     |
-| `K27013` | A `break` or `continue` that crosses only inline lambdas on the way to its loop; anchored on the jump (REQ-6850)                                                                                                                  | `V2_2`    | `BreakContinueInInlineLambdas` |
-| `K27014` | `KT_BACKING_FIELD`; anchored on the field (REQ-6957)                                                                                                                                                                              | `V2_4`    | `ExplicitBackingFields`        |
-| `K27015` | `KT_TYPEALIAS_DECL` outside the source file and a class body; anchored on the declaration (REQ-6879)                                                                                                                              | none      | `LocalTypeAliases`             |
-| `K27016` | The outermost `KT_COLLECTION_LITERAL_EXPR` outside an annotation and an annotation class's parameter default (REQ-6881)                                                                                                           | none      | `CollectionLiterals`           |
-| `K27017` | The `[...]` of a `contract` clause in a file that imports from `kotlin.contracts`; anchored on the brackets. kotlinc ignores the clause without such an import (REQ-6883)                                                         | none      | `ContractSyntaxV2`             |
-| `K27018` | `NameBasedDestructuringVersionCheck`: `KT_DESTRUCTURING_DECL` with `[` (anchored on `[`) or parenthesized components carrying `val`/`var` (anchored on each `val`/`var`); short form `val (x = y) = ...` stays ungated (REQ-8175) | `V2_5`    | `NameBasedDestructuring`       |
+| Code     | Check and trigger                                                                                                                                                                                                                        | Threshold | Kotlin feature                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------ |
+| `K27005` | `WhenGuardVersionCheck`: `KT_WHEN_GUARD`; anchored on `KT_WHEN_GUARD` (REQ-6855)                                                                                                                                                         | `V2_2`    | `WhenGuards`                   |
+| `K27006` | `ContextReceiverVersionCheck`: `KT_CONTEXT_RECEIVER_LIST` (covers `context(Type)` and `context(name: Type)`); anchored on the list (REQ-6856)                                                                                            | `V2_4`    | `ContextParameters`            |
+| `K27009` | `NestedTypeAliasVersionCheck`: `KT_TYPEALIAS_DECL` whose parent is `KT_CLASS_BODY`; anchored on `KT_TYPEALIAS_DECL` (REQ-6859)                                                                                                           | `V2_3`    | `NestedTypeAliases`            |
+| `K27011` | `KT_STRING_TEMPLATE_EXPR` with a direct `INTERPOLATION_PREFIX` token; anchored on the prefix (REQ-6863)                                                                                                                                  | `V2_2`    | `MultiDollarInterpolation`     |
+| `K27013` | A `break` or `continue` that crosses only inline lambdas on the way to its loop; anchored on the jump (REQ-6850)                                                                                                                         | `V2_2`    | `BreakContinueInInlineLambdas` |
+| `K27014` | `KT_BACKING_FIELD`; anchored on the field (REQ-6957)                                                                                                                                                                                     | `V2_4`    | `ExplicitBackingFields`        |
+| `K27015` | `KT_TYPEALIAS_DECL` outside the source file and a class body; anchored on the declaration (REQ-6879)                                                                                                                                     | none      | `LocalTypeAliases`             |
+| `K27016` | The outermost `KT_COLLECTION_LITERAL_EXPR` outside an annotation and an annotation class's parameter default (REQ-6881)                                                                                                                  | none      | `CollectionLiterals`           |
+| `K27017` | The `[...]` of a `contract` clause in a file that imports from `kotlin.contracts`; anchored on both brackets, or only the opening bracket when recovery leaves it unclosed. kotlinc ignores the clause without such an import (REQ-6883) | none      | `ContractSyntaxV2`             |
+| `K27018` | `NameBasedDestructuringVersionCheck`: `KT_DESTRUCTURING_DECL` with `[` (anchored on `[`) or parenthesized components carrying `val`/`var` (anchored on each `val`/`var`); short form `val (x = y) = ...` stays ungated (REQ-8175)        | `V2_5`    | `NameBasedDestructuring`       |
 
 ### Message templates
 
