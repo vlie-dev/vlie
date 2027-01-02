@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"280e2601ce7e35b0",
+"files":["NonExhaustiveSwitchStatement_raw_generic_record_compound_selectors_negative.java"],
+"records":[
+["14:16-19","e","'U"],
+["14:17-18","e","'U"],
+["21:16-27","e","c(,Box<S>)"],
+["21:17-19","e","java.util.List<+Box<S>>"],
+["21:17-26","e","c(,Box<S>)"],
+["21:17-26","s","f(;:int;c(,Box<S>))"],
+["21:24-25","e",":int"],
+["21:24-25","x",":int"],
+["29:26-49","e","LocalBox<S>"],
+["29:26-49","t","t(S)"],
+["29:26-49","s","f(;S;:void)"],
+["29:26-49","x","LocalBox<S>"],
+["29:41-48","e","A"],
+["29:41-48","s","f(;;:void)"],
+["29:41-48","x","S"],
+["30:16-20","e","LocalBox<S>"],
+["30:17-19","e","LocalBox<S>"]
+],
+"known_differences":[
+["21:17-19","e",["java.util.List<+Box<S>>"],["java.util.List<c(,Box<S>)>"],3754,"The captured type or its approximation differs in bounds, variance or preservation through an enclosing type; retain the compiler-compatible projected capture structure."],
+["29:41-48","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fa301d5bb66a552e",
+"files":["NonExhaustiveSwitchStatement_multi_param_generic_record.java"],
+"records":[
+["17:16-19","e","NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>"],
+["17:17-18","e","NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>"],
+["26:16-27","e","c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>)"],
+["26:17-19","e","java.util.List<+NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>>"],
+["26:17-26","e","c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>)"],
+["26:17-26","s","f(;:int;c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>))"],
+["26:24-25","e",":int"],
+["26:24-25","x",":int"],
+["35:16-27","e","c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Pair<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>)"],
+["35:17-19","e","java.util.List<+NonExhaustiveSwitchStatementMultiParamGenericRecord.Pair<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>>"],
+["35:17-26","e","c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Pair<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>)"],
+["35:17-26","s","f(;:int;c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Pair<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>))"],
+["35:24-25","e",":int"],
+["35:24-25","x",":int"]
+],
+"known_differences":[
+["26:17-19","e",["java.util.List<+NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>>"],["java.util.List<c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Both<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>)>"],3754,"The captured type or its approximation differs in bounds, variance or preservation through an enclosing type; retain the compiler-compatible projected capture structure."],
+["35:17-19","e",["java.util.List<+NonExhaustiveSwitchStatementMultiParamGenericRecord.Pair<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>>"],["java.util.List<c(,NonExhaustiveSwitchStatementMultiParamGenericRecord.Pair<NonExhaustiveSwitchStatementMultiParamGenericRecord.S1,NonExhaustiveSwitchStatementMultiParamGenericRecord.S2>)>"],3754,"The captured type or its approximation differs in bounds, variance or preservation through an enclosing type; retain the compiler-compatible projected capture structure."]
+]
+}

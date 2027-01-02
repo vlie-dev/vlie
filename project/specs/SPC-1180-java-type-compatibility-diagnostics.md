@@ -441,25 +441,31 @@ Between primitive and reference types (JLS 5.5), a primitive casts to a
 reference only by boxing followed by widening reference conversion
 (`boxed(p) <: target`, so casting an `int` to a type variable, an array,
 `String`, `Long`, or `Comparable<String>` fires `J08007`), and a
-reference casts to a primitive only by unboxing a wrapper followed by
-primitive widening or by casting the reference to the target wrapper
-class (so casting `null`, an array, `String`, `Integer` to `byte`, or
-`Number` to `boolean` fires `J08007`). Under Java 25 preview
-(`java_preview`), the same primitive castability relation also checks
-`instanceof`, switch case patterns, and nested record pattern components
-whenever either side is primitive (`REQ-9753`). This rule also checks
-the fixed return types of `VarHandle.compareAndSet` and `VarHandle.set`.
+reference (including type variables, captures, and intersections) casts
+to a primitive only by unboxing a wrapper followed by primitive widening
+or when the target primitive's wrapper class is a subtype of the
+reference type (`boxed(p) <: from`, so casting `null`, an array,
+`String`, `String & Serializable`, `Comparable<T>`, `Comparable<?>`,
+`Integer` to `byte`, or `Number` to `boolean` fires `J08007`). Under
+Java 25 preview (`java_preview`), the same primitive castability
+relation also checks `instanceof`, switch case patterns, and nested
+record pattern components whenever either side is primitive
+(`REQ-9753`). This rule also checks the fixed return types of
+`VarHandle.compareAndSet` and `VarHandle.set`.
 
 Also fires via `vlie_inference_bodies::castability` when the operand and
 target have supertypes that are provably distinct parameterizations of
 the same generic class (JLS 4.5, 5.5.1, REQ-4507), including disjoint
 enclosing type arguments, wildcard bounds excluding the other side,
-type-variable bounds resolved up the chain (`skipTypeVars`), and `final`
-classes cast to unimplemented or disjointly parameterized interfaces.
-Captured types on member reads through wildcard receivers (REQ-6845) are
-preserved so `Cache<?, ?>`'s `Listener<CAP1, CAP2>` is compared as
-`Listener<?, ?>`, while a capture against an in-scope type variable
-(such as `List<? extends T>` to `List<T>`) remains an unchecked cast.
+type-variable bounds resolved up the chain (`skipTypeVars`),
+intersections (`visitCompoundType`), and `final` classes, records, or
+enums (including local declarations) cast to unimplemented or disjointly
+parameterized interfaces (anonymous classes remain non-final for
+interface sidecasts). Captured types on member reads through wildcard
+receivers (REQ-6845) are preserved so `Cache<?, ?>`'s
+`Listener<CAP1, CAP2>` is compared as `Listener<?, ?>`, while a capture
+against an in-scope type variable (such as `List<? extends T>` to
+`List<T>`) remains an unchecked cast.
 
 ### J08008 OperatorNotApplicable
 
@@ -1380,6 +1386,8 @@ that target under both kinds when it covers both properties.
 | `J08007` | `inner-method-bound-names-enclosing-member-type`                   | `near-miss`  | near miss: beside a final class `p.Bar`, an anonymous class's `<T extends Bar>` method names the enclosing class's member `Bar` (JLS 6.4.1), so `(T) new Bar()` in an anonymous class inside it casts to a subtype of that `Bar`                                                                                                                                                                                                                                                                                |
 | `J08007` | `conditional-same-boxed-operands-keep-box-class`                   | `near-miss`  | near miss: `(T) (b == null ? Boolean.FALSE : b)` and `(T) (b == null ? Integer.valueOf(0) : b)` cast a conditional of two same-wrapper operands, typed as that wrapper rather than the unboxed primitive, to a type variable (JLS 15.25 Tables A and B)                                                                                                                                                                                                                                                         |
 | `J08007` | `switch-same-boxed-results-keep-box-class`                         | `near-miss`  | near miss: `var r = switch (k) { case 0 -> Boolean.FALSE; default -> b; }` with `b` narrowed non-null by an earlier null check, then `(T) r`, types the switch as `Boolean` rather than `boolean` (JLS 15.28)                                                                                                                                                                                                                                                                                                   |
+| `J08007` | `intersection-primitive-and-local-inconvertible`                   | `fires`      | casts from local `final` classes, records, and enums to an unrelated local interface, an anonymous class to `String`, `(String & Serializable)` / `Comparable<T>` / `Comparable<?>` / `S extends String` to `int`, and `(Runnable & Serializable)` to a local `final` class                                                                                                                                                                                                                                     |
+| `J08007` | `intersection-primitive-and-local-convertible`                     | `near-miss`  | near miss: casts from a non-final local class and an anonymous class to a local interface, and `(Number & Serializable)`, `Comparable<Integer>`, raw `Comparable`, `S extends Short`, and `N extends Number` to `int`                                                                                                                                                                                                                                                                                           |
 | `J08001` | `switch-expression-result`                                         | `fires`      | an arrow result and a `yield` value of a `switch` expression its target can't take                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J08001` | `lambda-body-in-a-bare-call`                                       | `fires`      | mismatches in the bodies of lambdas passed to a bare instance and a bare static call                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J08001` | `array-creation-without-a-size`                                    | `fires`      | `int[] a = new int[];`, typed `int`, which javac reports at the `new`                                                                                                                                                                                                                                                                                                                                                                                                                                           |

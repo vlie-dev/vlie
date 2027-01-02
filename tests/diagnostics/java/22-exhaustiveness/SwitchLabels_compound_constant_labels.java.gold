@@ -1,0 +1,69 @@
+## Source
+//! tests: J22003 compound-selector-dominated-constant
+//! tests: J22004 compound-selector-duplicate-constant
+//! tests: J22012 compound-selector-variable-label
+//! tests: J22013 compound-selector-incompatible-constant
+//! tests: J22017 compound-selector-non-constant-label
+//! verdict: javac 27.0.1.1 reject h=4927693cc4039bcb compiler.err.pattern.dominated@14:18 compiler.err.duplicate.case.label@22:13 compiler.err.const.expr.req@30:18 compiler.err.constant.label.not.compatible@38:18 compiler.err.constant.label.not.compatible@46:18 compiler.err.pattern.or.enum.req@54:18
+
+import java.io.Serializable;
+
+class SwitchLabelsCompoundConstantLabels {
+    void dominatedConstantOnBoxedIntersection(Object o) {
+        switch ((Integer & Serializable) o) {
+            case Integer i -> {}
+            case 1 -> {}
+            //~^ J22003 compound-selector-dominated-constant
+        }
+    }
+
+    void duplicateConstantOnBoxedIntersection(Object o) {
+        switch ((Integer & Serializable) o) {
+            case 1 -> {}
+            case 1 -> {}
+            //~^ J22004 compound-selector-duplicate-constant
+            default -> {}
+        }
+    }
+
+    void nonConstantOnBoxedIntersection(Object o, int k) {
+        switch ((Integer & Serializable) o) {
+            case k -> {}
+            //~^ J22017 compound-selector-non-constant-label
+            default -> {}
+        }
+    }
+
+    void stringConstantOnStringIntersection(Object o) {
+        switch ((String & Serializable) o) {
+            case "a" -> {}
+            //~^ J22013 compound-selector-incompatible-constant
+            default -> {}
+        }
+    }
+
+    void intConstantOnNumberIntersection(Object o) {
+        switch ((Number & Serializable) o) {
+            case 1 -> {}
+            //~^ J22013 compound-selector-incompatible-constant
+            default -> {}
+        }
+    }
+
+    <T extends Runnable> void variableOnTypeParamSelector(T t, T other) {
+        switch (t) {
+            case other -> {}
+            //~^ J22012 compound-selector-variable-label
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  14:18..14:19  "1"
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  22:13..22:19  "case 1"
+J22017    NonConstantCaseLabel                 A case label of a switch over 'Integer & Serializable' must be a constant expression. Use a literal or a 'static final' constant.  30:18..30:19  "k"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'String' can't match a selector of type 'String & Serializable'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  38:18..38:21  ""a""
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'int' can't match a selector of type 'Number & Serializable'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  46:18..46:19  "1"
+J22012    PatternOrEnumConstantRequired        This case label is no constant, enum constant or pattern. Use a constant, an enum constant, or a type pattern.  54:18..54:23  "other"

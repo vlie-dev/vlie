@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0ee2201bcc6a8f76",
+"files":["NoElseInWhenUnboundedTypeParameter.kt"],
+"records":[
+["4:32-7:2","e","kotlin.Int!"],
+["4:32-7:2","x","kotlin.Int!"],
+["4:38-39","e","'T"],
+["6:5-11","e","kotlin.Boolean!"],
+["6:5-11","e","'T"],
+["6:15-16","e","kotlin.Int!"],
+["9:37-12:2","e","kotlin.Int!"],
+["9:37-12:2","x","kotlin.Int!"],
+["9:43-44","e","'U"],
+["11:5-11","e","kotlin.Boolean!"],
+["11:5-11","e","'U"],
+["11:15-16","e","kotlin.Int!"],
+["14:36-17:2","e","kotlin.Int!"],
+["14:36-17:2","x","kotlin.Int!"],
+["14:42-43","e","Box<*>!"],
+["14:42-45","e","c(,kotlin.Any?)!"],
+["16:5-11","e","kotlin.Any?"],
+["16:5-11","e","kotlin.Boolean!"],
+["16:15-16","e","kotlin.Int!"]
+],
+"known_differences":[
+["6:5-11","e",["kotlin.Boolean!","'T"],[],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["11:5-11","e",["kotlin.Boolean!","'U"],[],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["14:42-45","e",["c(,kotlin.Any?)!"],["kotlin.Any?"],3754,"The captured type or its approximation differs in bounds, variance or preservation through an enclosing type; retain the compiler-compatible projected capture structure."],
+["16:5-11","e",["kotlin.Any?","kotlin.Boolean!"],[],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

@@ -7,4 +7,18 @@
 use vlie_test_support as _;
 
 #[cfg(test)]
-mod flow_match;
+mod java_switch_enhancement;
+#[cfg(test)]
+mod java_switches;
+#[cfg(test)]
+mod kotlin_conditions;
+#[cfg(test)]
+mod kotlin_domains;
+#[cfg(test)]
+mod kotlin_exclusions;
+#[cfg(test)]
+mod kotlin_subjects;
+#[cfg(test)]
+mod kotlin_type_params;
+#[cfg(test)]
+mod support;

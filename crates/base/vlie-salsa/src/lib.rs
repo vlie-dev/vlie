@@ -97,6 +97,8 @@
 //! | Every hand-written `impl PartialEq` across the workspace is listed in `REVIEWED` with no stale entries. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::hand_written_partial_eq_impls_are_reviewed` |
 //! | Every `SalsaValue` opt-out carries a standalone `// SAFETY:` blocker comment. | pure data structure or algorithm | REQ-1040 | `tests/crates/vlie-salsa-tests/tests/it/salsa_value_guard.rs::every_salsa_value_opt_out_names_its_blocker` |
 //! | `vlie-core` and `vlie-diagnostics` stay free of `salsa`. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/salsa_value_guard.rs::vlie_core_and_diagnostics_do_not_depend_on_salsa` |
+//! | The `ClassArchiveReader` port serves class indexes, stubs, symbols, and references identically from in-memory and ZIP adapters and rejects stale hashes. | port contract | REQ-3108, REQ-9420 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::class_archive_reader_contract_holds_for_mock_and_zip_adapter` |
+//! | Installing, replacing, or clearing `ClassArchiveReader` invalidates warm queries, isolates handled absences from disk fallback, and survives database rebuilds. | incremental recomputation, port contract | REQ-0400, REQ-9420 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::class_archive_reader_invalidates_warm_queries_handles_fallback_and_survives_rebuild` |
 
 use std::path::Path;
 
@@ -104,6 +106,7 @@ use smol_str::SmolStr;
 use vlie_diagnostics::SourceOrigin;
 
 mod cancellation;
+mod class_archive;
 mod core_types;
 mod db;
 mod draft;
@@ -165,6 +168,8 @@ pub use vlie_diagnostics::{Baseline, Category, FileBaseline, RuleParamValue, Sev
 pub use vlie_extension_abi::{ActiveExtensions, ExtensionHost};
 pub use vlie_runtime::alloc_stats;
 pub use well_known::{WellKnownAnnotation, WellKnownType};
+
+pub use class_archive::{ArchiveLookup, ClassArchiveReader, ClassArchiveReaderId};
 
 /// Database trait for the Vlie platform.
 ///
@@ -299,6 +304,19 @@ pub trait Db: salsa::Database {
     fn active_extensions(&self) -> &ActiveExtensions;
     /// The immutable runtime host paired with the structural input.
     fn extension_host(&self) -> &dyn ExtensionHost;
+    /// Monotonic identity of the installed [`ClassArchiveReader`], tracked by
+    /// Salsa at `HIGH` durability so reader changes invalidate warm queries.
+    fn class_archive_reader_id(&self) -> ClassArchiveReaderId {
+        ClassArchiveReaderId::NONE
+    }
+    /// Optional in-memory archive reader port for classpath class lookups.
+    ///
+    /// Reading this method records a Salsa dependency on
+    /// [`Db::class_archive_reader_id`].
+    fn class_archive_reader(&self) -> Option<&dyn ClassArchiveReader> {
+        let _ = self.class_archive_reader_id();
+        None
+    }
     /// Returns the extensions' configuration files input, if one has been
     /// set (ADR-0687). Unset means no configuration file applies.
     fn extension_config_files(&self) -> Option<ExtensionConfigFiles>;

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1450da58245e9c1a",
+"files":["SwitchLabels_compound_constant_labels_negative.java"],
+"records":[
+["11:16-44","e","i(java.io.Serializable,java.lang.Integer)"],
+["11:17-43","e","i(java.io.Serializable,java.lang.Integer)"],
+["11:42-43","e","java.lang.Object"],
+["12:33-34","e","java.lang.Integer"],
+["12:33-42","e",":boolean"],
+["12:33-42","x",":boolean"],
+["12:38-42","e",":bottom?"],
+["13:18-19","e",":int"],
+["19:16-44","e","i(java.io.Serializable,java.lang.Integer)"],
+["19:17-43","e","i(java.io.Serializable,java.lang.Integer)"],
+["19:42-43","e","java.lang.Object"],
+["20:18-19","e",":int"],
+["21:18-19","e",":int"]
+],
+"known_differences":[
+["12:33-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

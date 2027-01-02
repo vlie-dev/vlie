@@ -433,6 +433,23 @@ host. A database rebuilt from inputs retains that host; a new database
 starts with an empty host. The workspace installs the composite Starlark
 and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
 
+### Class archive reader
+
+An optional read-only `ClassArchiveReader` port on `VlieDatabase`
+(`crates/base/vlie-salsa/src/class_archive.rs`) supplies archive class
+entries and raw `.class` bytes without touching the filesystem.
+Production databases leave it unset so `vlie-library-index` reads
+archives through its real ZIP, jimage, `ct.sym`, and class-directory
+adapters (`SPC-0740`). Its monotonic identity `ClassArchiveReaderId`
+lives in the high-durability `Handles` input. `set_class_archive_reader`
+allocates a fresh identity (or `ClassArchiveReaderId::NONE` when
+clearing) and writes it through Salsa before replacing the local reader,
+cancelling and waiting for outstanding snapshots and invalidating warm
+archive queries. Every `Db::class_archive_reader` call reads
+`class_archive_reader_id` first so queries record the dependency even
+when no reader is installed. Database clones and `rebuild_into` preserve
+both the reader and its identity token.
+
 ### Stored values and equality
 
 - **Dependency tracking**: Every query records every input and tracked

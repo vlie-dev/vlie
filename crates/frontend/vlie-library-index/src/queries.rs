@@ -61,6 +61,10 @@ pub fn lookup_class_stub<'db>(
             .map(Arc::new);
     }
 
+    if let Some(stub) = crate::archive_port::lookup_stub(db, jar, path_str) {
+        return stub;
+    }
+
     // Salsa memoizes this query per database, so within one analysis the stub is
     // parsed at most once. Across databases (e.g. one per gold fixture), a
     // bounded sharded process-global memo serves hot JDK/stdlib stubs without
@@ -244,21 +248,17 @@ pub fn archive_entry_binary_name(archive: &Path, path_str: &str) -> SmolStr {
     SmolStr::from(stem.replace('/', "."))
 }
 
-fn read_stub(
-    reader: &mut ClassReader<'_>,
+pub(crate) fn parse_stub_from_bytes(
+    archive: &Path,
     path_str: &str,
-) -> Result<Option<Arc<ClassStub>>, ReadError> {
-    let bytes = reader.read(path_str).inspect_err(|e| {
-        tracing::debug!("failed to read class bytes: {}", e);
-    })?;
-
-    // 3. Parse, then write back to the disk cache (best-effort).
-    match vlie_class_file::class_parser::parse_class_from_bytes(&bytes) {
+    bytes: &[u8],
+) -> Option<Arc<ClassStub>> {
+    match vlie_class_file::class_parser::parse_class_from_bytes(bytes) {
         // javac rejects a class file holding another class than its path
         // names (`class.file.wrong.class`), so it supplies neither.
-        Ok(stub) if !path_names_class(reader.path, path_str, &stub.fqn) => {
+        Ok(stub) if !path_names_class(archive, path_str, &stub.fqn) => {
             tracing::debug!("{path_str} holds the class {}", stub.fqn);
-            Ok(None)
+            None
         }
         Ok(mut stub) => {
             // `ct.sym` holds synthetic `.sig` files stamped with the host
@@ -267,22 +267,31 @@ fn read_stub(
             // toolchain JDK. Their header version is an artifact of the host
             // `ct.sym`, not a bytecode version javac rejects or warns on
             // (BUG-1011, REQ-9472).
-            if vlie_binary_archives::jar::is_ct_sym_path(reader.path) && path_str.ends_with(".sig")
-            {
+            if vlie_binary_archives::jar::is_ct_sym_path(archive) && path_str.ends_with(".sig") {
                 stub.read_notes.major = 0;
                 stub.read_notes.minor = 0;
             }
-            Ok(Some(Arc::new(stub)))
+            Some(Arc::new(stub))
         }
         Err(e) => {
             tracing::debug!("failed to parse class: {}", e);
-            let mut stub = ClassStub::new(archive_entry_binary_name(reader.path, path_str));
+            let mut stub = ClassStub::new(archive_entry_binary_name(archive, path_str));
             stub.unreadable = Some(UnreadableClass::ParseFailed(smol_str::format_smolstr!(
                 "{e}"
             )));
-            Ok(Some(Arc::new(stub)))
+            Some(Arc::new(stub))
         }
     }
+}
+
+fn read_stub(
+    reader: &mut ClassReader<'_>,
+    path_str: &str,
+) -> Result<Option<Arc<ClassStub>>, ReadError> {
+    let bytes = reader.read(path_str).inspect_err(|e| {
+        tracing::debug!("failed to read class bytes: {}", e);
+    })?;
+    Ok(parse_stub_from_bytes(reader.path, path_str, &bytes))
 }
 
 /// Salsa tracked query that returns the class index for a JAR or JDK source.
@@ -299,7 +308,7 @@ pub fn jar_class_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<JarClassInd
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum IndexState {
+pub(crate) enum IndexState {
     Current,
     Unhashed,
     Unreadable,
@@ -310,6 +319,9 @@ enum IndexState {
 /// Derived persistent answers must also honor the index's provenance.
 #[salsa::tracked(returns(clone))]
 fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassIndex>, IndexState) {
+    if let Some(view) = crate::archive_port::class_index_view(db, jar) {
+        return view;
+    }
     let jar_path = jar.path(db);
     let built =
         cached_jar_class_index_state(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
@@ -799,6 +811,9 @@ pub fn index_builds() -> IndexBuilds {
 #[salsa::tracked(returns(clone))]
 pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySymbolIndex> {
     let (classes, state) = jar_class_index_view(db, jar);
+    if let Some(symbols) = crate::archive_port::symbol_index(db, jar, &classes) {
+        return symbols;
+    }
     let path = Path::new(jar.path(db).as_str());
     let cancelled = || db.unwind_if_revision_cancelled();
     if state != IndexState::Current {
@@ -860,14 +875,19 @@ fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
     match classes.kotlin_facades() {
         KotlinFacades::Present => true,
         KotlinFacades::Absent => false,
-        KotlinFacades::Unknown => has_kotlin_classes(
-            archive,
-            jar.hash(db),
-            jar.release(db),
-            jar.source_set(db).as_ref(),
-            &classes,
-            &|| db.unwind_if_revision_cancelled(),
-        ),
+        KotlinFacades::Unknown => {
+            if let Some(has_kotlin) = crate::archive_port::has_kotlin_classes(db, jar, &classes) {
+                return has_kotlin;
+            }
+            has_kotlin_classes(
+                archive,
+                jar.hash(db),
+                jar.release(db),
+                jar.source_set(db).as_ref(),
+                &classes,
+                &|| db.unwind_if_revision_cancelled(),
+            )
+        }
     }
 }
 
@@ -1076,6 +1096,9 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
             collector.open();
         }
         return Arc::new(collector.finish());
+    }
+    if let Some(references) = crate::archive_port::class_references(db, jar, &classes) {
+        return references;
     }
     let archive = Path::new(jar.path(db).as_str());
     let (hash, release) = (jar.hash(db), jar.release(db));

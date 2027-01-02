@@ -23,8 +23,7 @@ use vlie_hir_queries::{
     BindingId, BodyScopes, BodyWithSourceMap, ExprId, FunctionLoc, IntroductionRule,
     PatternIntroduction, ScopeIdx, StmtId,
 };
-use vlie_salsa::{Db, WellKnownType};
-use vlie_type_model::{PrimitiveType, Type, TypeKind};
+use vlie_salsa::Db;
 
 use crate::import_map::FileImportMap;
 
@@ -110,47 +109,6 @@ pub fn can_complete_normally<'db>(
     stmt: ExprId<'db>,
 ) -> bool {
     completion(db, fim, func, bwsm, stmt).can_complete_normally
-}
-
-/// Whether a resolved selector type makes its Java switch statement enhanced
-/// (JLS 14.11.2): it is none of `char`, `byte`, `short`, `int`, their boxes,
-/// `String`, or an enum.
-///
-/// An unresolved or error type returns `false`, so a missing type never drops
-/// the fall-through edge past a switch's arms. `view` is the class view of
-/// the body's compilation, which reads a library selector class.
-pub fn selector_type_is_enhanced<'db>(
-    db: &'db dyn Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> bool {
-    match ty.kind(db) {
-        TypeKind::Primitive(p) => !matches!(
-            p,
-            PrimitiveType::Char | PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Int
-        ),
-        TypeKind::Applied { base, .. } => {
-            let fqn = base.fqn(db);
-            let legacy_box = [
-                WellKnownType::JavaLangString,
-                WellKnownType::JavaLangCharacter,
-                WellKnownType::JavaLangByte,
-                WellKnownType::JavaLangShort,
-                WellKnownType::JavaLangInteger,
-            ]
-            .into_iter()
-            .any(|known| fqn.is(known));
-            if legacy_box {
-                return false;
-            }
-            !matches!(
-                vlie_declaration_index::type_decl_in(db, view, *base).kind(db),
-                vlie_declaration_types::DeclKind::Enum | vlie_declaration_types::DeclKind::Error
-            )
-        }
-        TypeKind::Array { .. } => true,
-        _ => false,
-    }
 }
 
 /// Whether the statement a `Pattern` scope follows introduces the scope's

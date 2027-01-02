@@ -207,6 +207,7 @@ a build's own output tree resolve.
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/runtime_image_identity.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs]

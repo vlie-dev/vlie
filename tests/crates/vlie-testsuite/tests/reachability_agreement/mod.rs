@@ -109,8 +109,20 @@ pub(super) fn stage_disagreement(writer: &GoldWriter, java_completion: bool) -> 
     })
 }
 
-fn exhaustive_match<'db>(infer: &InferenceResult<'db>, expr: ExprId<'db>) -> bool {
-    infer.java_exhaustive_switches().contains(&expr)
+fn exhaustive_match<'db>(
+    skeleton: &FlowSkeleton<'db>,
+    infer: &InferenceResult<'db>,
+    expr: ExprId<'db>,
+) -> bool {
+    let empty_java_statement = matches!(
+        skeleton.control(HirNode::Expr(expr)),
+        Some(FlowControl::Match {
+            arms,
+            is_expression: false,
+            ..
+        }) if arms.is_empty()
+    );
+    (infer.java_exhaustive_switches().contains(&expr) && !empty_java_statement)
         || infer
             .when_coverage()
             .iter()
@@ -189,7 +201,7 @@ fn check_typed_edges<'db>(
         }
         match point {
             FlowPoint::MatchMiss(expr) => {
-                let should_be_dead = exhaustive_match(infer, expr);
+                let should_be_dead = exhaustive_match(skeleton, infer, expr);
                 if typed
                     .iter()
                     .any(|edge| (edge.kind == FlowEdgeKind::Dead) != should_be_dead)
@@ -423,7 +435,7 @@ fn check_match_miss<'db>(check: &BodyCheck<'_, 'db>, graph: &Cfg<'db>, failures:
         else {
             continue;
         };
-        if !*default && !exhaustive_match(infer, expr) {
+        if !*default && !exhaustive_match(skeleton, infer, expr) {
             continue;
         }
         let last = arms

@@ -48,6 +48,9 @@ pub struct VlieDatabase {
     /// Opaque library-cache lease kept alive while this database and its
     /// snapshots remain live.
     library_cache_lease: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Optional in-memory class-archive reader port used instead of disk
+    /// archive reads when a classpath entry matches.
+    class_archive_reader: Option<Arc<dyn crate::ClassArchiveReader>>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -94,6 +97,8 @@ struct Handles {
     rename_options: vlie_core::config_defaults::RenameOptions,
     #[returns(copy)]
     extract_local_options: vlie_core::config_defaults::ExtractLocalOptions,
+    #[returns(copy)]
+    class_archive_reader_id: crate::ClassArchiveReaderId,
 }
 
 impl VlieDatabase {
@@ -150,6 +155,7 @@ impl VlieDatabase {
             extension_host: Arc::new(vlie_extension_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
             library_cache_lease: None,
+            class_archive_reader: None,
         };
         let handles = Handles::builder(
             None,
@@ -169,6 +175,7 @@ impl VlieDatabase {
             None,
             Default::default(),
             Default::default(),
+            crate::ClassArchiveReaderId::NONE,
         )
         .durability(salsa::Durability::HIGH)
         .new(&db);
@@ -261,6 +268,37 @@ impl VlieDatabase {
             ) {
                 Ok(_) => return,
                 Err(actual) => current = actual,
+            }
+        }
+    }
+
+    /// Monotonic identity of the installed [`crate::ClassArchiveReader`].
+    pub fn class_archive_reader_id(&self) -> crate::ClassArchiveReaderId {
+        self.handles()
+            .map_or(crate::ClassArchiveReaderId::NONE, |handles| {
+                handles.class_archive_reader_id(self)
+            })
+    }
+
+    /// Install, replace, or clear an in-memory class-archive reader port on
+    /// this database (preserved across clones and rebuilds).
+    ///
+    /// Writes a new [`crate::ClassArchiveReaderId`] into Salsa's
+    /// `HIGH`-durability handles before swapping the local reader, cancelling
+    /// outstanding snapshots and invalidating warm archive queries.
+    pub fn set_class_archive_reader(&mut self, reader: Option<Arc<dyn crate::ClassArchiveReader>>) {
+        if let Some(handles) = self.handles() {
+            let next_id = if reader.is_some() {
+                crate::ClassArchiveReaderId::next()
+            } else {
+                crate::ClassArchiveReaderId::NONE
+            };
+            if handles.class_archive_reader_id(self) != next_id {
+                handles
+                    .set_class_archive_reader_id(self)
+                    .with_durability(salsa::Durability::HIGH)
+                    .to(next_id);
+                self.class_archive_reader = reader;
             }
         }
     }
@@ -742,6 +780,15 @@ impl crate::Db for VlieDatabase {
         self.extension_host.as_ref()
     }
 
+    fn class_archive_reader_id(&self) -> crate::ClassArchiveReaderId {
+        VlieDatabase::class_archive_reader_id(self)
+    }
+
+    fn class_archive_reader(&self) -> Option<&dyn crate::ClassArchiveReader> {
+        let _ = VlieDatabase::class_archive_reader_id(self);
+        self.class_archive_reader.as_deref()
+    }
+
     fn extension_config_files(&self) -> Option<crate::ExtensionConfigFiles> {
         VlieDatabase::extension_config_files(self)
     }
@@ -767,6 +814,7 @@ impl Clone for VlieDatabase {
             extension_host: Arc::clone(&self.extension_host),
             stale_load_revision: Arc::clone(&self.stale_load_revision),
             library_cache_lease: self.library_cache_lease.clone(),
+            class_archive_reader: self.class_archive_reader.clone(),
         };
         db.set_call(self.call.clone());
         db
@@ -821,6 +869,7 @@ const _: fn() = || {
     assert_send_sync::<crate::SourcePaths>();
     assert_send_sync::<crate::Workspace>();
     // The values an input field holds cross with them.
+    assert_send_sync::<crate::ClassArchiveReaderId>();
     assert_send_sync::<crate::LazyText>();
     assert_send_sync::<crate::ReparseBase>();
     assert_send_sync::<crate::SourceText>();

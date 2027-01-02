@@ -6,7 +6,7 @@
 use super::InferenceResult;
 use crate::{
     ExprId, HirNode, NonLocalLoopJump, SparseMap, SparseSet,
-    flow::{FlowEdge, FlowEdgeKind as Edge, FlowPoint, FlowSkeleton, WhenCoverage},
+    flow::{FlowControl, FlowEdge, FlowEdgeKind as Edge, FlowPoint, FlowSkeleton, WhenCoverage},
 };
 use vlie_binary_declarations::InvocationKind;
 
@@ -172,7 +172,17 @@ impl<'db> InferenceResult<'db> {
             }
             if let FlowPoint::MatchMiss(expr) = point
                 && self.extras.as_deref().is_some_and(|extras| {
-                    extras.java_exhaustive_switches.contains(expr)
+                    // JLS 14.22: an empty switch block completes normally even
+                    // when its selector type makes the switch statement enhanced.
+                    let empty_statement = matches!(
+                        skeleton.control(HirNode::Expr(expr)),
+                        Some(FlowControl::Match {
+                            arms,
+                            is_expression: false,
+                            ..
+                        }) if arms.is_empty()
+                    );
+                    (extras.java_exhaustive_switches.contains(expr) && !empty_statement)
                         || extras.when_coverage.get(expr) == Some(&WhenCoverage::Exhaustive)
                 })
             {

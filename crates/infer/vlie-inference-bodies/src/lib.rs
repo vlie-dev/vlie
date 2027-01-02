@@ -125,11 +125,12 @@ pub use vlie_inference_member_attribution::implicit_receiver_queries::{
 pub use vlie_type_display::{TypePart, TypePrinter};
 pub use vlie_type_hierarchy::{
     KnownSubtypes, KotlinSealedSubtypes, body_class_named, bound_is_erroneous,
-    declared_bounds_as_written, direct_supertypes, file_named_types, is_raw_class_type,
-    known_subtypes, kotlin_sealed_subtypes, lexically_enclosing_class, parameterized_supertypes,
-    resolve_body_class_member_type, resolve_callee_in_body, resolve_name_in_body,
-    resolve_name_in_body_any, resolve_type_ref_with_owner, supertypes_resolved,
-    type_parameter_upper_bounds, warm_subtypes, workspace_subtypes,
+    declared_bounds_as_written, direct_supertypes, expand_java_upper_bounds, file_named_types,
+    is_raw_class_type, known_subtypes, kotlin_sealed_subtypes, lexically_enclosing_class,
+    nominal_type_is_readable, parameterized_supertypes, resolve_body_class_member_type,
+    resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
+    resolve_type_ref_with_owner, supertypes_resolved, type_parameter_upper_bounds, warm_subtypes,
+    workspace_subtypes,
 };
 pub use vlie_type_nullability_java::java_null_marked;
 pub use vlie_type_overrides::{

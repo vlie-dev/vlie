@@ -15,10 +15,88 @@
 //! inference graph.
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_hir_queries::{ExprId, FunctionLoc};
-use vlie_salsa::Db;
+use vlie_declaration_types::DeclKind;
+use vlie_hir_queries::{ExprId, FunctionLoc, local_class_item};
+use vlie_item_tree::ClassKind;
+use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
+use vlie_type_hierarchy::{expand_java_upper_bounds, nominal_type_is_readable};
+use vlie_type_model::{PrimitiveType, Type, TypeKind};
+use vlie_type_relations::castability::boxed_primitive_of;
 
 use crate::context::InferenceContext;
+
+/// Whether a resolved selector type makes its Java `switch` statement enhanced
+/// (JLS 14.11.2, JLS 5.1.8).
+///
+/// Legacy constant `switch` statements accept `char`, `byte`, `short`, `int`,
+/// direct `String`, direct enum types, and reference, type-variable, captured,
+/// or intersection selectors convertible by unboxing conversion to `char`,
+/// `byte`, `short`, or `int`. Every other resolved selector type makes the
+/// `switch` enhanced, whereas unresolved, cyclic, or erroneous types return
+/// `false` so recovery never drops the fall-through edge past the `switch`.
+pub fn selector_type_is_enhanced<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    mut ty: Type<'db>,
+) -> bool {
+    while let TypeKind::Flexible { lower, .. } = ty.kind(db) {
+        ty = *lower;
+    }
+    if ty.has_error(db) {
+        return false;
+    }
+    match ty.kind(db) {
+        TypeKind::Primitive(p) => !matches!(
+            p,
+            PrimitiveType::Char | PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Int
+        ),
+        TypeKind::Array(_) => true,
+        TypeKind::Applied { base, .. } => {
+            if is_legacy_box(db, *base) || base.fqn(db).is(WellKnownType::JavaLangString) {
+                return false;
+            }
+            nominal_class_is_non_enum(db, view, *base)
+        }
+        TypeKind::TypeParam { .. } | TypeKind::Captured { .. } | TypeKind::Intersection(_) => {
+            let Some(leaves) = expand_java_upper_bounds(db, view, ty) else {
+                return false;
+            };
+            leaves.into_iter().all(|leaf| match leaf.kind(db) {
+                TypeKind::Applied { base, .. } => !is_legacy_box(db, *base),
+                TypeKind::Array(_) => true,
+                _ => false,
+            })
+        }
+        _ => false,
+    }
+}
+
+fn is_legacy_box(db: &dyn Db, base: TypeId<'_>) -> bool {
+    matches!(
+        boxed_primitive_of(db, base),
+        Some(PrimitiveType::Char | PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Int)
+    )
+}
+
+fn nominal_class_is_non_enum<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> bool {
+    if !nominal_type_is_readable(db, view, base) {
+        return false;
+    }
+    match base.origin(db) {
+        DeclOrigin::Anonymous { .. } => true,
+        DeclOrigin::Local { .. } => {
+            local_class_item(db, base).is_some_and(|item| item.kind != ClassKind::Enum)
+        }
+        DeclOrigin::Source(_) | DeclOrigin::Bytecode => {
+            vlie_declaration_index::type_decl_in(db, view, base).kind(db) != DeclKind::Enum
+        }
+        _ => false,
+    }
+}
 
 /// Whether `switch` in `func` is enhanced by its selector's inferred type in
 /// `infer` (JLS 14.11.2).
@@ -37,13 +115,10 @@ pub fn switch_is_enhanced_in<'db>(
         return false;
     };
     let view = ClassViewKey::of_file(db, func.file(db));
-    infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-        vlie_name_resolution::completion::selector_type_is_enhanced(
-            db,
-            view,
-            ty.capture_upper_bound(db),
-        )
-    })
+    infer
+        .expr_types
+        .get(*scrutinee)
+        .is_some_and(|ty| selector_type_is_enhanced(db, view, ty))
 }
 
 /// Live [`vlie_name_resolution::ResolutionFacts`] during an active inference walk.
@@ -87,11 +162,7 @@ impl<'db> vlie_name_resolution::ResolutionFacts<'db> for WalkFacts<'_, 'db> {
             let Some(resolved) = self.ctx.table.peek_resolved(ty, db) else {
                 return false;
             };
-            return vlie_name_resolution::completion::selector_type_is_enhanced(
-                db,
-                self.ctx.view,
-                resolved.capture_upper_bound(db),
-            );
+            return selector_type_is_enhanced(db, self.ctx.view, resolved);
         }
         switch_is_enhanced_in(
             db,

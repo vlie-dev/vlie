@@ -6,8 +6,8 @@
 use vlie_core::{KotlinVersion, KotlincChange, TargetVersions};
 use vlie_hir_queries::flow::WhenCoverage;
 use vlie_hir_queries::{
-    Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat,
-    PatId, TypeRefSource, WhenCase,
+    Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MatchArm, MemberId, Narrowing,
+    Pat, PatId, TypeRefSource, WhenCase,
 };
 use vlie_inference_context::context::InferenceContext;
 use vlie_salsa::{Db, TypeId, WellKnownType};
@@ -17,7 +17,7 @@ use vlie_type_relations::SubtypeChecker;
 /// Where a component of a subject's type comes from, from the one that every
 /// compiler reads to the one that none does. It decides whether a `when`
 /// statement has to cover the component's cases.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Origin {
     /// The subject's own class.
     Own,
@@ -43,7 +43,8 @@ fn required_origin(versions: &TargetVersions) -> Origin {
     }
 }
 
-/// The coverage of each `when` of `bwsm` that has a subject and no `else`.
+/// Computes coverage for each Kotlin `when` in `bwsm` that has a subject and
+/// no unguarded `else` arm.
 pub fn kotlin_when_coverage<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
@@ -54,7 +55,10 @@ pub fn kotlin_when_coverage<'db>(
         .exprs
         .iter()
         .filter_map(|(id, expr)| {
-            let Expr::Match { scrutinee, .. } = expr else {
+            let Expr::Match {
+                scrutinee, arms, ..
+            } = expr
+            else {
                 return None;
             };
             // A captured type is recorded as the bound that approximates it.
@@ -70,17 +74,20 @@ pub fn kotlin_when_coverage<'db>(
                 ruled_out: infer.ruled_out(id),
                 origin,
             };
-            coverage_at(db, from, bwsm, id, &inputs).map(|coverage| (id, coverage))
+            coverage_at(db, from, bwsm, *scrutinee, arms, &inputs).map(|coverage| (id, coverage))
         })
         .collect()
 }
 
-/// The same coverage judgement at the join of an in-progress `when`.
+/// Evaluates branch coverage at the join of an in-progress Kotlin `when`.
 pub fn in_progress_when_coverage<'db>(
     ctx: &InferenceContext<'db>,
     id: ExprId<'db>,
 ) -> Option<WhenCoverage> {
-    let Expr::Match { scrutinee, .. } = &ctx.bwsm.body.exprs[id] else {
+    let Expr::Match {
+        scrutinee, arms, ..
+    } = &ctx.bwsm.body.exprs[id]
+    else {
         return None;
     };
     let origin = if vlie_inference_candidate_mapping::captured_type::is_captured_when_subject(
@@ -110,7 +117,7 @@ pub fn in_progress_when_coverage<'db>(
             ctx.ruled_out.get(&id).map_or(&[], Box::as_ref)
         },
     };
-    coverage_at(ctx.db, ctx.file, &ctx.bwsm, id, &inputs)
+    coverage_at(ctx.db, ctx.file, &ctx.bwsm, *scrutinee, arms, &inputs)
 }
 
 struct WhenInputs<'a, 'db> {
@@ -125,15 +132,10 @@ fn coverage_at<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
     bwsm: &BodyWithSourceMap<'db>,
-    id: ExprId<'db>,
+    scrutinee: ExprId<'db>,
+    arms: &[MatchArm<'db>],
     inputs: &WhenInputs<'_, 'db>,
 ) -> Option<WhenCoverage> {
-    let Expr::Match {
-        scrutinee, arms, ..
-    } = &bwsm.body.exprs[id]
-    else {
-        return None;
-    };
     if arms
         .iter()
         .any(|arm| arm.guard.is_none() && has_default_pat(&bwsm.body, arm.pat))
@@ -143,10 +145,10 @@ fn coverage_at<'db>(
     // The implicit true of a subjectless when is not a Boolean
     // subject. The read of a subject that the `when` declares has no
     // source either.
-    if !matches!(bwsm.body.exprs[*scrutinee], Expr::LocalRef(_)) {
-        bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
+    if !matches!(bwsm.body.exprs[scrutinee], Expr::LocalRef(_)) {
+        bwsm.source_map.expr_source(scrutinee)?.as_ref()?;
     }
-    let ty = (inputs.expression_type)(*scrutinee)?;
+    let ty = (inputs.expression_type)(scrutinee)?;
     let mut patterns: Vec<_> = arms
         .iter()
         .filter(|arm| arm.guard.is_none())
@@ -160,14 +162,18 @@ fn coverage_at<'db>(
             Pat::Literal(expr) => match (inputs.value_case)(*expr) {
                 Some(case) => conditions.push(WhenCondition::Value(case)),
                 None => {
-                    unresolved |= (inputs.expression_type)(*expr).is_none_or(|ty| ty.has_error(db));
+                    unresolved |= !(inputs.expression_type)(*expr).is_some_and(|ty| {
+                        vlie_type_views::kotlin_view::type_is_known_for_comparison(db, ty)
+                    });
                 }
             },
             Pat::TypeTest { negated, .. } => match (inputs.pattern_type)(pat) {
-                Some(ty) if !ty.has_error(db) => conditions.push(WhenCondition::Type {
-                    ty,
-                    negated: *negated,
-                }),
+                Some(ty) if vlie_type_views::kotlin_view::type_is_known_for_comparison(db, ty) => {
+                    conditions.push(WhenCondition::Type {
+                        ty,
+                        negated: *negated,
+                    });
+                }
                 _ => unresolved = true,
             },
             _ => {}
@@ -192,23 +198,61 @@ fn coverage_at<'db>(
     )
 }
 
+/// Expanded components of a Kotlin `when` subject together with whether any
+/// branch of the expansion encountered an unresolved or corrupt type.
+struct SubjectComponents<'db> {
+    components: Vec<(Type<'db>, Origin)>,
+    incomplete: bool,
+}
+
 /// Expand a compound subject without recursing through cyclic bounds. Each
-/// bound keeps its own nullability. An actual non-null intersection, such
-/// as `T & Any`, makes its components and their bounds non-null. `origin` is
-/// that of the whole type.
+/// declared type-parameter bound keeps its own nullability (matching kotlinc's
+/// `unwrapTypeParameterAndIntersectionTypes`), while a nullable captured type
+/// carries its nullability onto its upper bound when not overridden by a
+/// non-null intersection such as `T & Any`. `origin` is that of the whole
+/// type.
 fn subject_components<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     subject: Type<'db>,
     origin: Origin,
-) -> Vec<(Type<'db>, Origin)> {
-    let mut pending = vec![(subject, false, origin)];
-    let mut seen = rustc_hash::FxHashSet::default();
+) -> SubjectComponents<'db> {
+    #[derive(Copy, Clone, PartialEq, Eq)]
+    enum Visit {
+        Active,
+        Done,
+    }
+    enum Step<'db> {
+        Enter((Type<'db>, bool, Origin)),
+        Leave((Type<'db>, bool, Origin)),
+    }
+
+    let mut stack = vec![Step::Enter((subject, false, origin))];
+    let mut state: rustc_hash::FxHashMap<(Type<'db>, bool, Origin), Visit> =
+        rustc_hash::FxHashMap::default();
     let mut components = Vec::new();
-    while let Some((ty, nonnull, origin)) = pending.pop() {
-        if !seen.insert((ty, nonnull, origin)) {
-            continue;
+    let mut incomplete = false;
+    while let Some(step) = stack.pop() {
+        let key = match step {
+            Step::Leave(done) => {
+                state.insert(done, Visit::Done);
+                continue;
+            }
+            Step::Enter(key) => key,
+        };
+        let (ty, nonnull, origin) = key;
+        match state.get(&key) {
+            Some(Visit::Active) => {
+                if matches!(ty.kind(db), TypeKind::Captured { .. }) {
+                    incomplete = true;
+                }
+                continue;
+            }
+            Some(Visit::Done) => continue,
+            None => {}
         }
+        state.insert(key, Visit::Active);
+        stack.push(Step::Leave(key));
         let component = if nonnull {
             ty.with_top_nullability(db, Nullability::NotNull)
         } else {
@@ -216,41 +260,77 @@ fn subject_components<'db>(
         };
         match ty.kind(db) {
             TypeKind::Intersection(parts) => {
+                if parts.is_empty() {
+                    incomplete = true;
+                    continue;
+                }
                 let nonnull = nonnull
                     || parts.iter().any(|&part| {
                         vlie_inference_flow_facts::facts::type_excludes_null(db, view, part)
                     });
                 let implied = implied_parts(db, view, parts, nonnull);
                 let own = implied.iter().filter(|&&implied| !implied).count() == 1;
-                pending.extend(parts.iter().zip(implied).map(|(&part, implied)| {
+                stack.extend(parts.iter().zip(implied).map(|(&part, implied)| {
                     let part_origin = match (implied, own) {
                         (true, _) => Origin::Implied,
                         (false, true) => origin,
                         (false, false) => origin.max(Origin::Part),
                     };
-                    (part, nonnull, part_origin)
+                    Step::Enter((part, nonnull, part_origin))
                 }));
             }
-            TypeKind::Flexible { lower, .. } => pending.push((*lower, nonnull, origin)),
+            TypeKind::Flexible { lower, .. } => stack.push(Step::Enter((*lower, nonnull, origin))),
             TypeKind::Captured { .. } => {
                 let origin = origin.max(Origin::Part);
-                pending.extend(ty.captured_upper(db).map(|bound| (bound, nonnull, origin)));
+                match ty.captured_upper(db) {
+                    Some(bound) => {
+                        let bound = if !nonnull && ty.nullability(db) == Nullability::Nullable {
+                            bound.with_top_nullability(db, Nullability::Nullable)
+                        } else {
+                            bound
+                        };
+                        stack.push(Step::Enter((bound, nonnull, origin)));
+                    }
+                    None => incomplete = true,
+                }
             }
             TypeKind::TypeParam { owner, index } => {
+                if Type::decode_capture_placeholder(*index).is_some() {
+                    incomplete = true;
+                    continue;
+                }
+                let Some(bounds) = vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
+                    db, view, *owner, *index,
+                ) else {
+                    incomplete = true;
+                    continue;
+                };
                 components.push((component, origin));
-                pending.extend(
-                    vlie_type_hierarchy::declared_bounds::type_parameter_upper_bounds(
-                        db, view, *owner, *index,
-                    )
-                    .into_iter()
-                    .map(|bound| (bound, nonnull, origin.max(Origin::Bound))),
-                );
+                let bound_origin = origin.max(Origin::Bound);
+                if bounds.is_empty() {
+                    let default_bound = vlie_type_views::kotlin_view::builtin(db, view, "Any")
+                        .with_top_nullability(db, Nullability::Nullable);
+                    stack.push(Step::Enter((default_bound, nonnull, bound_origin)));
+                } else {
+                    stack.extend(
+                        bounds
+                            .into_iter()
+                            .map(|bound| Step::Enter((bound, nonnull, bound_origin))),
+                    );
+                }
             }
-            _ if !ty.has_error(db) => components.push((component, origin)),
-            _ => {}
+            _ if vlie_type_views::kotlin_view::type_is_known_for_comparison(db, ty) => {
+                components.push((component, origin));
+            }
+            _ => {
+                incomplete = true;
+            }
         }
     }
-    components
+    SubjectComponents {
+        components,
+        incomplete,
+    }
 }
 
 /// Whether each of an intersection's `parts` is a supertype of another one.
@@ -280,7 +360,7 @@ fn implied_parts<'db>(
     implied
 }
 
-#[derive(Clone, Copy)]
+#[derive(Copy, Clone)]
 enum WhenCondition<'db> {
     Value(WhenCase<'db>),
     Type { ty: Type<'db>, negated: bool },
@@ -301,14 +381,16 @@ fn when_coverage<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
     checker: &mut SubtypeChecker<'db>,
-    subject: Vec<(Type<'db>, Origin)>,
+    subject: SubjectComponents<'db>,
     required: Origin,
     conditions: &[WhenCondition<'db>],
 ) -> WhenCoverage {
-    // A subject whose type didn't resolve has no component.
-    let mut unknown = subject.is_empty();
+    // A subject whose type didn't resolve, or any incomplete branch of a
+    // compound subject, keeps coverage Unknown unless another component proves
+    // exhaustiveness.
+    let mut unknown = subject.components.is_empty() || subject.incomplete;
     let mut finite = false;
-    for (component, origin) in subject {
+    for (component, origin) in subject.components {
         let nonnull = component.with_top_nullability(db, Nullability::NotNull);
         // No branch covers an `expect` type, whose actual declaration can
         // add cases, whatever its own hierarchy lists.
@@ -397,15 +479,29 @@ fn covers<'db>(
         WhenCase::Class(id) => id,
         WhenCase::Enum(member) => member.owner,
     };
-    let Some(base) = base_type_id(db, ty) else {
+    let Some(base) = condition_type_id(db, checker.view(), ty) else {
         return false;
     };
-    let base = vlie_declaration_index::canonical_in_view(db, checker.view(), base);
     if negated {
         !is_subtype_id(db, checker, id, base) && !is_subtype_id(db, checker, base, id)
     } else {
         is_subtype_id(db, checker, id, base)
     }
+}
+
+fn condition_type_id<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    mut ty: Type<'db>,
+) -> Option<TypeId<'db>> {
+    while let TypeKind::Flexible { lower, .. } = ty.kind(db) {
+        ty = *lower;
+    }
+    if matches!(ty.kind(db), TypeKind::Function { .. }) {
+        ty = vlie_type_views::function_class::function_class(db, view, ty)?;
+    }
+    let base = base_type_id(db, ty)?;
+    Some(vlie_declaration_index::canonical_in_view(db, view, base))
 }
 
 fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> WhenDomain<'db> {
@@ -423,29 +519,9 @@ fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> 
         return WhenDomain::Open;
     };
     let root = vlie_declaration_index::canonical_in_view(db, view, base);
-    let decl = vlie_declaration_index::type_decl_from(db, from, root);
     let mut cases = rustc_hash::FxHashSet::default();
     let mut seen = rustc_hash::FxHashSet::default();
-    let mut pending = if decl.kind(db) == vlie_declaration_types::DeclKind::Enum {
-        vec![root]
-    } else {
-        if decl.kind(db) == vlie_declaration_types::DeclKind::Error {
-            return WhenDomain::Unreadable;
-        }
-        let Some(subclasses) =
-            vlie_type_hierarchy::subtypes::kotlin_sealed_subtypes(db, from, root)
-        else {
-            return WhenDomain::Open;
-        };
-        if !subclasses.complete {
-            return WhenDomain::Unreadable;
-        }
-        seen.insert(root);
-        if subclasses.includes_self {
-            cases.insert(WhenCase::Class(root));
-        }
-        subclasses.types
-    };
+    let mut pending = vec![root];
     while let Some(id) = pending.pop() {
         let id = vlie_declaration_index::canonical_in_view(db, view, id);
         if !seen.insert(id) {
@@ -471,6 +547,7 @@ fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> 
                     }
                     pending.extend(children.types);
                 }
+                None if id == root => return WhenDomain::Open,
                 None => {
                     cases.insert(WhenCase::Class(id));
                 }
@@ -520,7 +597,8 @@ fn when_literal_case<'db>(
     vlie_inference_context::when_case::when_case(db, from, &body.exprs[expr], member, referenced)
 }
 
-/// Expected exhaustive switches.
+/// Identifies the Java `switch` expressions and enhanced `switch` statements
+/// in `body` that require exhaustiveness checking.
 pub fn expected_exhaustive_switches<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
@@ -538,10 +616,8 @@ pub fn expected_exhaustive_switches<'db>(
                 *is_expression
                     || arms.iter().any(|a| has_pattern_or_null_label(body, a.pat))
                     || infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-                        vlie_name_resolution::completion::selector_type_is_enhanced(
-                            db,
-                            view,
-                            ty.capture_upper_bound(db),
+                        vlie_inference_context::resolution_facts::selector_type_is_enhanced(
+                            db, view, ty,
                         )
                     })
             }
@@ -551,7 +627,8 @@ pub fn expected_exhaustive_switches<'db>(
         .collect()
 }
 
-/// Whether a switch pattern or null label requires an enhanced switch.
+/// Reports whether `pat` contains a type-test pattern, destructuring record
+/// pattern, or `null` literal label that makes a Java `switch` enhanced.
 pub fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
     let mut pending: smallvec::SmallVec<[PatId<'db>; 4]> = smallvec::smallvec![pat];
     while let Some(pat) = pending.pop() {
@@ -572,7 +649,8 @@ pub fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool
     false
 }
 
-/// Whether the pattern includes a default branch.
+/// Reports whether `pat` includes an unconditional wildcard (`default` or
+/// `else`) branch.
 pub fn has_default_pat(body: &Body<'_>, pat: PatId<'_>) -> bool {
     let mut pending: smallvec::SmallVec<[PatId<'_>; 4]> = smallvec::smallvec![pat];
     while let Some(pat) = pending.pop() {
@@ -585,7 +663,8 @@ pub fn has_default_pat(body: &Body<'_>, pat: PatId<'_>) -> bool {
     false
 }
 
-/// The base `TypeId` of a nominal (`Applied`) selector type.
+/// Extracts the nominal `TypeId` of an `Applied` type, returning `None` for
+/// primitives, arrays, type variables, and compound types.
 pub fn base_type_id<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
     match ty.kind(db) {
         TypeKind::Applied { base, .. } => Some(*base),

@@ -106,10 +106,12 @@ MUST be unknown.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-core-tests/tests/java_nullability.rs,
   tests/crates/vlie-core-tests/tests/kotlinc_changes.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_domains.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_subjects.rs,
   tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConflictingModifiers_inline_value_before_compiler_2_1_20.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/DuplicateSuspendModifier_type_before_compiler_2_2.kt,
@@ -142,7 +144,6 @@ MUST be unknown.
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_narrowed_class_statement_in_compiler_2_1_10.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_expression_in_compiler_2_1_10.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_statement_before_compiler_2_1_20.kt,
-  tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs]
 
 A diagnostic that kotlinc reports from one of its releases on, at an

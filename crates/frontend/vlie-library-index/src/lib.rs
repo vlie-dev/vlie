@@ -44,7 +44,10 @@
 //! | Foreground stub decodes advance decode timing while background decodes are excluded. | concurrency or cancellation | — | `tests/crates/vlie-binary-library-tests/tests/it/library_index_cache_coverage.rs::measure_decode_charges_foreground_and_skips_background` |
 //! | Symbol and reference cache reads verify integrity and key by release and source set. | pure data structure or algorithm | REQ-1322, REQ-3526 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs::symbol_cache_references_kotlin_presence_and_verification` |
 //! | Library symbol names, kinds, and callables filter internal packages and classify every declaration kind. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs::library_symbols_and_callables_cover_filters_receivers_and_default_verification` |
+//! | In-memory `ClassArchiveReader` archives serve class indexes, stubs, symbols, and references identically to ZIP archives and reject stale content hashes. | port contract, bytecode decoding | REQ-3108, REQ-9420 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::class_archive_reader_contract_holds_for_mock_and_zip_adapter` |
+//! | Changing or clearing `ClassArchiveReader` invalidates warm archive queries, blocks disk fallback for handled archives, and preserves reader identity across rebuilds. | incremental recomputation, port contract | REQ-3108, REQ-9420 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::class_archive_reader_invalidates_warm_queries_handles_fallback_and_survives_rebuild` |
 
+mod archive_port;
 mod cache_lifecycle;
 /// Cache writer component.
 pub mod cache_writer;

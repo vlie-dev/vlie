@@ -213,7 +213,7 @@ pub fn check_case_label<'db>(
 
 /// How a switch's selector type decides what its constant labels may be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Selector<'db> {
+pub enum Selector<'db> {
     /// An enum: its labels name its constants.
     Enum(TypeId<'db>),
     /// `char`, `byte`, `short`, `int` or a box of one: constant labels.
@@ -230,7 +230,7 @@ enum Selector<'db> {
 
 /// The selector's kind, or `None` for a type this check leaves alone: one
 /// that didn't resolve, and primitive preview selectors when preview is off.
-fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selector<'db>> {
+pub fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selector<'db>> {
     use vlie_type_model::constant::Operand;
     let integral = |p| {
         matches!(
@@ -238,10 +238,41 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
             PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char | PrimitiveType::Int
         )
     };
-    let InferTy::Resolved(t) = ty else {
+    let InferTy::Resolved(mut t) = *ty else {
         return None;
     };
-    match vlie_inference_type_attribution::operand_attribution::java_operand(ctx.db, ty)? {
+    while let TypeKind::Flexible { lower, .. } = t.kind(ctx.db) {
+        t = *lower;
+    }
+    if matches!(
+        t.kind(ctx.db),
+        TypeKind::TypeParam { .. } | TypeKind::Captured { .. } | TypeKind::Intersection(_)
+    ) {
+        let leaves = vlie_type_hierarchy::expand_java_upper_bounds(ctx.db, ctx.view, t)?;
+        let first = leaves.first().copied()?;
+        // An intersection containing a legacy integral wrapper (such as
+        // `Integer & Serializable`) unboxes to `int` and accepts integral
+        // constant labels (JLS 14.11.1, JLS 5.1.8). Type variables and
+        // captures do not accept primitive or String constant labels, so they
+        // remain pattern-switch reference selectors (`Selector::Other`).
+        if matches!(t.kind(ctx.db), TypeKind::Intersection(_))
+            && leaves.iter().any(|leaf| match leaf.kind(ctx.db) {
+                TypeKind::Applied { base, .. } => {
+                    vlie_type_relations::castability::boxed_primitive_of(ctx.db, *base)
+                        .is_some_and(integral)
+                }
+                _ => false,
+            })
+        {
+            return Some(Selector::Integral);
+        }
+        return match first.kind(ctx.db) {
+            TypeKind::Applied { .. } | TypeKind::Array(_) => Some(Selector::Other(t)),
+            _ => None,
+        };
+    }
+    let resolved = InferTy::Resolved(t);
+    match vlie_inference_type_attribution::operand_attribution::java_operand(ctx.db, &resolved)? {
         Operand::String => Some(Selector::String),
         Operand::Primitive(p) | Operand::Boxed(p) if integral(p) => Some(Selector::Integral),
         Operand::Primitive(p) => {
@@ -251,14 +282,31 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
                 None
             }
         }
-        Operand::Boxed(_) => Some(Selector::Other(*t)),
+        Operand::Boxed(_) => Some(Selector::Other(t)),
         _ => match t.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => match ctx.type_decl(*base).kind(ctx.db) {
-                vlie_declaration_types::DeclKind::Enum => Some(Selector::Enum(*base)),
-                vlie_declaration_types::DeclKind::Error => None,
-                _ => Some(Selector::Other(*t)),
-            },
-            TypeKind::Array(_) => Some(Selector::Other(*t)),
+            TypeKind::Applied { base, .. } => {
+                if !vlie_type_hierarchy::nominal_type_is_readable(ctx.db, ctx.view, *base) {
+                    return None;
+                }
+                match base.origin(ctx.db) {
+                    vlie_salsa::DeclOrigin::Anonymous { .. } => Some(Selector::Other(t)),
+                    vlie_salsa::DeclOrigin::Local { .. } => {
+                        match vlie_hir_queries::local_class_item(ctx.db, *base) {
+                            Some(item) if item.kind == vlie_item_tree::ClassKind::Enum => {
+                                Some(Selector::Enum(*base))
+                            }
+                            Some(_) => Some(Selector::Other(t)),
+                            None => None,
+                        }
+                    }
+                    _ => match ctx.type_decl(*base).kind(ctx.db) {
+                        vlie_declaration_types::DeclKind::Enum => Some(Selector::Enum(*base)),
+                        vlie_declaration_types::DeclKind::Error => None,
+                        _ => Some(Selector::Other(t)),
+                    },
+                }
+            }
+            TypeKind::Array(_) => Some(Selector::Other(t)),
             _ => None,
         },
     }
@@ -266,7 +314,7 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
 
 /// What a label that is a name denotes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Named<'db> {
+pub enum Named<'db> {
     /// An enum constant, by its enum and name, and whether the label
     /// qualifies it.
     EnumConstant {
@@ -280,7 +328,7 @@ enum Named<'db> {
     Other,
 }
 
-fn named<'db>(
+pub fn named<'db>(
     ctx: &InferenceContext<'db>,
     label: ExprId<'db>,
     selector: Option<Selector<'db>>,
@@ -353,7 +401,7 @@ fn named<'db>(
     }
 }
 
-fn is_null(ctx: &InferenceContext<'_>, label: ExprId<'_>) -> bool {
+pub fn is_null(ctx: &InferenceContext<'_>, label: ExprId<'_>) -> bool {
     matches!(
         &ctx.bwsm.body.exprs[label],
         Expr::Literal(lit) if matches!(lit.kind, LiteralKind::Null)
