@@ -45,7 +45,6 @@
 ["30:9-37","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["30:15-22","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
 ["30:24-36","e",["java.util.function.Function<java.lang.String,java.lang.String>"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["30:24-36","s",["f(;java.lang.String;java.lang.String)"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["30:24-36","x",[],["java.util.function.Function<java.lang.String,java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["32:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["32:9-28","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],

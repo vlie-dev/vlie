@@ -996,7 +996,8 @@ pub struct Coercion<'db> {
 pub struct BodyLoweringFacts<'db> {
     /// Selected invocation and varargs shapes per call expression.
     pub invocations: SparseMap<ExprId<'db>, LoweringInvocation<'db>>,
-    /// Grounded signatures of intrinsic operations without a declaration selection.
+    /// Grounded signatures of intrinsic operations or contextual functional
+    /// descriptors without a declaration selection.
     pub intrinsic_signatures: SparseMap<ExprId<'db>, Type<'db>>,
     /// Solved type arguments per generic call expression.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,

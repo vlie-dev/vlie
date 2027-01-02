@@ -1008,7 +1008,8 @@ pub struct InferenceContext<'db> {
     /// Selected Kotlin call or constructor member and optional varargs element
     /// type, recorded only when `record_lowering_facts` is `true`.
     pub kotlin_invocations: FxHashMap<ExprId<'db>, KotlinInvocationFact<'db>>,
-    /// Signature of a language intrinsic whose typing bypasses overload selection.
+    /// Signature of a language intrinsic or a functional expression with a
+    /// contextual descriptor independent of conversion success.
     pub intrinsic_signatures: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Validated assignment / return / initializer conversions, recorded only
     /// when `record_lowering_facts` is `true` and the conversion succeeds.

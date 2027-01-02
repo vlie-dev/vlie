@@ -739,6 +739,7 @@ over-invalidation.
   tests/crates/vlie-gold/src/type_records.rs,
   tests/crates/vlie-gold/src/type_records/corpus.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every diagnostics fixture whose embedded files are all Java MUST carry,

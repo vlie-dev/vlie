@@ -456,19 +456,28 @@ impl<'db> Collector<'_, 'db> {
                     body: lambda_body,
                     ..
                 } = node
-                && let Some(return_type) = facts.lambda_target(expr)
-            {
-                let parameters: Option<Vec<_>> = params
-                    .iter()
-                    .map(|&pat| match body.pats[pat] {
-                        Pat::Bind { binding, .. } => result
-                            .binding_types
-                            .get(binding)
-                            .map(|&ty| self.semantic(ty, &[])),
+                && let Some(return_type) = facts.lambda_target(expr).or_else(|| {
+                    let descriptor = facts.intrinsic_signatures.get(expr)?;
+                    match descriptor.kind(db) {
+                        TypeKind::Function { ret, .. } => Some(*ret),
                         _ => None,
-                    })
-                    .collect();
-                if let Some(parameters) = parameters {
+                    }
+                })
+            {
+                // A contextual recovery descriptor has already been emitted
+                // above. Binding types describe successfully attributed inputs.
+                if facts.intrinsic_signatures.get(expr).is_none()
+                    && let Some(parameters) = params
+                        .iter()
+                        .map(|&pat| match body.pats[pat] {
+                            Pat::Bind { binding, .. } => result
+                                .binding_types
+                                .get(binding)
+                                .map(|&ty| self.semantic(ty, &[])),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()
+                {
                     let signature = SemanticType::new(
                         SemanticShape::Function {
                             parameters,

@@ -102,6 +102,36 @@ fn attributed_types<'db>(
                     op: vlie_hir_queries::BinaryOp::Add,
                     ..
                 } => string,
+                Expr::Lambda { params, .. }
+                    if params.is_empty()
+                        && db
+                            .lookup_file(function.file(db))
+                            .is_some_and(|source| source.language(db) == Language::Java) =>
+                {
+                    intrinsic_signatures.push((
+                        id,
+                        Type::new(
+                            db,
+                            TypeKind::Function {
+                                receiver: None,
+                                params: Box::new([int]),
+                                ret: long,
+                                suspend: false,
+                            },
+                            Nullability::Unknown,
+                        ),
+                    ));
+                    Type::new(
+                        db,
+                        TypeKind::Function {
+                            receiver: None,
+                            params: Box::new([]),
+                            ret: int,
+                            suspend: false,
+                        },
+                        Nullability::NotNull,
+                    )
+                }
                 Expr::Lambda { .. } => {
                     lambda_targets.push((id, long));
                     if db
@@ -927,6 +957,54 @@ fn java_lambda_signature_uses_binding_types_and_retains_expected_body_type() {
     assert_eq!(
         record_at(&observed, text, "17", TypeRole::Expected).ty,
         long
+    );
+}
+
+#[test]
+fn java_rejected_lambda_records_contextual_descriptor_without_retyping_expression() {
+    let text = "interface F { long apply(int declared); } class A { F f() { return () -> 17; } }";
+    let observed = records(Language::Java, text);
+    let int = SemanticType::new(
+        SemanticShape::Primitive { name: "int".into() },
+        TypeNullability::NotNull,
+    );
+    let long = SemanticType::new(
+        SemanticShape::Primitive {
+            name: "long".into(),
+        },
+        TypeNullability::NotNull,
+    );
+    let signature = record_at(&observed, text, "() -> 17", TypeRole::Signature);
+    assert_eq!(
+        signature.ty,
+        SemanticType::new(
+            SemanticShape::Function {
+                parameters: vec![int.clone()],
+                result: Box::new(long.clone()),
+                receiver: None,
+                suspend: false,
+            },
+            TypeNullability::Unknown
+        )
+    );
+    assert_eq!(
+        record_at(&observed, text, "() -> 17", TypeRole::Expression)
+            .ty
+            .shape,
+        SemanticShape::Function {
+            parameters: vec![],
+            result: Box::new(int.clone()),
+            receiver: None,
+            suspend: false,
+        }
+    );
+    assert_eq!(
+        record_at(&observed, text, "17", TypeRole::Expected).ty,
+        long
+    );
+    assert_eq!(
+        record_at(&observed, text, "17", TypeRole::Expression).ty,
+        int
     );
 }
 

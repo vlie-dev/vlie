@@ -380,14 +380,47 @@ fn finish_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             continue;
         };
         let written_arity = params.len();
+        if ctx.record_lowering_facts {
+            ctx.intrinsic_signatures.remove(&lambda);
+        }
         let Some((params, ret)) =
             vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(formal, ctx)
         else {
             continue;
         };
-        // A rejected arity supplies no result target, including for a
-        // standalone lambda whose body did not need deferred attribution.
+        let ret = vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
+            ctx.db, ctx.view, ret,
+        );
+        let descriptor = |ctx: &InferenceContext<'db>, nullability| {
+            Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: params.iter().map(|p| {
+                        vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
+                            ctx.db, ctx.view, *p,
+                        )
+                    }).collect(),
+                    ret,
+                    suspend: false,
+                },
+                nullability,
+            )
+        };
+        // A rejected arity supplies no semantic result target. If the body
+        // was already attributed as a standalone function, its contextual
+        // descriptor is still observable in the rejected file. Keep the
+        // selected descriptor independently of the unsuccessful conversion.
         if params.len() != written_arity {
+            if ctx.record_lowering_facts
+                && matches!(ctx.recorded_ty(lambda), InferTy::Resolved(ty)
+                    if matches!(ty.kind(ctx.db), TypeKind::Function { .. }))
+                && !formal.has_error(ctx.db)
+                && !vlie_inference_context::utils::type_contains_any_postponed(ctx, formal)
+            {
+                let signature = descriptor(ctx, vlie_type_model::Nullability::Unknown);
+                ctx.intrinsic_signatures.insert(lambda, signature);
+            }
             continue;
         }
         let implicit =
@@ -406,32 +439,13 @@ fn finish_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 continue;
             }
         }
-        let ret = vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
-            ctx.db, ctx.view, ret,
-        );
         let formal = vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
             ctx.db, ctx.view, formal,
         );
         ctx.lambda_targets.insert(lambda, ret);
         ctx.functional_targets.insert(lambda, formal);
         if ctx.record_lowering_facts {
-            let fn_ty = Type::new(
-                ctx.db,
-                TypeKind::Function {
-                    receiver: None,
-                    params: params
-                        .iter()
-                        .map(|p| {
-                            vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
-                                ctx.db, ctx.view, *p,
-                            )
-                        })
-                        .collect(),
-                    ret,
-                    suspend: false,
-                },
-                vlie_type_model::Nullability::NotNull,
-            );
+            let fn_ty = descriptor(ctx, vlie_type_model::Nullability::NotNull);
             ctx.sam_conversions.insert(lambda, (fn_ty, formal));
         }
         if implicit {

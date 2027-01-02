@@ -446,10 +446,25 @@ fn java_lambda_attribution_checks_sam_arity_then_records_successful_result() {
             assert!(!ctx.functional_targets.contains_key(&args[3]));
             let zero = class(ctx, "G");
             let zero_function = function(ctx, None, &[], int, Nullability::NotNull);
-            seed(ctx, args[2], zero_function);
+            let explicit_function = function(ctx, None, &[int, int], int, Nullability::NotNull);
+            let descriptor = function(ctx, None, &[int], int, Nullability::Unknown);
+            ctx.record_lowering_facts = true;
+            for (lambda, actual) in [(args[2], zero_function), (args[3], explicit_function)] {
+                seed(ctx, lambda, actual);
+                java_invocation_completion::check_against_formal::<InferenceWalk>(
+                    ctx, call_expr, lambda, f, false,
+                );
+                assert_eq!(ctx.intrinsic_signatures.get(&lambda), Some(&descriptor));
+                assert_eq!(ctx.expr_ty(lambda), InferTy::Resolved(actual));
+                assert!(!ctx.attributed_lambdas.contains_key(&lambda));
+                assert!(!ctx.lambda_targets.contains_key(&lambda));
+                assert!(!ctx.functional_targets.contains_key(&lambda));
+                assert!(!ctx.sam_conversions.contains_key(&lambda));
+            }
             java_invocation_completion::check_against_formal::<InferenceWalk>(
                 ctx, call_expr, args[2], zero, false,
             );
+            assert!(!ctx.intrinsic_signatures.contains_key(&args[2]));
             assert_eq!(ctx.lambda_targets.get(&args[2]), Some(&int));
             assert_eq!(ctx.functional_targets.get(&args[2]), Some(&zero));
             java_invocation_completion::check_against_formal::<InferenceWalk>(
