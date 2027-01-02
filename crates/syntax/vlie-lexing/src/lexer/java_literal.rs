@@ -49,8 +49,17 @@ fn strip_delimiters<'a>(text: &'a str, delimiter: &str) -> &'a str {
 pub fn text_block_content(translated: &str) -> Option<String> {
     let text = translated.strip_prefix("\"\"\"")?.strip_suffix("\"\"\"")?;
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    let (_, content) = normalized.split_once('\n')?;
-    Some(content.to_string())
+    let (opening, content) = normalized.split_once('\n')?;
+    opening
+        .chars()
+        .all(is_text_block_header_white)
+        .then(|| content.to_string())
+}
+
+/// The horizontal whitespace permitted between a text block's opening
+/// delimiter and its first line terminator (JLS 3.10.6).
+pub(super) fn is_text_block_header_white(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{000C}')
 }
 
 /// Java's `Character.isWhitespace`: the space separators but the no-break

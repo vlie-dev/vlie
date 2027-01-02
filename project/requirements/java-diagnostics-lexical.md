@@ -399,7 +399,7 @@ every input, advancing on every character and never panicking.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
 - elaborates: [REQ-9720]
@@ -550,7 +550,7 @@ point of its value; javac 25.0.5 reports no decoding error for the bytes
 
 - class: functional
 - status: approved
-- revised: 2026-12-03
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
 - elaborates: [REQ-9720]

@@ -491,3 +491,110 @@ fn deeply_nested_ir_does_not_overflow_stack() {
     }
     assert_eq!(print(&doc, &options(120)).code, "leaf");
 }
+
+#[test]
+fn every_operator_seam_is_protected_when_the_source_tokens_are_apart() {
+    use vlie_format_document::printer::joins;
+
+    // Each split of a multi-character Java or Kotlin operator can change a
+    // token boundary if layout deletes its original separator. A preceding
+    // or following word inside either text must not hide that boundary.
+    for operator in [
+        "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "==", "!=", "<=", ">=", "<<",
+        "&&", "||", "!!", "->", "=>", "::", "..", "...", "..<", "?.", "?:", ";;", "//", "/*",
+        "\"\"", "''", "``",
+    ] {
+        for at in 1..operator.len() {
+            let (left, right) = operator.split_at(at);
+            let left = format!("a{left}");
+            let right = format!("{right}b");
+            assert!(joins(&left, &right), "{left:?} + {right:?}");
+            let doc = apart(&[&left, &right]);
+            assert_eq!(print(&doc, &options(80)).code, format!("{left} {right}"));
+        }
+    }
+    // These are safe at the boundary, even though a character on one side
+    // is part of an operator or a numeric literal in other contexts.
+    for (left, right) in [
+        ("a>", ">b"),
+        ("0..", "1"),
+        ("a?", "b"),
+        ("a:", "b"),
+        ("a/", "b"),
+    ] {
+        assert!(!joins(left, right), "{left:?} + {right:?}");
+        assert_eq!(
+            print(&apart(&[left, right]), &options(80)).code,
+            format!("{left}{right}")
+        );
+    }
+}
+
+#[test]
+fn token_seams_distinguish_unicode_identifiers_labels_and_numeric_fractions() {
+    use vlie_format_document::printer::joins;
+    for (left, right, expected) in [
+        ("𐐀", "β", true),
+        ("name", "@", true),
+        ("_", "界", true),
+        ("$", "\"", true),
+        ("\\", "?", true),
+        ("1", ".0", true),
+        ("x.", "2", true),
+        ("1..", "2", false),
+        ("1", ".member", false),
+        ("a", ".1", false),
+        ("", "x", false),
+        ("x", "", false),
+        ("a", "😀", false),
+    ] {
+        assert_eq!(joins(left, right), expected, "{left:?} + {right:?}");
+        let separator = if expected { " " } else { "" };
+        assert_eq!(
+            print(&apart(&[left, right]), &options(80)).code,
+            format!("{left}{separator}{right}")
+        );
+    }
+}
+
+#[test]
+fn pending_indentation_belongs_to_the_last_of_consecutive_breaks() {
+    // The larger break count determines blank lines, but indentation comes
+    // from the most recent request, even when it requests fewer newlines.
+    let doc = list(vec![
+        joined_text("a"),
+        indent(list(vec![empty_line(), indent(hard_line())])),
+        joined_text("b"),
+        hard_line(),
+        joined_text("c"),
+    ]);
+    for (style, expected) in [
+        (IndentStyle::Spaces, "a\n\n        b\nc"),
+        (IndentStyle::Tabs, "a\n\n\t\tb\nc"),
+    ] {
+        assert_eq!(
+            print(&doc, &LayoutOptions::new(style, 4, 80)).code,
+            expected
+        );
+        assert_eq!(print(&doc, &LayoutOptions::new(style, 4, 0)).code, expected);
+    }
+}
+
+#[test]
+fn a_no_break_marker_is_consumed_by_text_not_by_empty_elements() {
+    let doc = list(vec![
+        joined_text("a"),
+        no_break(),
+        empty_line(),
+        joined_text(""),
+        verbatim("", TextRange::empty(0.into())),
+        best_fitting(vec![]),
+        group(list(vec![])),
+        joined_text("b"),
+        empty_line(),
+        joined_text("c"),
+    ]);
+    let printed = print(&doc, &options(0));
+    assert_eq!(printed.code, "ab\n\nc");
+    assert_eq!(printed.spans().len(), 3);
+}

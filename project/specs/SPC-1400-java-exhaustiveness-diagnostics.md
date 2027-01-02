@@ -2,7 +2,7 @@
 id: SPC-1400
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-5050,
@@ -62,9 +62,9 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 ## Boundary
 
 - **Stage split**:
-- Syntax analysis (`vlie-parse-queries`, `SwitchLabelStructure` in
-  `analysis/java/switch.rs`): type-free label structure checks `J22005`,
-  `J22010`, `J22011`, and `J22016`.
+- Syntax analysis (`vlie-syntax-check-java`, `SwitchLabelStructure` in
+  `switch.rs`): type-free label structure checks `J22005`, `J22010`,
+  `J22011`, and `J22016`.
 - Type inference (`vlie-inference-bodies`, `walk/switch_labels.rs`):
   type-dependent attribution checks—per label as it is typed
   (`J22012`–`J22015`, `J22017`) and across all labels of one switch once
@@ -244,7 +244,7 @@ earlier `default` in the same switch fires `J22005` at the later
 label list contributes no label when pattern switch is unavailable at
 the target release; the feature gate reports that syntax instead.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
+- Level: `Error` | Stage: syntax analysis (`vlie-syntax-check-java`)
 - javac ref: `compiler.err.duplicate.default.label`
 - Message:
   `"This switch already has a 'default' label. Remove one of them."`
@@ -320,21 +320,20 @@ pattern into another label (REQ-5386, JLS 14.11.1):
 - In a colon-form switch, a statementless case starting with a pattern
   where the pattern or its guard declares a variable fires at that
   pattern when a later case has statements. The validator locates the
-  last case that has statements once and checks the preceding groups.
+  last case that has statements once and checks the preceding groups. A
+  switch with no statement-bearing group has no such fallthrough.
 
 Unnamed patterns (`String _`) declare no variable and do not fire.
 
 Vlie judges Java statement normal completion in one place
 (`vlie_resolve::completion`) for every completion-dependent diagnostic
 (`J19007`, `J20001`, `J20003`, `J20006`, `J20008`, `J22009`), with no
-syntactic completion estimator in `vlie-parse-queries`. `J22010` stays
-in `vlie-parse-queries` (`SwitchLabelStructure`) because it inspects
-only whether cases contain statements, never whether a block completes
-normally. Revisit this stage split only if javac reports
-`finally.cannot.complete` or `flows.through.to.pattern` outside flow
-analysis.
+syntactic completion estimator in `vlie-syntax-check-java`. `J22010`
+stays in `vlie-syntax-check-java` (`SwitchLabelStructure`) because it
+inspects only whether cases contain statements, never whether a block
+completes normally.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
+- Level: `Error` | Stage: syntax analysis (`vlie-syntax-check-java`)
 - javac ref: `compiler.err.flows.through.from.pattern`
 - Message:
   `"This pattern declares variables, but control falls from it into the next label, where they have no value. Give the case its own statements, or remove the variables."`
@@ -350,7 +349,7 @@ not also reported there. A case label list containing `default` is not
 attributed by this check when pattern switch is unavailable at the
 target release.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
+- Level: `Error` | Stage: syntax analysis (`vlie-syntax-check-java`)
 - javac ref: `compiler.err.invalid.case.label.combination`
 - Message:
   `"This label can't share a case with the labels before it. A case may combine constants, patterns, or 'null' with 'default', but not mix them."`
@@ -418,7 +417,7 @@ A switch expression with no cases fires `J22016` at its `switch` keyword
 (REQ-5392, JLS 15.28.1), which also suppresses `J20007` because the
 body's flow errors stop.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
+- Level: `Error` | Stage: syntax analysis (`vlie-syntax-check-java`)
 - javac ref: `compiler.err.switch.expression.empty`
 - Message:
   `"This switch expression has no cases, so it has no value. Add the cases it needs."`

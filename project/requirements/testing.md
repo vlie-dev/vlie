@@ -610,11 +610,19 @@ file.
 
 - class: non-functional
 - status: approved
-- revised: 2027-01-01
+- revised: 2027-01-02
 - verification: judgement
 - verifier: person
 - tests:
-  [tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  tests/crates/vlie-format-document-tests/tests/it/printer.rs,
+  tests/crates/vlie-format-document-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/frontend_decisions.rs,
+  tests/crates/vlie-formatter-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/range.rs,
+  tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
@@ -641,6 +649,18 @@ file.
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_declarations.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/text_block.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs]
 
 Full unit-test coverage is independent of gold fixtures: contributors
@@ -660,7 +680,15 @@ fast in isolation.
 - verification: judgement
 - verifier: person
 - tests:
-  [tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  tests/crates/vlie-format-document-tests/tests/it/printer.rs,
+  tests/crates/vlie-format-document-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/frontend_decisions.rs,
+  tests/crates/vlie-formatter-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/range.rs,
+  tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
@@ -688,6 +716,18 @@ fast in isolation.
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/text_block.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
   tests/crates/vlie-xtask-core-tests/tests/filesystem_helpers.rs,
   tests/crates/vlie-xtask-core-tests/tests/it/main.rs,
   tests/crates/vlie-xtask-editor-checks-tests/tests/editor_checks_api.rs,

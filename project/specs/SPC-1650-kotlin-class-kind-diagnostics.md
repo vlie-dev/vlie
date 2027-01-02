@@ -2,7 +2,7 @@
 id: SPC-1650
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6251,
@@ -58,9 +58,10 @@ states:
 - **Emitting crates:**
 - `vlie-syntax-check-kotlin` (`class_object.rs`): 25 syntax-analysis
   codes (`K14001`–`K14017`, `K14019`–`K14024`, `K14027`, `K14037`).
-- `vlie-analysis-declarations-java` (`inheritance.rs`, `class_kind.rs`):
-  9 semantic-analysis checks (`K14007` inherited-member facet, `K14018`,
-  `K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`).
+- `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`,
+  `semantic/inheritance/class_kind.rs`): 9 semantic-analysis checks
+  (`K14007` inherited-member facet, `K14018`, `K14025`, `K14026`,
+  `K14028`, `K14029`, `K14033`, `K14034`, `K14036`).
 - `vlie-inference-type-attribution` (`operand_attribution.rs`):
   `K14030`.
 - `vlie-inference-expressions` (`invocation_attribution.rs`): `K14031`,
@@ -78,11 +79,11 @@ constructor shape. It holds 37 implemented codes (`K14001`–`K14037`).
 
 ## Boundary
 
-- Structural checks run in `vlie-parse-queries` over the CST;
+- Structural checks run in `vlie-syntax-check-kotlin` over the CST;
   model-level supertype, recursion, and inherited-member checks run in
-  `vlie-analysis` over the resolved item tree; enum comparison and
-  instantiation checks (`K14030`, `K14031`, `K14032`, `K14035`) emit
-  during the `vlie-inference-bodies` walk.
+  `vlie-analysis-inheritance-kotlin` over the resolved item tree; enum
+  comparison and instantiation checks (`K14030`, `K14031`, `K14032`,
+  `K14035`) emit during the `vlie-inference-bodies` walk.
 - **Sound-subset boundary:** Following `SPC-1500`'s catalog-wide
   sound-subset policy (preferring under-reporting over false positives
   on valid compiling Kotlin code), model-level class-kind checks stay
@@ -256,7 +257,8 @@ Every descriptor in theme `14` has severity `Error`.
   types match the primary constructor's parameters. A `vararg` parameter
   differs from an ordinary parameter of its element type. Overloads with
   a different arity or parameter types (such as `fun copy()` or
-  `fun component1(extra: Int)`) and generic functions are accepted.
+  `fun component1(extra: Int)`) and generic functions are accepted. A
+  recovered function without a name cannot match a generated member.
   Stage: syntax analysis. Message:
   `"A 'data class' cannot declare '{0}' with the same signature as the compiler-generated member. Remove or rename '{0}', or drop 'data'."`
   FIR: `CONFLICTING_OVERLOADS`. (REQ-6271)
@@ -283,23 +285,25 @@ Every descriptor in theme `14` has severity `Error`.
 - **K14007 FunInterfaceInvalidMembers:** Checked in two complementary
   passes, both anchored at the interface name:
   - Syntax analysis (`FunInterfaceInvalidMembers` in
-    `vlie-parse-queries`): flags any `fun interface` declaring more than
-    one own abstract `KT_FUN_DECL` (no `KT_BLOCK` and no `=` body), or
-    zero own abstract methods when no supertypes (`KT_SUPER_TYPE_LIST`
-    with any `KT_DELEGATION_SPECIFIER`) are listed.
+    `vlie-syntax-check-kotlin`): flags any `fun interface` declaring
+    more than one own abstract `KT_FUN_DECL` (no `KT_BLOCK` and no `=`
+    body), or zero own abstract methods when no supertypes
+    (`KT_SUPER_TYPE_LIST` with any `KT_DELEGATION_SPECIFIER`) are
+    listed.
   - Semantic analysis (`KotlinFunInterfaceInheritedMembersCheck` in
-    `vlie-analysis`) reads the override table (`SPC-1640`) when syntax
-    analysis has counted at most one own abstract method. It counts the
-    inherited signatures that are abstract and that the interface does
-    not declare, and the abstract functions it does declare. A nearer
-    declaration replaces the inherited one, including an abstract
-    override of a default. Unrelated inherited functions count once only
-    when their signatures and JVM erasures agree, so a Java `Integer`
-    and a Kotlin `Int` parameter count twice. An abstract
-    `equals(Any?)`, `hashCode()` or `toString()` counts when Kotlin
-    source declares it, and doesn't when a Java interface restates it.
-    An incomplete table or a signature it can't decide stops the check.
-    A count other than one produces `K14007`.
+    `vlie-analysis-inheritance-kotlin`) reads the override table
+    (`SPC-1640`) when syntax analysis has counted at most one own
+    abstract method. It counts the inherited signatures that are
+    abstract and that the interface does not declare, and the abstract
+    functions it does declare. A nearer declaration replaces the
+    inherited one, including an abstract override of a default.
+    Unrelated inherited functions count once only when their signatures
+    and JVM erasures agree, so a Java `Integer` and a Kotlin `Int`
+    parameter count twice. An abstract `equals(Any?)`, `hashCode()` or
+    `toString()` counts when Kotlin source declares it, and doesn't when
+    a Java interface restates it. An incomplete table or a signature it
+    can't decide stops the check. A count other than one produces
+    `K14007`.
   - Message:
     `"A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'."`
     FIR: `FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS`. (REQ-6257)

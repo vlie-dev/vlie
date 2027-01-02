@@ -2,7 +2,7 @@
 id: SPC-0490
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-1980,
@@ -231,11 +231,11 @@ and accepts companion objects inside interfaces at every Kotlin target
 ### Testing and fixture coverage (`REQ-9414`)
 
 - **Java**: Boundary unit tests in
-  `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs`
-  exercise release and preview decisions through the public check
-  registry. Java version gates (`J27001`–`J27014`) carry gold fixtures
-  under `tests/diagnostics/java/27-version-gates/` at both rejecting and
-  accepting target levels.
+  `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs` and
+  `version_context.rs` exercise release and preview decisions through
+  the public check registry. Java version gates (`J27001`–`J27014`)
+  carry gold fixtures under `tests/diagnostics/java/27-version-gates/`
+  at both rejecting and accepting target levels.
 - **Kotlin**: Kotlin version gates carry boundary unit tests using
   `check_kotlin_with_version`
   (`tests/crates/vlie-syntax-check-kotlin-tests/src/lib.rs`) in

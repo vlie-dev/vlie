@@ -68,6 +68,16 @@
 //! | Suffix groups stop measuring at a queued newline. | a pure data structure or algorithm | REQ-8207, REQ-1421 | `tests/it/ir_contract.rs::a_suffix_group_does_not_measure_beyond_its_queued_newline` |
 //! | Empty nested choices consume no variant width. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::empty_nested_choice_takes_no_width_in_variant_measurement` |
 //! | Shared nested groups preserve their cached hard-break requirement across variants. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::shared_nested_group_keeps_its_break_requirement_in_each_alternative` |
+//! | Multiline variants with an empty first line still measure later lines. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::a_multiline_variant_with_an_empty_first_line_checks_later_width` |
+//! | Generated groups have exact width limits and byte maps | a property over generated input | REQ-8207, REQ-1424 | `tests/it/properties.rs::generated_group_layout_has_exact_width_boundary_and_byte_map` |
+//! | Generated verbatim regions preserve byte-exact mapped spans and fragments | a property over generated input | REQ-1422, REQ-1424 | `tests/it/properties.rs::generated_verbatim_regions_retain_all_bytes_and_map_only_their_spans` |
+//! | Generated deferred suffixes retain source-order span mappings | a property over generated input | REQ-1421, REQ-1424 | `tests/it/properties.rs::generated_suffix_reordering_preserves_original_span_order` |
+//! | Generated layout variants choose the first fitting layout | a property over generated input | REQ-8217 | `tests/it/properties.rs::generated_best_fitting_chooses_first_variant_at_its_exact_limit` |
+//! | Generated delimited groups obey flat and broken edge width boundaries | a property over generated input | REQ-8207 | `tests/it/properties.rs::generated_delimited_groups_keep_tight_flat_edges_and_rebase_broken_edges` |
+//! | Every compound operator seam has a separating-space decision | a pure data structure or algorithm | REQ-1420 | `tests/it/printer.rs::every_operator_seam_is_protected_when_the_source_tokens_are_apart` |
+//! | Token seams distinguish Unicode, labels and numeric fractions | a pure data structure or algorithm | REQ-1420 | `tests/it/printer.rs::token_seams_distinguish_unicode_identifiers_labels_and_numeric_fractions` |
+//! | Consecutive breaks preserve the most recent indentation | a pure data structure or algorithm | REQ-8207 | `tests/it/printer.rs::pending_indentation_belongs_to_the_last_of_consecutive_breaks` |
+//! | Empty elements preserve a pending no-break marker | a pure data structure or algorithm | REQ-8207 | `tests/it/printer.rs::a_no_break_marker_is_consumed_by_text_not_by_empty_elements` |
 
 pub mod ir;
 pub mod printer;

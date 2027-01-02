@@ -199,3 +199,100 @@ fn escaped_integer_spelling_preserves_bounds_and_negated_minimum() {
         );
     }
 }
+
+#[test]
+fn radix_and_suffix_boundaries_hold_for_neighboring_magnitudes() {
+    // Test the numeric boundary independently of source spelling. Nondecimal
+    // values occupy every bit of the selected type, and decimal values use
+    // the signed positive maximum.
+    for (radix, prefix, width) in [
+        (10, "", 32),
+        (10, "", 64),
+        (2, "0b", 32),
+        (2, "0B", 64),
+        (8, "0", 32),
+        (8, "0", 64),
+        (16, "0x", 32),
+        (16, "0X", 64),
+    ] {
+        let bits = if radix == 10 { width - 1 } else { width };
+        let maximum = (1u128 << bits) - 1;
+        for magnitude in [maximum - 2, maximum - 1, maximum, maximum + 1, maximum + 2] {
+            let digits = match radix {
+                2 => format!("{magnitude:b}"),
+                8 => format!("{magnitude:o}"),
+                10 => magnitude.to_string(),
+                16 => format!("{magnitude:X}"),
+                _ => unreachable!(),
+            };
+            for separated in [false, true] {
+                let digits = if separated {
+                    digits
+                        .chars()
+                        .map(|digit| digit.to_string())
+                        .collect::<Vec<_>>()
+                        .join("_")
+                } else {
+                    digits.clone()
+                };
+                for suffix in if width == 64 {
+                    &["L", "l"][..]
+                } else {
+                    &[""][..]
+                } {
+                    let literal = format!("{prefix}{digits}{suffix}");
+                    let source = format!("class A {{ long x = {literal}; }}");
+                    let diagnostics = check(
+                        &source,
+                        "IntegerOverflow",
+                        JIntegerOverflow,
+                        TargetVersions::default(),
+                    );
+                    assert_eq!(
+                        diagnostics.len(),
+                        usize::from(magnitude > maximum),
+                        "{literal}"
+                    );
+                    if let Some(diagnostic) = diagnostics.first() {
+                        assert_eq!(&source[diagnostic.range], literal, "{literal}");
+                        assert_eq!(
+                            diagnostic.reported_at(),
+                            diagnostic.range.start(),
+                            "{literal}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hexadecimal_float_halfway_rounding_uses_even_and_nonzero_rules() {
+    // Exactly half the smallest subnormal rounds to zero. Increasing its
+    // significand by one low bit makes it round to that subnormal instead.
+    // The top finite value similarly becomes infinity at its midpoint.
+    for (literal, expected) in [
+        ("0x1.000002p-150f", None),
+        ("0x0.fffffep-150f", Some(JFloatUnderflow)),
+        ("0x1.0000000000001p-1075", None),
+        ("0x0.fffffffffffffp-1075", Some(JFloatUnderflow)),
+        ("0x1.fffffeffffffp127f", None),
+        ("0x1.ffffff000001p127f", Some(JFloatOverflow)),
+        ("0x1.fffffffffffff7p1023", None),
+        ("0x1.fffffffffffff9p1023", Some(JFloatOverflow)),
+    ] {
+        let source = format!("class A {{ double x = {literal}; }}");
+        for kind in [JFloatOverflow, JFloatUnderflow] {
+            let diagnostics = check(&source, "FloatRange", kind, TargetVersions::default());
+            assert_eq!(
+                diagnostics.len(),
+                usize::from(expected == Some(kind)),
+                "{literal}: {kind:?}"
+            );
+            if let Some(diagnostic) = diagnostics.first() {
+                assert_eq!(&source[diagnostic.range], literal, "{literal}");
+            }
+        }
+    }
+}

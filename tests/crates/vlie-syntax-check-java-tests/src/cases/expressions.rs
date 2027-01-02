@@ -562,7 +562,11 @@ fn record_component_contextual_modifier_spans_are_exact() {
             "{source}"
         );
     }
-    for source in ["record R(int n) {}", "record R(@A int n) {}"] {
+    for source in [
+        "record R(int n) {}",
+        "record R(@A int n) {}",
+        "record R(int... xs) {}",
+    ] {
         super::count_at(
             source,
             "JStructureCheck",
@@ -631,6 +635,74 @@ fn parameterized_var_signatures_leave_the_restriction_to_attribution() {
                         "{source}"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn anonymous_and_enum_constant_bodies_cannot_declare_named_constructors() {
+    for (source, expected) in [
+        (
+            "class A { Object x = new Object() { A() {} }; }",
+            &["A"][..],
+        ),
+        ("enum E { X { E() {} }; }", &["E"][..]),
+        ("enum E { X; E() {} }", &[][..]),
+        (
+            "class A { Object x = new Object() { void A() {} }; }",
+            &[][..],
+        ),
+    ] {
+        let diagnostics = super::check(
+            source,
+            "JStructureCheck",
+            JInvalidMethodDeclaration,
+            super::at_release(22),
+        );
+        let actual: Vec<_> = diagnostics.iter().map(|d| &source[d.range]).collect();
+        assert_eq!(actual, expected, "{source}");
+    }
+}
+
+#[test]
+fn mixed_lambda_parameter_diagnostics_are_independent_of_parameter_order() {
+    // A three-parameter lambda has one parameter style only. Before Java
+    // 10, `var` is a written class type, so it belongs with explicit types.
+    for release in [8, 10, 11, 22] {
+        for mut combination in 0..3usize.pow(3) {
+            let mut params = Vec::new();
+            let mut styles = Vec::new();
+            for name in ["a", "b", "c"] {
+                let (prefix, style) = match combination % 3 {
+                    0 => ("", 0),
+                    1 => ("String ", 1),
+                    _ => ("var ", if release < 10 { 1 } else { 2 }),
+                };
+                combination /= 3;
+                params.push(format!("{prefix}{name}"));
+                styles.push(style);
+            }
+            let parameters = format!("({})", params.join(", "));
+            let source = format!("class A {{ Object f = {parameters} -> a; }}");
+            let expected = styles.iter().any(|&style| style != styles[0]);
+            let diagnostics = super::check(
+                &source,
+                "MixedLambdaParameterTypes",
+                JMixedLambdaParameterTypes,
+                super::at_release(release),
+            );
+            assert_eq!(
+                diagnostics.len(),
+                usize::from(expected),
+                "{source}, Java {release}"
+            );
+            if expected {
+                assert_eq!(
+                    source[diagnostics[0].range].trim(),
+                    parameters,
+                    "Java {release}"
+                );
             }
         }
     }

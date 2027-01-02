@@ -316,7 +316,7 @@ impl<'db> Reader<'_, 'db> {
         &mut self,
         attached: &'c AttachedComment,
     ) -> Option<(DocComment, &'c SyntaxToken)> {
-        let token = attached.first_token()?;
+        let token = attached.first_token();
         if !self.read.insert(token.text_range().start()) {
             return None;
         }

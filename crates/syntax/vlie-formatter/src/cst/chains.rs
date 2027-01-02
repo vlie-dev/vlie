@@ -55,6 +55,8 @@ pub(crate) fn operator_chain<F: Frontend>(
     let mut chain = Vec::new();
     let mut operators = Vec::new();
     for (index, (node, children)) in links.iter().rev().enumerate() {
+        // The root and each unwrapped left link were selected as a
+        // significant child, so each has at least one significant child.
         let Some((left, rest)) = children.split_first() else {
             continue;
         };

@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1500,
@@ -253,7 +253,10 @@ Kotlin's `dollar_count` and comment-nesting stack).
   whose character already has a lexer diagnostic consumes through its
   closing quote or line end. `java_literal::java_string_value` decodes
   string and text-block values (including incidental indentation
-  stripping).
+  stripping). The decoder shares the lexer's opening-line whitespace
+  predicate. An invalid opening line or missing closing delimiter yields
+  no content for whitespace diagnostics, and the value decoder preserves
+  the undelimited text in those cases.
 - **Operators and parser fault handoff**: Covers all Java compound and
   single-character operators (`::`, `...`, `->`, shifts, compound
   assignments, etc.); `..` lexes as one `ERROR` token with `J01102`

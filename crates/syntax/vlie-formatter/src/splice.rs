@@ -88,6 +88,7 @@ struct Layout<'a> {
 struct Rebase<'a> {
     file: &'a str,
     formatter: &'a str,
+    eol: &'a str,
 }
 
 impl Rebase<'_> {
@@ -96,7 +97,7 @@ impl Rebase<'_> {
         let mut lines = text.split('\n').peekable();
         out.push_str(lines.next().unwrap_or_default());
         while let Some(line) = lines.next() {
-            out.push('\n');
+            out.push_str(self.eol);
             let rest = line.trim_start_matches([' ', '\t']);
             // A line that ends inside the gap is blank. A token follows the
             // last one.
@@ -195,11 +196,11 @@ impl<'a> Layout<'a> {
         let overlap = self
             .by_output
             .partition_point(|&index| self.spans[index][1].output_offset <= out_start);
-        let foreign = self.by_output[overlap..]
-            .iter()
-            .take_while(|&&index| self.spans[index][0].output_offset < out_end)
-            .any(|index| !selection.contains(index));
-        if foreign {
+        let after = self
+            .by_output
+            .partition_point(|&index| self.spans[index][0].output_offset < out_end);
+        let output_order = &self.by_output[overlap..after];
+        if output_order.iter().any(|index| !selection.contains(index)) {
             return None;
         }
         let out_start = usize::from(out_start);
@@ -225,30 +226,38 @@ impl<'a> Layout<'a> {
             Rebase {
                 file: indent_at(self.source, previous),
                 formatter: indent_at(self.printed, self.output_end(previous)?),
+                eol: self.eol,
             }
         } else {
             Rebase {
                 file: indent_at(self.source, start),
                 formatter: indent_at(self.printed, out_start),
+                eol: self.eol,
             }
         };
 
         let mut text = String::new();
         rebase.apply(lead.unwrap_or_default(), &mut text);
-        // Token text is copied as printed; only the gaps between are rebased.
+        // Only layout gaps are rebased and converted to the file's line
+        // endings. Copy the mapped source bytes in printed order, preserving
+        // even mixed line endings in literals, comments and recovery spans.
         let mut copied = out_start;
-        for [first, last] in inside {
-            let token_start = usize::from(first.output_offset).max(copied);
-            let token_end = usize::from(last.output_offset).max(copied);
+        for &index in output_order {
+            let [first, last] = self.spans[index];
+            let token_start = usize::from(first.output_offset);
+            let token_end = usize::from(last.output_offset);
             rebase.apply(self.printed.get(copied..token_start)?, &mut text);
-            text.push_str(self.printed.get(token_start..token_end)?);
+            text.push_str(
+                self.source
+                    .get(usize::from(first.source_offset)..usize::from(last.source_offset))?,
+            );
             copied = token_end;
         }
         rebase.apply(self.printed.get(copied..out_end)?, &mut text);
         rebase.apply(trail.unwrap_or_default(), &mut text);
         Some(TextEdit {
             range: region.range,
-            new_text: with_line_ending(text, self.eol),
+            new_text: text,
         })
     }
 

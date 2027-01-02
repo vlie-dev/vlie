@@ -721,7 +721,6 @@ fn may_declare_unnamed(node: &SyntaxNode, parent_map: &ParentMap) -> bool {
         // A catch parameter's or enhanced-for variable's name sits in the
         // clause itself, with no `PARAM` node around it.
         TYPE_PATTERN | LAMBDA_EXPR | LOCAL_VAR_DECL | CATCH_CLAUSE | FOR_EACH_STMT => true,
-        PARAM_LIST => parent.parent().is_some_and(|p| p.kind() == LAMBDA_EXPR),
         DECLARATOR => parent.parent().is_some_and(|p| p.kind() == LOCAL_VAR_DECL),
         PARAM => {
             parent_map.ancestors(&parent).find_map(|a| match a.kind() {
@@ -972,28 +971,20 @@ fn static_members_of_inner_class(
                 member.text_range()
             }
             INTERFACE_DECL | ENUM_DECL | ANNOTATION_DECL => declaration_keyword(&member),
-            CLASS_DECL if has_modifier(&member, STATIC_KW) => {
-                let modifier = member
-                    .children()
-                    .find(|c| c.kind() == MODIFIER_LIST)
-                    .and_then(|ml| {
-                        ml.children_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .find(|t| t.kind() == STATIC_KW)
-                    });
-                if let Some(modifier) = modifier {
-                    // javac reports the modifier at the `class` keyword.
-                    let class_kw = member
-                        .children_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .find(|t| t.kind() == CLASS_KW);
-                    let d =
-                        Diagnostic::new(DiagnosticKind::JModifierNotAllowed, modifier.text_range());
-                    out.push(match class_kw {
-                        Some(kw) => d.with_reported_at(kw.text_range().start()),
-                        None => d,
-                    });
-                }
+            CLASS_DECL => {
+                let Some(modifier) = modifier_token(&member, STATIC_KW) else {
+                    continue;
+                };
+                // javac reports the modifier at the `class` keyword.
+                let class_kw = member
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == CLASS_KW);
+                let d = Diagnostic::new(DiagnosticKind::JModifierNotAllowed, modifier.text_range());
+                out.push(match class_kw {
+                    Some(kw) => d.with_reported_at(kw.text_range().start()),
+                    None => d,
+                });
                 continue;
             }
             _ => continue,
@@ -1103,9 +1094,15 @@ fn declaration_keyword(node: &SyntaxNode) -> rowan::TextRange {
 const MODULE_KW_TEXT: &str = "module";
 
 fn has_modifier(node: &SyntaxNode, keyword: SyntaxKind) -> bool {
+    modifier_token(node, keyword).is_some()
+}
+
+fn modifier_token(node: &SyntaxNode, keyword: SyntaxKind) -> Option<vlie_syntax::SyntaxToken> {
     node.children()
-        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-        .is_some_and(|ml| ml.children_with_tokens().any(|t| t.kind() == keyword))
+        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)?
+        .children_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| token.kind() == keyword)
 }
 
 fn has_annotation(node: &SyntaxNode, simple_name: &str) -> bool {

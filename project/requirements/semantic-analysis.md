@@ -711,15 +711,16 @@ the changed file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: judgement
 - verifier: person
-- tests: [tests/crates/vlie-formatter-tests/tests/it/splice.rs,
-  tests/crates/vlie-parser-tests/tests/it/java_make.rs,
-  tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs,
-  tests/crates/vlie-ide-tests/tests/it/splice.rs,
+- tests: [tests/crates/vlie-formatter-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/splice.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
-  tests/crates/vlie-ide-tests/tests/it/extract_local.rs]
+  tests/crates/vlie-ide-tests/tests/it/extract_local.rs,
+  tests/crates/vlie-ide-tests/tests/it/splice.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_make.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
 and spliced into the tree, with the formatter normalizing the result.

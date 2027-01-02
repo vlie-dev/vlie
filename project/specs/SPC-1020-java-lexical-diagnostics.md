@@ -2,7 +2,7 @@
 id: SPC-1020
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-4040,
@@ -223,6 +223,12 @@ is too large to represent.
 | -------- | -------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------- |
 | `J00031` | TrailingWhitespaceInTextBlock    | `Warning` (`text-blocks`) | a line keeps text past the stripped indentation that ends in white space: a content line's trailer, a blank line longer than the indentation, or a closing-delimiter line indented deeper | `compiler.warn.trailing.white.space.will.be.removed` | REQ-4081 |
 | `J00032` | InconsistentTextBlockIndentation | `Warning` (`text-blocks`) | the lines whose indentation counts differ in their first characters, up to the stripped indentation's length                                                                              | `compiler.warn.inconsistent.white.space.indentation` | REQ-4072 |
+
+Both whitespace checks examine only a text block with a legal opening
+line and closing delimiter. Unicode escapes are translated before
+checking. CRLF, CR and LF are normalized; the remaining Unicode line
+splitters and whitespace categories follow REQ-4081. The warnings anchor
+the first three bytes of the opening delimiter.
 
 ### Decoding, from the file's bytes
 

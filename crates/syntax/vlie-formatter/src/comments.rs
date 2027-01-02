@@ -340,6 +340,8 @@ impl Comments {
 
     /// Formats all dangling comments attached to `node`.
     pub(crate) fn format_dangling(&self, node: &SyntaxNode) -> Vec<FormatElement> {
+        // The root caller checks has_dangling; the verbatim fallback is
+        // reached only if a future lowering admits a trivia-only node.
         let Some(ids) = self.dangling_node.get(node) else {
             return Vec::new();
         };
@@ -735,21 +737,13 @@ fn is_empty_container(
 }
 
 fn count_newlines(text: &str) -> u32 {
-    let bytes = text.as_bytes();
     let mut count = 0u32;
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\r' => {
-                count = count.saturating_add(1);
-                if bytes.get(i + 1) == Some(&b'\n') {
-                    i += 1;
-                }
-            }
-            b'\n' => count = count.saturating_add(1),
-            _ => {}
+    let mut previous_cr = false;
+    for byte in text.bytes() {
+        if byte == b'\r' || byte == b'\n' && !previous_cr {
+            count = count.saturating_add(1);
         }
-        i += 1;
+        previous_cr = byte == b'\r';
     }
     count
 }
@@ -781,6 +775,9 @@ pub(crate) fn newlines_between(
     second: &SyntaxElement,
     comments: &Comments,
 ) -> u32 {
+    // Layout callers use significant siblings, whose trimmed ranges and
+    // therefore comment extents exist. Preserve a safe result for an
+    // empty extent if the helper gains another caller.
     let Some(first_end) = comments.end_with_trailing(first) else {
         return 0;
     };

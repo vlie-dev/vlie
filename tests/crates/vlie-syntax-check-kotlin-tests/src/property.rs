@@ -277,3 +277,78 @@ fn property_annotations_and_delegate_sources_are_distinguished() {
         super::assert_ranges(source, code, expected);
     }
 }
+
+#[test]
+fn concurrent_property_rules_keep_their_own_diagnostic_anchors() {
+    use DiagnosticKind as D;
+
+    for (source, expected) in [
+        (
+            "class C { const lateinit val x: Int = 1 }",
+            &[
+                (D::KConstInWrongScope, "const lateinit val x: Int = 1"),
+                (D::KLateinitOnVal, "const lateinit val x: Int = 1"),
+                (D::KLateinitWithInitializer, "const lateinit val x: Int = 1"),
+            ][..],
+        ),
+        (
+            "object O { const lateinit val x: Int }",
+            &[
+                (D::KConstWithoutInitializer, "const lateinit val x: Int"),
+                (D::KLateinitOnVal, "const lateinit val x: Int"),
+            ][..],
+        ),
+        (
+            "interface I { abstract lateinit val x: Int = 1 }",
+            &[
+                (
+                    D::KAbstractPropertyWithInitializer,
+                    "abstract lateinit val x: Int = 1",
+                ),
+                (D::KLateinitOnVal, "abstract lateinit val x: Int = 1"),
+                (
+                    D::KLateinitWithInitializer,
+                    "abstract lateinit val x: Int = 1",
+                ),
+            ][..],
+        ),
+        (
+            "class C { abstract val x: Int get() = 1 }",
+            &[
+                (
+                    D::KAbstractPropertyWithInitializer,
+                    "abstract val x: Int get() = 1",
+                ),
+                (
+                    D::KAbstractPropertyInNonAbstractClass,
+                    "abstract val x: Int get() = 1",
+                ),
+            ][..],
+        ),
+        (
+            "abstract class C { abstract var x: Int set(v) {} }",
+            &[(
+                D::KAbstractPropertyWithInitializer,
+                "abstract var x: Int set(v) {}",
+            )][..],
+        ),
+        ("abstract class C { abstract val x: Int by d }", &[][..]),
+        ("interface I { val x: Int get() = 1 }", &[][..]),
+        ("class C { companion object { const val x = 1 } }", &[][..]),
+        (
+            "fun f() { const val x }",
+            &[
+                (D::KConstWithoutInitializer, "const val x"),
+                (D::KConstInWrongScope, "const val x"),
+                (D::KVariableWithNoTypeNoInitializer, "const val x"),
+            ][..],
+        ),
+    ] {
+        let diagnostics = super::check_kotlin(source, "KotlinPropertyDeclCheck");
+        let actual: Vec<_> = diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.kind, source[diagnostic.range].trim()))
+            .collect();
+        assert_eq!(actual, expected, "{source}");
+    }
+}

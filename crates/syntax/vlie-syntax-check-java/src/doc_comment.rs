@@ -70,9 +70,7 @@ impl SyntaxCheck for DocCommentSyntax {
             let Some(attached) = vlie_documentation_comment::attached_comment(&decl) else {
                 continue;
             };
-            let Some(token) = attached.first_token() else {
-                continue;
-            };
+            let token = attached.first_token();
             let start = token.text_range().start();
             // The variables of one field declaration share its comment,
             // which javac reports once.

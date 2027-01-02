@@ -196,10 +196,11 @@ MUST report K02014 ConstInWrongScope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/PropertyInitializerOwnership.kt,
   tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt]
 

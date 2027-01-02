@@ -126,6 +126,8 @@ impl KotlinCtx<'_> {
 
     pub(super) fn format_spaced_infix(&self, node: &SyntaxNode, depth: usize) -> FormatElement {
         let children = self.children(node);
+        // Significant-child filtering admits this expression only when
+        // it contains at least one meaningful token.
         let Some((left, rest)) = children.split_first() else {
             return list(Vec::new());
         };

@@ -10,12 +10,12 @@ revised: 2026-12-30
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
-  tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_second_else.kt,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
+  tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_second_else.kt]
 
 When a Kotlin when contains more than one else branch without a guard,
 the syntax analysis MUST report K22002 MultipleElseBranches at each else
@@ -25,13 +25,13 @@ after the first.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
-  tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLast_else_before_entry.kt,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_arm_after_else_completes.kt,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLast_else_before_entry.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold]
 
 When an entry follows an else branch without a guard in a Kotlin when,
 the syntax analysis MUST report K22003 ElseBranchNotLast.

@@ -294,7 +294,7 @@ javac's parser)—such as `try (new R)` or `try (open)`—fires `J23009` at
 the resource (REQ-5489, JLS 14.20.3). Carries `stage = Parser` because
 javac's parser reports it.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`,
+- Level: `Error` | Stage: syntax analysis (`vlie-syntax-check-java`,
   `stage = Parser`)
 - javac ref: `compiler.err.try.with.resources.expr.needs.var`
 - Message:

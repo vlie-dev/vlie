@@ -555,8 +555,8 @@ crate graph, layering, port boundaries, production crate sizes,
 requirement links, workspace lints, configuration isolation, crate
 testing documents, fixpoint queries and semantic tier dependencies.
 Every companion test crate exercises its production owners through their
-public APIs. The inline-test relocation is tracked by the crate graph
-and the issue's test inventory.
+public APIs. The crate graph and each owner's testing inventory record
+the companion test boundaries.
 
 | Crate                                            | Purpose                                                                                                               |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |

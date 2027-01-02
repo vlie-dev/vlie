@@ -649,3 +649,44 @@ fn a_leading_byte_order_mark_has_its_own_span_and_no_separator() {
         );
     }
 }
+
+#[test]
+fn retaining_trailing_whitespace_skips_form_feed_gaps() {
+    let options = FormatOptions {
+        trim_trailing_whitespace: false,
+        ..FormatOptions::default()
+    };
+    for (gap, expected) in [(" \t\n", " \t"), (" \x0c\n", "")] {
+        let source = format!("class A {{ int x;{gap}int y; }}");
+        assert_eq!(
+            format_source(&source, Language::Java, &options)
+                .unwrap()
+                .code,
+            format!("class A {{\n    int x;{expected}\n    int y;\n}}\n"),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn deferred_comment_past_the_final_token_keeps_its_text() {
+    let options = FormatOptions {
+        trim_trailing_whitespace: false,
+        ..FormatOptions::default()
+    };
+    for (source, expected) in [
+        ("package p // c  \n;", "package p; // c  \n"),
+        ("package p; // c  \n", "package p; // c  \n"),
+        ("package p // c  \n; \t\n", "package p; // c   \t\n"),
+    ] {
+        let printed = format_source(source, Language::Java, &options).unwrap();
+        assert_eq!(printed.code, expected, "{source:?}");
+        for [start, end] in printed.spans() {
+            assert_eq!(
+                &source[usize::from(start.source_offset)..usize::from(end.source_offset)],
+                &printed.code[usize::from(start.output_offset)..usize::from(end.output_offset)],
+                "{source:?}"
+            );
+        }
+    }
+}

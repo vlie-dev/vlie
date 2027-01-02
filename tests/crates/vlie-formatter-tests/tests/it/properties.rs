@@ -405,3 +405,154 @@ proptest! {
         assert_regions_preserved(&src, language, &[first, second], &opts)?;
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: proptest::test_runner::RngSeed::Fixed(3858),
+        ..ProptestConfig::with_cases(128)
+    })]
+
+    #[test]
+    fn generated_disjoint_member_ranges_change_only_the_selected_members(
+        members in prop::collection::vec((0u16..999, any::<bool>(), gap_strategy()), 2..8),
+        kotlin in any::<bool>(), tabs in any::<bool>(), indent_width in 1u8..6,
+    ) {
+        use text_size::{TextRange, TextSize};
+        use vlie_formatter::{TextEdit, range::format_ranges};
+
+        let language = if kotlin { Language::Kotlin } else { Language::Java };
+        let indentation = if tabs { "\t".to_owned() } else { " ".repeat(usize::from(indent_width)) };
+        let options = FormatOptions::new(if tabs { IndentStyle::Tabs } else { IndentStyle::Spaces }, indent_width, 120);
+        let mut source = "class C {\n".to_owned();
+        let mut expected = source.clone();
+        let mut ranges = Vec::new();
+        let mut edits = Vec::new();
+        for (index, (value, selected, gap)) in members.iter().enumerate() {
+            let prefix = if kotlin { "val" } else { "int" };
+            let semicolon = if kotlin { "" } else { ";" };
+            let identifier = format!("item{index}");
+            let raw = format!("\t{prefix}{gap}{identifier}={value}{semicolon}");
+            let formatted = format!("{indentation}{prefix} {identifier} = {value}{semicolon}");
+            let start = TextSize::of(source.as_str());
+            let end = start + TextSize::of(raw.as_str());
+            if *selected {
+                let cursor = start + TextSize::try_from(raw.find(&identifier).unwrap()).unwrap();
+                // Duplicate and reverse cursor requests must not create overlapping edits.
+                ranges.push(TextRange::empty(cursor));
+                ranges.push(TextRange::at(cursor, TextSize::of(identifier.as_str())));
+                edits.push(TextEdit { range: TextRange::new(start, end), new_text: formatted.clone() });
+                expected.push_str(&formatted);
+            } else {
+                expected.push_str(&raw);
+            }
+            source.push_str(&raw);
+            source.push('\n');
+            expected.push('\n');
+        }
+        source.push_str("}\n");
+        expected.push_str("}\n");
+        ranges.reverse();
+        let root = parse(file_name(language), &source);
+        let actual = format_ranges(&root, &source, &ranges, language, &options).unwrap();
+        prop_assert_eq!(&actual, &edits, "source {}", source);
+        let mut applied = source;
+        for edit in actual.iter().rev() {
+            applied.replace_range(std::ops::Range::<usize>::from(edit.range), &edit.new_text);
+        }
+        prop_assert_eq!(applied, expected);
+    }
+
+    #[test]
+    fn generated_arithmetic_splices_do_not_copy_surrounding_layout(
+        operands in prop::collection::vec(1u16..100, 2..6), kotlin in any::<bool>(),
+        tabs in any::<bool>(), insertion in any::<bool>(), crlf in any::<bool>(),
+    ) {
+        use text_size::{TextRange, TextSize};
+        use vlie_formatter::splice::{SplicedRegion, format_splices};
+
+        let language = if kotlin { Language::Kotlin } else { Language::Java };
+        let newline = if crlf { "\r\n" } else { "\n" };
+        let prefix = if kotlin { "val" } else { "int" };
+        let semicolon = if kotlin { "" } else { ";" };
+        let indentation = if tabs { "\t" } else { "    " };
+        let operands: Vec<_> = operands.iter().map(u16::to_string).collect();
+        let raw = operands.join("+");
+        let expected = operands.join(" + ");
+        let source = format!("class C {{{newline}{indentation}{prefix}  x=  {raw}{semicolon}{newline}}}{newline}");
+        let start = source.find(&raw).unwrap();
+        let range = TextRange::at(TextSize::try_from(start).unwrap(), TextSize::of(raw.as_str()));
+        let root = parse(file_name(language), &source);
+        let region = SplicedRegion { range, insertion };
+        let edits = format_splices(&root, &source, &[region], language, &FormatOptions::default()).unwrap();
+        let edit = edits[0].as_ref().expect("arithmetic source maps isolate the region");
+        prop_assert_eq!(edit.range, range);
+        prop_assert_eq!(&edit.new_text, &expected, "source {} insertion {}", source, insertion);
+        let patched = format!("{}{}{}", &source[..start], edit.new_text, &source[start + raw.len()..]);
+        prop_assert_eq!(patched, source.replacen(&raw, &expected, 1));
+    }
+
+    #[test]
+    fn generated_whole_file_maps_preserve_unicode_text_and_deferred_comments(
+        value in 0u32..100_000, kotlin in any::<bool>(),
+        words in prop::collection::vec(prop::sample::select(vec!["a", "β", "界", "𐐀"]), 1..8),
+        keep_trivia in any::<bool>(),
+    ) {
+        let language = if kotlin { Language::Kotlin } else { Language::Java };
+        let text = words.concat();
+        let (source, expected) = if kotlin {
+            (format!("val x=\"{text}\" // {value}\n;"), format!("val x = \"{text}\"; // {value}\n"))
+        } else {
+            (format!("class C {{ String x=\"{text}\" // {value}\n; }}"), format!("class C {{\n    String x = \"{text}\"; // {value}\n}}\n"))
+        };
+        let options = FormatOptions { trim_trailing_whitespace: !keep_trivia, ..FormatOptions::default() };
+        let printed = format_source(&source, language, &options).unwrap();
+        prop_assert_eq!(&printed.code, &expected);
+        for [start, end] in printed.spans() {
+            let source_range = usize::from(start.source_offset)..usize::from(end.source_offset);
+            let output_range = usize::from(start.output_offset)..usize::from(end.output_offset);
+            prop_assert_eq!(&source[source_range], &printed.code[output_range], "{}", source);
+        }
+        let again = format_source(&printed.code, language, &options).unwrap();
+        prop_assert_eq!(again.code, expected);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: proptest::test_runner::RngSeed::Fixed(3860),
+        ..ProptestConfig::with_cases(128)
+    })]
+
+    #[test]
+    fn generated_call_lists_count_the_prefix_and_closing_delimiter_at_the_width_limit(
+        names in prop::collection::vec("[a-z]{2,6}", 2..6),
+        kotlin in any::<bool>(),
+    ) {
+        let language = if kotlin { Language::Kotlin } else { Language::Java };
+        let names: Vec<_> = names.iter().map(|name| format!("arg{name}")).collect();
+        let raw_args = names.join(",");
+        let flat_args = names.join(", ");
+        let (source, flat, broken, flat_line) = if kotlin {
+            (
+                format!("val x=f({raw_args})"),
+                format!("val x = f({flat_args})\n"),
+                format!("val x = f(\n    {}\n)\n", names.join(",\n    ")),
+                format!("val x = f({flat_args})"),
+            )
+        } else {
+            (
+                format!("class A{{Object x=f({raw_args});}}"),
+                format!("class A {{\n    Object x = f({flat_args});\n}}\n"),
+                format!("class A {{\n    Object x = f(\n        {}\n    );\n}}\n", names.join(",\n        ")),
+                format!("    Object x = f({flat_args});"),
+            )
+        };
+        let width = u16::try_from(flat_line.len()).unwrap();
+        for (line_width, expected) in [(width, flat), (width - 1, broken)] {
+            let options = FormatOptions::new(IndentStyle::Spaces, 4, line_width);
+            let actual = format_source(&source, language, &options).unwrap().code;
+            prop_assert_eq!(&actual, &expected, "{:?} at {}", language, line_width);
+            prop_assert_eq!(format_source(&actual, language, &options).unwrap().code, actual);
+        }
+    }
+}
