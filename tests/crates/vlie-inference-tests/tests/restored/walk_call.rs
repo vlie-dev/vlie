@@ -108,3 +108,131 @@ fn kotlin_explicit_type_arg_finalizes_nested_generic_branch_arg() {
         "explicit type arg must finalize nested generic branch args without K10003, got {diags:?}"
     );
 }
+
+#[test]
+fn kotlin_callback_context_prefers_applicable_constructor_before_recovery() {
+    use vlie_hir_queries::Expr;
+    use vlie_inference_bodies::worklist_walk::WorklistWalk;
+    use vlie_inference_call_completion::invocation_and_lambda_attribution::call_candidates;
+    use vlie_inference_context::state::CallCandidates;
+    use vlie_inference_receiver_lookup::convention_receiver_context::body_context;
+    use vlie_type_model::TypeKind;
+    let (mut fixture, source) = TestDb::single_kotlin(
+        "class Select(val callback: Int.() -> Int)
+         fun Select(callback: (Int, Int) -> Int): Int = 0
+         fun only(callback: Int.() -> Int): Int = 0
+         fun caller() { Select { -> this }; Select { a, b -> a + b }; only { x: Int -> x } }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let func = vlie_hir_queries::file_functions(db, source).into_iter().find(|&func| {
+        vlie_hir_queries::function_body(db, func).body.exprs.iter().any(|(_, expr)| matches!(expr, Expr::Call {method_name, ..} if method_name == "Select"))
+    }).expect("caller body");
+    let ctx = body_context(db, func).unwrap();
+    let mut calls: Vec<_> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::Call {
+                method_name, args, ..
+            } if method_name == "Select" || method_name == "only" => Some((id, method_name, args)),
+            _ => None,
+        })
+        .collect();
+    calls.sort_by_key(|(id, _, _)| ctx.expr_position(*id));
+    assert_eq!(calls.len(), 3);
+    for (index, (id, name, args)) in calls.into_iter().enumerate() {
+        let CallCandidates::Functions(candidates) =
+            call_candidates::<WorklistWalk>(&ctx, id, None, name, args, &[None])
+        else {
+            panic!("function or constructor candidate")
+        };
+        assert_eq!(candidates.len(), 1);
+        let TypeKind::Function {
+            receiver, params, ..
+        } = candidates[0].params[0].kind(db)
+        else {
+            panic!("functional parameter")
+        };
+        assert_eq!(receiver.is_some(), index != 1);
+        assert_eq!(params.len(), if index == 1 { 2 } else { 0 });
+    }
+}
+
+#[test]
+fn java_poly_callback_recovery_reports_descriptor_congruence() {
+    let (mut fixture, source) = TestDb::single_java(
+        "interface Action { void apply(int x); }
+         interface Reader { int apply(int x); }
+         class C {
+             static void run(Action a) {}
+             static void read(Reader r) {}
+             void check(boolean b, int n) {
+                 run(b ? x -> { if(b) return; return x; } : x -> {});
+                 run(switch(n) { case 0 -> x -> { if(b) return; return x; }; default -> x -> {}; });
+                 read(b ? (int x) -> { if(b) return; return x; } : x -> x);
+                 read(switch(n) { case 0 -> (int x) -> { if(b) return; return x; }; default -> x -> x; });
+                 generic(b ? x -> { if(b) return; return x; } : x -> {}, 1);
+                 genericRead(b ? x -> { if(b) return; return x; } : x -> x, 1);
+             }
+             static <T> void generic(Action a, T t) {}
+             static <T> void genericRead(Reader r, T t) {}
+         }",
+    );
+    fixture.seal_workspace();
+    let diags = body_diagnostics(fixture.db(), source, 2, 2);
+    for kind in [
+        DiagnosticKind::LambdaReturnsValueForVoid,
+        DiagnosticKind::LambdaMissingReturnValue,
+        DiagnosticKind::LambdaBodyNeitherValueNorVoidCompatible,
+    ] {
+        assert_eq!(
+            diags.iter().filter(|d| d.kind == kind).count(),
+            3,
+            "{kind:?}: {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn kotlin_extension_lambda_values_and_branch_arguments_keep_explicit_receiver_parameter() {
+    let (mut fixture, source) = TestDb::single_kotlin(
+        "fun take(f: Int.() -> Int) {}
+         fun check(b: Boolean) {
+             val direct: Int.() -> Int = { n -> n }
+             val branch: Int.() -> Int = if (b) { { n -> n } } else { { this } }
+             take(if (b) { { n -> n } } else { { this } })
+             take { n: Int -> n }
+         }",
+    );
+    fixture.seal_workspace();
+    let diags = body_diagnostics(fixture.db(), source, 1, 0);
+    assert_eq!(
+        diags.iter().map(|d| d.kind).collect::<Vec<_>>(),
+        [DiagnosticKind::KInapplicableCandidate],
+        "{diags:?}",
+    );
+}
+
+#[test]
+fn kotlin_empty_callback_parameter_list_reports_arity_and_body_errors() {
+    let (mut fixture, source) = TestDb::single_kotlin(
+        "fun take(f: (Int) -> Int) {}
+         fun check() { take { -> it } }",
+    );
+    fixture.seal_workspace();
+    let diags = body_diagnostics(fixture.db(), source, 1, 0);
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KInapplicableCandidate)
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KUnresolvedReference)
+    );
+}

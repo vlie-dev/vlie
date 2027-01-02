@@ -52,7 +52,6 @@
 ["15:32-33","x",":int"]
 ],
 "known_differences":[
-["9:16-58","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["14:42-52","e",["java.util.function.Function<java.lang.Integer,java.lang.Integer>"],["java.util.function.Function<-java.lang.Integer,+java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

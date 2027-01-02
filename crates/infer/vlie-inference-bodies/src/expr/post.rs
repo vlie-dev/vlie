@@ -1280,6 +1280,9 @@ pub fn post_expr<'db>(
         // A Kotlin call's receiver is typed; a Java call schedules
         // `PostStep::CallAfterArgs` in place of this step.
         Expr::Call { .. } => {
+            vlie_inference_expressions::delegate_contract_attribution::complete_pending_delegate_constraint::<
+                crate::worklist_walk::WorklistWalk,
+            >(ctx, expr_id);
             vlie_inference_call_completion::kotlin_call_postponed::post_call_receiver::<
                 crate::worklist_walk::WorklistWalk,
             >(ctx, stack, expr_id);

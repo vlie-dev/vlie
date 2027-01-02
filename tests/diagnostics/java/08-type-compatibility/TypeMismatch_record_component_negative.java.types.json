@@ -17,7 +17,6 @@
 ["11:16-17","x",":int"]
 ],
 "known_differences":[
-["8:12-37","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["8:34-35","d",["java.lang.String"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
 ]
 }

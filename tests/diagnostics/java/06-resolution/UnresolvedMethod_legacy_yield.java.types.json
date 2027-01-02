@@ -9,7 +9,6 @@
 ["5:15-16","e",":int"]
 ],
 "known_differences":[
-["5:9-14","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
 ["5:9-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
 ["5:9-18","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
 ]

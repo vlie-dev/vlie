@@ -43,7 +43,6 @@
 ["27:57-58","x","java.lang.Object"]
 ],
 "known_differences":[
-["10:16-29:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
-["27:24-33","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+["10:16-29:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
 ]
 }

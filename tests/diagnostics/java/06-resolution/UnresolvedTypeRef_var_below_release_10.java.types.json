@@ -25,7 +25,6 @@
 ["11:13-18","d",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["14:18-22","d",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["17:18-19","d",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["17:25-30","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["20:18-24","d",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
 ]
 }

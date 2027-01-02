@@ -87,6 +87,10 @@ the functions' parameters alone.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverNearMiss.kt,
+  tests/diagnostics/kotlin/06-resolution/AnonymousFunctionReceiverOverloadIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/AnonymousFunctionReceiverShapeExtraParameter.kt,
+  tests/diagnostics/kotlin/06-resolution/AnonymousFunctionReceiverShapeIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ConstructorCallbackRecoveryIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverCallbacks.kt,
   tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_typed_overload_is_more_specific.kt,
@@ -114,6 +118,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_byte-literal-out-of-range.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_callable-ref-arity-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_callable-ref-recovery.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-empty-parameter-list-takes-no-parameter.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-member-type-argument-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-receiver.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_extension-invoke-of-a-function-value.kt,
@@ -171,6 +176,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_stdlib-reordered-arguments-are.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk_call.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
@@ -181,16 +187,20 @@ matching its type-parameter count, or a single classpath generic
 candidate receiving a judgeable callable-reference argument accepts the
 call's argument mapping, or when an overloaded callable reference with
 complete known candidates fits no overload of a concrete expected
-callable type. If just one source generic candidate needs inference and
-accepts the call's argument mapping, generic inference owns constraint
-diagnostics. A selected call whose deferred value argument is
-incompatible after builder completion MUST report K11003 at that call. A
-proper argument constraint that contradicts a consistent builder body
-component MUST make that candidate inapplicable and MUST NOT be
-committed to the enclosing component during recovery. A scope-resolved
-Kotlin candidate whose supplied arguments map to its value parameters
-MUST remain eligible when all unbound parameters are defaulted
-(including inherited defaults on overrides) or empty varargs.
+callable type. A direct lambda argument with a known incompatible
+written input count is inapplicable, even when its body has an error. It
+takes its extension receiver from the contextual function type. A
+function value produced by a branch may instead use its first value
+parameter for the receiver. If just one source generic candidate needs
+inference and accepts the call's argument mapping, generic inference
+owns constraint diagnostics. A selected call whose deferred value
+argument is incompatible after builder completion MUST report K11003 at
+that call. A proper argument constraint that contradicts a consistent
+builder body component MUST make that candidate inapplicable and MUST
+NOT be committed to the enclosing component during recovery. A
+scope-resolved Kotlin candidate whose supplied arguments map to its
+value parameters MUST remain eligible when all unbound parameters are
+defaulted (including inherited defaults on overrides) or empty varargs.
 
 ## REQ-6104
 

@@ -323,6 +323,10 @@ pub fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: Exp
         } if is_synthetic(ctx, condition) => *expr,
         _ => condition,
     };
+    if ctx.record_lowering_facts && java_condition_has_attributed_context(ctx, tested) {
+        let boolean = ctx.value_type(PrimitiveType::Boolean);
+        ctx.in_progress.assignment_targets.insert(tested, boolean);
+    }
     let ty = ctx.expr_ty(tested);
     let found = match &ty {
         InferTy::Resolved(t) => {
@@ -356,6 +360,96 @@ pub fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: Exp
                 smol_str::SmolStr::new("boolean"),
             ],
         ));
+}
+
+// A complete source condition has a conversion context. Parser recovery
+// can supply a synthetic expression or drop its delimiters; those do not
+// establish a written lowering target. A structurally rejected direct
+// void callback also has no attributed body in javac's check phase.
+fn java_condition_has_attributed_context<'db>(
+    ctx: &InferenceContext<'db>,
+    tested: ExprId<'db>,
+) -> bool {
+    if let Some(frame) = ctx.lambda_return_frames.last()
+        && ctx.java_sites().is_argument_lambda(&frame.lambda)
+        && ctx.lone_candidate_lambdas.contains(&frame.lambda)
+        && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[frame.lambda]
+        && ctx
+            .lambda_targets
+            .get(&frame.lambda)
+            .is_some_and(|&target| vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, target))
+        && !vlie_inference_type_attribution::application_diagnostics::lambda_body_compatibility(
+            ctx, body,
+        )
+        .1
+    {
+        return false;
+    }
+    let mut pending = vec![vlie_hir_queries::HirNode::Expr(tested)];
+    while let Some(node) = pending.pop() {
+        if let vlie_hir_queries::HirNode::Expr(id) = node
+            && matches!(ctx.bwsm.body.exprs[id], Expr::Missing)
+        {
+            return false;
+        }
+        vlie_hir_queries::each_child(&ctx.bwsm.body, node, |child| pending.push(child));
+    }
+    let Some(ptr) = ctx
+        .bwsm
+        .source_map
+        .expr_source(tested)
+        .and_then(Option::as_ref)
+    else {
+        return false;
+    };
+    let Some(green) = vlie_hir_queries::body_syntax(ctx.db, ctx.func) else {
+        return false;
+    };
+    let root = vlie_parse_queries::SyntaxNode::new_root(green);
+    let Some(node) = ptr.node_in_file(&root, rowan::TextSize::default()) else {
+        return false;
+    };
+    use vlie_syntax_kind::SyntaxKind;
+    let mut outer = node;
+    while let Some(parent) = outer
+        .parent()
+        .filter(|parent| parent.kind() == SyntaxKind::PAREN_EXPR)
+    {
+        outer = parent;
+    }
+    if let Some(parent) = outer.parent()
+        && matches!(
+            parent.kind(),
+            SyntaxKind::IF_STMT | SyntaxKind::WHILE_STMT | SyntaxKind::DO_WHILE_STMT
+        )
+    {
+        let range = outer.text_range();
+        let tokens: Vec<_> = parent
+            .children_with_tokens()
+            .filter_map(|element| element.into_token())
+            .collect();
+        return (parent.kind() != SyntaxKind::DO_WHILE_STMT
+            || tokens
+                .iter()
+                .any(|token| token.kind() == SyntaxKind::WHILE_KW))
+            && tokens.iter().any(|token| {
+                token.kind() == SyntaxKind::L_PAREN && token.text_range().end() <= range.start()
+            })
+            && tokens.iter().any(|token| {
+                token.kind() == SyntaxKind::R_PAREN && token.text_range().start() >= range.end()
+            });
+    }
+    // A recovered assert condition may have lost the malformed prefix of its
+    // expression. Its surviving operand has no independent conversion site.
+    if let Some(parent) = outer.parent()
+        && parent.kind() == SyntaxKind::ASSERT_STMT
+    {
+        return !parent.children_with_tokens().any(|child| {
+            matches!(child.kind(), SyntaxKind::ERROR | SyntaxKind::AT)
+                && child.text_range().end() <= outer.text_range().start()
+        });
+    }
+    true
 }
 
 /// `check_java_assignment` in the context `conversion`.
@@ -799,7 +893,7 @@ pub fn check_java_index<'db>(ctx: &mut InferenceContext<'db>, index: ExprId<'db>
 /// operation to the general rules: an operand that didn't resolve, a string
 /// concatenation or a reference comparison, which those rules type, and two
 /// literals, whose literal type keeps the constant narrowable.
-pub fn java_binary_type<'db>(
+fn java_binary_type<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     lhs: &InferTy<'db>,
@@ -947,7 +1041,7 @@ pub fn kotlin_operator_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// The type of the arithmetic or integral bitwise operator `op` on `a` and
 /// `b`: Java's binary numeric promotion (JLS 5.6.2), or what the operator
 /// functions of Kotlin's number classes return.
-pub fn numeric_lub<'db>(
+fn numeric_lub<'db>(
     ctx: &InferenceContext<'db>,
     a: InferTy<'db>,
     b: &InferTy<'db>,

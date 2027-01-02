@@ -356,22 +356,25 @@ pub fn call_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
         return CallCandidates::Functions(candidates);
     }
-    if let Some(class) =
+    let classifier_recovery = if let Some(class) =
         vlie_inference_type_lookup::body_scope_type_lookup::resolve_qualifier_as_type_id(
             ctx,
             method_name,
             ctx.expr_position(expr_id),
-        )
-    {
-        return classifier_call_candidates(
-            ctx,
-            expr_id,
-            Some(class),
-            Vec::new(),
-            args,
-            known_arg_tys,
-        );
-    }
+        ) {
+        let found =
+            classifier_call_candidates(ctx, expr_id, Some(class), Vec::new(), args, known_arg_tys);
+        match found {
+            CallCandidates::Functions(candidates)
+                if shape_priority(ctx, &candidates, args, known_arg_tys).is_none() =>
+            {
+                Some(candidates)
+            }
+            applicable => return applicable,
+        }
+    } else {
+        None
+    };
     if !vlie_inference_context::utils::is_java(ctx)
         && let Some(java) =
             vlie_inference_receiver_lookup::receiver_scope::implicit_receivers(ctx, expr_id)
@@ -397,6 +400,16 @@ pub fn call_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     if let Some(members) = member_recovery {
         return CallCandidates::Functions(members);
+    }
+    if let Some(candidates) = crate::bare_call_applicability::candidates_for_shape_recovery::<Walk>(
+        ctx,
+        expr_id,
+        method_name,
+        args,
+    )
+    .or(classifier_recovery)
+    {
+        return CallCandidates::Functions(candidates);
     }
     CallCandidates::Inaccessible(hidden)
 }

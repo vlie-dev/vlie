@@ -17,7 +17,6 @@
 ["10:21-24","x",":int"]
 ],
 "known_differences":[
-["9:12-15","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["10:16-24","s",["f(;java.lang.String,java.lang.String;:int)"],["f(;java.lang.String;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["10:21-24","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
 ]

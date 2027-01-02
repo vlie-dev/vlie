@@ -505,6 +505,8 @@ defect sources requires measured pilot data before standing adoption.
   tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_kotlin_subtype_overload_specificity_negative.java,
   tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs,
+  tests/crates/vlie-inference-type-lookup-tests/src/lib.rs,
+  tests/crates/vlie-inference-type-lookup-tests/src/tests/capture_contracts.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_missing_member.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_recursive_capture_projection_shapes_negative.java,
@@ -1323,7 +1325,12 @@ before each assignment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-inference-operand-attribution-tests/src/numeric_and_condition_attribution.rs,
+  tests/crates/vlie-inference-operand-attribution-tests/src/numeric_and_condition_attribution/condition_checks.rs,
+  tests/crates/vlie-inference-operand-attribution-tests/src/numeric_and_condition_attribution/conversion.rs,
+  tests/crates/vlie-inference-receiver-lookup-tests/src/operand_types.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The type of a Java numeric operator expression MUST be the type JLS 5.6
 numeric promotion and the operator's section of JLS 15 give it, so that
@@ -1870,6 +1877,7 @@ solves it.
 - revised: 2026-12-19
 - verification: static
 - tests: [crates/infer/vlie-inference-constraints-kotlin/src/lib.rs,
+  tests/crates/vlie-inference-receiver-lookup-tests/src/callback_signatures.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk_func.rs]
 
 A Java-only inference rule MUST be reachable only through the Java

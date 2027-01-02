@@ -192,6 +192,8 @@ unavailable.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-operand-attribution-tests/src/switch_check_case_label.rs]
 
 When a case label of a switch whose selector is a reference type other
 than an enum, `String` or a box of an integral type names a variable
@@ -207,6 +209,8 @@ PatternOrEnumConstantRequired at the label, because javac 25 reports
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-operand-attribution-tests/src/switch_check_case_label.rs]
 
 When a constant case label of a switch whose selector is a reference
 type other than an enum, `String` or a box of an integral type converts
@@ -222,6 +226,8 @@ there (Java Language Specification 14.11.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-operand-attribution-tests/src/switch_check_case_label.rs]
 
 When the target release is below Java 21 and a case label of a switch
 over an enum names one of its constants qualified by a type, type
@@ -236,6 +242,8 @@ Specification 14.11.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-operand-attribution-tests/src/switch_check_case_label.rs]
 
 When a case label of a switch over an enum names a variable of the enum
 type that is not one of its constants, type inference MUST report J22015
@@ -263,6 +271,8 @@ Specification 15.28.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-operand-attribution-tests/src/switch_check_case_label.rs]
 
 When a case label of a switch over `char`, `byte`, `short`, `int`, a box
 of one or `String` names a variable that is no constant and whose type

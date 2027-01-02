@@ -96,13 +96,32 @@ pub fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                 }
                 each_child(&ctx.bwsm.body, node, |c| work.push(c));
             }
+            // The checked descriptor supplies the expected result even when
+            // the block itself fails congruence. A return value rejected by
+            // a void descriptor has an erroneous conversion result.
+            let poly_argument =
+                lambda_is_argument(ctx, lambda) && !ctx.java_sites().is_argument_lambda(&lambda);
+            let lone =
+                lambda_is_argument(ctx, lambda) && ctx.lone_candidate_lambdas.contains(&lambda);
+            if !unsolved && ctx.record_lowering_facts
+                && (poly_argument || !void_target
+                    && (!lambda_is_argument(ctx, lambda) || lone)
+                    && !vlie_inference_type_attribution::application_diagnostics::lambda_body_compatibility(ctx, body).0)
+            {
+                for &(_, value) in &returns {
+                    if let Some(value) = value {
+                        ctx.in_progress.assignment_targets.insert(value, target);
+                        if void_target {
+                            ctx.in_progress.record_expr(value, InferTy::Resolved(Type::new_error(ctx.db)));
+                        }
+                    }
+                }
+            }
             // An argument of an invocation with one candidate meets that
             // candidate's function type alone, and javac reports a body that
             // misses its result as the candidate's inapplicability, at the
             // lambda (`Resolve.InapplicableSymbolError` in the compact form
             // `MethodResolutionDiagHelper` rewrites it to).
-            let lone =
-                lambda_is_argument(ctx, lambda) && ctx.lone_candidate_lambdas.contains(&lambda);
             // An argument whose body returns a value on one path and none on
             // another is neither void- nor value-compatible (JLS 15.27.2).
             // javac reads that shape while it checks an implicitly typed
@@ -110,8 +129,9 @@ pub fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             // value, and reports it there (J10007, the structural check of
             // `DeferredAttr`); an explicitly typed one is attributed in full,
             // and a `void` function type sees only the unexpected value.
-            if returns.iter().any(|(_, v)| v.is_some())
-                && returns.iter().any(|(_, v)| v.is_none())
+            if vlie_inference_type_attribution::application_diagnostics::lambda_body_compatibility(
+                ctx, body,
+            ) == (false, false)
                 && lambda_is_argument(ctx, lambda)
             {
                 if !void_target && lambda_is_implicitly_typed(ctx, lambda) {

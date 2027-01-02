@@ -25,8 +25,5 @@
 ["28:15-32","x","java.lang.Throwable"],
 ["33:13-22","e",":void"],
 ["33:13-22","s","f(;;:void)"]
-],
-"known_differences":[
-["12:16-22","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

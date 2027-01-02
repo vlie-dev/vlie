@@ -41,7 +41,7 @@ pub(super) enum Mode {
         access: bool,
         /// Whether the use is a plain assignment write (`x = v`), selecting
         /// setter rather than getter API availability.
-        write: bool,
+        use_site: vlie_declaration_index::KotlinApiUseSite,
     },
     KotlinCallee(Namespace),
     Any(Namespace),
@@ -74,9 +74,7 @@ impl Mode {
     pub(super) fn api_use_site(self) -> vlie_declaration_index::KotlinApiUseSite {
         match self {
             Self::Reference(_) => vlie_declaration_index::KotlinApiUseSite::Reference,
-            Self::KotlinVariable { write: true, .. } => {
-                vlie_declaration_index::KotlinApiUseSite::Write
-            }
+            Self::KotlinVariable { use_site, .. } => use_site,
             Self::ExtensionProperty(site) => site,
             _ => vlie_declaration_index::KotlinApiUseSite::Read,
         }

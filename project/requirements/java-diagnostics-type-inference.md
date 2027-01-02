@@ -104,7 +104,8 @@ invocation or casting context and javac 25 reports
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_sealed_generic.java,
+  [tests/crates/vlie-inference-type-attribution-tests/src/tests/operand_branches.rs,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_sealed_generic.java,
   tests/diagnostics/java/10-type-inference/PatternTypeCannotInfer.java,
   tests/diagnostics/java/10-type-inference/PatternTypeCannotInfer_inferable_patterns_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_record_pattern_negative.java,
@@ -180,32 +181,43 @@ bound set is contradictory only with its target, which javac reports as
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  [tests/crates/vlie-inference-functional-tests/src/functional_applicability.rs,
+  tests/crates/vlie-inference-functional-tests/src/java_poly_arguments.rs,
+  tests/crates/vlie-inference-functional-tests/src/reference_targets.rs,
+  tests/crates/vlie-inference-receiver-lookup-tests/src/callback_signatures.rs,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
   tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_poly_congruence.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_poly_recovery.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_mixed_standalone_result.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_recovery_siblings.java,
   tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
-When an implicitly typed Java lambda (its parameters written without
-types or with `var`) is an invocation argument whose block body holds,
-outside any nested lambda or class body, both a `return` without a value
-and a `return` with a value, and either its function type as inference
-types it returns a value or an uninferred type, or the invocation has
-several arity-matching candidates at least one of which gives it a
-value-returning function type, type inference MUST report J10007
-LambdaBodyNeitherValueNorVoidCompatible at the body once, whichever
-candidate the lambda is then typed against, because JLS 15.27.2 makes a
-body with both kinds of `return` neither void-compatible nor
-value-compatible and javac 25's `DeferredAttr` structural check reports
+When an implicitly typed Java lambda (one or more parameters written
+without types or with `var`) is an invocation argument or a lambda is a
+result of a non-pertinent conditional or switch argument whose block
+body has a `return` with a value (outside nested lambdas or class
+bodies) and either has a bare `return` or can complete normally, and
+either its function type returns a value or an uninferred type, or the
+invocation has several arity-matching candidates at least one of which
+gives it a value-returning function type, type inference MUST report
+J10007 LambdaBodyNeitherValueNorVoidCompatible at the body once,
+whichever candidate the lambda is then typed against. JLS 15.27.2 makes
+such a body neither void-compatible nor value-compatible. Javac's
+`DeferredAttr` structural check reports
 `compiler.err.lambda.body.neither.value.nor.void.compatible` against
 each such candidate while the diagnostic log keeps one. An explicitly
-typed lambda or a lambda whose function type returns `void` MUST NOT
-report J10007 and instead reports only the lambda-return codes: J08009
-LambdaReturnNotConvertible, J08042 LambdaReturnLossyConversion, J08043
-LambdaReturnsValueForVoid, J08044 LambdaMissingReturnValue or J08048
-LambdaConditionalBodyForVoid.
+typed or zero-parameter lambda passed as a direct argument, or a lambda
+whose function type returns `void`, MUST NOT report J10007. The
+lambda-return checks report J08009 LambdaReturnNotConvertible, J08042
+LambdaReturnLossyConversion, J08043 LambdaReturnsValueForVoid, J08044
+LambdaMissingReturnValue or J08048 LambdaConditionalBodyForVoid. A lone
+inapplicable generic candidate reports J11003 as specified by
+`REQ-5638`.
 
 ## REQ-5522
 

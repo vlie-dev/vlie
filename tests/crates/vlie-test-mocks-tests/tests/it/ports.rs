@@ -1204,3 +1204,6 @@ fn inference_walk_contract_holds_for_mock_and_real_worklist() {
         },
     );
 }
+
+#[path = "ports/body_inference.rs"]
+mod body_inference;

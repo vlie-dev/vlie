@@ -7,7 +7,7 @@ use vlie_hir_queries::ExprId;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_inference_context::context::InferenceContext;
+use vlie_inference_context::context::{DelegateConstraint, InferenceContext};
 use vlie_type_relations::SubtypeChecker;
 
 use vlie_inference_call_selection::delegate_operator_selection::lookup_operator;
@@ -244,30 +244,80 @@ pub fn prepare_delegate_constraint<'db, Walk: vlie_inference_context::ExprWalk<'
     if decl.has_error(ctx.db) {
         return None;
     }
-    let vlie_hir_queries::Expr::Call {
-        receiver,
-        method_name,
-        args,
-        ..
-    } = &ctx.bwsm.body.exprs[call_expr]
-    else {
+    let vlie_hir_queries::Expr::Call { receiver, .. } = &ctx.bwsm.body.exprs[call_expr] else {
         return None;
     };
     let receiver_ty = match *receiver {
         None => None,
-        Some(recv_expr) => Some(probe_delegate_receiver_ty(ctx, recv_expr)?),
+        Some(recv_expr) => {
+            let Some(receiver_ty) = probe_delegate_receiver_ty(ctx, recv_expr) else {
+                // The normal call walk has not typed a receiver whose type
+                // cannot be probed. Keep the written property type until
+                // that walk has evaluated the receiver.
+                ctx.delegate_constraints.insert(
+                    call_expr,
+                    DelegateConstraint::Pending {
+                        property_type: *decl,
+                        is_property,
+                    },
+                );
+                return None;
+            };
+            Some(receiver_ty)
+        }
+    };
+    resolve_delegate_constraint::<Walk>(ctx, call_expr, receiver_ty.as_ref(), *decl, is_property)
+}
+
+/// Complete a delayed delegate constraint once the normal Kotlin call walk
+/// has typed the receiver, before it chooses any argument targets.
+pub fn complete_pending_delegate_constraint<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    call_expr: ExprId<'db>,
+) {
+    let Some(DelegateConstraint::Pending {
+        property_type,
+        is_property,
+    }) = ctx.delegate_constraints.get(&call_expr).copied()
+    else {
+        return;
+    };
+    ctx.delegate_constraints.remove(&call_expr);
+    let vlie_hir_queries::Expr::Call {
+        receiver: Some(receiver),
+        ..
+    } = ctx.bwsm.body.exprs[call_expr]
+    else {
+        return;
+    };
+    let receiver_ty = ctx.access_receiver_ty(call_expr, receiver);
+    let _ = resolve_delegate_constraint::<Walk>(
+        ctx,
+        call_expr,
+        Some(&receiver_ty),
+        property_type,
+        is_property,
+    );
+}
+
+fn resolve_delegate_constraint<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    call_expr: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    property_type: Type<'db>,
+    is_property: bool,
+) -> Option<()> {
+    let vlie_hir_queries::Expr::Call {
+        method_name, args, ..
+    } = &ctx.bwsm.body.exprs[call_expr]
+    else {
+        return None;
     };
     let candidates =
         match vlie_inference_call_completion::invocation_and_lambda_attribution::call_candidates::<
             Walk,
-        >(
-            ctx,
-            call_expr,
-            receiver_ty.as_ref(),
-            method_name.as_str(),
-            args,
-            &[],
-        ) {
+        >(ctx, call_expr, receiver_ty, method_name.as_str(), args, &[])
+        {
             vlie_inference_context::state::CallCandidates::Functions(list)
             | vlie_inference_context::state::CallCandidates::Extensions(list) => list,
             vlie_inference_context::state::CallCandidates::SamConstructor(_)
@@ -341,10 +391,10 @@ pub fn prepare_delegate_constraint<'db, Walk: vlie_inference_context::ExprWalk<'
     }
     ctx.delegate_constraints.insert(
         call_expr,
-        vlie_inference_context::context::DelegateConstraint {
+        DelegateConstraint::Resolved {
             base,
             getter_result: get_ret,
-            property_type: *decl,
+            property_type,
         },
     );
     Some(())

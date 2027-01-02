@@ -813,6 +813,8 @@ Kotlin references to Java declarations.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
+  tests/crates/vlie-inference-receiver-lookup-tests/src/lexical_receiver_tower.rs,
+  tests/crates/vlie-inference-receiver-lookup-tests/src/receiver_scope.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_callable_refs.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverBinaryPropertyReference.kt,
@@ -1050,15 +1052,19 @@ non-null type for the rest of the analysis.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_mixed_standalone_result.java,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When no overload is applicable, type inference MUST fall back to a
 candidate, continue inference with that candidate's return type, and
 report a precise arity, applicability, type-mismatch, or varargs
-diagnostic.
+diagnostic. When a rejected Java generic method's result depends on its
+type parameters and a structurally inapplicable callback prevents
+inferring a valid instantiation, the invocation's result MUST be
+erroneous while the callback is still attributed for diagnostics.
 
 ## REQ-8407
 
@@ -1287,7 +1293,9 @@ type when neither context nor body constrains it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-member-attribution-tests/src/class_ref.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The Java class literal `Foo.class` and the Kotlin expression
 `Foo::class.java` MUST have type `Class<Foo>`.
@@ -1519,12 +1527,16 @@ from that source.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
   tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/dataframe.rs,
+  tests/crates/vlie-inference-dataframe-kotlin-tests/src/configuration.rs,
+  tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs,
+  tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/column_shapes.rs,
+  tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs,
+  tests/crates/vlie-inference-dataframe-kotlin-tests/src/schema_properties.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
@@ -1625,6 +1637,7 @@ extension called on the wrong receiver type.
   crates/infer/vlie-inference-constraints-kotlin/src/literal.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/postponed_bindings.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/06-resolution/ScopeTowerAndImplicitReceiversProbeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/AnvilReceiverSequenceSeed.kt,

@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5851,
@@ -322,8 +322,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   constructor or supertype constructor call or a callable reference has
   only API-hidden targets, or when a plain assignment (`Write::Assign`)
   targets a property whose `@set:SinceKotlin` setter is unavailable,
-  `K06004` is reported. Syntax gates remain governed by the language
-  version independently of `-api-version`. (REQ-5854)
+  including a bare assignment through an implicit receiver, `K06004` is
+  reported. Syntax gates remain governed by the language version
+  independently of `-api-version`. (REQ-5854)
 - Callable reference (`callable_ref::infer_with_expected`): a complete
   candidate collection with no callable declaration reports the missing
   name; an incomplete collection or speculative selection stays silent.
@@ -995,6 +996,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06003` | `binary-entry`                                               | `binary`    | A class-file enum entry cannot be used as a type.                                                                                                         |
 | `K06003` | `recovery-after-entry`                                       | `recovery`  | A bad enum entry type reports once and the subsequent valid enum type resolves.                                                                           |
 | `K06003` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                                          |
+| `K06004` | `api-version-bare-implicit-receiver-write`                   | `fires`     | A bare assignment through an implicit receiver finds a property whose setter is unavailable at the active API version.                                    |
 | `K06004` | `alias-written-by-closure`                                   | fires       | An unstable copy guarded by a type test has no smart cast that would resolve the requested property.                                                      |
 | `K06004` | `false-implication`                                          | fires       | The negated Boolean implication does not establish the type needed for the referenced member.                                                             |
 | `K06004` | `unstable-qualified-alias`                                   | fires       | A type guard through a captured alias cannot narrow the property read needed to resolve a member.                                                         |
@@ -1318,6 +1320,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06007` | `recovery-after-non-callable`                                | `recovery`  | A non-callable value reports once while subsequent extension-function values still resolve.                                                               |
 | `K06007` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                                          |
 | `K06007` | `value-callee`                                               | `fires`     | an attempted call through a value of the receiver that supplies it                                                                                        |
+| `K06008` | `anonymous-function-receiver-overload`                       | `near-miss` | Anonymous function inputs including written receivers select the matching ordinary or extension-function overload.                                        |
 | `K06008` | `comparison`                                                 | `fires`     | Equally applicable candidates compete for the comparison operator or assignment convention.                                                               |
 | `K06008` | `contains`                                                   | `fires`     | Equally applicable candidates compete for the contains operator or assignment convention.                                                                 |
 | `K06008` | `equally-specific-extensions`                                | `fires`     | Two overloads with the same applicable extension receiver and equally specific signatures have no unique winner.                                          |

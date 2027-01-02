@@ -23,6 +23,15 @@
 //! | `MemoryLibrarySourceReader` satisfies the `LibrarySourceReader` contract alongside `ZipLibrarySourceReader`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_reader_contract_holds_for_mock_and_zip_adapter` |
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
+//! | Body inference resolves the declared property body through the real and mock ports. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports/body_inference.rs::body_inference_port_uses_real_declared_property_body` |
+//! | Body inference projects nominal types through the real and mock views. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports/body_inference.rs::body_inference_port_matches_real_nominal_view_projection` |
+//! | Scripted body inference restores scoped results and cycle verdicts. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports/body_inference.rs::body_inference_port_restores_scoped_results_and_cycle_verdict` |
+//! | Scripted SAM signatures agree with the real descriptor and absence. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports/body_inference.rs::body_inference_port_sam_signature_matches_real_descriptor_and_absence` |
+//! | Checked callback scripts match real thrown types and restore body-scoped state after unwind. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports/body_inference.rs::body_inference_port_checked_callback_matches_real_exceptions_and_absence` |
+
+/// Scripted body-inference port for independent lower-crate tests.
+#[cfg(feature = "body-inference")]
+pub mod body_inference;
 
 use std::io;
 use std::path::{Path, PathBuf};

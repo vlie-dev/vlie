@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=fe2f9051e461266d INITIALIZER_TYPE_MISMATCH@19:26 UNRESOLVED_REFERENCE@23:19 ARGUMENT_TYPE_MISMATCH@28:9 UNRESOLVED_REFERENCE@28:14 ARGUMENT_TYPE_MISMATCH@29:11 UNRESOLVED_REFERENCE@29:16 ARGUMENT_TYPE_MISMATCH@30:25 UNRESOLVED_REFERENCE@30:33
+//! verdict: kotlinc 2.5.0 reject h=19a119c61ab0dd5e INITIALIZER_TYPE_MISMATCH@19:26 UNRESOLVED_REFERENCE@23:19 ARGUMENT_TYPE_MISMATCH@28:9 UNRESOLVED_REFERENCE@28:14 ARGUMENT_TYPE_MISMATCH@29:11 UNRESOLVED_REFERENCE@29:16 ARGUMENT_TYPE_MISMATCH@30:25 UNRESOLVED_REFERENCE@30:33
 //! tests: K11003 explicit-empty-parameter-list-takes-no-parameter
 class Box {
     fun size() = 1
@@ -30,11 +30,17 @@ fun outerIt(names: List<String>) {
     sized { -> it } //~ K06004
     names.forEach { one { -> it.missing() } } //~ K06004
 }
+//~^^^^ K11003
+//~^^^^ K11003
+//~^^^^ K11003
 
 ## Diagnostics
-  (count: 5)
+  (count: 8)
 K08001    KTypeMismatch                        Initializer type mismatch: expected '(Box) -> Int', actual '() -> Int'. Convert the value, or change the declared type.  19:28..19:36  "{ -> 1 }"
 K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  23:5..23:28   "pick { -> 1 }.missing()"
+K11003    KInapplicableCandidate               None of the candidates for 'one' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  28:5..28:18   "one { -> it }"
 K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  28:14..28:16  "it"
+K11003    KInapplicableCandidate               None of the candidates for 'sized' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  29:5..29:20   "sized { -> it }"
 K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  29:16..29:18  "it"
+K11003    KInapplicableCandidate               None of the candidates for 'one' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  30:21..30:44  "one { -> it.missing() }"
 K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  30:30..30:42  "it.missing()"

@@ -1,0 +1,28 @@
+[package]
+name = "vlie-inference-dataframe-kotlin-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Kotlin DataFrame schema and configuration contracts."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-inference-dataframe-kotlin = { path = "../../../crates/infer/vlie-inference-dataframe-kotlin" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+smol_str = { workspace = true }

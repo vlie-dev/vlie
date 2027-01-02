@@ -7,8 +7,5 @@
 ["4:50-66","e","A.X"],
 ["4:50-66","s","f(;:int[];:void)"],
 ["4:50-66","x","A.X"]
-],
-"known_differences":[
-["4:50-66","e",["A.X"],["f(;:int[];:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

@@ -58,24 +58,20 @@ impl<'a, 'db> ReferencedAfterOps<'a, 'db>
 }
 
 /// Is constructor.
-pub fn is_constructor<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
+fn is_constructor<'db>(ctx: &InferenceContext<'db>, member: MemberId<'db>) -> bool {
     ctx.type_decl(member.owner)
         .member(ctx.db, member.index)
         .is_some_and(|member| matches!(member.kind, MemberDeclKind::Constructor { .. }))
 }
 
 /// Whether a value of type `ty` has `overload` for a member.
-pub fn reaches<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: Type<'db>,
-    overload: &NewOverload<'db>,
-) -> bool {
+fn reaches<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, overload: &NewOverload<'db>) -> bool {
     let class = overload.member.owner;
     class_with_members_of(ctx, ty, class).is_some()
         && (overload.inherited || names_class(ctx, ty, class))
 }
 
 /// Names class.
-pub fn names_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, class: TypeId<'db>) -> bool {
+fn names_class<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, class: TypeId<'db>) -> bool {
     matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class)
 }

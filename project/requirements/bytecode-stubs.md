@@ -447,10 +447,10 @@ abandon its unclaimed queue.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
-  tests/crates/vlie-inference-tests/tests/restored/walk_func.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-read-is-typed-by-its-metadata.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-of-other-type.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inline-only-stdlib-member-result-is-accepted.kt,
+  tests/crates/vlie-inference-receiver-lookup-tests/src/callback_signatures.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 When a bytecode member carries no return type, the analyzer MUST treat

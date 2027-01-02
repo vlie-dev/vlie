@@ -92,6 +92,9 @@ ImplicitNothingType.
 - tests:
   [tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/receiver_call_constraints.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/receiver_call_constraints/binding_reduction.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/receiver_call_constraints/invocation_constraints.rs,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_ordinary-lambda-receiver-binding.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinInferenceOverloadNearMissesFire.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
@@ -166,6 +169,8 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_null-against-nullable-type-parameter-bounds-nothing.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/DelegateLocalFactoryExpectedTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/DelegateShadowingFactoryExpectedTypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericConstructorInfersClassTypeArgsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericConstructorUnconstrainedTypeArgFires.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
@@ -286,8 +291,8 @@ parameter.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk_call.rs,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_recovery.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each-untyped-lambda.kt,
@@ -306,6 +311,10 @@ When a Kotlin lambda parameter has no declared type, neither the lambda
 nor a call it is nested in as an argument has an expected type, and the
 parameter's type stays wholly unconstrained after inference, the type
 inference MUST report K10006 CannotInferParameterType at that parameter.
+For a contextual receiver function value, including a branch result,
+type inference MUST supply the receiver's type to the first written
+positional parameter if the total input count matches and the lambda
+writes the receiver as a parameter.
 
 ## REQ-6057
 
@@ -332,7 +341,11 @@ K10007 restriction is no longer emitted in supported language versions.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
+  [tests/crates/vlie-inference-receiver-constraints-tests/src/postponed_bindings.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/receiver_call_constraints.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/receiver_call_constraints/binding_reduction.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/receiver_call_constraints/invocation_constraints.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,

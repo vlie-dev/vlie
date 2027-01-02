@@ -13,8 +13,5 @@
 ["10:47-72","e","java.io.IOException"],
 ["10:47-72","s","f(;;:void)"],
 ["10:47-72","x","java.lang.Throwable"]
-],
-"known_differences":[
-["10:12-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

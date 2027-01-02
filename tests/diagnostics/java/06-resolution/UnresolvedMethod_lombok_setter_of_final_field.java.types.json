@@ -23,7 +23,6 @@
 [0,"2:54-61","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
 [0,"2:63-70","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
 [0,"2:72-76","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
-[1,"2:56-74","x",["lombok.AccessLevel"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
-[2,"12:9-17","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+[1,"2:56-74","x",["lombok.AccessLevel"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
 ]
 }

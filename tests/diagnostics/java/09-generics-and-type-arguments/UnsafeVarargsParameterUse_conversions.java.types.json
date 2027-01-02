@@ -47,10 +47,8 @@
 ["34:20-25","x","java.lang.Object"]
 ],
 "known_differences":[
-["13:26-55","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["13:26-68","e",["java.lang.Object"],["java.lang.Object[]"],3805,"The poly reference conditional has javac’s contextual result while Vlie publishes the more specific branch common type."],
 ["13:26-68","x",["java.lang.Object"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["17:25-26","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["17:25-41","e",["java.lang.Object"],["'T[]"],3805,"The poly reference conditional has javac’s contextual result while Vlie publishes the more specific branch common type."],
 ["17:25-41","x",["java.lang.Object"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["19:25-23:10","e",["java.lang.Object"],["'T[]"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],

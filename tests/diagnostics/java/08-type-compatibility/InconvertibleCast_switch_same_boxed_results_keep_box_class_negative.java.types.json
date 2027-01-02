@@ -21,8 +21,5 @@
 ["17:16-21","e","'T"],
 ["17:16-21","x","'T"],
 ["17:20-21","e","java.lang.Boolean"]
-],
-"known_differences":[
-["10:12-23","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

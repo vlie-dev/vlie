@@ -60,7 +60,6 @@
 ],
 "known_differences":[
 ["34:26-30","e",["Shapes"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
-["39:12-18","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["43:27-28","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["44:35-36","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["45:32-33","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],

@@ -26,7 +26,6 @@
 ["12:37-57","x","java.lang.Integer"]
 ],
 "known_differences":[
-["6:22-41","e",["java.lang.Runnable"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["6:37-38","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["6:37-38","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["8:31-48","e",["java.util.function.Supplier<java.lang.Integer>"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],

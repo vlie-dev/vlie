@@ -38,9 +38,5 @@
 ["26:9-12","e","java.lang.Integer"],
 ["28:16-17","e","java.lang.Integer"],
 ["28:16-17","x","java.lang.Integer"]
-],
-"known_differences":[
-["7:36-11:6","e",["java.util.function.IntUnaryOperator"],["f(;:int;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["13:33-17:6","e",["java.util.function.IntUnaryOperator"],["f(;:int;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

@@ -59,7 +59,6 @@
 ["33:22-30","e",[":error"],["f(;;:void)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["35:22-41","e",[":error"],["f(;;:int)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["37:22-40","e",[":error"],["f(;;:int)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["37:28-32","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["39:22-38","e",[":error"],["f(;java.lang.String;:void)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["41:25-41","e",[":error"],["f(;java.lang.String;:void)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["43:24-53","e",[":error"],["i(java.lang.Runnable,:error)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],

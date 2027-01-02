@@ -295,9 +295,15 @@ pub fn filter_signature_candidates<'db>(
     candidates: Vec<Candidate<'db>>,
 ) -> Vec<Candidate<'db>> {
     let potential: Vec<Candidate<'db>> = candidates
-        .into_iter()
+        .iter()
         .filter(|c| potentially_applicable(ctx, c, args))
+        .cloned()
         .collect();
+    // A sole declaration still supplies contextual inputs to a rejected
+    // function literal. Applicability is decided separately from recovery.
+    if potential.is_empty() && candidates.len() == 1 {
+        return candidates;
+    }
     narrow_by_known_args(ctx, args, known_arg_tys, potential)
 }
 

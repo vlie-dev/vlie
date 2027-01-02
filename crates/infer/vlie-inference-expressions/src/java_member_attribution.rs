@@ -193,6 +193,19 @@ pub fn type_receiver_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     // A call no method applies to, which its diagnosis reports, is typed
     // through the method recovery takes among the same candidates, and one
     // no method of whose arity takes has no type.
+    if let Some(candidate) = &made.diagnosis.selected
+        && let ResolvedName::Member {
+            owner,
+            member_index,
+        } = candidate.name
+    {
+        vlie_inference_type_lookup::body_scope_type_lookup::report_overridden_default_super_call(
+            ctx,
+            call.expr_id,
+            lookup.site,
+            (owner, member_index),
+        );
+    }
     let selected = made
         .selection
         .typed_candidate(call.arg_tys.len())

@@ -68,8 +68,6 @@
 ["34:16-19","x","'MAP"]
 ],
 "known_differences":[
-["23:12-24","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["24:16-34","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["25:65-66","e",["java.util.function.Function<-'T,+TupleTP<+'K,+'V>>"],["java.util.function.Function<c('T,java.lang.Object),c(,TupleTP<+'K,+'V>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["26:25-30","e",["TupleTP<+'K,+'V>"],["TupleTP<c(,'K),c(,'V)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["26:35-40","e",["TupleTP<+'K,+'V>"],["TupleTP<c(,'K),c(,'V)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],

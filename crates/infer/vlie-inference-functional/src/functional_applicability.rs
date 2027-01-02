@@ -148,6 +148,16 @@ pub fn exact_method_ref_meets<'db>(
             .all(|(from, to)| checker.is_assignable(strip(*from), strip(*to)))
 }
 
+/// Whether callback attribution contributes valid inference constraints or
+/// recovers the written types of a structurally rejected invocation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AttributionMode {
+    /// Applicability or ordinary check-phase attribution.
+    Normal,
+    /// Attribution for a candidate that cannot apply.
+    Recovery,
+}
+
 /// The explicitly typed Java lambda `lambda` as an attributed argument: its
 /// declared parameter types and the type, or open inference context, of
 /// each result expression. `None` when it hasn't been attributed, or a
@@ -155,6 +165,7 @@ pub fn exact_method_ref_meets<'db>(
 pub fn explicit_lambda<'db>(
     ctx: &InferenceContext<'db>,
     lambda: ExprId<'db>,
+    mode: AttributionMode,
 ) -> Option<vlie_inference_context::state::JoinedLambda<'db>> {
     let vlie_hir_queries::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
         return None;
@@ -167,7 +178,7 @@ pub fn explicit_lambda<'db>(
     };
     Some(vlie_inference_context::state::JoinedLambda {
         params: Some(params.to_vec()),
-        results: lambda_results(ctx, body)?,
+        results: lambda_results(ctx, body, mode)?,
     })
 }
 
@@ -179,10 +190,57 @@ pub fn explicit_lambda<'db>(
 pub fn lambda_results<'db>(
     ctx: &InferenceContext<'db>,
     body: ExprId<'db>,
+    mode: AttributionMode,
 ) -> Option<Vec<vlie_inference_context::state::LambdaResult<'db>>> {
-    let results =
-        vlie_inference_type_attribution::functional_targets::lambda_result_expressions(ctx, body)
-            .unwrap_or_default();
+    // A rejected invocation still attributes each written result expression
+    // against its recovered function type. It cannot apply the candidate.
+    let recovered = match mode {
+        AttributionMode::Normal => None,
+        AttributionMode::Recovery => incompatible_lambda_return_values(ctx, body),
+    };
+    let results = recovered
+        .or_else(|| {
+            vlie_inference_type_attribution::functional_targets::lambda_result_expressions(
+                ctx, body,
+            )
+        })
+        .unwrap_or_default();
+    result_constraints(ctx, results)
+}
+
+/// Value-bearing returns of a Java block that also has a bare return or
+/// can complete normally.
+/// These receive a target in recovery, but cannot apply a candidate.
+pub fn incompatible_lambda_return_values<'db>(
+    ctx: &InferenceContext<'db>,
+    body: ExprId<'db>,
+) -> Option<Vec<ExprId<'db>>> {
+    if !vlie_inference_context::utils::is_java(ctx)
+        || !matches!(
+            ctx.bwsm.body.exprs[body],
+            vlie_hir_queries::Expr::Block { .. }
+        )
+        || vlie_inference_type_attribution::application_diagnostics::lambda_body_compatibility(
+            ctx, body,
+        ) != (false, false)
+    {
+        return None;
+    }
+    let mut values = Vec::new();
+    let mut saw_valueless_return = false;
+    vlie_inference_receiver_lookup::callback_signatures::collect_reachable_return_values(
+        ctx,
+        body,
+        &mut values,
+        &mut saw_valueless_return,
+    );
+    (!values.is_empty()).then_some(values)
+}
+
+fn result_constraints<'db>(
+    ctx: &InferenceContext<'db>,
+    results: Vec<ExprId<'db>>,
+) -> Option<Vec<vlie_inference_context::state::LambdaResult<'db>>> {
     let mut out = Vec::new();
     for result in results {
         for leaf in result_leaves(ctx, result) {
@@ -446,7 +504,7 @@ pub fn same_args<'db>(
 /// The arguments of a call as its diagnostics show them, each by its type.
 /// A functional argument has no type of its own here, so it reads as what
 /// it is written as.
-pub fn shown_arguments<'db>(
+fn shown_arguments<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
     arg_types: &[Type<'db>],

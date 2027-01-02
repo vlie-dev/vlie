@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"kotlinc":"2.5.0"},
-"source_hash":"1ec2b54655bdc1b9",
+"source_hash":"3d1b0536753f130e",
 "files":["InapplicableCandidate_explicit-empty-parameter-list-takes-no-parameter.kt"],
 "records":[
 ["4:9-13","d","kotlin.Int!"],

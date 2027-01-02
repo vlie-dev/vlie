@@ -117,9 +117,14 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let scope = path_scope(ctx, expr_id);
     let name = &segments[0];
     let write = !vlie_inference_context::utils::is_java(ctx) && ctx.is_assignment_target(expr_id);
+    let use_site = if write {
+        vlie_declaration_index::KotlinApiUseSite::Write
+    } else {
+        vlie_declaration_index::KotlinApiUseSite::Read
+    };
     let mut candidates = vlie_runtime::alloc_stats::measure_allocs(
         vlie_runtime::alloc_stats::Phase::ResolveNameInBody,
-        || path_candidates_for_use(ctx, scope, name, write),
+        || path_candidates_for_use(ctx, scope, name, use_site),
     );
 
     // `it` comes before what the name means around its lambda.
@@ -212,7 +217,7 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             &ctx.bwsm,
             scope,
             name,
-            write,
+            use_site,
             &ctx.resolution_facts(),
         );
         candidates.retain(|candidate| {

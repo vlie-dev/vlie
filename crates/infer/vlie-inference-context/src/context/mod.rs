@@ -367,13 +367,20 @@ pub struct LivePclaFrame<'db> {
     pub implicit_params: Option<ClassImplicitParams<'db>>,
 }
 
-/// The selected getter result of a generic delegate's declared class and
-/// the property's written type. Factory inference reduces the former as a
-/// subtype of the latter, in the same system as its actual arguments.
-pub struct DelegateConstraint<'db> {
-    pub base: TypeId<'db>,
-    pub getter_result: Type<'db>,
-    pub property_type: Type<'db>,
+/// A written delegate property type awaiting its factory receiver, or its
+/// selected getter result. Factory inference reduces the resolved getter
+/// result as a subtype of the property type in the argument system.
+#[derive(Clone, Copy)]
+pub enum DelegateConstraint<'db> {
+    Pending {
+        property_type: Type<'db>,
+        is_property: bool,
+    },
+    Resolved {
+        base: TypeId<'db>,
+        getter_result: Type<'db>,
+        property_type: Type<'db>,
+    },
 }
 
 /// A deferred `K17005`/`K17006` stability check for a narrowed local

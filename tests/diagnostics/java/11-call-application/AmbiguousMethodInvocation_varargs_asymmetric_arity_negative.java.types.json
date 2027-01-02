@@ -45,8 +45,5 @@
 ["41:47-49","e","java.lang.Integer"],
 ["41:47-57","e",":boolean"],
 ["41:53-57","e",":bottom?"]
-],
-"known_differences":[
-["41:12-58","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

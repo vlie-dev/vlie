@@ -246,6 +246,8 @@ ResourceNotAutoCloseable at the resource, and not J06005, because JLS
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-type-attribution-tests/src/tests/operand_branches.rs]
 
 When a Java record pattern names a class, interface, enum or annotation
 type whose declaration is known and is not a record, the inference MUST
@@ -272,6 +274,8 @@ requires a record pattern to name its type and javac 25 reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-type-attribution-tests/src/tests/operand_branches.rs]
 
 When a Java record pattern of a record with known components has a
 number of nested patterns other than the number of components, the
@@ -713,23 +717,26 @@ at the `new`.
 - tests:
   [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
   tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_poly_congruence.java,
   tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
-When a Java lambda with a block body is an argument of an invocation
-that has one candidate member, and the body gives no value where the
-candidate's function type returns one, a block that completes normally
-with no `return`, a `return;`, or a `return;` beside a `return` of a
-value, or gives a value where it returns `void`, the inference MUST
-report J08009 LambdaReturnNotConvertible, J08042
-LambdaReturnLossyConversion, J08043 LambdaReturnsValueForVoid, J08044
-LambdaMissingReturnValue or J08048 LambdaConditionalBodyForVoid at the
-lambda, because the lambda makes that candidate inapplicable (JLS
-15.12.2.1, 15.27.3) and javac 25 reports
-`compiler.err.cant.apply.symbol`, which
+When a Java lambda with a block body is an argument or a result leaf of
+a conditional or switch argument of an invocation that has one candidate
+member, and the body gives no value where the candidate's function type
+returns one, a block that completes normally with no `return`, a
+`return;`, or a `return;` beside a `return` of a value, or gives a value
+where it returns `void`, the inference MUST report J08009
+LambdaReturnNotConvertible, J08042 LambdaReturnLossyConversion, J08043
+LambdaReturnsValueForVoid, J08044 LambdaMissingReturnValue or J08048
+LambdaConditionalBodyForVoid at the lambda, because the lambda makes
+that candidate inapplicable (JLS 15.12.2.1, 15.27.3) and javac 25
+reports `compiler.err.cant.apply.symbol`, which
 `Resolve.MethodResolutionDiagHelper` rewrites to
 `compiler.err.prob.found.req` with
 `compiler.misc.incompatible.ret.type.in.lambda` or
-`compiler.misc.unexpected.ret.val` at the lambda.
+`compiler.misc.unexpected.ret.val` at the lambda. A pertinent poly
+argument instead reports J11003 ArgumentTypeMismatch at the argument
+expression, with its nested congruence failure as the reason.
 
 ## REQ-6806
 

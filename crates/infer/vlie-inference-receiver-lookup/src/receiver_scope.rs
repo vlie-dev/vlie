@@ -47,7 +47,7 @@ pub fn companion_value<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> 
 
 /// The function literals around `expr` that have a receiver, innermost first,
 /// each paired with its `ScopeKind::Lambda` scope.
-pub fn enclosing_receivers<'db>(
+pub(crate) fn enclosing_receivers<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Vec<(ScopeIdx<'db>, LambdaReceiver<'db>)> {
@@ -116,7 +116,7 @@ pub fn narrow_field_scope<'db>(
 }
 
 /// The outermost item-tree declared function or property enclosing `ctx.func`.
-pub fn outermost_function<'db>(ctx: &InferenceContext<'db>) -> FunctionLoc<'db> {
+fn outermost_function<'db>(ctx: &InferenceContext<'db>) -> FunctionLoc<'db> {
     let mut func = ctx.func;
     while func.inner_class(ctx.db).is_some() {
         func = vlie_hir_queries::declaring_function(ctx.db, func);
@@ -212,7 +212,7 @@ pub fn call_class_qualifier<'db>(
 
 /// The companion objects whose members the body of a class of type `class`
 /// has: its own, then those of its superclasses.
-pub fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<Type<'db>> {
+pub(crate) fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<Type<'db>> {
     let supertypes =
         vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
     std::iter::once(&class)
@@ -229,7 +229,7 @@ pub fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<
 
 /// Whether the body belongs to a class. At a file's scope no class gives
 /// `this`, and the type the enclosing one would have is `Object`.
-pub fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
+fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
     ctx.func.inner_class(ctx.db).is_some()
         || vlie_inference_context::utils::enclosing_owner_type_id(ctx).is_some()
 }
@@ -237,7 +237,7 @@ pub fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
 /// Whether `this@label` names the receiver of the function literal
 /// `lambda`: the label it is written under, or the name of the function it
 /// is an argument of.
-pub fn is_labeled<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, label: &str) -> bool {
+fn is_labeled<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, label: &str) -> bool {
     match crate::callback_signatures::lambda_label(ctx, lambda) {
         Some(written) => ctx.bwsm.body.labels[written].name == label,
         None => ctx
@@ -273,7 +273,7 @@ pub fn class_with_members_of<'db>(
 /// - When `include_companions` is `true`, each enclosing class's companion
 ///   object is yielded immediately after that class (even if the class's own
 ///   instance is not in scope).
-pub fn declared_kotlin_enclosing_receivers<'db>(
+pub(crate) fn declared_kotlin_enclosing_receivers<'db>(
     ctx: &InferenceContext<'db>,
     include_companions: bool,
 ) -> Vec<Type<'db>> {
@@ -323,7 +323,7 @@ pub fn declared_kotlin_enclosing_receivers<'db>(
 /// enclosing classes stopping ordinary instances at the first non-`inner`
 /// nested class while keeping enclosing `object` / `companion object`
 /// receivers in scope.
-pub fn enclosing_instance_classes<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+fn enclosing_instance_classes<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
     let mut out = Vec::new();
     if !is_in_class(ctx) {
         return out;
@@ -449,7 +449,7 @@ pub fn declared_extension<'db>(
 
 /// The receiver type of the extension the item tree declares that holds the
 /// body under inference.
-pub fn declared_extension_type<'db>(
+fn declared_extension_type<'db>(
     ctx: &InferenceContext<'db>,
     label: Option<&str>,
 ) -> Option<Type<'db>> {
@@ -484,7 +484,7 @@ pub fn extension_type<'db>(ctx: &InferenceContext<'db>, label: Option<&str>) -> 
 
 /// The receiver of the extension that is a member of a class declared in a
 /// body and that the body under inference belongs to.
-pub fn inner_extension_type<'db>(
+pub(crate) fn inner_extension_type<'db>(
     ctx: &InferenceContext<'db>,
     label: Option<&str>,
 ) -> Option<Type<'db>> {
@@ -493,7 +493,7 @@ pub fn inner_extension_type<'db>(
 
 /// The receiver of the extension that is a member of a class declared in a
 /// body and that `func` belongs to.
-pub fn inner_extension_type_of<'db>(
+pub(crate) fn inner_extension_type_of<'db>(
     ctx: &InferenceContext<'db>,
     func: FunctionLoc<'db>,
     label: Option<&str>,
@@ -643,7 +643,7 @@ pub fn kotlin_this<'db>(
 }
 
 /// The enclosing class that `label` names.
-pub fn labeled_class<'db>(ctx: &InferenceContext<'db>, label: &str) -> Option<Type<'db>> {
+fn labeled_class<'db>(ctx: &InferenceContext<'db>, label: &str) -> Option<Type<'db>> {
     enclosing_instance_classes(ctx).into_iter().find(|ty| {
         matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
             if base.fqn(ctx.db).class_path.last().is_some_and(|name| name.as_str() == label))
@@ -654,7 +654,7 @@ pub fn labeled_class<'db>(ctx: &InferenceContext<'db>, label: &str) -> Option<Ty
 /// belongs to, walking outward in lexical innermost-first order through each
 /// enclosing inner class and the function literals around its declaration.
 /// Each lambda scope's label is read in O(1) from `InferenceResult`.
-pub fn labeled_receiver_around_class<'db>(
+fn labeled_receiver_around_class<'db>(
     ctx: &InferenceContext<'db>,
     label: &str,
 ) -> Option<(PropertyReceiver<'db>, Type<'db>)> {

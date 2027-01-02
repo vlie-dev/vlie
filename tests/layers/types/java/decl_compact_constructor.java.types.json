@@ -16,8 +16,5 @@
 ["4:19-49","e","java.lang.IllegalArgumentException"],
 ["4:19-49","s","f(;;:void)"],
 ["4:19-49","x","java.lang.Throwable"]
-],
-"known_differences":[
-["3:12-28","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

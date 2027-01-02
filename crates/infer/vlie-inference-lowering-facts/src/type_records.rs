@@ -82,6 +82,20 @@ impl<'db> Collector<'_, 'db> {
             vlie_inference_context::walk_query_hooks::body_inference_with_facts(db, function);
         let result = &inferred.result;
         let facts = &inferred.facts;
+        // FIR gives the synthetic SAM conversion its own type. The source
+        // anonymous function has its written function type and no SAM
+        // expected-type observation; the selected argument target remains
+        // available to lowering through the conversion facts.
+        let anonymous_sam_targets: rustc_hash::FxHashSet<_> = facts
+            .coercions()
+            .iter()
+            .filter(|(expr, coercion)| {
+                self.language.is_kotlin()
+                    && coercion.kind == vlie_inference_context::state::CoercionKind::SamConversion
+                    && bwsm.is_function_expression(*expr)
+            })
+            .map(|(expr, coercion)| (*expr, coercion.to))
+            .collect();
         let local_functions: rustc_hash::FxHashSet<_> = body
             .stmts
             .iter()
@@ -316,27 +330,70 @@ impl<'db> Collector<'_, 'db> {
                 || suppressed_assignment
                 || self.language.is_kotlin() && matches!(node, Expr::Spread(_));
             let signature = self.invocation_signature(result, facts, body, expr, ty);
-            let expression_type =
-                if self.language.is_kotlin() && body.delegated_class(expr).is_some() {
-                    // This call initializes the instance under construction.
-                    // FIR's delegated constructor call has a Unit value;
-                    // the resolved constructor still retains its own type.
-                    vlie_type_views::kotlin_view::unit_type(db, self.view)
-                } else if self.language.is_kotlin() && matches!(node, Expr::MethodRef { .. }) {
-                    self.reflective_callable(facts, expr, ty)
-                } else if self.language.is_kotlin()
-                    && matches!(node, Expr::CompoundAssign { .. })
-                    && result.compound_assign_operator(expr) == Some(CompoundAssignOperator::Assign)
+            // javac represents a rejected method selection with an error
+            // type, even when there is no attributed method signature.
+            if self.language == Language::Java
+                && matches!(ty.kind(db), TypeKind::Error)
+                && signature.is_none()
+                && result.call_resolutions.get(expr).is_none()
+                && result.diagnostics.iter().any(|d| {
+                    d.kind.level_rule().resolve(|_| false) == vlie_diagnostics::Severity::Error
+                        && source.expr_range_in_body(expr).contains_range(d.range)
+                })
+                && let Expr::Call { receiver, .. } = node
+                && let Some(at) = vlie_hir_queries::body_sites(db, function)
+                    .java()
+                    .invocation_position_at(&expr, base)
+            {
+                let before = self
+                    .significant_tokens
+                    .partition_point(|&(start, _, _)| start < u32::from(at));
+                if let Some(&(start, end, _)) = before
+                    .checked_sub(1)
+                    .and_then(|i| self.significant_tokens.get(i))
                 {
-                    // This statement invokes the assignment convention;
-                    // the target's type is the receiver, not its result.
-                    facts
-                        .invocation(expr)
-                        .and_then(|call| call.signature_result)
-                        .unwrap_or_else(|| vlie_type_views::kotlin_view::unit_type(db, self.view))
-                } else {
-                    ty
-                };
+                    let selector = TextRange::new(TextSize::from(start), TextSize::from(end));
+                    if range.contains_range(selector) {
+                        let start = receiver.map_or(selector.start(), |_| range.start());
+                        self.push(
+                            out,
+                            TextRange::new(start, selector.end()),
+                            TypeRole::Expression,
+                            self.semantic(ty, &[]),
+                        );
+                    }
+                }
+            }
+            let expression_type = if self.language == Language::Java
+                && let Expr::Lambda {
+                    body: lambda_body, ..
+                } = node
+                && matches!(body.exprs[*lambda_body], Expr::Block { .. })
+                && matches!(ty.kind(db), TypeKind::Function { .. })
+                && let Some(target) = facts.functional_target(expr)
+                && matches!(target.kind(db), TypeKind::Applied { args, .. } if args.is_empty())
+            {
+                target
+            } else if self.language.is_kotlin() && body.delegated_class(expr).is_some() {
+                // This call initializes the instance under construction.
+                // FIR's delegated constructor call has a Unit value;
+                // the resolved constructor still retains its own type.
+                vlie_type_views::kotlin_view::unit_type(db, self.view)
+            } else if self.language.is_kotlin() && matches!(node, Expr::MethodRef { .. }) {
+                self.reflective_callable(facts, expr, ty)
+            } else if self.language.is_kotlin()
+                && matches!(node, Expr::CompoundAssign { .. })
+                && result.compound_assign_operator(expr) == Some(CompoundAssignOperator::Assign)
+            {
+                // This statement invokes the assignment convention;
+                // the target's type is the receiver, not its result.
+                facts
+                    .invocation(expr)
+                    .and_then(|call| call.signature_result)
+                    .unwrap_or_else(|| vlie_type_views::kotlin_view::unit_type(db, self.view))
+            } else {
+                ty
+            };
             let coerced_body = unit_bodies.contains(&expr);
             if !suppressed_value && (!coerced_body || !matches!(node, Expr::Block { .. })) {
                 let observed = if range != written_range {
@@ -411,7 +468,12 @@ impl<'db> Collector<'_, 'db> {
                 // the HIR spread node is a wrapper around it.
                 source.expr_range_at(*inner, base)
             } else if self.language == Language::Java {
-                source.parenthesized_range_at(&expr, base).unwrap_or(range)
+                let explicit = source.parenthesized_range_at(&expr, base);
+                self.java_parentheses(range, explicit)
+                    .last()
+                    .copied()
+                    .or(explicit)
+                    .unwrap_or(range)
             } else {
                 range
             };
@@ -419,6 +481,7 @@ impl<'db> Collector<'_, 'db> {
                 && let Some(expected) = facts
                     .assignment_target(expr)
                     .or_else(|| facts.functional_target(expr))
+                && !anonymous_sam_targets.contains(&(expr, expected))
             {
                 self.push(
                     out,
@@ -434,7 +497,7 @@ impl<'db> Collector<'_, 'db> {
                 .iter()
                 .take_while(|(id, _)| *id == expr)
             {
-                if folded_operand {
+                if folded_operand || anonymous_sam_targets.contains(&(expr, *expected)) {
                     continue;
                 }
                 self.push(

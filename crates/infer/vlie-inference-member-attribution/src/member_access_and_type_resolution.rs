@@ -7,7 +7,7 @@ use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, ScopeIdx};
 use vlie_name_resolution::{Namespace, ResolvedName, UseSite, resolve_matching_value_in_body};
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_type_model::{CaptureBounds, CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_hierarchy::supertypes::nested_type_in;
@@ -76,7 +76,7 @@ use vlie_inference_type_lookup::body_scope_type_lookup::resolve_qualifier_as_typ
 use vlie_inference_type_lookup::body_scope_type_lookup::resolve_via_method_type_param_scope;
 
 /// Access denied.
-pub fn access_denied<'db>(
+fn access_denied<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     visibility: vlie_item_tree::Visibility,
@@ -206,7 +206,7 @@ pub fn check_member_visible<'db>(
 }
 
 /// [`check_member_visible`] for a use reported at `range`.
-pub fn check_member_visible_at<'db>(
+fn check_member_visible_at<'db>(
     ctx: &mut InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
@@ -564,7 +564,7 @@ pub fn inherited_field_accessible<'db>(
 /// body is the one in scope where the class is declared, so of spring's
 /// `ExtendedBeanInfoTests`, which declares a `class C` in each of several
 /// blocks, each block's classes name its own `C`.
-pub fn inner_signature_type_name<'db>(
+fn inner_signature_type_name<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
 ) -> Option<vlie_inference_context::context::BodyTypeName<'db>> {
@@ -610,7 +610,7 @@ pub fn java_captured_type_args<'db>(
 /// `member_index` of `owner`, a class file javac compiled, whose access flags
 /// are those Kotlin reads. A Kotlin class file's are not: they leave out what
 /// only its metadata says.
-pub fn java_class_file_member_denied<'db>(
+fn java_class_file_member_denied<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
@@ -692,7 +692,7 @@ pub fn known_callback_top<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -
 /// visible inside the class that declares it, its nested classes included,
 /// and a protected one also inside a subclass. A companion object's members
 /// are visible where its class's own are.
-pub fn kotlin_class_access_denied<'db>(
+fn kotlin_class_access_denied<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     visibility: vlie_item_tree::Visibility,
@@ -845,10 +845,7 @@ pub fn kotlin_member_hidden<'db>(
 }
 
 /// The visibility of a lexical Kotlin name in the body that reads it.
-pub fn kotlin_path_visible<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> bool {
+fn kotlin_path_visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
     match *candidate {
         ResolvedName::Member {
             owner,
@@ -1010,84 +1007,10 @@ pub fn local_or_anon_member_type<'db>(
     }
 }
 
-/// The declared bounds `declared` of the captures of `args`, with the bound
-/// of each `? extends` / `out` projection met (JLS 5.1.10 / K2). Which of the
-/// two bounds is the narrower is decided with the other captures in place of
-/// their placeholders, bounded by both.
-pub fn meet_wildcard_bounds<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    args: &[TypeArg<'db>],
-    site: CaptureSite,
-    declared: Vec<CaptureBounds<'db>>,
-    mode: CaptureMode,
-) -> Vec<CaptureBounds<'db>> {
-    let written = |b: &CaptureBounds<'db>| match &args[usize::from(b.index)] {
-        TypeArg::Covariant(t) => Some(match mode {
-            CaptureMode::Java => t.with_nullability_stripped(ctx.db),
-            CaptureMode::Kotlin => *t,
-        }),
-        _ => None,
-    };
-    if !declared.iter().any(|b| written(b).is_some()) {
-        return declared;
-    }
-    let both = |bound: Type<'db>, declared: Type<'db>| {
-        let nullability = match mode {
-            CaptureMode::Java => Nullability::Unknown,
-            CaptureMode::Kotlin
-                if vlie_type_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, bound)
-                    && vlie_type_hierarchy::kotlin_nullability::holds_null(
-                        ctx.db, ctx.view, declared,
-                    ) =>
-            {
-                Nullability::Nullable
-            }
-            CaptureMode::Kotlin => Nullability::NotNull,
-        };
-        Type::new(
-            ctx.db,
-            TypeKind::Intersection(Box::new([bound, declared])),
-            nullability,
-        )
-    };
-    let unmet: Vec<CaptureBounds<'db>> = declared
-        .iter()
-        .map(|b| CaptureBounds {
-            upper: written(b).map_or(b.upper, |bound| both(bound, b.upper)),
-            ..*b
-        })
-        .collect();
-    let capture_null = match mode {
-        CaptureMode::Java => Nullability::Unknown,
-        CaptureMode::Kotlin => Nullability::NotNull,
-    };
-    let captures: Vec<Type<'db>> = Type::capture_group(ctx.db, owner, site, &unmet, capture_null);
-    declared
-        .iter()
-        .map(|b| {
-            let Some(bound) = written(b) else {
-                return *b;
-            };
-            let others = |i: u16| {
-                let at = unmet.iter().position(|b| b.index == i)?;
-                (i != b.index).then(|| captures[at])
-            };
-            let known = b.upper.replace_capture_placeholders(ctx.db, owner, &others);
-            let upper = match narrower_bound(ctx, owner, bound, known, mode) {
-                Some(Narrower::Written) => bound,
-                Some(Narrower::Declared) => b.upper,
-                None => both(bound, b.upper),
-            };
-            CaptureBounds { upper, ..*b }
-        })
-        .collect()
-}
-
 /// The greatest lower bound of a wildcard's bound and the declared bound of
 /// the parameter of `owner` it stands for (JLS 5.1.10): the narrower of the
 /// two when one is a subtype of the other, and their intersection otherwise.
-pub fn meet_with_declared_bound<'db>(
+fn meet_with_declared_bound<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     bound: Type<'db>,
@@ -1263,7 +1186,12 @@ pub fn path_candidates<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
-    path_candidates_for_use(ctx, scope, name, false)
+    path_candidates_for_use(
+        ctx,
+        scope,
+        name,
+        vlie_declaration_index::KotlinApiUseSite::Read,
+    )
 }
 
 /// Path candidates for use.
@@ -1271,7 +1199,7 @@ pub fn path_candidates_for_use<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
-    write: bool,
+    use_site: vlie_declaration_index::KotlinApiUseSite,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
     if !vlie_inference_context::utils::is_java(ctx) {
         let candidates = vlie_name_resolution::resolve_kotlin_variable_in_body_for_use(
@@ -1281,7 +1209,7 @@ pub fn path_candidates_for_use<'db>(
             &ctx.bwsm,
             scope,
             name,
-            write,
+            use_site,
             &ctx.resolution_facts(),
         );
         // A lexical local wins over every member, but a member found by
@@ -1304,6 +1232,7 @@ pub fn path_candidates_for_use<'db>(
                 scope,
             },
             name,
+            use_site,
             &ctx.resolution_facts(),
             &|candidate| is_read_candidate(ctx, candidate) && kotlin_path_visible(ctx, candidate),
         );
@@ -1622,7 +1551,7 @@ pub fn report_inaccessible_type<'db>(
 
 /// Reports the type `type_ref` names, written at `site` in the expression
 /// `expr_id`, when nothing declares it.
-pub fn report_unresolved_type_name<'db>(
+fn report_unresolved_type_name<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     type_ref: &vlie_item_tree::TypeRef,
@@ -1963,7 +1892,7 @@ pub fn resolve_tested_type<'db>(
 
 /// A type argument written in the body, resolved through the scope
 /// [`resolve_type_ref_in_body_scope`] reads at `at`, its wildcard kept.
-pub fn resolve_type_arg_in_body_scope<'db>(
+fn resolve_type_arg_in_body_scope<'db>(
     ctx: &InferenceContext<'db>,
     arg: &vlie_item_tree::TypeRef,
     at: Option<rowan::TextSize>,
@@ -2009,7 +1938,7 @@ pub fn resolve_type_ref_in_body_scope<'db>(
 }
 
 /// Resolve type ref in body scope depth.
-pub fn resolve_type_ref_in_body_scope_depth<'db>(
+fn resolve_type_ref_in_body_scope_depth<'db>(
     ctx: &InferenceContext<'db>,
     type_ref: &vlie_item_tree::TypeRef,
     at: Option<rowan::TextSize>,
@@ -2164,7 +2093,7 @@ pub fn resolve_type_ref_in_body_scope_depth<'db>(
 /// (`inner_frames`, innermost-first), local classes in scope at `at`, the
 /// enclosing local/anonymous class scopes, and the outermost declaring
 /// function or class scope.
-pub fn resolve_with_inner_frames<'db>(
+fn resolve_with_inner_frames<'db>(
     ctx: &InferenceContext<'db>,
     type_ref: &vlie_item_tree::TypeRef,
     at: Option<rowan::TextSize>,

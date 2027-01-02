@@ -431,8 +431,5 @@
 ["35:49-58","e","java.lang.Object"],
 ["35:54-58","e","p.LongLoop"],
 ["35:54-58","x","java.lang.Object"]
-],
-"known_differences":[
-["19:15-18","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

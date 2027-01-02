@@ -16,6 +16,7 @@ vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }

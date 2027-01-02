@@ -297,8 +297,16 @@ instance has a type no signature can write, and javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-type-lookup-tests/src/lib.rs,
+  tests/crates/vlie-inference-type-lookup-tests/src/tests/scope_branches.rs,
+  tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall.java,
+  tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall_local_class.java,
+  tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall_not_overridden_negative.java,
+  tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall_parameterized.java,
+  tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall_same_arity_negative.java,
+  tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall_same_erasure_negative.java]
 
 When a Java call `K.super.m(...)` names a direct superinterface `K`
 whose method `m`, declared in `D`, another direct supertype of the class

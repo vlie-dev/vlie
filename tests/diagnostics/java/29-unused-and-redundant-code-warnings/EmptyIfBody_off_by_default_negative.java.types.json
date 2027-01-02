@@ -9,8 +9,5 @@
 ["6:13-14","e",":int"],
 ["6:13-18","e",":boolean"],
 ["6:17-18","e",":int"]
-],
-"known_differences":[
-["6:12-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

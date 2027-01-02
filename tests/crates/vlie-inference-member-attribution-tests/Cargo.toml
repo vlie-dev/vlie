@@ -1,0 +1,31 @@
+[package]
+name = "vlie-inference-member-attribution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Isolated public contract tests for vlie-inference-member-attribution."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", features = ["test-utils"] }
+vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution" }
+vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["body-inference"] }
+vlie-test-support = { path = "../vlie-test-support" }

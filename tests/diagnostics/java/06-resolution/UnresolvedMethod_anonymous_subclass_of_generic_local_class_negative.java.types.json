@@ -44,7 +44,6 @@
 ["29:18-25","x","java.lang.String"]
 ],
 "known_differences":[
-["14:24-37","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["14:24-53","x",["'T"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["17:23-22:10","e",["a(B<java.lang.String>{LocalAnonymousSubclass})"],["a(B<java.lang.String>)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
 ["17:23-22:10","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],

@@ -740,6 +740,7 @@ fast in isolation.
   tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports/body_inference.rs,
   tests/crates/vlie-xtask-core-tests/tests/filesystem_helpers.rs,
   tests/crates/vlie-xtask-core-tests/tests/it/main.rs,
   tests/crates/vlie-xtask-editor-checks-tests/tests/editor_checks_api.rs,

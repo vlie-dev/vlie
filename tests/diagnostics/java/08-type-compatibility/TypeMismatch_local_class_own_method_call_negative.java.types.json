@@ -73,7 +73,6 @@
 ["26:36-40","e",["Box<'E>{Typed<'C>}"],["Box<'E>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
 ["26:36-40","x",["Box<'E>{Typed<'C>}"],["Box<'E>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
 ["34:23-29","e",["Box<'E>{Typed<'C>}"],["Box<'E>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
-["34:23-29","s",["f(;;Box<'E>{Typed<'C>})"],["f(;;Box<'E>)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
-["47:30-54","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+["34:23-29","s",["f(;;Box<'E>{Typed<'C>})"],["f(;;Box<'E>)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
 ]
 }

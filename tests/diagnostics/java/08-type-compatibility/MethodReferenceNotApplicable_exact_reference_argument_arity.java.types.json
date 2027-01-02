@@ -14,8 +14,6 @@
 ],
 "known_differences":[
 ["13:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["13:9-25","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["13:9-25","t",[],["t(java.lang.Object)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
 ["13:17-24","e",[],["f(;java.lang.String,java.lang.Integer;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["13:17-24","x",[],["References.Sink<java.lang.Object>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["15:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],

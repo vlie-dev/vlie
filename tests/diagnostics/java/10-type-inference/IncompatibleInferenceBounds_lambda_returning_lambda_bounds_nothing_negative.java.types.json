@@ -40,8 +40,6 @@
 ],
 "known_differences":[
 ["30:71-32:10","e",["java.util.function.Supplier<SmartInitializingSingleton>"],["f(;;SmartInitializingSingleton)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["30:77-32:10","e",["SmartInitializingSingleton"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["33:38-52","e",["java.util.function.Supplier<java.lang.Runnable>"],["f(;;java.lang.Runnable)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["33:44-52","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+["33:38-52","e",["java.util.function.Supplier<java.lang.Runnable>"],["f(;;java.lang.Runnable)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

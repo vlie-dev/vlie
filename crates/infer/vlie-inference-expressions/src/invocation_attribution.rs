@@ -58,7 +58,8 @@ use vlie_inference_type_attribution::invocation_types::report_unavailable_api_co
 /// class for an implicit `this` call (JLS 15.12.2.6): each argument at a
 /// formal its site makes proper is checked against it
 /// (`crate::java_member_attribution::check_arguments`). A member reached through a raw
-/// type takes its erased formals (JLS 4.8).
+/// type takes its erased formals (JLS 4.8). Returns whether a structurally
+/// rejected poly callback prevents the invocation from having a valid type.
 pub fn check_selected_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
@@ -66,7 +67,7 @@ pub fn check_selected_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>
     is_implicit_self: bool,
     site: Option<Type<'db>>,
     args: &[ExprId<'db>],
-) {
+) -> bool {
     let member = ResolvedName::Member {
         owner: selected.0,
         member_index: selected.1,
@@ -81,7 +82,7 @@ pub fn check_selected_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>
         .into_iter()
         .next()
     else {
-        return;
+        return false;
     };
     // The class's own type variables the site didn't substitute are no
     // target either. When `candidate.cls_subst` is `Some`, the site already
@@ -121,9 +122,45 @@ pub fn check_selected_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>
             *formal = Type::new_error(ctx.db);
         }
     }
+    let expanded = varargs
+        .then(|| {
+            vlie_inference_receiver_lookup::overload_inputs::expanded_params(
+                ctx,
+                &formals,
+                args.len(),
+            )
+        })
+        .flatten();
+    let rejected_poly =
+        !vlie_inference_overload_applicability::overload_selection::result_shapes_match(
+            ctx,
+            &vlie_inference_overload_applicability::overload_selection::result_shapes(ctx, args),
+            expanded.as_deref().unwrap_or(&formals),
+            method_owner,
+        );
     crate::java_member_attribution::check_arguments::<Walk>(
         ctx, call, &formals, varargs, None, args,
     );
+    if rejected_poly {
+        // The rejected invocation still attributes the result leaves against
+        // their recovered descriptor. Retain the converted callback types.
+        for &arg in args {
+            if matches!(
+                ctx.bwsm.body.exprs[arg],
+                Expr::If { .. } | Expr::Match { .. }
+            ) {
+                for leaf in vlie_inference_functional::java_poly_arguments::split_leaves(ctx, arg) {
+                    if let Some(&target) = ctx.functional_targets.get(&leaf) {
+                        ctx.in_progress.record_expr(leaf, InferTy::Resolved(target));
+                    }
+                }
+            }
+        }
+        ctx.in_progress.call_resolutions.remove(call);
+        ctx.in_progress.invocations.remove(&call);
+        ctx.call_arg_targets.remove(&call);
+    }
+    rejected_poly
 }
 
 /// Report K04002 or K06004 when `call`, which runs a constructor of the Kotlin

@@ -12,9 +12,7 @@
 ["14:25-17:10","x","java.lang.Runnable"]
 ],
 "known_differences":[
-["7:25-10:10","e",["java.lang.Runnable"],["f(;;:error)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["8:20-22","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["14:25-17:10","e",["java.lang.Runnable"],["f(;;:error)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["15:20-22","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
 ]
 }

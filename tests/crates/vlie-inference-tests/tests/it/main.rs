@@ -14,7 +14,6 @@ mod companion_value_properties;
 mod constraint_bounds;
 mod constraint_substitution;
 mod dataframe_refinement;
-mod dataframe_schema;
 mod declared_bounds;
 mod delegate_type_methods;
 mod flow_alias_recovery;

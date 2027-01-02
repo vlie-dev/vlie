@@ -9,8 +9,5 @@
 ["2:37-38","e",":boolean"],
 ["2:49-52","e","java.lang.String"],
 ["2:49-52","x","java.lang.String"]
-],
-"known_differences":[
-["2:36-39","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

@@ -241,21 +241,19 @@ pub fn infer_call_combine<'db>(
             // The receiver as selection saw it, its value's capture (JLS
             // 6.5.6.1, 15.12.3), so the arguments meet the captures the
             // body's result keeps and not a fresh one of this check's own.
-            match receiver.map(|r| ctx.receiver_ty(r)) {
+            let rejected_poly = match receiver.map(|r| ctx.receiver_ty(r)) {
                 None => check_selected_arguments::<crate::worklist_walk::WorklistWalk>(
                     ctx, expr_id, selected, true, None, args,
                 ),
-                Some(InferTy::Resolved(site)) => {
-                    check_selected_arguments::<crate::worklist_walk::WorklistWalk>(
-                        ctx,
-                        expr_id,
-                        selected,
-                        false,
-                        Some(site),
-                        args,
-                    );
-                }
-                Some(_) => {}
+                Some(InferTy::Resolved(site)) => check_selected_arguments::<
+                    crate::worklist_walk::WorklistWalk,
+                >(
+                    ctx, expr_id, selected, false, Some(site), args
+                ),
+                Some(_) => false,
+            };
+            if rejected_poly {
+                ty = ctx.error_ty();
             }
             // An argument the check found to convert only unchecked, a poly
             // argument erased by its own unchecked invocation or a lambda
@@ -431,27 +429,6 @@ fn infer_call<'db>(
                 [smol_str::SmolStr::new(&label)],
             ));
         return ctx.error_ty();
-    }
-
-    // J07019: `K.super.m()` whose method another direct supertype overrides.
-    if let Some(r) = receiver
-        && matches!(
-            ctx.bwsm.body.exprs[r],
-            vlie_hir_queries::Expr::Super {
-                qualifier: Some(_),
-                ..
-            }
-        )
-        && let Some(InferTy::Resolved(recv_t)) = &receiver_ty
-    {
-        let recv_t = *recv_t;
-        vlie_inference_type_lookup::body_scope_type_lookup::report_overridden_default_super_call(
-            ctx,
-            expr_id,
-            recv_t,
-            method_name,
-            args.len(),
-        );
     }
 
     // JLS §10.7: an array type's members include a `clone()` that is

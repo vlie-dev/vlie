@@ -49,7 +49,6 @@
 ["17:16-21","e",["java.util.List<+'T>"],["java.util.List<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["17:39-44","e",["java.util.List<+'T>"],["java.util.List<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["17:39-51","e",["'T"],["c(,'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["17:56-61","e",["java.util.List<+'T>"],["java.util.List<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["17:56-88","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+["17:56-61","e",["java.util.List<+'T>"],["java.util.List<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

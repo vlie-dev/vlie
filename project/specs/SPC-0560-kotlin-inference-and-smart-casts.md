@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2250,
@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crate and modules | `vlie-inference-bodies` (body worklist), `vlie-inference-context` (per-body inference state), `vlie-inference-constraints-kotlin` (constraint policy), `vlie-inference-flow-facts` (flow graph, joins, and writes), `vlie-inference-flow-attribution` (contract, condition, loop, and smart-cast attribution), `vlie-inference-branch-coverage` (match exhaustiveness), `vlie-inference-contract-attribution-kotlin` (contracts and stable places), `vlie-inference-expression-disambiguation` (references and candidate discovery), `vlie-inference-call-completion` (call, lambda, and receiver completion), `vlie-inference-call-selection` (call selection and diagnostics), `vlie-inference-receiver-lookup` (receiver tower), `vlie-inference-expressions` (expression and statement attribution), `vlie-inference-functional` (functional targets), `vlie-inference-member-attribution` (member resolution), `vlie-inference-dataframe-kotlin` (schema refinements), `vlie-declaration-index` and `vlie-hir-queries` (contracts) |
+| Property                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state      | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning crates and modules | `vlie-inference-bodies` (`entry.rs`, `call_entry.rs`, `worklist_walk.rs`, `expr/eval.rs`, `expr/post.rs`); `vlie-inference-context` (`context/`, `pcla.rs`, `refinements/mod.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/writes.rs`, `refinements/writes/scan.rs`); `vlie-inference-flow-attribution` (`refinements_conditions.rs`, `refinements_facts.rs`, `smart_cast_application.rs`, `smart_cast_invalidation.rs`, `loop_control_facts.rs`, `when_facts.rs`, `contract_returns.rs`); `vlie-inference-receiver-lookup` (`receiver_scope.rs`, `lexical_receiver_tower.rs`, `nullable_inference.rs`, `assignment_plugin_configuration.rs`, `callback_signatures.rs`, `delegate_operator_contracts.rs`); `vlie-inference-call-completion` (`invocation_and_lambda_attribution.rs`, `kotlin_call_postponed.rs`, `kotlin_receiver_completion.rs`, `implicit_parameter_candidates.rs`, `call_result_completion.rs`, `function_value_dispatch.rs`); `vlie-inference-expressions` (`lambda_and_constructor_scheduling.rs`, `assignment_plugin_attribution.rs`, `delegate_contract_attribution.rs`, `statement_attribution.rs`, `operator_attribution.rs`, `property_call_dispatch.rs`); `vlie-inference-type-attribution` (`functional_targets.rs`, `invocation_types.rs`); `vlie-inference-dataframe-kotlin` (`lib.rs`, `schema_properties.rs`); `vlie-inference-contract-attribution-kotlin` (`contracts.rs`, `narrow_places.rs`); `vlie-inference-nullability-kotlin` (`lambda_returns.rs`); `vlie-inference-diagnostics` (`dsl_scope.rs`, `implicit_calls.rs`); `vlie-declaration-index` and `vlie-hir-queries` (`contracts.rs`); `vlie-inference-constraints-kotlin` (constraint policy); `vlie-inference-flow-facts` (flow graph, joins, and writes); `vlie-inference-branch-coverage` (match exhaustiveness); `vlie-inference-expression-disambiguation` (references and candidate discovery); `vlie-inference-call-selection` (call selection and diagnostics); `vlie-inference-functional` (functional targets); `vlie-inference-member-attribution` (member resolution) |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -169,15 +169,23 @@ return the property's type with receiver arguments substituted.
   left-hand operand when the outer expected type is resolved `T`.
   Interface delegation specifiers (`object : I by delegate()`) lower
   with the delegated interface as the expected type. Delegated
-  properties with a written type (`val x: D by expr`) derive an expected
-  delegate type from the delegate factory's return class and `getValue`
-  in delegate attribution (chaining `provideDelegate` into `getValue`
-  when the delegate factory returns a provider) so lambdas, delegate
-  constructor arguments, and labeled returns inside the delegate inherit
-  `D`. Kotlin branching arguments (`if`, `when`, `try`, `?:`, and block
-  tails) propagate argument and lambda-result positions via
-  `add_poly_operands` and join their leaf expressions into the enclosing
-  call's constraint system through `JoinedKind::Branches`.
+  properties with a written type (`val x: D by expr`) supply an upper
+  bound on the selected getter result when it mentions a generic
+  delegate factory's return-class parameters. This constraint is
+  prepared in `delegate_contract_attribution.rs`
+  (`vlie-inference-expressions`). If the factory returns a provider,
+  `provideDelegate` determines the receiver for `getValue`. Before the
+  receiver expression is attributed, the delegate factory probe resolves
+  a simple path in lexical scope. A local or captured value supplies its
+  available type. A member or top-level property that shadows a
+  classifier is typed through normal expression attribution. If the
+  probe supplies no receiver type, preparation retains the written
+  property type. The call's receiver continuation resolves the getter
+  constraint before it chooses argument targets. Kotlin branching
+  arguments (`if`, `when`, `try`, `?:`, and block tails) propagate
+  argument and lambda-result positions via `add_poly_operands` and join
+  their leaf expressions into the enclosing call's constraint system
+  through `JoinedKind::Branches`.
 - **Implicit property types (property attribution)**: A source property
   whose header omits its type takes the type of its initializer or the
   result of its delegate's `getValue`. A getter-only property takes its
@@ -330,36 +338,38 @@ return the property's type with receiver arguments substituted.
   carries a `BuilderReceiver` variable takes a bound from the argument
   or receiver (`extract_postponed_bindings`). Conversely, an open actual
   type is constrained by the expected type
-  (`extract_postponed_from_expected`). An invariant type argument
-  contributes equality. An occurrence in a covariant position retains
-  the bound direction, and a contravariant position reverses it.
-  Function receiver and value parameter types are contravariant, and
-  result types are covariant. A typed callable reference therefore
-  constrains its open function signature. When a delegate initializer is
-  a call or property/local access carrying an open variable, its
-  selected `provideDelegate`, `getValue`, and `setValue` conventions
-  contribute their argument bounds and the declared property's getter
-  result constraint to the same system. An expression such as `this` has
-  no delegate candidate, so the declared getter type must fit through
-  the variable's existing declaration bounds. Inferred extension type
-  arguments contribute lower bounds in place of equalities unless the
-  call writes them. Untyped integer arguments contribute an
-  `IntegerLiteral` type, which survives incorporation and supports each
-  fitting integer type. `put(1); sorted()` leaves the builder open to
-  `sendLong()`. A variable that is equal to a type is that type for the
-  rest of the lambda, whose receivers take it
-  (`record_postponed_bindings`), so `drain { sendText(); sendInt() }`
-  calls `sendInt` on a `Sink<String>` and reports `K06011` there. An
-  extension whose declared receiver contradicts the bounds so far
-  doesn't take the builder either (`builder_receiver_fits`), which
-  incorporates the receiver bounds in the connected body constraint
-  component. A solve that doesn't import the body constraints, such as
-  the check of an extension's receiver, still checks the structure
-  around an enclosing builder call's variables: it reads each such
-  variable as an error type, so a `Sink<α>` is no `Holder<T>`, bounded
-  or not, and a `() -> α` is no `Class<T>`, while a bare `α` bounds
-  nothing (`solve_with`). So `Class<T>.kotlin` is no candidate on either
-  receiver, and the name `kotlin` stays a package qualifier there.
+  (`extract_postponed_from_expected`). Both reductions belong to
+  `vlie-inference-receiver-constraints::receiver_call_constraints`. An
+  invariant type argument contributes equality. An occurrence in a
+  covariant position retains the bound direction, and a contravariant
+  position reverses it. Function receiver and value parameter types are
+  contravariant, and result types are covariant. A typed callable
+  reference therefore constrains its open function signature. When a
+  delegate initializer is a call or property/local access carrying an
+  open variable, its selected `provideDelegate`, `getValue`, and
+  `setValue` conventions contribute their argument bounds and the
+  declared property's getter result constraint to the same system. An
+  expression such as `this` has no delegate candidate, so the declared
+  getter type must fit through the variable's existing declaration
+  bounds. Inferred extension type arguments contribute lower bounds in
+  place of equalities unless the call writes them. Untyped integer
+  arguments contribute an `IntegerLiteral` type, which survives
+  incorporation and supports each fitting integer type.
+  `put(1); sorted()` leaves the builder open to `sendLong()`. A variable
+  that is equal to a type is that type for the rest of the lambda, whose
+  receivers take it (`record_postponed_bindings`), so
+  `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
+  and reports `K06011` there. An extension whose declared receiver
+  contradicts the bounds so far doesn't take the builder either
+  (`builder_receiver_fits`), which incorporates the receiver bounds in
+  the connected body constraint component. A solve that doesn't import
+  the body constraints, such as the check of an extension's receiver,
+  still checks the structure around an enclosing builder call's
+  variables: it reads each such variable as an error type, so a
+  `Sink<α>` is no `Holder<T>`, bounded or not, and a `() -> α` is no
+  `Class<T>`, while a bare `α` bounds nothing (`solve_with`). So
+  `Class<T>.kotlin` is no candidate on either receiver, and the name
+  `kotlin` stays a package qualifier there.
   `record_lambda_return_postponed_bindings` uses the same extraction for
   callback results. A nullable variable occurrence `α?` contributes the
   non-null part of the actual type as the bound for `α` (`SPC-0570`,
@@ -432,7 +442,16 @@ return the property's type with receiver arguments substituted.
   its ordinary parameter types. Expected callback inputs use the same
   order, so only the ordinary parameter suffix supplies types for its
   positional patterns. A named local function retains its positional
-  declaration signature for call argument mapping (`REQ-6102`).
+  declaration signature for call argument mapping (`REQ-6102`). An
+  anonymous function's receiver is the receiver it writes. An ordinary
+  anonymous function can take a contextual extension receiver as its
+  first positional parameter when the arity matches, retaining an
+  ordinary function type. A direct lambda argument inherits the
+  contextual receiver. A lambda producing an ordinary function value can
+  instead write the receiver as its first positional parameter when the
+  total input count matches. This also applies to a branch result under
+  a receiver function target, including branching call arguments. Inline
+  and deferred attribution use the same input adaptation.
 - **Lambda inference cases (callback attribution, body entry)**:
 - **Case A**: Every parameter type is explicit in source (including
   zero-parameter lambdas and lambdas written without a parameter list);
@@ -462,9 +481,11 @@ return the property's type with receiver arguments substituted.
   without an expected result type, in both Cases A and B. Type arguments
   written at the call (`transform<Int> { x -> .. }`) take the place of
   the callee's type parameters in that type before the lambda is typed,
-  with no inference (`explicit_witnesses`, `REQ-6955`). A lambda whose
-  written parameter list includes the expected extension receiver as its
-  first parameter receives the equivalent ordinary function shape. A
+  with no inference (`explicit_witnesses`, `REQ-6955`). An anonymous
+  function whose written input list includes the expected extension
+  receiver receives the equivalent ordinary function shape. Lambda
+  literals take the receiver from the contextual function type, so an
+  extra written value parameter makes their shape inapplicable. A
   non-null `Unit` bound on a callback output supplies its Unit context
   before the callback body is attributed, including through nested
   calls. A declared Unit expression body also supplies that context. A
@@ -982,8 +1003,10 @@ return the property's type with receiver arguments substituted.
   non-null value, `ofNullable` takes a `T?` and gives an
   `Optional<T & Any>`, and `of`, `ofNullable` and `empty` never give
   null.
-- **Delegated properties and operator conventions (delegate attribution,
-  iteration and component convention attribution)**:
+- **Delegated properties and operator conventions
+  (`delegate_contract_attribution.rs` and
+  `iteration_and_component_conventions.rs` in
+  `vlie-inference-expressions`)**:
 - Local and top-level (`K16006`, `K16014`, `K16015`) and class member
   (`K16007`, `K16016`, `K16017`) `by <expr>` delegated properties check
   `provideDelegate` (arity 2), `getValue` (arity 2), and `setValue`
@@ -1011,10 +1034,10 @@ return the property's type with receiver arguments substituted.
   of a local delegate a type its declared type can hold.
 - `for`-loop (`iterator`, `hasNext`, `next`, arity 0) and destructuring
   (`componentN`, arity 0) conventions also check `K06015` via
-  `convention.rs`. Each of a `for` loop's `iterator()`, `hasNext()` and
-  `next()` is a synthetic `Expr::Call` of its own (`SPC-0610`); an
-  iterator type with neither `hasNext` nor `next` reports `K06004` for
-  each, as kotlinc reports both.
+  `iteration_and_component_conventions.rs`. Each of a `for` loop's
+  `iterator()`, `hasNext()` and `next()` is a synthetic `Expr::Call` of
+  its own (`SPC-0610`); an iterator type with neither `hasNext` nor
+  `next` reports `K06004` for each, as kotlinc reports both.
 
 - **Literal and template types (expression attribution)**: In a Kotlin
   file, `.kt` or `.kts` script alike, a string literal, a string

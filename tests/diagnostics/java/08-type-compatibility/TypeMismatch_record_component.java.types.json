@@ -18,7 +18,6 @@
 ["9:21-35","x",":int"]
 ],
 "known_differences":[
-["6:12-50","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["6:36-37","d",[":int"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
 ["6:43-48","d",["java.lang.String"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
 ["7:24-25","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]

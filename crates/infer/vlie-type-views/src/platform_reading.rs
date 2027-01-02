@@ -293,3 +293,28 @@ fn replace<'db>(
     };
     Type::new_with_warning(db, kind, ty.nullability(db), warning)
 }
+
+/// `ty`, inferred for a function of `file`, as a reader through `view` sees
+/// it: the JVM type kotlinc writes for a Kotlin function read from Java.
+pub fn inferred_type_as_viewed<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    file: vlie_salsa::SourceFile,
+    ty: vlie_type_model::Type<'db>,
+) -> vlie_type_model::Type<'db> {
+    let ty = if view.source_view() == vlie_declaration_index::SourceView::Jvm
+        && file.language(db) != vlie_salsa::Language::Java
+    {
+        crate::java_view::kotlin_type_for_java(db, ty)
+    } else {
+        ty
+    };
+    if file.language(db).is_kotlin() {
+        // A Kotlin declaration can name a Java class explicitly, and an
+        // inferred Kotlin type preserves that choice (Object(), for example).
+        // Java signature projection belongs at the Java declaration boundary.
+        canonicalize_identities_in_view(db, view, ty)
+    } else {
+        canonicalize_type_in_view(db, view, ty)
+    }
+}

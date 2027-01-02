@@ -2,7 +2,7 @@
 id: SPC-1240
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-5825,
@@ -65,32 +65,35 @@ states:
 Theme `11` implements **17** diagnostic codes (`J11001`–`J11017`) and
 has **0** reserved codes: **15** errors and **2** warnings (`J11008` in
 the always-on `always` lint category and `J11009` in the opt-in
-`overloads` lint category), backed by **289** gold fixtures. The table
+`overloads` lint category), backed by **293** gold fixtures. The table
 counts each fixture once per code it targets.
 
-- **Emitting crates:** `vlie-inference-bodies` (`J11001`–`J11008`,
-  `J11011`, `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`,
-  `J11010`, `J11013`).
+- **Emitting crates:** `vlie-inference-bodies` (`J11001`, `J11002`,
+  `J11004`–`J11008`, `J11011`, `J11012`, `J11014`–`J11017`),
+  `vlie-inference-candidate-preparation`,
+  `vlie-inference-invocation-checks`, and
+  `vlie-inference-call-completion` (`J11003`), and `vlie-analysis`
+  (`J11009`, `J11010`, `J11013`).
 
-| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate          | Fixtures |
-| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | ----------------------- | -------- |
-| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 26       |
-| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 39       |
-| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 91       |
-| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-inference-bodies` | 12       |
-| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-inference-bodies` | 6        |
-| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-inference-bodies` | 69       |
-| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-inference-bodies` | 5        |
-| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-inference-bodies` | 7        |
-| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis`         | 25       |
-| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis`         | 3        |
-| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-inference-bodies` | 13       |
-| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-inference-bodies` | 3        |
-| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-inference-bodies` | 1        |
-| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-inference-bodies` | 1        |
-| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis`         | 2        |
-| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-inference-bodies` | 2        |
-| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-inference-bodies` | 12       |
+| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate                                                                                               | Fixtures |
+| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | ------------------------------------------------------------------------------------------------------------ | -------- |
+| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 26       |
+| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 39       |
+| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-inference-candidate-preparation`, `vlie-inference-invocation-checks`, `vlie-inference-call-completion` | 95       |
+| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 12       |
+| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 6        |
+| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 69       |
+| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 5        |
+| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-inference-bodies`                                                                                      | 7        |
+| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis`                                                                                              | 25       |
+| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis`                                                                                              | 3        |
+| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 13       |
+| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 3        |
+| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 1        |
+| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 1        |
+| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis`                                                                                              | 2        |
+| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 2        |
+| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-inference-bodies`                                                                                      | 12       |
 
 ## Scope
 
@@ -107,11 +110,15 @@ compact-form anonymous-class constructor rejections.
 
 ## Boundary
 
-- `vlie-inference-bodies` emits `J11001`–`J11008`, `J11011`, `J11012`,
-  and `J11014`–`J11017` during type inference, phased overload selection
-  (strict, loose, varargs), and functional-reference checking. javac's
-  umbrella `cant.apply.symbol` reason fragments each map to a distinct
-  code.
+- `vlie-inference-bodies` emits `J11001`, `J11002`, `J11004`–`J11008`,
+  `J11011`, `J11012`, and `J11014`–`J11017` during type inference,
+  phased overload selection (strict, loose, varargs), and
+  functional-reference checking. javac's umbrella `cant.apply.symbol`
+  reason fragments each map to a distinct code.
+- `vlie-inference-candidate-preparation`,
+  `vlie-inference-invocation-checks`, and
+  `vlie-inference-call-completion` emit `J11003` during candidate
+  diagnosis, argument checks, and generic invocation completion.
 - `vlie-analysis` emits `J11009` (`semantic/java/overloads.rs`, reading
   member parameter types from type inference per REQ-4661), `J11010`
   (`semantic/java/generics.rs`), and `J11013`
@@ -248,13 +255,16 @@ of the first offending argument (REQ-4652).
   argument fails here only against a parameter whose declared type
   mentions none of the method's inference variables (JLS 18.2.1,
   REQ-5543); parameters mentioning inference variables go to inference
-  (`J10001`, `J10002`, `J10003`). A lone generic candidate whose
-  implicitly typed lambda argument is neither void- nor value-compatible
-  against a value-returning function type fires at the call alongside
-  `J10007` (REQ-5638). A lambda argument whose parameter count rules out
-  the lone arity-matching candidate fires `J11003` at the invocation in
-  verbose/raw mode, `J11002` when other candidates fail on argument
-  count, and `J08026` at the lambda in compact mode (REQ-5683).
+  (`J10001`, `J10002`, `J10003`). A lone generic candidate whose lambda
+  argument is neither void- nor value-compatible against a
+  value-returning function type fires at the call, including an
+  explicitly typed or zero-parameter lambda and a method with a ground
+  or void result (REQ-5638). `J10007` also fires for the implicitly
+  typed argument covered by REQ-5520. A lambda argument whose parameter
+  count rules out the lone arity-matching candidate fires `J11003` at
+  the invocation in verbose/raw mode, `J11002` when other candidates
+  fail on argument count, and `J08026` at the lambda in compact mode
+  (REQ-5683).
 - **Anonymous classes and enums:** An anonymous class creation naming a
   class selects that class's constructor (with protected constructors
   accessible from any package) and reports selection failure like a
@@ -270,8 +280,10 @@ of the first offending argument (REQ-4652).
   an unqualified call, or `new` on a creation; REQ-5649).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
-  `walk/java_call.rs`, `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-candidate-preparation`:
+  `candidate_diagnostics.rs`, `candidate_preparation.rs`;
+  `vlie-inference-invocation-checks`: `invocation_checks.rs`;
+  `vlie-inference-call-completion`: `java_invocation_completion.rs`)
 - **javac ref:** `compiler.err.prob.found.req` (alone or with
   `compiler.misc.infer.no.conforming.assignment.exists`),
   `compiler.err.cant.apply.symbol` (with
@@ -686,7 +698,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11003` | `inaccessible-and-inapplicable`                                   | a lone private method of another package that the argument doesn't fit: the argument's mismatch, with no access error (REQ-6861)                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J11002` | `method-reference-arity`                                          | an inexact reference whose methods take two parameters, passed to overloads taking a one-parameter and a no-parameter function type                                                                                                                                                                                                                                                                                                                                                                               |
 | `J11002` | `neither-compatible-lambda-argument`                              | a lambda with a `return;` and a `return x;` passed to overloads taking a value-returning and a `void` function type                                                                                                                                                                                                                                                                                                                                                                                               |
-| `J11003` | `generic-candidate-neither-compatible-lambda`                     | the same lambda passed to a lone generic method taking `Function<String, T>`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `J11003` | `generic-candidate-neither-compatible-lambda`                     | a generic candidate whose direct lambda or conditional/switch result lambda is neither value- nor void-compatible, including a normally completing block with a value return                                                                                                                                                                                                                                                                                                                                      |
+| `J11003` | `pertinent-poly-callback-result`                                  | A pertinent conditional argument has an explicitly typed lambda result with an incompatible block shape.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `J11002` | `every-overload-rejects-argument`                                 | every overload matches on arity, and none accepts the argument's type                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `J11002` | `chained-call-over-lines`                                         | the last call of a chain that spans several lines, reported on the line of its own `.`                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J11002` | `inexact-method-reference-meets-only-its-arity`                   | near miss: an inexact `Pair::second` is checked by the arities its methods take, not by the type it took against another overload                                                                                                                                                                                                                                                                                                                                                                                 |

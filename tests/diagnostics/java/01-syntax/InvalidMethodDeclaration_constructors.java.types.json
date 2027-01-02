@@ -14,7 +14,6 @@
 ["16:23-53","x","java.lang.Throwable"]
 ],
 "known_differences":[
-["15:16-27","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["22:9-12","e",[],["Tasks.Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
 ["22:9-12","s",[],["f(;;:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."]
 ]

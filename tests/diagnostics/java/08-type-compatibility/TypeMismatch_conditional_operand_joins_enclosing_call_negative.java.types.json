@@ -60,18 +60,15 @@
 ["24:68-85","x","java.util.List<java.lang.String>"]
 ],
 "known_differences":[
-["22:31-35","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["22:31-58","e",["Box<c(,java.lang.Number)>"],["Box<+java.lang.Number>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["22:38-49","t",["t('T)"],["t(java.lang.Number)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["22:38-49","x",["Box<c(,java.lang.Number)>"],["Box<+java.lang.Number>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["22:52-58","s",["f(;;Box<java.lang.Number>)"],["f(;;Box<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["22:52-58","x",["Box<c(,java.lang.Number)>"],["Box<+java.lang.Number>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["23:33-37","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["23:33-67","e",["Box<c(,java.lang.Integer)>"],["Box<+java.lang.Integer>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["23:40-58","x",["Box<c(,java.lang.Integer)>"],["Box<+java.lang.Integer>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["23:61-67","s",["f(;;Box<java.lang.Integer>)"],["f(;;Box<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["23:61-67","x",["Box<c(,java.lang.Integer)>"],["Box<+java.lang.Integer>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["24:35-39","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["24:42-65","s",["f(;;java.util.List<java.lang.String>)"],["f(;;java.util.List<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["24:68-85","t",["t('E)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]

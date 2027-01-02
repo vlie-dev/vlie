@@ -17,8 +17,5 @@
 ["13:20-24","x","java.lang.Object"],
 ["15:9-16","e",":void"],
 ["15:9-16","s","f(;;:void)"]
-],
-"known_differences":[
-["6:12-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

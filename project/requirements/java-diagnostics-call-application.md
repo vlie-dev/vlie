@@ -62,6 +62,8 @@ multiple overloads fails only that count check.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_recovery_siblings.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_mixed_standalone_result.java,
   tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java,
   tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_compact_over_raw_diagnostics.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_record_constructors.java,
@@ -462,20 +464,26 @@ inapplicable and `Resolve` reports `compiler.err.cant.apply.symbols`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible.java,
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_poly_congruence.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible.java,
   tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_explicit_or_void_target.java,
-  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java]
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_recovery_siblings.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_mixed_standalone_result.java,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_poly_recovery.java]
 
 When a Java invocation's one candidate of its argument count is generic
-and an implicitly typed lambda argument whose block body is neither
-void- nor value-compatible meets a function type that returns a value,
-the inference MUST report J11003 ArgumentTypeMismatch at the call beside
-J10007, because javac 25 reports the candidate's inapplicability as
-`compiler.err.cant.apply.symbol` with
+and a direct lambda or a conditional or switch result lambda whose block
+body is neither void- nor value-compatible meets a function type that
+returns a value, the inference MUST report J11003 ArgumentTypeMismatch
+at the call, including explicitly typed and zero-parameter lambdas and
+generic methods with a ground or void result. J10007 also fires when the
+conditions of `REQ-5520` hold. This follows javac's report of the
+candidate's inapplicability as `compiler.err.cant.apply.symbol` with
 `compiler.misc.infer.no.conforming.assignment.exists`, which
 `Resolve.MethodResolutionDiagHelper` leaves at the call since the
 mismatch names an inference variable.

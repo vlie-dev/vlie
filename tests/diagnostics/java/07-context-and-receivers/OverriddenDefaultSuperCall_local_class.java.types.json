@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"de099f8536c59038",
+"files":["OverriddenDefaultSuperCall_local_class.java"],
+"records":[
+["9:17-27","e","Left"],
+["9:17-41","e",":void"],
+["9:17-41","s","f(;java.lang.String;:void)"],
+["9:33-40","e","java.lang.String"],
+["9:33-40","x","java.lang.String"]
+]
+}

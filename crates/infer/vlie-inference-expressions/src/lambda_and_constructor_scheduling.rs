@@ -94,6 +94,42 @@ pub fn finish_constructor_signature<'db, Walk: vlie_inference_context::ExprWalk<
     Some(expected)
 }
 
+/// View the target inputs in the callable's written shape. Kotlin function
+/// values can use the receiver slot as the first positional parameter.
+/// A direct lambda argument is checked against the parameter's written
+/// shape, while a branching argument produces a function value. Context
+/// parameters precede the receiver slot.
+fn adapt_contextual_callback_inputs<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: &mut Option<Type<'db>>,
+    expected_params: &mut Vec<Type<'db>>,
+    written_receiver: Option<Type<'db>>,
+    context_count: usize,
+    written_count: usize,
+) {
+    if vlie_inference_context::utils::is_java(ctx)
+        || (!ctx.bwsm.is_function_expression(expr_id)
+            && ctx.call_arguments.contains(&expr_id)
+            && !ctx.kotlin_branch_results.contains(&expr_id))
+    {
+        return;
+    }
+    match (*receiver, written_receiver) {
+        (Some(receiver_ty), None)
+            if context_count <= expected_params.len()
+                && context_count + written_count == expected_params.len() + 1 =>
+        {
+            expected_params.insert(context_count, receiver_ty);
+            *receiver = None;
+        }
+        (None, Some(_)) if context_count + written_count + 1 == expected_params.len() => {
+            *receiver = Some(expected_params.remove(context_count));
+        }
+        _ => {}
+    }
+}
+
 /// Infer lambda deferred.
 pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -117,6 +153,8 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     };
 
     let is_java = vlie_inference_context::utils::is_java(ctx);
+    let written_recv = written_receiver(ctx, expr_id);
+    let function_expression = !is_java && ctx.bwsm.is_function_expression(expr_id);
     let context_count = anonymous_context_params(ctx, expr_id).len();
     let fn_target = resolved.and_then(|ty| match ty {
         InferTy::Resolved(t) => match t.kind(ctx.db) {
@@ -125,13 +163,28 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 params: target_params,
                 ret,
                 suspend,
-            } if target_params.len() == context_count + params.len() => Some((
-                *receiver,
-                target_params[context_count..].to_vec(),
-                *ret,
-                *suspend,
-                None,
-            )),
+            } => {
+                let mut receiver = *receiver;
+                let mut target_params = target_params.to_vec();
+                adapt_contextual_callback_inputs(
+                    ctx,
+                    expr_id,
+                    &mut receiver,
+                    &mut target_params,
+                    written_recv,
+                    context_count,
+                    params.len(),
+                );
+                (target_params.len() == context_count + params.len()).then(|| {
+                    (
+                        receiver,
+                        target_params[context_count..].to_vec(),
+                        *ret,
+                        *suspend,
+                        None,
+                    )
+                })
+            }
             // In Kotlin, branch/elvis unification does not perform SAM
             // conversion against an arbitrary interface (only a real
             // `FunctionN` class acts as a function type, with matching arity).
@@ -143,9 +196,19 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 Some((None, sam_params, sam_ret, false, Some(t)))
             }
             _ if is_function_n(ctx, t) => {
-                let (sam_params, sam_ret) = extract_sam_signature(t, ctx)?;
+                let (mut sam_receiver, mut sam_params, sam_ret, _) =
+                    vlie_inference_context::walk_query_hooks::sam_function_shape(t, ctx)?;
+                adapt_contextual_callback_inputs(
+                    ctx,
+                    expr_id,
+                    &mut sam_receiver,
+                    &mut sam_params,
+                    written_recv,
+                    context_count,
+                    params.len(),
+                );
                 (sam_params.len() == context_count + params.len()).then_some((
-                    None,
+                    sam_receiver,
                     sam_params.into_iter().skip(context_count).collect(),
                     sam_ret,
                     false,
@@ -170,8 +233,8 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     }
 
-    let effective_recv = written_receiver(ctx, expr_id).or(target_recv);
-    let literal = !is_java && !ctx.bwsm.is_function_expression(expr_id);
+    let literal = !is_java && !function_expression;
+    let effective_recv = if literal { target_recv } else { written_recv };
     let suspend = literal && target_suspend;
     bind_lambda_implicit_scope(
         ctx,
@@ -367,6 +430,11 @@ pub fn post_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             refine_sam_return_type_arg(ctx, target, ret, &body_ty)
         }
     };
+    if ctx.bwsm.is_function_expression(expr_id)
+        && let Some((source, _)) = ctx.sam_conversions.get_mut(&expr_id)
+    {
+        *source = ty;
+    }
     ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
 }
 
@@ -442,42 +510,57 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .and_then(|e| extract_function_type(e, ctx))
             .map(|(receiver, params, ret, suspend)| (receiver, params, Some(ret), suspend)),
     };
-    // A lambda can spell the expected extension receiver as its first value
-    // parameter. Its parameter list then describes the ordinary function
-    // shape with the receiver included in the arity.
-    if !vlie_inference_context::utils::is_java(ctx)
-        && !ctx.bwsm.is_function_expression(expr_id)
-        && let Some((receiver, expected_params, _, _)) = &mut expected_fn
-        && let Some(receiver_ty) = *receiver
-        && params.len() == expected_params.len() + 1
-    {
-        expected_params.insert(0, receiver_ty);
-        *receiver = None;
+    let is_java = vlie_inference_context::utils::is_java(ctx);
+    let function_expression = !is_java && ctx.bwsm.is_function_expression(expr_id);
+    if let Some((receiver, expected_params, _, _)) = &mut expected_fn {
+        adapt_contextual_callback_inputs(
+            ctx,
+            expr_id,
+            receiver,
+            expected_params,
+            written_recv,
+            context_count,
+            params.len(),
+        );
+    }
+    let sam_target = ctx.current_expected().and_then(|expected| match expected {
+        InferTy::Resolved(target) => Some(*target),
+        _ => None,
+    });
+    let mut sam_fn = sam_target.and_then(|target| function_type(target, ctx));
+    if function_expression && let Some(sam) = &mut sam_fn {
+        adapt_contextual_callback_inputs(
+            ctx,
+            expr_id,
+            &mut sam.receiver,
+            &mut sam.params,
+            written_recv,
+            context_count,
+            params.len(),
+        );
     }
     // A lambda is a suspending one where one is expected. An anonymous `fun`
     // never is, so `fun() = 1` mismatches a `suspend () -> Int`, as kotlinc
     // reports.
-    let literal =
-        !vlie_inference_context::utils::is_java(ctx) && !ctx.bwsm.is_function_expression(expr_id);
-    let sam_fn = match (expected_fn.as_ref(), ctx.current_expected()) {
-        (None, Some(&InferTy::Resolved(target))) if literal => function_type(target, ctx),
-        _ => None,
+    let literal = !is_java && !function_expression;
+    let literal_sam = sam_fn.as_ref().filter(|_| literal && expected_fn.is_none());
+    let expected_recv = if literal {
+        expected_fn
+            .as_ref()
+            .and_then(|(recv, _, _, _)| *recv)
+            .or_else(|| literal_sam.and_then(|sam| sam.receiver))
+    } else {
+        written_recv
     };
-    let expected_recv = expected_fn
-        .as_ref()
-        .and_then(|(recv, _, _, _)| *recv)
-        .or_else(|| sam_fn.as_ref().and_then(|f| f.receiver));
-    let expected_recv = written_recv.or(expected_recv);
     let suspend = literal
         && (expected_fn
             .as_ref()
             .is_some_and(|(_, _, _, suspend)| *suspend)
-            || sam_fn.as_ref().is_some_and(|sam| sam.suspend));
-    let sam_taken = sam_fn.as_ref().map(|f| f.params.as_slice());
+            || literal_sam.is_some_and(|sam| sam.suspend));
     let taken = expected_fn
         .as_ref()
         .and_then(|(_, params, _, _)| params.get(context_count..))
-        .or(sam_taken);
+        .or_else(|| literal_sam.map(|sam| sam.params.as_slice()));
 
     // The expected return type this lambda argument was pushed with, if any
     // — read once, up front, for every case below to record a return-
@@ -536,27 +619,27 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             ctx.lambda_targets.insert(expr_id, target);
         }
         // A Kotlin lambda converted to a functional interface has that
-        // interface's type, whether its parameters are written or it has none,
-        // as Case B gives one whose parameters the interface types: `{ }`
-        // passed for a Java `Runnable` is a `Runnable`.
-        let frame = match kotlin_sam_target(ctx, expr_id, params.len()) {
-            Some((target, ret)) => {
-                if ctx.record_lowering_facts {
-                    let fn_ty = Type::new(
-                        ctx.db,
-                        TypeKind::Function {
-                            receiver: expected_recv,
-                            params: param_tys.into_boxed_slice(),
-                            ret,
-                            suspend,
-                        },
-                        vlie_type_model::Nullability::NotNull,
-                    );
-                    ctx.sam_conversions.insert(expr_id, (fn_ty, target));
-                }
-                LambdaFrame::Sam { target, ret }
-            }
-            None => LambdaFrame::Explicit {
+        // interface's type. An anonymous function retains its written
+        // function type and records the conversion at the use site.
+        let sam = kotlin_sam_target(ctx, expr_id, params.len());
+        if let Some((target, ret)) = sam
+            && ctx.record_lowering_facts
+        {
+            let fn_ty = Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: expected_recv,
+                    params: param_tys.clone().into_boxed_slice(),
+                    ret,
+                    suspend,
+                },
+                vlie_type_model::Nullability::NotNull,
+            );
+            ctx.sam_conversions.insert(expr_id, (fn_ty, target));
+        }
+        let frame = match sam {
+            Some((target, ret)) if !function_expression => LambdaFrame::Sam { target, ret },
+            _ => LambdaFrame::Explicit {
                 receiver: expected_recv,
                 params: param_tys,
                 declared_ret: ret_expected.clone(),
@@ -587,7 +670,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
 
     // Case B: param types from the expected context.
-    if let Some((_, mut expected_params, expected_ret, suspend)) = expected_fn
+    if let Some((_, mut expected_params, expected_ret, _)) = expected_fn
         && expected_params.len() == context_count + params.len()
     {
         expected_params.drain(..context_count);
@@ -639,14 +722,18 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         push_post(stack, PostStep::Expr(expr_id));
         vlie_inference_context::expression_walk::sched_body(stack, body, target);
         return;
-    } else if let Some(&InferTy::Resolved(expected_ty)) = ctx.current_expected()
-        && let Some(sam) = function_type(expected_ty, ctx)
+    } else if let Some(expected_ty) = sam_target
+        && let Some(sam) = sam_fn
         && context_count == 0
         && sam.params.len() == params.len()
     {
         let mut sam_params = sam.params;
         let sam_ret = sam.ret;
-        let expected_recv = expected_recv.or(sam.receiver);
+        let expected_recv = if literal {
+            expected_recv.or(sam.receiver)
+        } else {
+            expected_recv
+        };
         let suspend = literal && sam.suspend;
         let at = ctx.expr_position(expr_id);
         for (idx, pty) in sam_params.iter_mut().enumerate() {
@@ -668,7 +755,21 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
         ctx.lambda_targets.insert(expr_id, sam_ret);
         ctx.lambda_depth += 1;
-        let frame = if is_function_n(ctx, expected_ty) {
+        let function_class = is_function_n(ctx, expected_ty);
+        if !function_class && ctx.record_lowering_facts && !is_java {
+            let fn_ty = Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: expected_recv,
+                    params: sam_params.clone().into_boxed_slice(),
+                    ret: sam_ret,
+                    suspend,
+                },
+                vlie_type_model::Nullability::NotNull,
+            );
+            ctx.sam_conversions.insert(expr_id, (fn_ty, expected_ty));
+        }
+        let frame = if function_class || function_expression {
             LambdaFrame::FunctionType {
                 receiver: expected_recv,
                 params: sam_params,
@@ -676,19 +777,6 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 suspend,
             }
         } else {
-            if ctx.record_lowering_facts && !vlie_inference_context::utils::is_java(ctx) {
-                let fn_ty = Type::new(
-                    ctx.db,
-                    TypeKind::Function {
-                        receiver: expected_recv,
-                        params: sam_params.into_boxed_slice(),
-                        ret: sam_ret,
-                        suspend,
-                    },
-                    vlie_type_model::Nullability::NotNull,
-                );
-                ctx.sam_conversions.insert(expr_id, (fn_ty, expected_ty));
-            }
             LambdaFrame::Sam {
                 target: expected_ty,
                 ret: sam_ret,

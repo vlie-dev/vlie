@@ -19,6 +19,7 @@ use vlie_inference_context::state::{Joined, JoinedKind, NestedCall};
 /// against a candidate's parameter before one is chosen (JLS 15.12.2.2): an
 /// implicitly typed lambda's body waits for the check phase, and a nested
 /// generic invocation keeps its inference context open for this one.
+use vlie_inference_functional::functional_applicability::AttributionMode;
 use vlie_inference_functional::java_poly_arguments::collect_nested_waiting;
 use vlie_inference_functional::java_poly_arguments::nested_at;
 use vlie_inference_functional::java_poly_arguments::nested_at_mut;
@@ -27,7 +28,6 @@ use vlie_inference_receiver_lookup::java_invocation_parts::Added;
 use vlie_inference_receiver_lookup::java_invocation_parts::Hop;
 use vlie_inference_receiver_lookup::java_invocation_parts::InvocationParts;
 use vlie_inference_receiver_lookup::java_invocation_parts::Owner;
-use vlie_inference_receiver_lookup::java_invocation_parts::lambda_takes_no_parameters;
 use vlie_inference_receiver_lookup::java_invocation_parts::mark_invocation_unchecked;
 use vlie_inference_receiver_lookup::java_invocation_parts::placeholder;
 use vlie_inference_receiver_lookup::java_invocation_parts::replace_nested_call_in_joined;
@@ -73,6 +73,7 @@ impl<'db> Arguments<'db> {
         varargs: bool,
         args: &[ExprId<'db>],
         arg_types: &[Type<'db>],
+        mode: AttributionMode,
     ) -> Self {
         let db = ctx.db;
         let mut out = Arguments {
@@ -122,10 +123,9 @@ impl<'db> Arguments<'db> {
                     // declared parameters before selection; its results
                     // meet the function type's result (JLS 18.2.1).
                     Expr::Lambda { .. }
-                        if !vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(ctx, leaf)
-                            || lambda_takes_no_parameters(ctx, leaf) =>
+                        if !vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(ctx, leaf) =>
                     {
-                        match vlie_inference_functional::functional_applicability::explicit_lambda(ctx, leaf)
+                        match vlie_inference_functional::functional_applicability::explicit_lambda(ctx, leaf, mode)
                             .filter(|_| !bare)
                         {
                             Some(lambda) => {
