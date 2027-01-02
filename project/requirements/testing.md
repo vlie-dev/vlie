@@ -197,11 +197,12 @@ Kotlin, or both, and analyze them as one project.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
   tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs]
 
 Property tests MUST verify for every lexer that arbitrary UTF-8 input

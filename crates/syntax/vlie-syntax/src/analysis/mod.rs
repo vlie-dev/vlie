@@ -266,6 +266,10 @@ pub fn run_enabled_checks(
         })
         .collect();
 
+    if applicable.is_empty() {
+        return Vec::new();
+    }
+
     let max_kind = applicable
         .iter()
         .flat_map(|check| check.interested_kinds())

@@ -133,7 +133,7 @@ pub fn cst_layer(writer: &GoldWriter) -> String {
             let _ = writeln!(output, "\n## {heading}");
             let root = result.cst();
             assert_eq!(root.text().to_string(), fixture.content);
-            output.push_str(&vlie_parse_queries::parser::test_utils::debug_tree(&root));
+            output.push_str(&debug_tree(&root));
             let _ = writeln!(
                 output,
                 "\n## {heading} diagnostics (count: {})",
@@ -235,10 +235,14 @@ fn run_kotlin(
 /// written (REQ-8931).
 fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> String {
     let mut s = format_header("Lexer", label);
+    let fixture = label.unwrap_or("<input>");
     let mut offset = 0usize;
     for token in &lex.tokens {
         let len = token.len as usize;
-        assert!(len > 0, "the lexer must advance at byte {offset}");
+        assert!(
+            len > 0,
+            "the lexer must advance at byte {offset} ({fixture})"
+        );
         let text = content[offset..offset + len]
             .replace('\n', "\\n")
             .replace('\r', "\\r")
@@ -251,14 +255,41 @@ fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> 
         ));
         offset += len;
     }
-    assert_eq!(offset, content.len(), "the lexer must keep every byte");
+    assert_eq!(
+        offset,
+        content.len(),
+        "the lexer must keep every byte ({fixture})"
+    );
     s
 }
 
 fn format_cst_section(cst: &vlie_parse_queries::SyntaxNode, label: Option<&str>) -> String {
     let mut s = format_header("CST", label);
-    s.push_str(&vlie_parse_queries::parser::test_utils::debug_tree(cst));
+    s.push_str(&debug_tree(cst));
     s
+}
+
+/// Format a syntax tree as an indented S-expression string for gold dumps.
+fn debug_tree(node: &vlie_parse_queries::SyntaxNode) -> String {
+    let mut buf = String::new();
+    debug_tree_recursive(node, &mut buf, 0);
+    buf
+}
+
+fn debug_tree_recursive(node: &vlie_parse_queries::SyntaxNode, buf: &mut String, indent: usize) {
+    let padding = "  ".repeat(indent);
+    let _ = writeln!(buf, "{}{:?}", padding, node.kind());
+    for child in node.children_with_tokens() {
+        match child {
+            rowan::NodeOrToken::Node(n) => {
+                debug_tree_recursive(&n, buf, indent + 1);
+            }
+            rowan::NodeOrToken::Token(t) => {
+                let text = t.text();
+                let _ = writeln!(buf, "{}  {:?} {:?}", padding, t.kind(), text);
+            }
+        }
+    }
 }
 
 fn format_header(section: &str, label: Option<&str>) -> String {

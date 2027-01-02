@@ -2,6 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Salsa-free lossless recursive-descent Java CST parser.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Raw, lexed, and typed Java entry points dispatch compilation units, `module-info.java`, and fragments in full and diet modes. | pure data structure or algorithm | REQ-1682, REQ-1778 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/entry_types_and_lookahead.rs::raw_entry_points_dispatch_files_modules_and_modes` |
+//! | Java operator precedence and associativity tables classify every infix operator and reject non-operators. | pure data structure or algorithm | REQ-1188 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/entry_types_and_lookahead.rs::infix_binding_power_covers_all_operators_and_non_operators` |
+//! | Type, generic, wildcard, diamond, `yield`, cast/lambda, and contextual-keyword lookaheads disambiguate Java grammar forms cleanly. | pure data structure or algorithm | REQ-1692, REQ-8052 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/entry_types_and_lookahead.rs::lookahead_yield_statement_vs_calls_fields_assignments_and_labels` |
+//! | Compilation units, compact units, type/record/enum/annotation declarations, and extra array dimensions parse and recover without empty dimension nodes. | pure data structure or algorithm | REQ-1776, REQ-1780 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/decls_module_and_recovery.rs::class_body_fields_extra_dims_and_annotated_bracket_regression` |
+//! | Module descriptors parse all five directives and recover missing `module` keywords and trailing dots without cascading semicolon errors. | pure data structure or algorithm | REQ-1682, REQ-1742 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/decls_module_and_recovery.rs::module_info_directive_errors_trailing_tokens_and_trailing_dot_regression` |
+//! | Resynchronization stops, `member_body_end` stray-modifier recovery, and diet stubbing keep full/diet parity outside skipped bodies. | pure data structure or algorithm | REQ-1681, REQ-1743 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/decls_module_and_recovery.rs::diet_vs_full_parity_across_all_declaration_forms` |
+//! | Java expressions, statements, switches, `try`-with-resources, and qualified anonymous classes run on the heap worklist without native recursion. | pure data structure or algorithm | REQ-1755, REQ-9889 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/exprs_stmts_and_patterns.rs::deeply_nested_qualified_anonymous_class_without_native_recursion` |
+//! | Java patterns distinguish unnamed `_` patterns from `_` as a type name, record patterns, and annotated bare types. | pure data structure or algorithm | REQ-1774 | `tests/crates/vlie-parser-tests/tests/it/java_parser_api/exprs_stmts_and_patterns.rs::underscore_type_name_pattern_regression` |
+//! | Java full and diet parses keep every byte of arbitrary UTF-8 mixed with ASCII delimiters without panicking. | property over generated input | REQ-1185, REQ-1186, REQ-1770, REQ-8930 | `tests/crates/vlie-parser-tests/tests/it/parser_properties.rs::java_parse_keeps_every_byte_of_any_ascii_input` |
 
 pub(crate) mod declarations;
 pub(crate) mod driver;
@@ -28,7 +42,7 @@ pub fn parse_body(p: &mut Parser) {
 /// The diagnostics the Java parser reports. A parser check inspects every
 /// parse event, because each event is a point where the grammar decides
 /// whether the input fits, so the parse counts each check once per event.
-pub const JAVA_PARSER_CODES: &[DiagnosticKind] = &[
+const JAVA_PARSER_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::JAssertAsIdentifier,
     DiagnosticKind::JEnumAsIdentifier,
     DiagnosticKind::JThisAsIdentifier,
@@ -155,13 +169,13 @@ pub fn parse_java_at_lexed_raw(
 }
 
 /// Parse a Java `module-info.java` file into an untyped [`ParseResult`].
-pub fn parse_java_module_raw(source: &str) -> ParseResult {
+fn parse_java_module_raw(source: &str) -> ParseResult {
     let lexed = lexer::java::token_stream(source).into();
     parse_java_from_raw(source, &lexed, ParseMode::Full, MODULE_DESCRIPTOR)
 }
 
 /// Parse a fragment of Java with `grammar` into an untyped [`ParseResult`].
-pub fn parse_java_fragment_raw(source: &str, grammar: fn(&mut Parser)) -> ParseResult {
+fn parse_java_fragment_raw(source: &str, grammar: fn(&mut Parser)) -> ParseResult {
     let lexed = lexer::java::token_stream(source).into();
     let entry = Entry {
         grammar,
@@ -178,7 +192,7 @@ pub fn parse_java_type_raw(source: &str) -> ParseResult {
 }
 
 /// Parse Java type parameters `<T, U extends Bound>` into an untyped [`ParseResult`].
-pub fn parse_java_type_params_raw(source: &str) -> ParseResult {
+fn parse_java_type_params_raw(source: &str) -> ParseResult {
     parse_java_fragment_raw(source, |p| {
         if p.at(SyntaxKind::LT) {
             types::parse_type_param_list(p);
@@ -187,7 +201,7 @@ pub fn parse_java_type_params_raw(source: &str) -> ParseResult {
 }
 
 /// Parse a Java expression into an untyped [`ParseResult`].
-pub fn parse_java_expr_raw(source: &str) -> ParseResult {
+fn parse_java_expr_raw(source: &str) -> ParseResult {
     parse_java_fragment_raw(source, |p| {
         expressions::parse_expr(p);
     })

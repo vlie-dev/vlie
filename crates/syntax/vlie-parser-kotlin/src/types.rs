@@ -24,5 +24,4 @@ pub(crate) use s03_function_type::*;
 pub(crate) use s04_type_arguments::*;
 pub(crate) use s05_type_parameters::*;
 pub(crate) use s06_speculation::*;
-pub(super) use s07_disambiguation::bracketed_type_list_goes_on;
 pub(crate) use s07_disambiguation::*;

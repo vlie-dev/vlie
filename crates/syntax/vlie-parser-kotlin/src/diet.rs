@@ -19,8 +19,6 @@ fn can_end_expression(kind: SyntaxKind) -> bool {
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL
-            | SyntaxKind::STRING_LITERAL
-            | SyntaxKind::TEXT_BLOCK
             | SyntaxKind::STRING_TEMPLATE_END
             | SyntaxKind::IDENT
             | SyntaxKind::R_PAREN
@@ -224,7 +222,6 @@ fn at_non_expr_declaration_keyword(p: &Parser) -> bool {
             | SyntaxKind::KT_CLASS_KW
             | SyntaxKind::KT_INTERFACE_KW
             | SyntaxKind::KT_TYPEALIAS_KW
-            | SyntaxKind::IMPORT_KW
-            | SyntaxKind::PACKAGE_KW
+            | SyntaxKind::KT_PACKAGE_KW
     )
 }

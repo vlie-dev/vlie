@@ -459,9 +459,9 @@ fn newline_boundary_kotlin() {
     assert!(p.at_newline_boundary());
 
     // Disable newlines
-    p.disable_newlines();
+    let saved = p.enter_disabled_newlines();
     assert!(!p.at_newline_boundary());
-    p.enable_newlines();
+    p.leave_disabled_newlines(saved);
     assert!(p.at_newline_boundary());
 }
 

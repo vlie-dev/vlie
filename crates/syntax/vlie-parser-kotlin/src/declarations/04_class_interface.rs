@@ -28,9 +28,7 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
     if has_parens {
         let list_m = p.start();
         p.with_disabled_newlines(|p| {
-            if p.context_error_code.is_none() {
-                p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
-            }
+            p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
             p.bump(); // (
             parse_comma_list(
                 p,
@@ -52,9 +50,7 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
 /// Parse a class parameter: `val name: Type = default` or just `name: Type`
 pub(crate) fn parse_class_param(p: &mut Parser) {
     let saved_ctx = p.context_error_code;
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
-    }
+    p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
     let m = p.start();
     let before = p.current_pos();
     parse_param_modifiers(p);

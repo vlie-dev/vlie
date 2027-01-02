@@ -25,7 +25,6 @@ use vlie_syntax_kind::SyntaxKind;
 
 use self::annotation::AnnTask;
 use self::decl::JavaDeclTask;
-use self::pattern::PatternShape;
 use self::task::{
     ArgListState, ArrayInitState, ExprStmtState, ForState, JavaTask, LocalVarState, NewArrayState,
     TernaryState, TryState,
@@ -65,7 +64,6 @@ struct JavaDriver<'a, 't> {
     pub(super) last_expr: Option<CompletedMarker>,
     pub(super) last_type: Option<CompletedMarker>,
     pub(super) last_modifiers: Option<CompletedMarker>,
-    pub(super) last_pattern: Option<(CompletedMarker, bool, PatternShape)>,
 }
 
 impl<'a, 't> JavaDriver<'a, 't> {
@@ -76,7 +74,6 @@ impl<'a, 't> JavaDriver<'a, 't> {
             last_expr: None,
             last_type: None,
             last_modifiers: None,
-            last_pattern: None,
         }
     }
 
@@ -412,8 +409,8 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 JavaTask::ForInitExprLoop(state) => self.step_for_init_expr_loop(state),
                 JavaTask::ForCond(state) => self.step_for_cond(state),
                 JavaTask::ForAfterCond(state) => self.step_for_after_cond(state),
-                JavaTask::ForUpdateLoop { state, first } => {
-                    self.step_for_update_loop(state, first);
+                JavaTask::ForUpdateLoop { state } => {
+                    self.step_for_update_loop(state);
                 }
                 JavaTask::SwitchStmt => self.step_switch_stmt(),
                 JavaTask::SwitchStmtAfterSelector { m } => {
@@ -595,15 +592,6 @@ pub(crate) fn run_type_declaration(p: &mut Parser) {
         },
         |_| (),
     );
-}
-
-pub(crate) fn run_class_body(p: &mut Parser, owner: BodyOwner, reset_guard: bool) {
-    let task = JavaDeclTask::ClassBody {
-        owner,
-        reset_guard,
-        bodies: crate::declarations::MethodBodies::All,
-    };
-    let _ = run(p, |d| d.push_decl(task), |_| ());
 }
 
 pub(crate) fn run_class_member(p: &mut Parser, owner: BodyOwner) {

@@ -13,8 +13,9 @@ use vlie_syntax_kind::SyntaxKind;
 
 use super::Parser;
 
-/// Where each measured group ends, by the position of its opener.
-pub(super) type GroupEnds = FxHashMap<usize, GroupEnd>;
+/// Where each measured group ends, by `(opener, stream_end)` so a measurement
+/// taken under a temporary recovery token limit never leaks past it.
+pub(super) type GroupEnds = FxHashMap<(usize, usize), GroupEnd>;
 
 /// Where a group ends.
 #[derive(Clone, Copy)]
@@ -40,11 +41,12 @@ impl Parser<'_> {
             return None;
         }
         let start = self.pos + offset;
+        let limit = self.source.end();
         let mut ends = self.group_ends.borrow_mut();
-        if !ends.contains_key(&start) {
-            self.measure_groups(start, &mut ends);
+        if !ends.contains_key(&(start, limit)) {
+            self.measure_groups(start, limit, &mut ends);
         }
-        match ends.get(&start)? {
+        match ends.get(&(start, limit))? {
             GroupEnd::Closed(end) => end.checked_sub(self.pos),
             GroupEnd::Unclosed(_) => None,
         }
@@ -59,7 +61,7 @@ impl Parser<'_> {
 
     /// Record the end of the group that opens at `start` and of each group in
     /// it.
-    fn measure_groups(&self, start: usize, ends: &mut GroupEnds) {
+    fn measure_groups(&self, start: usize, limit: usize, ends: &mut GroupEnds) {
         // The position of each open bracket, and whether it's a `{`.
         let mut open: Vec<(usize, bool)> = Vec::new();
         let mut at = start;
@@ -67,7 +69,8 @@ impl Parser<'_> {
             match self.source.kind_at(at) {
                 SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
                     // A group measured before is passed over in one step.
-                    if let Some(&(GroupEnd::Closed(end) | GroupEnd::Unclosed(end))) = ends.get(&at)
+                    if let Some(&(GroupEnd::Closed(end) | GroupEnd::Unclosed(end))) =
+                        ends.get(&(at, limit))
                     {
                         at = end;
                         continue;
@@ -78,7 +81,7 @@ impl Parser<'_> {
                 SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET => {
                     while let Some((opener, is_brace)) = open.pop() {
                         if !is_brace {
-                            ends.insert(opener, GroupEnd::Closed(at + 1));
+                            ends.insert((opener, limit), GroupEnd::Closed(at + 1));
                             break;
                         }
                     }
@@ -88,7 +91,7 @@ impl Parser<'_> {
                         if is_brace {
                             break;
                         }
-                        ends.insert(opener, GroupEnd::Unclosed(at));
+                        ends.insert((opener, limit), GroupEnd::Unclosed(at));
                     }
                 }
                 SyntaxKind::EOF => break,
@@ -101,7 +104,7 @@ impl Parser<'_> {
         }
         for (opener, is_brace) in open {
             if !is_brace {
-                ends.insert(opener, GroupEnd::Unclosed(at));
+                ends.insert((opener, limit), GroupEnd::Unclosed(at));
             }
         }
     }

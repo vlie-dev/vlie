@@ -12,7 +12,6 @@ pub mod event;
 pub mod marker;
 pub mod reparse;
 pub mod support;
-pub mod test_utils;
 pub mod token_source;
 pub mod tree_sink;
 
@@ -98,7 +97,7 @@ pub struct Parse<T: AstNode> {
 
 impl<T: AstNode> Parse<T> {
     /// Construct a typed parse result from a green root node and diagnostics.
-    pub fn new(green: GreenNode, errors: Arc<[Diagnostic]>) -> Self {
+    pub(crate) fn new(green: GreenNode, errors: Arc<[Diagnostic]>) -> Self {
         Self {
             green,
             errors,
@@ -219,16 +218,4 @@ pub fn run_raw(
     let (green, errors) = tree_sink::TreeSink::new(token_source, source, events).finish();
 
     ParseResult::new(green, errors.into())
-}
-
-/// Run `entry` over `lexed` and wrap the result in a typed [`Parse<T>`].
-pub fn run_entry<T: AstNode>(
-    p: core::Parser,
-    source: &str,
-    lexed: &Lexed,
-    root: SyntaxKind,
-    entry: Entry,
-    codes: &[DiagnosticKind],
-) -> Parse<T> {
-    run_raw(p, source, lexed, root, entry, codes).into_typed()
 }

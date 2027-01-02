@@ -2,6 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Salsa-free lossless recursive-descent Kotlin CST parser.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Raw, lexed, script, block, and typed Kotlin entry points produce matching lossless trees across modes. | pure data structure or algorithm | REQ-1185, REQ-1188 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::public_raw_and_lexed_entry_points_match_across_modes` |
+//! | Kotlin headers, modifiers, classes, primary constructors, enums, functions, properties, and typealiases parse and recover without context leaks. | pure data structure or algorithm | REQ-1685, REQ-1688 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::nested_class_primary_constructor_error_stays_in_class_parameter_list` |
+//! | Diet mode stubs function and expression bodies, preserves `const val` and `inline fun` bodies, and stops at `package` boundaries. | pure data structure or algorithm | REQ-1681, REQ-1691, REQ-1780 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::diet_mode_stubs_const_inline_bodies_and_package_boundary_regression` |
+//! | `expand_kotlin_declaration_stub` expands supported accessor and expression-body stubs and rejects non-stub or unsupported parents. | pure data structure or algorithm | REQ-1681 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::expand_kotlin_declaration_stub_supported_and_rejected_cases` |
+//! | Kotlin newline rules continue only on continuation operators and do not attach call arguments across a newline after type arguments. | pure data structure or algorithm | REQ-1686, REQ-1687 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::newlines_type_args_call_does_not_attach_parens_across_newline` |
+//! | Kotlin expressions, precedence, multi-dollar interpolation prefixes, control flow, loops, and labels parse and recover cleanly. | pure data structure or algorithm | REQ-1755 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::string_templates_multi_dollar_and_interpolation_prefix_regressions` |
+//! | Kotlin types, function types, projections, definitely non-null types, and the 512-token type-argument speculation limit hold. | pure data structure or algorithm | REQ-1187 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::types_argument_speculation_bound` |
+//! | Kotlin full and diet parses keep every byte of arbitrary UTF-8 mixed with ASCII delimiters without panicking. | property over generated input | REQ-1185, REQ-1186, REQ-1770, REQ-8930 | `tests/crates/vlie-parser-tests/tests/it/parser_properties.rs::kotlin_parse_keeps_every_byte_of_any_ascii_input` |
 
 pub mod declarations;
 mod diet;
@@ -29,7 +42,7 @@ pub fn parse_block(p: &mut Parser) {
 }
 
 /// The diagnostics the Kotlin parser reports.
-pub const KOTLIN_PARSER_CODES: &[DiagnosticKind] = &[
+const KOTLIN_PARSER_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::KAnnotationWithoutName,
     DiagnosticKind::KCatchParamNoDefault,
     DiagnosticKind::KConcreteFunctionWithoutBody,
@@ -165,7 +178,7 @@ pub fn parse_kotlin_script_lexed_raw(source: &str, lexed: &Lexed, mode: ParseMod
 }
 
 /// Parse a fragment of Kotlin with `grammar` into an untyped [`ParseResult`].
-pub fn parse_kotlin_fragment_raw(source: &str, grammar: fn(&mut Parser)) -> ParseResult {
+fn parse_kotlin_fragment_raw(source: &str, grammar: fn(&mut Parser)) -> ParseResult {
     let lexed = lexer::kotlin::token_stream(source).into();
     let entry = Entry {
         grammar,
@@ -175,14 +188,14 @@ pub fn parse_kotlin_fragment_raw(source: &str, grammar: fn(&mut Parser)) -> Pars
 }
 
 /// Parse a Kotlin type reference into an untyped [`ParseResult`].
-pub fn parse_kotlin_type_raw(source: &str) -> ParseResult {
+fn parse_kotlin_type_raw(source: &str) -> ParseResult {
     parse_kotlin_fragment_raw(source, |p| {
         types::parse_type(p);
     })
 }
 
 /// Parse a Kotlin expression into an untyped [`ParseResult`].
-pub fn parse_kotlin_expr_raw(source: &str) -> ParseResult {
+fn parse_kotlin_expr_raw(source: &str) -> ParseResult {
     parse_kotlin_fragment_raw(source, |p| {
         expressions::parse_expr(p);
     })

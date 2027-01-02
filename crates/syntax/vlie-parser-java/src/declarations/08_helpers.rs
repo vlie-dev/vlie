@@ -49,10 +49,6 @@ pub(crate) fn keyword_as_name(kind: SyntaxKind) -> Option<DiagnosticKind> {
 /// can follow the name, such as `{`, `<` or a clause keyword, stays for the
 /// declaration to read. A contextual keyword such as `permits` lexes as an
 /// identifier, so it never reaches this.
-pub(crate) fn parse_type_decl_name_public(p: &mut Parser, diag: DiagnosticKind) -> bool {
-    parse_type_decl_name(p, diag)
-}
-
 pub(crate) fn parse_type_decl_name(p: &mut Parser, diag: DiagnosticKind) -> bool {
     if p.at(SyntaxKind::IDENT) {
         return parse_name(p, diag);
@@ -94,16 +90,10 @@ pub(crate) fn parse_name_ref(p: &mut Parser, diag: DiagnosticKind) -> bool {
 
 /// Parse optional C-style array dimensions after a name, including annotations:
 /// `name[]`, `name @A []`, `name @A [] @B []`
-pub(crate) fn parse_extra_dims_public(p: &mut Parser) {
-    parse_extra_dims(p);
-}
-
 pub(crate) fn parse_extra_dims(p: &mut Parser) {
     // Only start a DIMENSIONS node when at least one `[]` (or annotated `[]`) follows,
     // matching `Dimensions = ('[' ']')*` — all the bracket pairs share one node.
-    let starts = (p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET)
-        || (p.at(SyntaxKind::AT) && crate::lookahead::annotated_bracket_ahead(p));
-    if !starts {
+    if crate::lookahead::dimensions_end(p, 0) == 0 {
         return;
     }
     let m = p.start();
@@ -111,7 +101,7 @@ pub(crate) fn parse_extra_dims(p: &mut Parser) {
         if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
             p.bump();
             p.bump();
-        } else if p.at(SyntaxKind::AT) && crate::lookahead::annotated_bracket_ahead(p) {
+        } else if p.at(SyntaxKind::AT) && crate::lookahead::dimensions_end(p, 0) > 0 {
             // Annotations before `[]`
             while p.at(SyntaxKind::AT) {
                 parse_annotation(p);

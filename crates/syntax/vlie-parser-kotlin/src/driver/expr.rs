@@ -279,8 +279,6 @@ impl KtDriver<'_, '_> {
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL
-            | SyntaxKind::STRING_LITERAL
-            | SyntaxKind::TEXT_BLOCK
             | SyntaxKind::KT_TRUE_KW
             | SyntaxKind::KT_FALSE_KW
             | SyntaxKind::KT_NULL_KW => {

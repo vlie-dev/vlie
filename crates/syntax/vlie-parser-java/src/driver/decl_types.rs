@@ -12,7 +12,7 @@ use super::decl::JavaDeclTask;
 use super::types::JavaTypeTask;
 use super::{JavaDriver, JavaTask};
 use crate::declarations::{
-    BodyOwner, parse_name, parse_record_components, parse_type_decl_name_public,
+    BodyOwner, parse_name, parse_record_components, parse_type_decl_name,
 };
 use crate::{declarations, lookahead, module_info, types};
 use vlie_diagnostics::DiagnosticKind;
@@ -37,7 +37,7 @@ impl JavaDriver<'_, '_> {
             SyntaxKind::CLASS_KW => {
                 let m = modifiers.precede(self.p);
                 self.p.bump();
-                parse_type_decl_name_public(self.p, DiagnosticKind::JExpectedIdent);
+                parse_type_decl_name(self.p, DiagnosticKind::JExpectedIdent);
                 if self.p.at(SyntaxKind::LT) {
                     types::parse_type_param_list(self.p);
                 }
@@ -46,7 +46,7 @@ impl JavaDriver<'_, '_> {
             SyntaxKind::INTERFACE_KW => {
                 let m = modifiers.precede(self.p);
                 self.p.bump();
-                parse_type_decl_name_public(self.p, DiagnosticKind::JExpectedIdent);
+                parse_type_decl_name(self.p, DiagnosticKind::JExpectedIdent);
                 if self.p.at(SyntaxKind::LT) {
                     types::parse_type_param_list(self.p);
                 }
@@ -59,7 +59,7 @@ impl JavaDriver<'_, '_> {
                     .p
                     .at(SyntaxKind::IDENT)
                     .then(|| SmolStr::new(self.p.current_text()));
-                parse_type_decl_name_public(self.p, DiagnosticKind::JExpectedIdent);
+                parse_type_decl_name(self.p, DiagnosticKind::JExpectedIdent);
                 if self.p.at(SyntaxKind::LT) {
                     types::parse_type_param_list(self.p);
                 }
@@ -69,7 +69,7 @@ impl JavaDriver<'_, '_> {
                 let m = modifiers.precede(self.p);
                 self.p.bump();
                 self.p.bump();
-                parse_type_decl_name_public(self.p, DiagnosticKind::JExpectedIdent);
+                parse_type_decl_name(self.p, DiagnosticKind::JExpectedIdent);
                 if self.p.at(SyntaxKind::LT) {
                     types::parse_type_param_list(self.p);
                 }
@@ -78,7 +78,7 @@ impl JavaDriver<'_, '_> {
             SyntaxKind::IDENT if lookahead::record_decl_at(self.p, 0, scope) => {
                 let m = modifiers.precede(self.p);
                 self.p.bump();
-                parse_type_decl_name_public(self.p, DiagnosticKind::JExpectedIdent);
+                parse_type_decl_name(self.p, DiagnosticKind::JExpectedIdent);
                 if self.p.at(SyntaxKind::LT) {
                     types::parse_type_param_list(self.p);
                 }

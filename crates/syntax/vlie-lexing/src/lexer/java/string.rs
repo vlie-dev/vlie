@@ -15,7 +15,10 @@ pub(super) fn lex_char_literal(
     // character, and a closing quote on the next line still closes it, as
     // javac reads `'⏎'`: one fault, and no second literal from that quote.
     if cursor.first() == '\n' || cursor.first() == '\r' {
-        cursor.advance();
+        let ch = cursor.advance();
+        if ch == '\r' && cursor.first() == '\n' {
+            cursor.advance();
+        }
         if cursor.first() == '\'' {
             cursor.advance();
         }

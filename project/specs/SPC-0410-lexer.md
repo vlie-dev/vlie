@@ -332,13 +332,15 @@ the script host. `\n` and bare `\r` record the next line start, while
 Internal positions stay UTF-8 byte offsets; `vlie-lsp` converts at its
 boundary via `PositionCodec`.
 
-| Method                                           | Behavior                                      |
-| ------------------------------------------------ | --------------------------------------------- |
-| `line_col(offset) -> (u32, u32)`                 | Binary search to 0-indexed `(line, byte_col)` |
-| `line_count -> u32`                              | Total line count (`>= 1`)                     |
-| `line_start(line) -> u32`                        | Starting byte offset of `line`                |
-| `to_utf16_col(source, line, byte_col) -> u32`    | Byte column to UTF-16 code units              |
-| `from_utf16_col(source, line, utf16_col) -> u32` | UTF-16 code units to byte column              |
+| Method                                                     | Behavior                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------- |
+| `line_col(offset) -> (u32, u32)`                           | Binary search to 0-indexed `(line, byte_col)`                 |
+| `scalar_line_col(source, offset) -> (u32, u32)`            | 0-indexed `(line, scalar_col)` for byte offset                |
+| `scalar_offset(source, line, col) -> Option<u32>`          | Scalar `(line, col)` to byte offset (`None` if out of bounds) |
+| `line_count -> u32`                                        | Total line count (`>= 1`)                                     |
+| `line_start(line) -> u32`                                  | Starting byte offset of `line`                                |
+| `to_utf16_col(source, line, byte_col) -> u32`              | Byte column to UTF-16 code units                              |
+| `from_utf16_col_checked(source, line, col) -> Option<u32>` | Checked UTF-16 code units to byte column                      |
 
 ### Lexer diagnostics
 
@@ -453,12 +455,14 @@ Notes on Java vs. Kotlin lexical differences:
   (`REQ-8931`).
 - Property tests in
   `tests/crates/vlie-parser-tests/tests/it/{java_lexer_error_recovery_diagnostics,kotlin_lexer_errors}.rs`
-  check that every token is nonempty and that token lengths sum to the
-  input length on generated ASCII and Unicode strings.
-  `parser_properties.rs` also exercises token mixtures (`REQ-8930`).
-  `lexer_properties.rs` checks that every token and every diagnostic
-  range starts and ends at a character boundary, and lexes hundreds of
-  thousands of repetitions of each unfinished construct.
+  generate arbitrary UTF-8 scalar values mixed with ASCII delimiters and
+  check that lexing never panics, every token is nonempty, and token
+  lengths sum to the input length. `parser_properties.rs` generates the
+  same mixed UTF-8 inputs alongside token mixtures to verify full and
+  diet parse losslessness (`REQ-8930`). `lexer_properties.rs` checks
+  that every token and every diagnostic range starts and ends at a
+  character boundary, and lexes hundreds of thousands of repetitions of
+  each unfinished construct.
 - Unit tests in both lexer modules inject stalled token dispatches to
   check recovery, byte ranges, and the next token, including Java
   Unicode escapes and Kotlin string templates.

@@ -95,7 +95,7 @@ pub fn token_offsets(tokens: &[Token]) -> Vec<u32> {
 }
 
 /// Read one little-endian `u32` from the front of `bytes`, advancing the slice.
-pub fn read_u32(bytes: &mut &[u8]) -> Option<u32> {
+pub(crate) fn read_u32(bytes: &mut &[u8]) -> Option<u32> {
     let (head, rest) = bytes.split_at_checked(4)?;
     *bytes = rest;
     Some(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))

@@ -6,6 +6,7 @@ mod module_dispatch;
 mod parser;
 mod positioning;
 mod queries;
+mod queries_full_coverage;
 mod reparse;
 mod token_cache;
 mod trivia_edit;

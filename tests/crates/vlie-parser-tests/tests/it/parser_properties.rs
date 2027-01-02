@@ -209,6 +209,25 @@ fn soup(fragments: &'static [&'static str]) -> impl Strategy<Value = String> {
     prop::collection::vec(prop::sample::select(fragments), 0..60).prop_map(|parts| parts.concat())
 }
 
+const UTF8_MIX_DELIMITERS: &[char] = &[
+    '\0', '\t', '\n', '\r', ' ', '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-',
+    '.', '/', '0', '1', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '_', '`', '{', '|',
+    '}', '~',
+];
+
+/// Arbitrary UTF-8 scalar values mixed with ASCII delimiters so both multi-byte
+/// characters and punctuation-heavy recovery paths are exercised (`REQ-8930`).
+fn mixed_utf8_input() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![
+            2 => any::<char>(),
+            3 => prop::sample::select(UTF8_MIX_DELIMITERS),
+        ],
+        0..160,
+    )
+    .prop_map(|chars| chars.into_iter().collect())
+}
+
 /// Whether recovery left an `ERROR` node with nothing reported, by the parser
 /// or by the lexer: text the parser gave up on and told no one about.
 fn hides_an_error(root: &SyntaxNode, errors: &[Diagnostic], lexed: &LexOutput) -> bool {
@@ -240,7 +259,7 @@ proptest! {
     }
 
     #[test]
-    fn java_parse_keeps_every_byte_of_any_ascii_input(input in "[\\x00-\\x7f]{0,200}") {
+    fn java_parse_keeps_every_byte_of_any_ascii_input(input in mixed_utf8_input()) {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             let parse = parse_java(&input, mode);
             prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());
@@ -262,7 +281,7 @@ proptest! {
     }
 
     #[test]
-    fn kotlin_parse_keeps_every_byte_of_any_ascii_input(input in "[\\x00-\\x7f]{0,200}") {
+    fn kotlin_parse_keeps_every_byte_of_any_ascii_input(input in mixed_utf8_input()) {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             let parse = parse_kotlin(&input, mode);
             prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());

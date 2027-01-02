@@ -50,7 +50,6 @@ pub(super) enum JavaTypeTask {
         m: Marker,
         start: usize,
         _depth: DepthGuard,
-        first: bool,
     },
     /// Parse one `TYPE_ARG`.
     TypeArg,
@@ -110,13 +109,8 @@ impl JavaDriver<'_, '_> {
                 self.step_array_dim_anns(arr_m, dims_m);
             }
             JavaTypeTask::TypeArgList { allows_diamond } => self.step_type_arg_list(allows_diamond),
-            JavaTypeTask::TypeArgLoop {
-                m,
-                start,
-                _depth,
-                first,
-            } => {
-                self.step_type_arg_loop(m, start, _depth, first);
+            JavaTypeTask::TypeArgLoop { m, start, _depth } => {
+                self.step_type_arg_loop(m, start, _depth);
             }
             JavaTypeTask::TypeArg => self.step_type_arg(),
             JavaTypeTask::TypeArgWildcardAnns { m } => self.step_type_arg_wildcard_anns(m),
@@ -323,24 +317,14 @@ impl JavaDriver<'_, '_> {
             expect_closing_angle(self.p);
             m.complete(self.p, SyntaxKind::TYPE_ARG_LIST);
         } else {
-            self.push_type(JavaTypeTask::TypeArgLoop {
-                m,
-                start,
-                _depth,
-                first: false,
-            });
+            self.push_type(JavaTypeTask::TypeArgLoop { m, start, _depth });
             self.push_type(JavaTypeTask::TypeArg);
         }
     }
 
-    fn step_type_arg_loop(&mut self, m: Marker, start: usize, _depth: DepthGuard, first: bool) {
-        if !first && self.p.eat(SyntaxKind::COMMA) {
-            self.push_type(JavaTypeTask::TypeArgLoop {
-                m,
-                start,
-                _depth,
-                first: false,
-            });
+    fn step_type_arg_loop(&mut self, m: Marker, start: usize, _depth: DepthGuard) {
+        if self.p.eat(SyntaxKind::COMMA) {
+            self.push_type(JavaTypeTask::TypeArgLoop { m, start, _depth });
             self.push_type(JavaTypeTask::TypeArg);
             return;
         }

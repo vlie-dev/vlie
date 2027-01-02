@@ -252,13 +252,15 @@ same change.
 
 ## Property and incremental tests
 
-- The Java and Kotlin lexers each have a property test asserting that
-  their token lengths sum to the input length over arbitrary ASCII
-  input: `prop_lossless_with_error_any_ascii` in
+- The Java and Kotlin lexers each have property tests asserting that
+  every token is nonempty and token lengths sum to the input length over
+  arbitrary UTF-8 mixed with ASCII delimiters:
+  `prop_lossless_with_error_any_ascii` in
   `tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs`
   and `prop_kt_lossless_with_error_any_ascii` in
   `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`. The
-  parsers keep every byte of any input in their tree
+  parsers keep every byte of arbitrary UTF-8 mixed with ASCII delimiters
+  and token mixtures in their tree
   (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`), and
   the class-file reader never panics on arbitrary bytes
   (`tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs`);
