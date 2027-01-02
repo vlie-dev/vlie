@@ -294,17 +294,16 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   process to a few directories (`confined_reader.rs` in
   `vlie-vfs-tests`, `confined_configuration.rs` in
   `vlie-sync-dispatch-tests`, `confined_discovery.rs` in
-  `vlie-project-model-tests`, `confined_store.rs` in
-  `vlie-store-tests`, `confined_writer.rs` in
-  `vlie-workspace-writes-tests`, `confined_archive_fingerprints.rs` in
-  `vlie-workspace-tests`, `confined_extension_reads.rs` in
-  `vlie-workspace-extensions-tests`, `confined_commands.rs` in
-  `vlied-tests`); the test that sets the memory purge hook
-  (`scheduler.rs` in `vlie-runtime-tests`); and the test with the
-  server's global allocator (`scale.rs` in `vlie-ide-tests`). The local
-  verifier runs every test binary of the suite besides the two runners
-  together in its meta step, which applies whenever a changed crate or
-  file affects the suite.
+  `vlie-project-model-tests`, `confined_store.rs` in `vlie-store-tests`,
+  `confined_writer.rs` in `vlie-workspace-writes-tests`,
+  `confined_archive_fingerprints.rs` in `vlie-workspace-tests`,
+  `confined_extension_reads.rs` in `vlie-workspace-extensions-tests`,
+  `confined_commands.rs` in `vlied-tests`); the test that sets the
+  memory purge hook (`scheduler.rs` in `vlie-runtime-tests`); and the
+  test with the server's global allocator (`scale.rs` in
+  `vlie-ide-tests`). The local verifier runs every test binary of the
+  suite besides the two runners together in its meta step, which applies
+  whenever a changed crate or file affects the suite.
 - **Configuration root of a test process:** Every test executable links
   `vlie-test-support`, which the C runtime calls before `main`. It makes
   an empty directory that only the user can open, points

@@ -909,11 +909,7 @@ fn gradle_daemon_cleanup_is_scoped_and_preserves_the_original_result() {
         assert!(stop[0].args.contains(&"--stop".into()));
         assert!(!stop[0].args.contains(&"-Pmode=example".into()));
         assert_eq!(stop[0].current_dir.as_deref(), Some(root));
-        assert!(
-            stop[0]
-                .envs
-                .contains(&("JAVA_HOME".into(), "/jdk".into()))
-        );
+        assert!(stop[0].envs.contains(&("JAVA_HOME".into(), "/jdk".into())));
     }
 }
 

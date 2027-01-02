@@ -405,10 +405,11 @@ fn maven_runner_unit_forwards_goals_and_options_as_one_request() {
         ]
         .map(OsString::from)
     );
-    assert!(requests[0].envs.contains(&(
-        OsString::from("JAVA_HOME"),
-        OsString::from("jdk-home")
-    )));
+    assert!(
+        requests[0]
+            .envs
+            .contains(&(OsString::from("JAVA_HOME"), OsString::from("jdk-home")))
+    );
     assert!(
         requests[0]
             .envs

@@ -453,13 +453,18 @@ impl vlie_core::ProcessRunner for TimedLoginShellRunner<'_> {
         &self,
         request: &vlie_core::ProcessRequest,
     ) -> std::io::Result<vlie_core::ProcessOutput> {
-        let mut command = request.command();
+        let mut command = Command::new(&request.program);
         command
+            .args(&request.args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        if let Some(dir) = &request.current_dir {
+            command.current_dir(dir);
+        }
         own_process_group(&mut command);
         self.env.apply(&mut command);
+        request.apply_environment(&mut command);
         let mut child = command
             .spawn()
             .map_err(|e| std::io::Error::new(e.kind(), format!("didn't start: {e}")))?;

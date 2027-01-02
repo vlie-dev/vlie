@@ -1530,13 +1530,13 @@ Tier 2 extraction (REQ-8721):
    `META-INF/services/<service>` descriptors (REQ-8660), includes
    unanalyzed `other_outputs` directories (REQ-9993), and returns a
    `ResolvedClasspath` whose `unresolved` list names each archive it
-   left off (a missing path, an unreadable archive, or an invalid archive
-   index or a failed fingerprint of an observed compiler output
+   left off (a missing path, an unreadable archive, or an invalid
+   archive index or a failed fingerprint of an observed compiler output
    directory) instead of failing or dropping it silently, for the caller
    to report (REQ-8661). Before inspecting a resolved archive,
-   `ResolvedJar::open` reopens it through the active filesystem scope.
-   A class directory yields no file handle; an unreadable or removed
-   entry produces `UnresolvedArchive::Unreadable`.
+   `ResolvedJar::open` reopens it through the active filesystem scope. A
+   class directory yields no file handle; an unreadable or removed entry
+   produces `UnresolvedArchive::Unreadable`.
 7. **Progress and warning reporting**: `vlie-sync-dispatch` prints
    nothing itself. It hands every human-readable sync progress and
    warning line (including `Maven run:` and `Maven build phase:`,
