@@ -162,36 +162,65 @@ fn replacement_does_not_stack_workers_that_have_vacated_but_not_exited() {
     assert!(warmed.contains(&PathBuf::from("c0.jar")));
     assert!(warmed.contains(&PathBuf::from("d0.jar")));
 
-    // 2. Shared scheduler: a submitted worker whose closure has not finished
+    // 2. Shared scheduler: a submitted worker whose closure has not started
     // reserves its seat so replacing at cap 1 does not stack a second handle,
-    // while raising the cap to 2 reserves seat 1.
-    let scheduler = Scheduler::new(1, 2).unwrap();
-    let (block_entered_tx, block_entered_rx) = mpsc::channel();
-    let (block_release_tx, block_release_rx) = mpsc::channel::<()>();
-    let blocker = scheduler.submit(Lane::Interactive, move || {
-        let _ = block_entered_tx.send(());
-        let _ = block_release_rx.recv();
-    });
-    block_entered_rx.recv().unwrap();
-    let _entered = scheduler.enter(Lane::Interactive);
-    let shared_log = Arc::new(Log::default());
-    let shared_worker_log = Arc::clone(&shared_log);
-    let mut shared_prefetch = Prefetch::with_warm(move |archive| {
-        shared_worker_log.enter(archive);
-        shared_worker_log.leave();
-    });
-    shared_prefetch.replace(entries("s", 1), 1);
-    assert_eq!(shared_prefetch.worker_handles(), 1);
-    shared_prefetch.replace(entries("t", 1), 1);
-    assert_eq!(shared_prefetch.worker_handles(), 1);
-    shared_prefetch.replace(entries("u", 2), 2);
-    assert_eq!(shared_prefetch.worker_handles(), 2);
-    drop(block_release_tx);
-    blocker.blocking_recv().unwrap().unwrap();
-    shared_prefetch.join();
-    let mut shared_warmed = shared_log.warmed();
-    shared_warmed.sort();
-    assert_eq!(shared_warmed, paths("u", 2));
+    // while raising the cap to 2 reserves seat 1. Cancellation of this queued
+    // work must leave no archives to warm and release all its permits.
+    for cancel in [false, true] {
+        let scheduler = Scheduler::new(1, 2).unwrap();
+        let (block_entered_tx, block_entered_rx) = mpsc::channel();
+        let mut releases = Vec::new();
+        let mut blockers = Vec::new();
+        // The scheduler has more actual workers than the requested job count.
+        // Park every worker before submitting prefetch, so no old archive can
+        // be claimed until after the replacement or cancellation.
+        for _ in 0..scheduler.threads() {
+            let (release, gate) = mpsc::channel::<()>();
+            releases.push(release);
+            let entered = block_entered_tx.clone();
+            blockers.push(scheduler.submit(Lane::Interactive, move || {
+                let _ = entered.send(());
+                let _ = gate.recv();
+            }));
+        }
+        drop(block_entered_tx);
+        for _ in 0..scheduler.threads() {
+            block_entered_rx.recv().unwrap();
+        }
+        let _entered = scheduler.enter(Lane::Interactive);
+        let shared_log = Arc::new(Log::default());
+        let shared_worker_log = Arc::clone(&shared_log);
+        let mut shared_prefetch = Prefetch::with_warm(move |archive| {
+            shared_worker_log.enter(archive);
+            shared_worker_log.leave();
+        });
+        shared_prefetch.replace(entries("s", 1), 1);
+        assert_eq!(shared_prefetch.worker_handles(), 1);
+        shared_prefetch.replace(entries("t", 1), 1);
+        assert_eq!(shared_prefetch.worker_handles(), 1);
+        shared_prefetch.replace(entries("u", 2), 2);
+        assert_eq!(shared_prefetch.worker_handles(), 2);
+        let (pool, slots) = scheduler.background();
+        assert_eq!(pool.available_permits(), 0);
+        let expected = if cancel {
+            shared_prefetch.cancel();
+            assert!(shared_prefetch.is_cancelled());
+            assert_eq!(shared_prefetch.worker_handles(), 2);
+            Vec::new()
+        } else {
+            paths("u", 2)
+        };
+        assert!(shared_log.warmed().is_empty());
+        drop(releases);
+        for blocker in blockers {
+            blocker.blocking_recv().unwrap().unwrap();
+        }
+        shared_prefetch.join();
+        let mut shared_warmed = shared_log.warmed();
+        shared_warmed.sort();
+        assert_eq!(shared_warmed, expected, "cancel = {cancel}");
+        assert_eq!(pool.available_permits(), slots);
+    }
 }
 
 /// REQ-3121: the pool is `min(4, jobs, archives)` threads, never zero.

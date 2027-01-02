@@ -423,6 +423,7 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 - verification: behavioural
 - tests: [crates/frontend/vlie-library-index/src/prefetch.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_prefetch_workers.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
