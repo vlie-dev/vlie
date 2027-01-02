@@ -106,12 +106,13 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests:
+  [tests/commands/smoke/fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff.json,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs]
 
 `vlie fmt` MUST offer a `--check` mode and a `--diff` mode. A source
 rewrite MUST use the atomic workspace writer with the expected content
@@ -263,9 +264,10 @@ entry as stale.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff.json]
 
 `vlie fmt --no-cache` MUST bypass the format cache.
 

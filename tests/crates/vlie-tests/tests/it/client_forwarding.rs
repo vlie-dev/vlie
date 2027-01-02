@@ -111,3 +111,64 @@ fn remote_connect_errors_surface_token_and_address_guidance() {
     .expect_err("invalid address must fail");
     assert!(bad.starts_with("vlie: "), "{bad}");
 }
+
+#[test]
+fn dispatch_path_mappings_require_a_forwarded_command_and_prefer_flags() {
+    use vlie::client::path_map;
+    let cli = |args: &[&str]| Cli::try_parse_from(args).unwrap();
+    let check = cli(&["vlie", "check"]);
+    let forwarding = Forwarding::of_command(check.command.as_ref().unwrap());
+    assert!(path_map(&check, forwarding, || None).unwrap().is_empty());
+    assert_eq!(
+        path_map(&check, forwarding, || Some(
+            "/client:/server;/lib:/remote-lib".into()
+        ))
+        .unwrap()
+        .as_ref(),
+        ["/client:/server", "/lib:/remote-lib"]
+    );
+    let explicit = cli(&["vlie", "--path-map", "/local:/remote", "check"]);
+    assert_eq!(
+        path_map(&explicit, forwarding, || panic!(
+            "flag must skip environment lookup"
+        ))
+        .unwrap()
+        .as_ref(),
+        ["/local:/remote"]
+    );
+    assert_eq!(
+        path_map(&explicit, None, || panic!(
+            "local command must skip environment lookup"
+        ))
+        .unwrap_err(),
+        "--path-map requires a daemon-forwarded command"
+    );
+    let local = cli(&["vlie", "doctor"]);
+    assert!(
+        path_map(&local, None, || panic!(
+            "local command must skip environment lookup"
+        ))
+        .unwrap()
+        .is_empty()
+    );
+    let agent = cli(&["vlie", "--path-map", "/local:/remote", "agent", "setup"]);
+    assert_eq!(
+        path_map(&agent, None, || panic!("agent installs flags only"))
+            .unwrap()
+            .as_ref(),
+        ["/local:/remote"]
+    );
+}
+
+#[test]
+fn explicit_daemon_address_and_opt_out_override_dispatch() {
+    use vlie::client::{address, daemon_state};
+    assert_eq!(address(Some("")).as_deref(), Some(""));
+    assert_eq!(
+        address(Some("tcp://localhost:9000")).as_deref(),
+        Some("tcp://localhost:9000")
+    );
+    assert_eq!(daemon_state(Some("tcp://localhost:9000")), "remote");
+    let cli = Cli::try_parse_from(["vlie", "--no-daemon", "check"]).unwrap();
+    assert_eq!(Forwarding::of(&cli), None);
+}

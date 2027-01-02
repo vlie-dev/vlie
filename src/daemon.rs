@@ -379,6 +379,43 @@ pub fn from_payload<T: for<'de> Deserialize<'de>>(payload: &[u8]) -> Result<T, v
     }
 }
 
+/// The input granted by a daemon and not yet used by the client. A daemon
+/// grants the initial window and replaces credits as it consumes chunks.
+#[derive(Default)]
+pub struct InputCredit(usize);
+
+impl InputCredit {
+    /// Whether a chunk may be sent without exceeding the granted window.
+    pub fn available(&self) -> bool {
+        self.0 != 0
+    }
+
+    /// Add a credit grant received from the daemon.
+    ///
+    /// # Errors
+    /// Rejects zero or grants exceeding the negotiated fixed input window.
+    pub fn grant(&mut self, chunks: usize) -> Result<(), vlie_ipc::Error> {
+        let pending = self
+            .0
+            .checked_add(chunks)
+            .filter(|&pending| chunks != 0 && pending <= INPUT_WINDOW)
+            .ok_or(vlie_ipc::Error::InvalidFrame)?;
+        self.0 = pending;
+        Ok(())
+    }
+
+    /// Spend one credit before sending an input chunk. Returns false when
+    /// no credit remains.
+    pub fn take(&mut self) -> bool {
+        if let Some(remaining) = self.0.checked_sub(1) {
+            self.0 = remaining;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// The message that lets the client send `chunks` more chunks of standard
 /// input. The first one also says that the call runs, so a client reads none
 /// of its own input for a call that never starts.
@@ -400,18 +437,24 @@ pub fn input_credit(chunks: usize) -> Result<Message, vlie_ipc::Error> {
 ///
 /// Fails when the file can't be read or holds no token.
 pub fn token(file: Option<&Path>) -> io::Result<Option<Token>> {
-    token_with(file, |key| std::env::var_os(key))
+    resolve_token(file, |key| std::env::var_os(key), Token::from_file)
 }
 
-fn token_with(
+/// Select the daemon token through environment and token-file readers.
+///
+/// # Errors
+/// Returns the selected token file's error without falling back to another
+/// credential source.
+pub fn resolve_token(
     file: Option<&Path>,
     var: impl Fn(&str) -> Option<OsString>,
+    read: impl Fn(&Path) -> io::Result<Token>,
 ) -> io::Result<Option<Token>> {
     match file {
-        Some(file) => Token::from_file(file).map(Some),
+        Some(file) => read(file).map(Some),
         None => {
             if let Some(path) = var(TOKEN_FILE_VAR).filter(|v| !v.is_empty()) {
-                return Token::from_file(Path::new(&path)).map(Some);
+                return read(Path::new(&path)).map(Some);
             }
             Ok(var(TOKEN_VAR).and_then(|value| value.to_str().and_then(Token::new)))
         }

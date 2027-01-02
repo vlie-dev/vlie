@@ -1,0 +1,100 @@
+{
+  "files": {
+    "A.java": "class A { static int value = 1; }",
+    "B.java": "class B { int x = A.value; }",
+    "Unrelated.java": "class Unrelated {",
+    "new.txt": "class A { static String value = 1; }"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--format",
+        "json",
+        "--overlay",
+        "A.java=new.txt"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "A.java",
+            "code": "J08001"
+          },
+          {
+            "file": "B.java",
+            "code": "J08001"
+          }
+        ],
+        "excludes": [
+          "Unrelated.java"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A { static int value = 1; }"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--format",
+        "json",
+        "--overlay",
+        "A.java=new.txt",
+        "--file",
+        "B.java"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "B.java",
+            "code": "J08001"
+          }
+        ],
+        "json_lines_exclude_field": [
+          {
+            "matches": {
+              "file": "A.java"
+            },
+            "pointer": "/code"
+          }
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A { static int value = 1; }"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--overlay",
+        "Added.java=new.txt",
+        "--file",
+        "Added.java"
+      ],
+      "exit": 1,
+      "expected_files": {
+        "Added.java": {
+          "absent": true
+        }
+      },
+      "stdout": {
+        "excludes": [
+          "B.java"
+        ]
+      }
+    }
+  ]
+}

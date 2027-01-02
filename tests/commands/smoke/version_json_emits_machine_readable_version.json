@@ -1,0 +1,45 @@
+{
+  "cases": [
+    {
+      "args": [
+        "version",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "name": "vlie",
+          "version": "${version}"
+        }
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "version"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "name": "vlie",
+          "version": "${version}"
+        }
+      }
+    },
+    {
+      "args": [
+        "version",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "name": "vlie",
+          "version": "${version}"
+        }
+      }
+    }
+  ]
+}

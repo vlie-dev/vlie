@@ -1,0 +1,90 @@
+{
+  "cases": [
+    {
+      "args": [
+        "fix",
+        "src/main/java/app/UseHelper.java:4:5",
+        "--fix",
+        "add-import:dep.Helper"
+      ],
+      "exit": 0,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\"}, {\"path\": \"src/main/kotlin\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}",
+        "src/main/java/dep/Helper.java": "package dep;\n\npublic class Helper {}\n",
+        "src/main/java/dep/Unused.java": "package dep;\n\npublic class Unused {}\n",
+        "src/main/kotlin/dep/KtHelper.kt": "package dep\n\nclass KtHelper\n",
+        "pom.xml": "<project><stale/></project>",
+        "src/main/java/app/UseHelper.java": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+      },
+      "stdout": {
+        "contains": [
+          "+import dep.Helper;"
+        ]
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "content": {
+            "exact": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\"}, {\"path\": \"src/main/kotlin\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}"
+          }
+        },
+        "src/main/java/app/UseHelper.java": {
+          "content": {
+            "exact": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fix",
+        "src/main/java/app/UseHelper.java:4:5",
+        "--fix",
+        "add-import:no.such.Type"
+      ],
+      "exit": 3,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\"}, {\"path\": \"src/main/kotlin\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}",
+        "src/main/java/dep/Helper.java": "package dep;\n\npublic class Helper {}\n",
+        "src/main/java/dep/Unused.java": "package dep;\n\npublic class Unused {}\n",
+        "src/main/kotlin/dep/KtHelper.kt": "package dep\n\nclass KtHelper\n",
+        "pom.xml": "<project><stale/></project>",
+        "src/main/java/app/UseHelper.java": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "content": {
+            "exact": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\"}, {\"path\": \"src/main/kotlin\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}"
+          }
+        },
+        "src/main/java/app/UseHelper.java": {
+          "content": {
+            "exact": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fix",
+        "src/main/java/app/UseHelper.java:4:5",
+        "--fix",
+        "add-import:no.such.Type"
+      ],
+      "exit": 3,
+      "files": {
+        "pom.xml": "<project/>",
+        "src/main/java/app/UseHelper.java": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "src/main/java/app/UseHelper.java": {
+          "content": {
+            "exact": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

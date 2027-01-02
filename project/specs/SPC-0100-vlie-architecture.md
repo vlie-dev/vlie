@@ -180,6 +180,8 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `DiskStageSource`               | `vlie-vfs`                       | `DiskReader`                                                                                         | `MemoryDiskStageSource`     |
 | `WatchFactory` / `WatchBackend` | `vlie-vfs`                       | Native notify factory and watcher                                                                    | `MemoryWatchFactory`        |
 | `TransactionStorage`            | `vlie-workspace-writes`          | `NativeTransactionStorage`                                                                           | `ScriptedFault`             |
+| `AgentPathProbe`                | `vlie-agent-setup`               | `FilesystemProbe` (`vlie-agent-setup`)                                                               | `MemoryProbe`               |
+| `SkillStore`                    | `vlie-agent-setup`               | `DirectoryStore` (`vlie-agent-setup`)                                                                | `MemoryStore`               |
 
 `ProcessRequest` describes inherited environment removals as well as
 additional variables. `ProcessRunner` supports optional piped input; the
@@ -192,6 +194,14 @@ contract exercises empty and binary input, both output streams,
 inherited environment removal and override, and a failing child that
 returns before consuming its input. The probe is an executable in the
 companion test crate that reports its exit status through `ExitCode`.
+
+The agent setup crate takes `AgentPathProbe` for path detection,
+`SkillStore` for installed skills, and `AtomicFileOps` for final file
+publication. `FilesystemProbe`, `DirectoryStore`, and `NativeFileOps`
+implement those boundaries. Their companion tests exercise substitutes
+and real adapters. The thin client uses `ParseOutput` for parser streams
+and `EngineInspection` for executable probes; MCP's shutdown-aware
+session accepts the host's monotonic clock.
 
 Paired contract tests in
 `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs` and owner

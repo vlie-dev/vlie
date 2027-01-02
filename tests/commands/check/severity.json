@@ -1,0 +1,88 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "Good.java": "class Good {}",
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "No issues found."
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "Bad.java": "class Bad {"
+      },
+      "stdout": {
+        "contains": [
+          "Bad.java",
+          "error["
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "W.kt": "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n"
+      },
+      "stdout": {
+        "contains": [
+          "warning[K09018]"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}",
+        "--fail-on",
+        "warning"
+      ],
+      "exit": 1,
+      "files": {
+        "W.kt": "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}",
+        "--fail-on",
+        "error"
+      ],
+      "exit": 1,
+      "files": {
+        "Bad.java": "class Bad {"
+      }
+    }
+  ]
+}

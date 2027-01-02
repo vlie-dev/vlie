@@ -1,0 +1,166 @@
+{
+  "files": {
+    "Bulk885.java": "class Bulk885 {\n    int bulk885f00;\n    void bulk885m00() {}\n    int bulk885f01;\n    void bulk885m01() {}\n    int bulk885f02;\n    void bulk885m02() {}\n    int bulk885f03;\n    void bulk885m03() {}\n    int bulk885f04;\n    void bulk885m04() {}\n    int bulk885f05;\n    void bulk885m05() {}\n    int bulk885f06;\n    void bulk885m06() {}\n    int bulk885f07;\n    void bulk885m07() {}\n    int bulk885f08;\n    void bulk885m08() {}\n    int bulk885f09;\n    void bulk885m09() {}\n    int bulk885f10;\n    void bulk885m10() {}\n    int bulk885f11;\n    void bulk885m11() {}\n    int bulk885f12;\n    void bulk885m12() {}\n    int bulk885f13;\n    void bulk885m13() {}\n    int bulk885f14;\n    void bulk885m14() {}\n    int bulk885f15;\n    void bulk885m15() {}\n    int bulk885f16;\n    void bulk885m16() {}\n    int bulk885f17;\n    void bulk885m17() {}\n    int bulk885f18;\n    void bulk885m18() {}\n    int bulk885f19;\n    void bulk885m19() {}\n    int bulk885f20;\n    void bulk885m20() {}\n    int bulk885f21;\n    void bulk885m21() {}\n    int bulk885f22;\n    void bulk885m22() {}\n    int bulk885f23;\n    void bulk885m23() {}\n    int bulk885f24;\n    void bulk885m24() {}\n    int bulk885f25;\n    void bulk885m25() {}\n    int bulk885f26;\n    void bulk885m26() {}\n    int bulk885f27;\n    void bulk885m27() {}\n    int bulk885f28;\n    void bulk885m28() {}\n    int bulk885f29;\n    void bulk885m29() {}\n}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "bulk885",
+          "--limit",
+          "0",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout_file": "symbols.jsonl",
+        "stdout": {
+          "json_lines_count": 61
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "bulk885",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "11 more results in 1 file not shown"
+          ]
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "symbols.jsonl",
+            "take": 50
+          },
+          "json_lines_count": 50
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "sarif",
+          "symbols",
+          "bulk885",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "line_count": 61
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "sarif",
+          "symbols",
+          "bulk885",
+          "--limit",
+          "3",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "line_count": 3
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "outline",
+          "Bulk885.java",
+          "--limit",
+          "0",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout_file": "outline.jsonl",
+        "stdout": {
+          "json_lines_count": 61
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "outline",
+          "Bulk885.java",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "11 more results in 1 file not shown"
+          ]
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "outline.jsonl",
+            "take": 50
+          },
+          "json_lines_count": 50
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "sarif",
+          "outline",
+          "Bulk885.java",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "line_count": 61
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "sarif",
+          "outline",
+          "Bulk885.java",
+          "--limit",
+          "3",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "line_count": 3
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "bulk885",
+          "--kind",
+          "method",
+          "--limit",
+          "3",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "27 more results in 1 file not shown"
+          ]
+        },
+        "stdout": {
+          "json_lines_count": 3,
+          "json_lines_every": {
+            "kind": "method"
+          }
+        }
+      }
+    ]
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\":3,\"model_features\":1,\"build_files\":{},\"module_edges_complete\":true,\"jar_pool\":[],\"modules\":[{\"id\":\"app\",\"source_roots\":[{\"path\":\"app/sharedMain\",\"kind\":\"source\",\"language\":\"kotlin\"},{\"path\":\"app/jvmMain\",\"kind\":\"source\",\"language\":\"kotlin\"},{\"path\":\"app/androidMain\",\"kind\":\"source\",\"language\":\"kotlin\"}],\"compilations\":[{\"name\":\"sharedMain\",\"target_platform\":\"jvm\",\"source_roots\":[\"app/sharedMain\"],\"scopes\":[\"sharedMain\"],\"kmp_depends_on\":[],\"classpath\":[]},{\"name\":\"jvmMain\",\"target_platform\":\"jvm\",\"source_roots\":[\"app/jvmMain\"],\"scopes\":[\"jvmMain\"],\"kmp_depends_on\":[\"sharedMain\"],\"classpath\":[]},{\"name\":\"androidMain\",\"target_platform\":\"android\",\"source_roots\":[\"app/androidMain\"],\"scopes\":[\"androidMain\"],\"kmp_depends_on\":[\"sharedMain\"],\"classpath\":[]}],\"module_deps\":[]}]}",
+    "app/sharedMain/S.kt": "package p\nclass Shared885A\nclass Shared885B\n",
+    "app/sharedMain/Probe.kt": "package probe\n\nimport nowhere.Missing\n",
+    "app/jvmMain/Probe.kt": "package probe\n\nimport nowhere.Missing\n",
+    "app/androidMain/Probe.kt": "package probe\n\nimport nowhere.Missing\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "Shared885",
+          "--limit",
+          "0",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout_file": "shared.jsonl",
+        "stdout": {
+          "json_lines_count": 2
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "Shared885",
+          "--limit",
+          "1",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "1 more result in 1 file not shown"
+          ]
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "shared.jsonl",
+            "take": 1
+          },
+          "json_lines_count": 1
+        }
+      }
+    ]
+  ]
+}

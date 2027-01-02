@@ -1,0 +1,74 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "a/BrokenA.java": "class BrokenA { int x = true; }\n",
+    "b/BrokenB.java": "class BrokenB { int x = true; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "a",
+        "--no-sync",
+        "--format",
+        "json",
+        "--quiet"
+      ],
+      "exit": 1,
+      "stdout": {
+        "contains": [
+          "BrokenA.java"
+        ],
+        "excludes": [
+          "BrokenB.java"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "a/BrokenA.java",
+        "--no-sync",
+        "--format",
+        "json",
+        "--quiet"
+      ],
+      "exit": 1,
+      "stdout": {
+        "contains": [
+          "BrokenA.java"
+        ],
+        "excludes": [
+          "BrokenB.java"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "nope.java",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "nope.java",
+          "does not exist"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "${config}",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "outside project directory"
+        ]
+      }
+    }
+  ]
+}

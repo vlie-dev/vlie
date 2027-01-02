@@ -1,0 +1,128 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\".\",\"kind\":\"source\",\"language\":\"java\"}],\"dependencies\":[]}]}",
+    "A.java": "class A { int x = \"s\"; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "stdout_file": "baseline.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "baseline.jsonl"
+        },
+        "stdout_file": "override.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--overlay",
+          "A.java=${config_path:proposed.java}"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"baseline.jsonl\"\n"
+        },
+        "config_files": {
+          "proposed.java": "\nclass A { int x = \"s\"; }\n"
+        },
+        "stdout": {
+          "json_lines_absent_fields": [
+            "/code"
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--overlay",
+          "A.java=${config_path:proposed.java}"
+        ],
+        "exit": 2,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"missing.jsonl\"\n"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--overlay",
+          "A.java=${config_path:proposed.java}",
+          "--baseline",
+          "${workspace_path:override.jsonl}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--stdin",
+          "--language",
+          "java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--baseline",
+          "${workspace_path:override.jsonl}"
+        ],
+        "exit": 1,
+        "stdin": "class S { int x = \"s\"; }\n",
+        "stdout_file": "stdin-base.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--stdin",
+          "--language",
+          "java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--baseline",
+          "${workspace_path:stdin-base.jsonl}"
+        ],
+        "exit": 0,
+        "stdin": "class S { int x = \"s\"; }\n",
+        "stdout": {
+          "exact": ""
+        }
+      }
+    ]
+  ]
+}

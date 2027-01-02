@@ -1,5 +1,7 @@
 # Each runnable test belongs to one named subject. Whole packages share a
 # job; the larger companions are divided by their test modules or targets.
+command_gold = "Gold commands"
+
 [[group]]
 name = "Core data and compiler options"
 packages = ["vlie-core-tests", "vlie-compiler-options-tests", "vlie-config-tests", "vlie-diagnostics-tests"]
@@ -156,7 +158,7 @@ modules = ["agent_cli", "agent_page", "script_*", "skills_check", "hook_events",
 [[group]]
 name = "vlie: Command line and workspace"
 package = "vlie-tests"
-modules = ["api_change", "base_overlay", "baseline_cli", "build_id", "check_*", "cli_public", "doctor_cli", "environment_public", "exit_codes", "fix_cli", "init_cli", "inspection_cli", "kmp_metadata", "kotlin_source_sets", "list_groups", "multiplatform", "navigation_cli", "private_network", "refactor_cli", "release_notice", "rename_cli", "smoke", "sync_cli", "terminal_public", "trust_cli", "@root"]
+modules = ["api_change", "base_overlay", "baseline_cli", "build_id", "check_*", "cli_public", "doctor_cli", "environment_public", "exit_codes", "fix_cli", "init_cli", "inspection_cli", "kmp_metadata", "kotlin_source_sets", "multiplatform", "navigation_cli", "private_network", "refactor_cli", "release_notice", "smoke", "sync_cli", "terminal_public", "trust_cli", "@root"]
 
 [[group]]
 name = "Daemon analysis and workspace lifecycle"
@@ -188,7 +190,7 @@ packages = ["vlie-xtask-core-tests", "vlie-xtask-editor-checks-tests", "vlie-xta
 
 [[group]]
 name = "Verification and repository contracts"
-packages = ["vlie-xtask-tests", "vlie-testsuite", "vlie-gold-tests"]
+packages = ["vlie-xtask-tests", "vlie-testsuite", "vlie-gold", "vlie-gold-tests"]
 
 # A fixture topic is assigned by the stable directory number, independently
 # of the fixture count or which files the change selects.

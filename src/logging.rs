@@ -10,7 +10,7 @@ use tracing_subscriber::EnvFilter;
 /// Returns a notice when a directive cannot be parsed.
 #[must_use]
 pub fn filter(default: &str, verbose: bool) -> (EnvFilter, Option<String>) {
-    filter_with_level(default, verbose, None)
+    resolve_filter(default, verbose, None, |key| std::env::var_os(key))
 }
 
 /// Resolve the daemon log filter using its explicit level when configured.
@@ -19,18 +19,24 @@ pub fn daemon_filter(
     level: Option<vlie_config::LogLevel>,
     verbose: bool,
 ) -> (EnvFilter, Option<String>) {
-    filter_with_level("warn,vlied::daemon=info", verbose, level)
+    resolve_filter("warn,vlied::daemon=info", verbose, level, |key| {
+        std::env::var_os(key)
+    })
 }
 
-fn filter_with_level(
+/// Resolve an explicit level or environment directives, using the supplied
+/// environment reader. An explicit level wins over both environment keys.
+#[must_use]
+pub fn resolve_filter(
     default: &str,
     verbose: bool,
     level: Option<vlie_config::LogLevel>,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> (EnvFilter, Option<String>) {
     let directive = level.map_or_else(
         || {
-            std::env::var_os("VLIE_LOG")
-                .or_else(|| std::env::var_os("RUST_LOG"))
+            var("VLIE_LOG")
+                .or_else(|| var("RUST_LOG"))
                 .unwrap_or_default()
         },
         |level| level.as_str().into(),

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: configuration
-revised: 2026-12-29
+revised: 2027-01-02
 ---
 
 # Configuration requirements
@@ -10,14 +10,15 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/commands/smoke/configuration_discovery_check_precedence.json,
+  tests/commands/smoke/check_config_flag_loads_an_explicit_vlie_toml_path.json]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
 the checked project directory. Unless an explicit configuration is
@@ -30,13 +31,13 @@ observer callbacks.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/commands/smoke/configuration_discovery_check_precedence.json]
 
 When neither an ancestor `.vlie.toml` nor a user configuration file is
 found, `vlie check` MUST run with permissive built-in defaults (nothing
@@ -46,7 +47,7 @@ disabled, no overrides, latest language versions) and report no error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
@@ -58,7 +59,9 @@ disabled, no overrides, latest language versions) and report no error.
   tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/commands/smoke/check_halts_with_exit_2_on_malformed_vlie_toml.json,
+  tests/commands/smoke/configuration_discovery_check_precedence.json]
 
 When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 `[lint.categories]` value other than `"error"`, `"warning"`,
@@ -150,12 +153,12 @@ or `smart-casts`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/commands/smoke/fmt_applies_language_tables_and_editorconfig_per_file.json]
 
 When `.vlie.toml` and `.editorconfig` both set a formatting property,
 the `.vlie.toml` value MUST win.
@@ -216,12 +219,11 @@ displayed at its resolved severity.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
@@ -229,7 +231,11 @@ displayed at its resolved severity.
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
   tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,
-  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs]
+  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs,
+  tests/commands/smoke/check_json_fixes_follow_the_projects_format_settings.json,
+  tests/commands/smoke/check_json_import_fix_follows_the_static_import_placement.json,
+  tests/commands/smoke/check_stops_on_an_invalid_format_setting.json,
+  tests/commands/smoke/fmt_organize_imports_applies_the_on_demand_thresholds.json]
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
 and `[format.kotlin]` language tables with `indent_style`,
@@ -258,13 +264,13 @@ again MUST change nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/commands/smoke/check_stops_on_an_invalid_format_setting.json]
 
 A `[format]` value that is not of the documented type or range, and
 `use_editorconfig` inside a language table, MUST be a configuration
@@ -276,12 +282,13 @@ language server MUST log a warning and format that file as if
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/commands/smoke/check_halts_with_exit_2_on_a_newer_schema_version.json,
+  tests/commands/smoke/configuration_discovery_check_precedence.json]
 
 When `.vlie.toml` sets a top-level `schema_version` greater than the
 highest version Vlie supports, configuration loading MUST fail with an
@@ -293,7 +300,7 @@ on a newer version.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
   crates/base/vlie-core/src/user_config_path.rs,
@@ -305,10 +312,11 @@ on a newer version.
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/commands/doctor/effective_daemon_settings.json,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
+  tests/commands/smoke/fmt_warns_on_workspace_daemon_settings.json]
 
 The user configuration file MUST provide a single daemon table with
 enabled, idle_timeout_secs, max_memory_mb, address, and log_level keys.

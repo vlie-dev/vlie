@@ -1,0 +1,34 @@
+{
+  "files": {
+    "new.txt": "class A {}"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--overlay",
+        "../A.java=new.txt"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--overlay",
+        "A.txt=new.txt"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--overlay",
+        "A.java=missing.txt"
+      ],
+      "exit": 2
+    }
+  ]
+}

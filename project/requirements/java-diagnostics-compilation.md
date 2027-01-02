@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-compilation
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Compilation requirements
@@ -1034,7 +1034,7 @@ a build whose javac reported nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests:
@@ -1053,7 +1053,7 @@ a build whose javac reported nothing.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/commands/sync/usage.json, tests/commands/sync/capture_off.json]
 
 A sync MUST take its capture policy apart from the model it imports:
 `vlie sync --capture <on|off>` and the editor setting

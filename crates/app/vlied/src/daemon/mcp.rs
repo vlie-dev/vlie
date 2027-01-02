@@ -155,6 +155,7 @@ fn serve(
         &script_host,
         root,
         vlie::version(),
+        std::time::Instant::now,
         || matches!(*stopped.borrow(), McpStop::Shutdown { .. }),
     );
     if *stopped.borrow() != McpStop::Running {

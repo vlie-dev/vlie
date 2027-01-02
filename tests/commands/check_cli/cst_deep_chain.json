@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java"
+      ],
+      "exit": 0,
+      "env": {
+        "VLIE_STACK_SIZE": "64"
+      },
+      "generated_files": {
+        "A.java": {
+          "prefix": "class A { int x = ",
+          "repeat": "1 + ",
+          "count": 124999,
+          "suffix": "1; }\n"
+        }
+      },
+      "stdout": {
+        "ends_with": "]}\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Unused.java": "package p;\npublic class Unused {}\n",
+    "Dirty.java": "class Dirty {}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "init",
+            "-q"
+          ],
+          [
+            "add",
+            "."
+          ],
+          [
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "init"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "files": {
+          "Dirty.java": "import p.Unused;\nclass Dirty {}\n"
+        },
+        "expected_files": {
+          "Dirty.java": {
+            "content": {
+              "exact": "import p.Unused;\nclass Dirty {}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "Dirty.java": {
+            "content": {
+              "excludes": [
+                "import p.Unused;"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

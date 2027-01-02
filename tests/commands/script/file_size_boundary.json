@@ -1,0 +1,71 @@
+{
+  "files": {
+    "src/p/Old.java": "package p; public class Old {}\n",
+    "dir.star/child": ""
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "run",
+          "${workspace_path:fits.star}"
+        ],
+        "exit": 0,
+        "generated_files": {
+          "fits.star": {
+            "prefix": "1\n#",
+            "repeat": "x",
+            "count": 1048573
+          }
+        },
+        "stdout": {
+          "exact": "1\n"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "${workspace_path:over.star}"
+        ],
+        "exit": 2,
+        "generated_files": {
+          "over.star": {
+            "prefix": "1\n#",
+            "repeat": "x",
+            "count": 1048574
+          }
+        },
+        "stdout": {
+          "exact": ""
+        },
+        "stderr": {
+          "contains": [
+            "larger than 1048576 bytes"
+          ]
+        }
+      },
+      {
+        "args": [
+          "run",
+          "${workspace_path:dir.star}"
+        ],
+        "exit": 2,
+        "stdout": {
+          "exact": ""
+        },
+        "stderr": {
+          "contains": [
+            "isn't a regular file"
+          ]
+        }
+      }
+    ]
+  ]
+}

@@ -1,0 +1,319 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "all",
+          "--dry-run"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+          ".claude.json": "{\"theme\":\"dark\"}\n",
+          ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+          ".continue/keep": "",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "setup"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "all",
+          "--dry-run",
+          "--skills-only"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+          ".claude.json": "{\"theme\":\"dark\"}\n",
+          ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+          ".continue/keep": "",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--skills-only"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "all",
+          "--dry-run",
+          "--mcp-only"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+          ".claude.json": "{\"theme\":\"dark\"}\n",
+          ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+          ".continue/keep": "",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--mcp-only"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "all",
+          "--dry-run",
+          "--scope",
+          "project"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+          ".claude.json": "{\"theme\":\"dark\"}\n",
+          ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+          ".continue/keep": "",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--scope",
+          "project"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+          ".claude.json": "{\"theme\":\"dark\"}\n",
+          ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+          ".continue/keep": "",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "expected_home_files": {
+          ".cursor/skills/vlie-cli/SKILL.md": {}
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--dry-run"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/skills/vlie-cli/SKILL.md": "edited\n",
+          ".cursor/mcp.json": "{\"mcpServers\":{\"vlie\":{\"command\":\"/gone/vlie\"}}}"
+        },
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "update"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--force",
+          "--dry-run"
+        ],
+        "exit": 0,
+        "path": "client",
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--force"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--dry-run"
+        ],
+        "exit": 0,
+        "path": "client",
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "cursor",
+          "--dry-run"
+        ],
+        "exit": 0,
+        "path": "client",
+        "stdout": {
+          "contains": [
+            "Summary: "
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "cursor"
+        ],
+        "exit": 2,
+        "path": "client",
+        "stderr": {
+          "contains": [
+            "pass --yes"
+          ]
+        },
+        "unchanged": true
+      }
+    ]
+  ]
+}

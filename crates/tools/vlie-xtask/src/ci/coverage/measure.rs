@@ -232,7 +232,7 @@ fn package_filter(crates: &[String]) -> String {
         .map(|name| format!("package(={name})"))
         .collect();
     format!(
-        "({}) and not (package(={TESTSUITE}) and (binary(=diagnostics) or binary(=layers)))",
+        "({}) and not (package(={TESTSUITE}) and (binary(=diagnostics) or binary(=layers) or binary(=commands)))",
         filters.join(" or ")
     )
 }
@@ -304,8 +304,8 @@ fn packages(command: &mut Command, crates: &[String]) {
     }
 }
 
-/// The testsuite has two separate gold harnesses. Select all ordinary targets
-/// explicitly in its unit job so Cargo never compiles either gold runner there.
+/// Select only ordinary targets in the testsuite unit job, excluding all
+/// separate gold harnesses.
 fn unit_targets(command: &mut Command, graph: &WorkspaceGraph, crates: &[String]) {
     if !crates.iter().any(|krate| krate == TESTSUITE) {
         return;
@@ -454,6 +454,7 @@ fn fixture_programs(
 /// The external programs of a test crate are outside its instrumented
 /// build. Give its tests the paths of the ordinary programs Cargo built.
 pub fn test_program_environment(command: &mut Command, programs: &BTreeMap<String, PathBuf>) {
+    command.env("VLIE_TEST_EXACT_BUILD", "1");
     for (name, path) in programs {
         command.env(format!("CARGO_BIN_EXE_{name}"), path);
     }

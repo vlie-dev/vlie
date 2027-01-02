@@ -1,0 +1,140 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 1,
+        "files": {
+          "A.java": "class A { int x = \"s\"; }\n",
+          "baselines/.keep": ""
+        },
+        "stdout_file": "baselines/vlie.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"baselines/vlie.jsonl\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 1,
+        "files": {
+          "A.java": "class A { int x = \"s\"; boolean z = 1; }\n"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "file": "A.java"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 1,
+        "files": {
+          "B.kt": "val x: Int = \"s\"\n",
+          "baselines/.keep": ""
+        },
+        "stdout_file": "baselines/vlie.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"baselines/vlie.jsonl\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 1,
+        "files": {
+          "B.kt": "val x: Int = \"s\"\nval z: Boolean = 1\n"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "file": "B.kt"
+            }
+          ]
+        }
+      }
+    ]
+  ]
+}

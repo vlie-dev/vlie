@@ -22,7 +22,7 @@ use super::jobs::TestTool;
 const GOLD_RENDERERS: [&str; 2] = ["vlie-analysis", "vlie-gold"];
 
 /// The tests of [`TESTSUITE`] that run the gold fixtures.
-const GOLD_RUNNERS: [&str; 2] = ["diagnostics", "layers"];
+const GOLD_RUNNERS: [&str; 3] = ["diagnostics", "layers", "commands"];
 
 /// What the graph needs of one package.
 pub struct Package {

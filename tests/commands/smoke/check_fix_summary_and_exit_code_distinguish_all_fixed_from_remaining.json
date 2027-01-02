@@ -1,0 +1,38 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Helper.java": "package p;\npublic class Helper {}\n",
+    "Mixed.java": "class Mixed {\n    Helper h;\n    int bad = \"not an int\";\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--allow-dirty",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stderr": {
+        "contains": [
+          "Fixed 1 diagnostic(s), 1 remaining."
+        ]
+      },
+      "stdout": {
+        "contains": [
+          "Mixed.java"
+        ]
+      },
+      "expected_files": {
+        "Mixed.java": {
+          "content": {
+            "contains": [
+              "import p.Helper;"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

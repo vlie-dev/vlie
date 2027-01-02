@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: extensions
-revised: 2026-12-19
+revised: 2027-01-02
 ---
 
 # Extensions requirements
@@ -15,6 +15,7 @@ revised: 2026-12-19
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-mcp-tests/tests/it/resource_watch.rs,
   tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
+  tests/crates/vlie-mcp-tests/tests/it/session_admission.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlied-tests/tests/it/daemon_mcp_stream_contract.rs]
 
@@ -69,10 +70,11 @@ between callers.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-tests/tests/it/script_cli.rs]
+- tests: [tests/commands/script/eval_output.json,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A user MUST be able to run a Starlark script against a workspace from
 the CLI.
@@ -209,11 +211,11 @@ consumption or machine-dependent termination points.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
-  tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs]
+- tests: [tests/commands/script/eval_output.json,
+  tests/crates/vlie-script-tests/tests/it/limits.rs,
+  tests/crates/vlie-script-tests/tests/it/owner_contracts.rs]
 
 A script result that exceeds its configured size bound MUST fail
 immediately with an error naming both the result's actual size and the
@@ -292,14 +294,13 @@ frames must leave the engine uncorrupted.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_argument_schema.rs,
+- tests: [tests/commands/script/eval_output.json,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_argument_schema.rs,
   tests/crates/vlie-script-tests/tests/it/arguments.rs,
   tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs]
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs]
 
 The CLI and MCP surfaces MUST both validate a script invocation's
 arguments against the single argument declaration defined by the script
@@ -313,14 +314,14 @@ instead of at the boundary.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
+- tests: [tests/commands/script/eval_output.json,
+  tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  tests/crates/vlie-tests/tests/it/mcp_process.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs]
+  tests/crates/vlie-tests/tests/it/mcp_process.rs]
 
 A script's structured result MUST be delivered to the caller on a
 channel separate from the script's log output.
@@ -332,9 +333,11 @@ such as stray `print` calls mixed into the result stream breaks parsing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/arguments.rs,
+- tests: [tests/commands/script/eval_output.json,
+  tests/commands/script/file_size_boundary.json,
+  tests/crates/vlie-script-tests/tests/it/arguments.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 Callers MUST be able to run an ad-hoc script supplied inline or as a
@@ -350,16 +353,15 @@ round trips to every query.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+- tests: [tests/commands/trust/workspace_extensions.json,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs]
@@ -2290,10 +2292,10 @@ at run time, so the code the host admitted is the only code that runs.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+- tests: [tests/commands/script/eval_output.json,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_rules.rs,
   tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,

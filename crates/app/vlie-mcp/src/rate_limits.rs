@@ -78,39 +78,3 @@ impl ProgressWindow {
         Some(json!({"jsonrpc":"2.0","method":"notifications/progress","params":params}))
     }
 }
-
-/// Monotonic time for the reader's admission windows.
-pub(crate) fn admission_now() -> Instant {
-    #[cfg(feature = "test-utils")]
-    if let Some(now) = ADMISSION_CLOCK.with_borrow(|clock| clock.as_ref().map(|clock| clock())) {
-        return now;
-    }
-    Instant::now()
-}
-
-#[cfg(feature = "test-utils")]
-type AdmissionClock = Box<dyn Fn() -> Instant>;
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static ADMISSION_CLOCK: std::cell::RefCell<Option<AdmissionClock>> = const {
-        std::cell::RefCell::new(None)
-    };
-}
-
-/// Run the actual reader with deterministic monotonic time for admissions.
-/// The test clock is scoped to the reader thread and restored on unwind.
-#[cfg(feature = "test-utils")]
-pub fn with_admission_clock<T>(
-    clock: impl Fn() -> Instant + 'static,
-    read: impl FnOnce() -> T,
-) -> T {
-    struct Restore(Option<AdmissionClock>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            ADMISSION_CLOCK.replace(self.0.take());
-        }
-    }
-    let _restore = Restore(ADMISSION_CLOCK.replace(Some(Box::new(clock))));
-    read()
-}

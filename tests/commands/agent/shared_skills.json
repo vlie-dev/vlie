@@ -1,0 +1,263 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "codex",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "codex"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "kiro",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "codex",
+                  "kiro"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "codex",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "kiro"
+                ]
+              },
+              "excludes": [
+                "\"codex\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "amp",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "kiro"
+                ]
+              }
+            }
+          }
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "kiro",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {
+            "absent": true
+          },
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "absent": true
+          },
+          ".agents/skills/.vlie-skills.lock": {}
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "codex",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "codex"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "kiro",
+          "--scope",
+          "project",
+          "--yes",
+          "--skills-only"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "codex",
+                  "kiro"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "codex",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "kiro"
+                ]
+              },
+              "excludes": [
+                "\"codex\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "amp",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {},
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "content": {
+              "json_contains": {
+                "agents": [
+                  "kiro"
+                ]
+              }
+            }
+          }
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "kiro",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".agents/skills/vlie-cli/SKILL.md": {
+            "absent": true
+          },
+          ".agents/skills/.vlie-skills.manifest.json": {
+            "absent": true
+          },
+          ".agents/skills/.vlie-skills.lock": {}
+        }
+      }
+    ]
+  ]
+}

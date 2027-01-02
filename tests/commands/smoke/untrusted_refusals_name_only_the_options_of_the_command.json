@@ -1,0 +1,37 @@
+{
+  "files": {
+    "pom.xml": "<project/>",
+    ".vlie/project.json": "{\"version\": 2, \"build_system\": \"maven\", \"build_files\": {\"pom.xml\": \"stale\"}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [], \"dependencies\": []}]}"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all"
+      ],
+      "exit": 2,
+      "stderr": {
+        "exact": "vlie: this workspace isn't trusted, so its Maven build won't run; run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model\n"
+      }
+    },
+    {
+      "args": [
+        "sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "exact": "vlie: this workspace isn't trusted, so its Maven build won't run; run 'vlie sync --trust' to trust it\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale"
+      ],
+      "exit": 2,
+      "stderr": {
+        "exact": "vlie: this workspace isn't trusted, so its Maven build won't run; run 'vlie sync --trust' to trust it\n"
+      }
+    }
+  ]
+}

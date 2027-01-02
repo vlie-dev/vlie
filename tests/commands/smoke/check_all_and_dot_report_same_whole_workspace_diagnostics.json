@@ -1,0 +1,67 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    ".gitignore": ".vlie/\n",
+    "Good.java": "class Good {}\n",
+    "Broken.java": "class Broken { int x = true; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "init",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "."
+          ],
+          [
+            "commit",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--quiet"
+        ],
+        "exit": 1,
+        "stdout": {
+          "contains": [
+            "Broken.java"
+          ]
+        },
+        "stdout_file": "all.report"
+      },
+      {
+        "args": [
+          "check",
+          ".",
+          "--no-sync",
+          "--format",
+          "json",
+          "--quiet"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "all.report"
+        }
+      }
+    ]
+  ]
+}

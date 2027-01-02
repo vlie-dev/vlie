@@ -1,0 +1,56 @@
+{
+  "unix_only": true,
+  "cases": [
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        "build.gradle.kts": "plugins { java }\n"
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\necho run >> runs.log\necho 'BUILD FAILED: broken script' >&2\nexit 1\n"
+      },
+      "stderr": {
+        "contains": [
+          "Error: Gradle failed"
+        ]
+      },
+      "expected_files": {
+        "runs.log": {},
+        ".vlie/project.json": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        "pom.xml": "<project>BROKEN\n"
+      },
+      "executable_files": {
+        "mvnw": "#!/bin/sh\necho '[ERROR] Non-parseable POM pom.xml' >&2\nexit 1\n"
+      },
+      "stderr": {
+        "contains": [
+          "Error: Maven failed: [ERROR] Non-parseable POM pom.xml"
+        ]
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      }
+    }
+  ]
+}

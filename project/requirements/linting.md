@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: linting
-revised: 2026-12-28
+revised: 2027-01-02
 ---
 
 # Linting requirements
@@ -190,10 +190,13 @@ every declaration's comment whatever its access.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests: [tests/commands/check/list_groups_usage.json,
+  tests/commands/list_groups/configuration_errors.json,
+  tests/commands/list_groups/resolved_state.json,
+  tests/commands/list_groups/selected_configuration.json,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -202,8 +205,7 @@ every declaration's comment whatever its access.
   tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
-  tests/crates/vlied-tests/tests/it/output_list_groups_contract.rs,
-  tests/crates/vlie-tests/tests/it/list_groups.rs]
+  tests/crates/vlied-tests/tests/it/output_list_groups_contract.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad

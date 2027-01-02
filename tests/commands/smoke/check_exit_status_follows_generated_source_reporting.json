@@ -1,0 +1,43 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "target/generated-sources/Bad.java": "class Bad {",
+        ".vlie.toml": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "target/generated-sources/W.kt": "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n",
+        ".vlie.toml": "[lint.rules]\n\"K09018\" = \"error\"\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "target/generated-sources/W.kt": "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n",
+        ".vlie.toml": "[lint]\ngenerated = true\n[lint.rules]\n\"K09018\" = \"error\"\n"
+      }
+    }
+  ]
+}

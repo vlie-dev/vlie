@@ -1,0 +1,50 @@
+{
+  "files": {
+    "A.java": "class A {}\n",
+    "bad.jsonl": "{}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--all"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[lint]\nbaseline = \"bad.jsonl\"\n"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "baseline",
+          "bad.jsonl",
+          "line 1",
+          "missing field"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--all"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[lint]\nbaseline = \"missing.jsonl\"\n"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "baseline",
+          "missing.jsonl"
+        ]
+      }
+    }
+  ]
+}

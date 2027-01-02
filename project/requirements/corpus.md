@@ -501,12 +501,14 @@ A machine with no environment identity MUST NOT reuse a cached result.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
+- tests:
+  [tests/commands/check_limit/a_werror_that_only_the_count_saw_is_not_listed.json,
+  tests/commands/check_limit/the_counts_by_severity_precede_the_floor_and_the_limit.json,
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
-  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
-  tests/crates/vlie-tests/tests/it/check_limit.rs]
+  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs]
 
 Each harness run MUST write one JSON artifact giving, per project, wall
 time split into download, sync and check, peak RSS, diagnostic counts by

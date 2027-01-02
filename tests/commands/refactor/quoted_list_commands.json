@@ -1,0 +1,42 @@
+{
+  "files": {
+    "my dir/Calc.java": "class Calc {\n    int compute() {\n        return 12 + 30;\n    }\n}\n",
+    "my config.toml": ""
+  },
+  "cases": [
+    {
+      "args": [
+        "refactor",
+        "--config",
+        "my config.toml",
+        "--root",
+        ".",
+        "--no-sync",
+        "--list",
+        "my dir/Calc.java:3:16-3:23"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "vlie refactor --config 'my config.toml' --root . --no-sync extract-local-variable 'my dir/Calc.java:3:16-3:23'\n"
+      }
+    },
+    {
+      "args": [
+        "refactor",
+        "--config",
+        "my config.toml",
+        "--root",
+        ".",
+        "--no-sync",
+        "refactor.inline",
+        "my dir/Calc.java:3:16-3:23"
+      ],
+      "exit": 3,
+      "stderr": {
+        "contains": [
+          "vlie refactor --config 'my config.toml' --root . --no-sync extract-local-variable 'my dir/Calc.java:3:16-3:23'"
+        ]
+      }
+    }
+  ]
+}

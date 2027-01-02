@@ -1,0 +1,30 @@
+{
+  "files": {
+    "A.java": "class A { Dependency a; }",
+    "B.java": "class B { Dependency b; }"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_lines": [
+          {
+            "code": "J33061"
+          }
+        ],
+        "json_field_contains": {
+          "/0/message": "affected file count 2"
+        }
+      }
+    }
+  ]
+}

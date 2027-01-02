@@ -1,0 +1,101 @@
+{
+  "files": {
+    "Base.java": "package p; class Base {}\nclass Use { Base named = new Base(); Base anonymous = new Base() {}; }\n",
+    "K.kt": "package p\nclass K\nfun create() = K()\ntypealias Alias = Base\nfun anonymous() = object : Base() {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "--format",
+        "json",
+        "refs",
+        "p.Base",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":2,\"column\":13,\"target\":\"p.Base\"}\n{\"path\":\"Base.java\",\"line\":2,\"column\":30,\"target\":\"p.Base\"}\n{\"path\":\"Base.java\",\"line\":2,\"column\":38,\"target\":\"p.Base\"}\n{\"path\":\"Base.java\",\"line\":2,\"column\":59,\"target\":\"p.Base\"}\n{\"path\":\"K.kt\",\"line\":4,\"column\":19,\"target\":\"p.Base\"}\n{\"path\":\"K.kt\",\"line\":5,\"column\":28,\"target\":\"p.Base\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "refs",
+        "p.K",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"K.kt\",\"line\":3,\"column\":16,\"target\":\"p.K\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "impls",
+        "p.Base",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":2,\"column\":59,\"target\":\"Base.java:2:55\"}\n{\"path\":\"K.kt\",\"line\":5,\"column\":28,\"target\":\"K.kt:5:19\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "Base.java:2:55",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":2,\"column\":59,\"target\":\"Base.java:2:55\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "K.kt:5:19",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"K.kt\",\"line\":5,\"column\":28,\"target\":\"K.kt:5:19\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "impls",
+        "p.Alias",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":2,\"column\":59,\"target\":\"Base.java:2:55\"}\n{\"path\":\"K.kt\",\"line\":5,\"column\":28,\"target\":\"K.kt:5:19\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.Alias",
+        "--type",
+        "--in",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":2,\"column\":59,\"target\":\"Base.java:2:55\"}\n{\"path\":\"K.kt\",\"line\":5,\"column\":28,\"target\":\"K.kt:5:19\"}\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+{
+  "files": {
+    "p/Clock.java": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p;\n\npublic class Clock {\n    @Deprecated\n    public static int oldNow() { return 1; }\n    public static int now() { return 1; }\n    int use() { return Clock.oldNow(); }\n\n    public static class Other {\n        public static int oldNow() { return 2; }\n        int use() { return oldNow(); }\n    }\n}\n",
+    "p/Use.kt": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p\n\nfun oldNow() = 2\nfun use() = Clock.oldNow() + oldNow()\n",
+    ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"p\",\"kind\":\"source\",\"language\":\"java\"}],\"dependencies\":[]}]}"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow"
+        ],
+        "exit": 2,
+        "byte_files": {
+          ".platform/jdk/lib/rt.jar": [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 221,
+            178, 254, 181, 47, 0, 0, 0, 90, 0, 0, 0, 22, 0, 0, 0,
+            106, 97, 118, 97, 47, 108, 97, 110, 103, 47, 79, 98, 106, 101, 99,
+            116, 46, 99, 108, 97, 115, 115, 59, 245, 111, 215, 62, 6, 6, 6,
+            19, 6, 118, 70, 6, 129, 172, 196, 178, 68, 253, 156, 196, 188, 116,
+            125, 255, 164, 172, 212, 228, 18, 118, 6, 70, 172, 162, 204, 88, 69,
+            89, 25, 20, 25, 152, 24, 224, 0, 0, 80, 75, 3, 4, 20, 0,
+            0, 0, 8, 0, 0, 0, 33, 0, 116, 212, 57, 176, 68, 0, 0,
+            0, 120, 0, 0, 0, 37, 0, 0, 0, 106, 97, 118, 97, 47, 108,
+            97, 110, 103, 47, 97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 47,
+            65, 110, 110, 111, 116, 97, 116, 105, 111, 110, 46, 99, 108, 97, 115,
+            115, 59, 245, 111, 215, 62, 6, 6, 6, 19, 6, 118, 70, 6, 249,
+            172, 196, 178, 68, 253, 156, 196, 188, 116, 253, 196, 188, 188, 252, 146,
+            196, 146, 204, 252, 60, 125, 71, 56, 147, 157, 129, 145, 145, 65, 0,
+            161, 200, 63, 41, 43, 53, 185, 132, 157, 129, 153, 24, 173, 172, 12,
+            138, 12, 76, 12, 44, 12, 80, 0, 0, 80, 75, 3, 4, 20, 0,
+            0, 0, 8, 0, 0, 0, 33, 0, 163, 126, 183, 83, 86, 0, 0,
+            0, 111, 0, 0, 0, 26, 0, 0, 0, 106, 97, 118, 97, 47, 108,
+            97, 110, 103, 47, 68, 101, 112, 114, 101, 99, 97, 116, 101, 100, 46,
+            99, 108, 97, 115, 115, 59, 245, 111, 215, 62, 6, 6, 6, 19, 6,
+            118, 70, 6, 145, 172, 196, 178, 68, 253, 156, 196, 188, 116, 125, 151,
+            212, 130, 162, 212, 228, 196, 146, 212, 20, 118, 6, 70, 70, 6, 1,
+            132, 140, 127, 82, 86, 106, 114, 9, 59, 3, 51, 35, 131, 60, 66,
+            52, 49, 47, 47, 191, 36, 177, 36, 51, 63, 79, 223, 17, 206, 100,
+            103, 96, 85, 99, 100, 96, 98, 96, 97, 96, 100, 96, 99, 0, 3,
+            0, 80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0, 0,
+            33, 0, 221, 178, 254, 181, 47, 0, 0, 0, 90, 0, 0, 0, 22,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0,
+            0, 0, 106, 97, 118, 97, 47, 108, 97, 110, 103, 47, 79, 98, 106,
+            101, 99, 116, 46, 99, 108, 97, 115, 115, 80, 75, 1, 2, 20, 3,
+            20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 116, 212, 57, 176, 68,
+            0, 0, 0, 120, 0, 0, 0, 37, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 128, 1, 99, 0, 0, 0, 106, 97, 118, 97, 47,
+            108, 97, 110, 103, 47, 97, 110, 110, 111, 116, 97, 116, 105, 111, 110,
+            47, 65, 110, 110, 111, 116, 97, 116, 105, 111, 110, 46, 99, 108, 97,
+            115, 115, 80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0,
+            0, 33, 0, 163, 126, 183, 83, 86, 0, 0, 0, 111, 0, 0, 0,
+            26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 234,
+            0, 0, 0, 106, 97, 118, 97, 47, 108, 97, 110, 103, 47, 68, 101,
+            112, 114, 101, 99, 97, 116, 101, 100, 46, 99, 108, 97, 115, 115, 80,
+            75, 5, 6, 0, 0, 0, 0, 3, 0, 3, 0, 223, 0, 0, 0,
+            120, 1, 0, 0, 0, 0
+          ],
+          ".platform/kotlin-stdlib.jar": [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 23,
+            171, 59, 18, 62, 0, 0, 0, 80, 0, 0, 0, 17, 0, 0, 0,
+            107, 111, 116, 108, 105, 110, 47, 85, 110, 105, 116, 46, 99, 108, 97,
+            115, 115, 59, 245, 111, 215, 62, 6, 6, 6, 19, 6, 118, 70, 6,
+            238, 236, 252, 146, 156, 204, 60, 253, 208, 188, 204, 18, 118, 6, 70,
+            70, 6, 129, 172, 196, 178, 68, 253, 156, 196, 188, 116, 125, 255, 164,
+            172, 212, 100, 160, 40, 51, 186, 50, 86, 6, 69, 6, 38, 6, 22,
+            6, 40, 0, 0, 80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0,
+            0, 33, 0, 132, 171, 197, 112, 91, 0, 0, 0, 108, 0, 0, 0,
+            23, 0, 0, 0, 107, 111, 116, 108, 105, 110, 47, 68, 101, 112, 114,
+            101, 99, 97, 116, 101, 100, 46, 99, 108, 97, 115, 115, 59, 245, 111,
+            215, 62, 6, 6, 6, 19, 6, 118, 70, 6, 193, 236, 252, 146, 156,
+            204, 60, 125, 151, 212, 130, 162, 212, 228, 196, 146, 212, 20, 118, 6,
+            70, 70, 6, 129, 172, 196, 178, 68, 253, 156, 196, 188, 116, 125, 255,
+            164, 172, 212, 228, 18, 118, 6, 102, 70, 6, 121, 132, 104, 98, 94,
+            94, 126, 73, 98, 73, 102, 126, 158, 190, 35, 156, 201, 206, 192, 170,
+            198, 200, 192, 196, 192, 194, 192, 200, 192, 198, 0, 6, 0, 80, 75,
+            1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 23,
+            171, 59, 18, 62, 0, 0, 0, 80, 0, 0, 0, 17, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0, 0, 107,
+            111, 116, 108, 105, 110, 47, 85, 110, 105, 116, 46, 99, 108, 97, 115,
+            115, 80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0, 0,
+            33, 0, 132, 171, 197, 112, 91, 0, 0, 0, 108, 0, 0, 0, 23,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 109, 0,
+            0, 0, 107, 111, 116, 108, 105, 110, 47, 68, 101, 112, 114, 101, 99,
+            97, 116, 101, 100, 46, 99, 108, 97, 115, 115, 80, 75, 5, 6, 0,
+            0, 0, 0, 2, 0, 2, 0, 132, 0, 0, 0, 253, 0, 0, 0,
+            0, 0
+          ]
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.DoesNotExist#oldNow",
+          "--arg",
+          "replacement=now",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 3,
+        "expected_files": {
+          "p/Clock.java": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p;\n\npublic class Clock {\n    @Deprecated\n    public static int oldNow() { return 1; }\n    public static int now() { return 1; }\n    int use() { return Clock.oldNow(); }\n\n    public static class Other {\n        public static int oldNow() { return 2; }\n        int use() { return oldNow(); }\n    }\n}\n"
+            }
+          },
+          "p/Use.kt": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p\n\nfun oldNow() = 2\nfun use() = Clock.oldNow() + oldNow()\n"
+            }
+          }
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow",
+          "--arg",
+          "replacement=now"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "Clock.java",
+            "Use.kt"
+          ]
+        },
+        "stdout_file": "preview/reference.diff",
+        "expected_files": {
+          "p/Clock.java": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p;\n\npublic class Clock {\n    @Deprecated\n    public static int oldNow() { return 1; }\n    public static int now() { return 1; }\n    int use() { return Clock.oldNow(); }\n\n    public static class Other {\n        public static int oldNow() { return 2; }\n        int use() { return oldNow(); }\n    }\n}\n"
+            }
+          },
+          "p/Use.kt": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p\n\nfun oldNow() = 2\nfun use() = Clock.oldNow() + oldNow()\n"
+            }
+          }
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow",
+          "--arg",
+          "replacement=now",
+          "--mode",
+          "read-only"
+        ],
+        "exit": 0,
+        "stdout": {
+          "same_as": "preview/reference.diff"
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow",
+          "--arg",
+          "replacement=now",
+          "--diff",
+          "preview.diff"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        },
+        "expected_files": {
+          "preview.diff": {
+            "content": {
+              "same_as": "preview/reference.diff"
+            }
+          }
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow",
+          "--arg",
+          "replacement=now",
+          "--apply"
+        ],
+        "exit": 2,
+        "stderr": {
+          "contains": [
+            "--allow-dirty"
+          ]
+        },
+        "expected_files": {
+          "p/Clock.java": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p;\n\npublic class Clock {\n    @Deprecated\n    public static int oldNow() { return 1; }\n    public static int now() { return 1; }\n    int use() { return Clock.oldNow(); }\n\n    public static class Other {\n        public static int oldNow() { return 2; }\n        int use() { return oldNow(); }\n    }\n}\n"
+            }
+          },
+          "p/Use.kt": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p\n\nfun oldNow() = 2\nfun use() = Clock.oldNow() + oldNow()\n"
+            }
+          }
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow",
+          "--apply",
+          "--allow-dirty",
+          "--arg",
+          "replacement=missing"
+        ],
+        "exit": 2,
+        "stderr": {
+          "contains": [
+            "error-level diagnostics"
+          ]
+        },
+        "expected_files": {
+          "p/Clock.java": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p;\n\npublic class Clock {\n    @Deprecated\n    public static int oldNow() { return 1; }\n    public static int now() { return 1; }\n    int use() { return Clock.oldNow(); }\n\n    public static class Other {\n        public static int oldNow() { return 2; }\n        int use() { return oldNow(); }\n    }\n}\n"
+            }
+          },
+          "p/Use.kt": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p\n\nfun oldNow() = 2\nfun use() = Clock.oldNow() + oldNow()\n"
+            }
+          }
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "run",
+          "replace-deprecated-call",
+          "--no-sync",
+          "--arg",
+          "target=p.Clock#oldNow",
+          "--arg",
+          "replacement=now",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "p/Clock.java": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p;\n\npublic class Clock {\n    @Deprecated\n    public static int oldNow() { return 1; }\n    public static int now() { return 1; }\n    int use() { return Clock.now(); }\n\n    public static class Other {\n        public static int oldNow() { return 2; }\n        int use() { return oldNow(); }\n    }\n}\n"
+            }
+          },
+          "p/Use.kt": {
+            "content": {
+              "exact": "// SPDX-FileCopyrightText: 2026 Vlie Development Team\n// SPDX-License-Identifier: Apache-2.0\n\npackage p\n\nfun oldNow() = 2\nfun use() = Clock.now() + oldNow()\n"
+            }
+          }
+        },
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        }
+      }
+    ]
+  ]
+}

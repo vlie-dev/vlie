@@ -1,0 +1,157 @@
+{
+  "files": {
+    "src/p/A.java": "package p;\npublic class A {\n    public static int area() { return 1; }\n    public static int other() { return 2; }\n}\n",
+    "src/p/Use.kt": "package p\nfun use() = A.area()\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "init",
+            "-q"
+          ],
+          [
+            "add",
+            "src"
+          ],
+          [
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "rename",
+          "p.A#area",
+          "size",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "A.java",
+            "Use.kt",
+            "A.size()"
+          ]
+        },
+        "expected_files": {
+          "src/p/A.java": {
+            "content": {
+              "exact": "package p;\npublic class A {\n    public static int area() { return 1; }\n    public static int other() { return 2; }\n}\n"
+            }
+          },
+          "src/p/Use.kt": {
+            "content": {
+              "exact": "package p\nfun use() = A.area()\n"
+            }
+          }
+        }
+      },
+      {
+        "files": {
+          "src/p/A.java": "package p;\npublic class A {\n    public static int area() { return 1; }\n    public static int other() { return 2; }\n}\n// changed\n"
+        },
+        "args": [
+          "rename",
+          "p.A#area",
+          "size",
+          "--no-sync",
+          "--apply"
+        ],
+        "exit": 2,
+        "stderr": {
+          "contains": [
+            "A.java"
+          ]
+        },
+        "expected_files": {
+          "src/p/A.java": {
+            "content": {
+              "exact": "package p;\npublic class A {\n    public static int area() { return 1; }\n    public static int other() { return 2; }\n}\n// changed\n"
+            }
+          },
+          "src/p/Use.kt": {
+            "content": {
+              "exact": "package p\nfun use() = A.area()\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "rename",
+          "p.A#area",
+          "size",
+          "--no-sync",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/p/A.java": {
+            "content": {
+              "exact": "package p;\npublic class A {\n    public static int size() { return 1; }\n    public static int other() { return 2; }\n}\n// changed\n"
+            }
+          },
+          "src/p/Use.kt": {
+            "content": {
+              "exact": "package p\nfun use() = A.size()\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "rename",
+          "p.A#size",
+          "area",
+          "--apply",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "add",
+            "src"
+          ],
+          [
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "renamed"
+          ]
+        ],
+        "expected_files": {
+          "src/p/A.java": {
+            "content": {
+              "exact": "package p;\npublic class A {\n    public static int area() { return 1; }\n    public static int other() { return 2; }\n}\n// changed\n"
+            }
+          },
+          "src/p/Use.kt": {
+            "content": {
+              "exact": "package p\nfun use() = A.area()\n"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

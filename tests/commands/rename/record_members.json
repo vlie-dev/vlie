@@ -1,0 +1,21 @@
+{
+  "files": {"src/p/Point.java": "package p; public record Point(int x) {}\n"},
+  "cases": [
+    {
+      "args": ["rename", "p.Point#<init>(int)", "Pos", "--no-sync"],
+      "exit": 0,
+      "stdout": {"contains": ["rename to src/p/Pos.java"]},
+      "expected_files": {
+        "src/p/Point.java": {"content": {"exact": "package p; public record Point(int x) {}\n"}},
+        "src/p/Pos.java": {"absent": true}
+      }
+    },
+    {
+      "args": ["rename", "p.Point#x()", "y", "--apply", "--allow-dirty", "--no-sync"],
+      "exit": 0,
+      "expected_files": {
+        "src/p/Point.java": {"content": {"exact": "package p; public record Point(int y) {}\n"}}
+      }
+    }
+  ]
+}

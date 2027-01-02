@@ -1,0 +1,241 @@
+{
+  "files": {
+    "j/Shape885.java": "package p;\n/** A <b>shape</b> with an {@code area}. */\npublic class Shape885 {\n    int sides885;\n    public Shape885() {}\n    public double area885(int scale) { var half = scale / 2.0; return half; }\n    static class Inner885 {}\n    record Point885(int x) {}\n}\n",
+    "k/Use885.kt": "package p\nclass Use885 {\n    val names885 = listOf(\"a\")\n    companion object\n    fun count885(): Int {\n        val total885 = names885.size + 1\n        val ints885 = intArrayOf(total885)\n        return total885\n    }\n}\nfun top885(shape: Shape885) = shape.area885(2)\ntypealias Alias885 = Shape885\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "Widget885",
+          "--scope",
+          "workspace",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        },
+        "stdout": {
+          "exact": ""
+        },
+        "byte_files": {
+          ".platform/jdk/lib/rt.jar": [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 221, 178,
+            254, 181, 47, 0, 0, 0, 90, 0, 0, 0, 22, 0, 0, 0, 106, 97,
+            118, 97, 47, 108, 97, 110, 103, 47, 79, 98, 106, 101, 99, 116, 46, 99,
+            108, 97, 115, 115, 59, 245, 111, 215, 62, 6, 6, 6, 19, 6, 118, 70,
+            6, 129, 172, 196, 178, 68, 253, 156, 196, 188, 116, 125, 255, 164, 172, 212,
+            228, 18, 118, 6, 70, 172, 162, 204, 88, 69, 89, 25, 20, 25, 152, 24,
+            224, 0, 0, 80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33,
+            0, 238, 198, 45, 25, 100, 0, 0, 0, 140, 0, 0, 0, 22, 0, 0,
+            0, 108, 105, 98, 56, 56, 53, 47, 71, 97, 100, 103, 101, 116, 56, 56,
+            53, 46, 99, 108, 97, 115, 115, 59, 245, 111, 215, 62, 6, 6, 6, 19,
+            6, 110, 70, 6, 129, 156, 204, 36, 11, 11, 83, 125, 247, 196, 148, 244,
+            212, 18, 32, 139, 157, 129, 17, 40, 154, 149, 88, 150, 168, 159, 147, 152,
+            151, 174, 239, 159, 148, 149, 154, 92, 194, 206, 192, 140, 85, 45, 43, 35,
+            3, 123, 113, 65, 102, 30, 144, 195, 200, 192, 162, 225, 165, 25, 134, 42,
+            224, 169, 25, 198, 160, 200, 192, 196, 192, 194, 0, 2, 76, 64, 163, 217,
+            25, 56, 24, 64, 86, 112, 50, 112, 129, 132, 0, 80, 75, 3, 4, 20,
+            0, 0, 0, 8, 0, 0, 0, 33, 0, 65, 164, 91, 91, 100, 0, 0,
+            0, 140, 0, 0, 0, 22, 0, 0, 0, 108, 105, 98, 56, 56, 53, 47,
+            87, 105, 100, 103, 101, 116, 56, 56, 53, 46, 99, 108, 97, 115, 115, 59,
+            245, 111, 215, 62, 6, 6, 6, 19, 6, 110, 70, 6, 129, 156, 204, 36,
+            11, 11, 83, 253, 240, 204, 148, 244, 212, 18, 32, 139, 157, 129, 17, 40,
+            154, 149, 88, 150, 168, 159, 147, 152, 151, 174, 239, 159, 148, 149, 154, 92,
+            194, 206, 192, 140, 85, 45, 43, 35, 3, 123, 113, 65, 102, 30, 144, 195,
+            200, 192, 162, 225, 165, 25, 134, 42, 224, 169, 25, 198, 160, 200, 192, 196,
+            192, 194, 0, 2, 76, 64, 163, 217, 25, 56, 24, 64, 86, 112, 50, 112,
+            129, 132, 0, 80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0,
+            0, 33, 0, 221, 178, 254, 181, 47, 0, 0, 0, 90, 0, 0, 0, 22,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0,
+            0, 106, 97, 118, 97, 47, 108, 97, 110, 103, 47, 79, 98, 106, 101, 99,
+            116, 46, 99, 108, 97, 115, 115, 80, 75, 1, 2, 20, 3, 20, 0, 0,
+            0, 8, 0, 0, 0, 33, 0, 238, 198, 45, 25, 100, 0, 0, 0, 140,
+            0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128,
+            1, 99, 0, 0, 0, 108, 105, 98, 56, 56, 53, 47, 71, 97, 100, 103,
+            101, 116, 56, 56, 53, 46, 99, 108, 97, 115, 115, 80, 75, 1, 2, 20,
+            3, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 65, 164, 91, 91, 100,
+            0, 0, 0, 140, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 128, 1, 251, 0, 0, 0, 108, 105, 98, 56, 56, 53, 47,
+            87, 105, 100, 103, 101, 116, 56, 56, 53, 46, 99, 108, 97, 115, 115, 80,
+            75, 5, 6, 0, 0, 0, 0, 3, 0, 3, 0, 204, 0, 0, 0, 147,
+            1, 0, 0, 0, 0
+          ],
+          ".platform/kotlin-stdlib.jar": [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 23, 171,
+            59, 18, 62, 0, 0, 0, 80, 0, 0, 0, 17, 0, 0, 0, 107, 111,
+            116, 108, 105, 110, 47, 85, 110, 105, 116, 46, 99, 108, 97, 115, 115, 59,
+            245, 111, 215, 62, 6, 6, 6, 19, 6, 118, 70, 6, 238, 236, 252, 146,
+            156, 204, 60, 253, 208, 188, 204, 18, 118, 6, 70, 70, 6, 129, 172, 196,
+            178, 68, 253, 156, 196, 188, 116, 125, 255, 164, 172, 212, 100, 160, 40, 51,
+            186, 50, 86, 6, 69, 6, 38, 6, 22, 6, 40, 0, 0, 80, 75, 1,
+            2, 20, 3, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 23, 171, 59,
+            18, 62, 0, 0, 0, 80, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 128, 1, 0, 0, 0, 0, 107, 111, 116, 108, 105,
+            110, 47, 85, 110, 105, 116, 46, 99, 108, 97, 115, 115, 80, 75, 5, 6,
+            0, 0, 0, 0, 1, 0, 1, 0, 63, 0, 0, 0, 109, 0, 0, 0,
+            0, 0
+          ]
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "spin885",
+          "--scope",
+          "deps",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "target": "lib885.Gadget885#spin885(long)"
+            },
+            {
+              "target": "lib885.Gadget885#spin885(int)"
+            },
+            {
+              "target": "lib885.Widget885#spin885(long)"
+            },
+            {
+              "target": "lib885.Widget885#spin885(int)"
+            }
+          ]
+        },
+        "stdout_file": "methods.jsonl"
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "spin885",
+          "--scope",
+          "deps",
+          "--limit",
+          "1",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "methods.jsonl",
+            "take": 1
+          },
+          "json_lines_count": 1
+        },
+        "stderr": {
+          "contains": [
+            "3 more results in 2 files not shown"
+          ]
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "spin885",
+          "--scope",
+          "deps",
+          "--limit",
+          "2",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "methods.jsonl",
+            "take": 2
+          },
+          "json_lines_count": 2
+        },
+        "stderr": {
+          "contains": [
+            "2 more results in 1 file not shown"
+          ]
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "spin885",
+          "--scope",
+          "deps",
+          "--limit",
+          "3",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "methods.jsonl",
+            "take": 3
+          },
+          "json_lines_count": 3
+        },
+        "stderr": {
+          "contains": [
+            "1 more result in 1 file not shown"
+          ]
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "Widget885",
+          "--scope",
+          "deps",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "env": {
+          "JAVA_HOME": "${workspace_path:.platform/jdk}",
+          "KOTLIN_STDLIB": "${workspace_path:.platform/kotlin-stdlib.jar}"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "target": "lib885.Widget885",
+              "kind": "class"
+            }
+          ],
+          "json_field_contains": {
+            "/0/path": "/lib885/Widget885.java"
+          },
+          "json_field_serialized_contains": {
+            "/0/path": "/lib885/Widget885.java\""
+          }
+        }
+      }
+    ]
+  ]
+}

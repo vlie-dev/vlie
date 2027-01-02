@@ -10,10 +10,11 @@ use anyhow::{Context, Result, ensure};
 use vlie_xtask_core::filesystem::effects::FileSystem;
 use vlie_xtask_verify::verify::TESTSUITE;
 use vlie_xtask_verify::verify::coverage_plan::{Job, Suite, Work};
+use vlie_xtask_verify::verify::graph::WorkspaceGraph;
 
 use super::{
-    MeasureIo, Measurement, captured, clean, coverage_environment, crate_of, report, succeed,
-    write_part,
+    MeasureIo, Measurement, captured, clean, coverage_environment, crate_of, fixture_programs,
+    report, succeed, test_program_environment, write_part,
 };
 use crate::ci::coverage::model::{Measured, Part};
 use crate::ci::exact_build::Built;
@@ -43,7 +44,7 @@ pub fn gold_share(
         job.name
     );
     ensure!(
-        language == "java" || language == "kotlin",
+        suite.languages().contains(&language.as_str()),
         "{} has an unknown language",
         job.name
     );
@@ -108,10 +109,10 @@ impl Measurement<'_> {
         };
         let environment = coverage_environment(io, root)?;
         clean(io, root, &environment)?;
-        let name = if suite == Suite::Layers {
-            "layers"
-        } else {
-            "diagnostics"
+        let name = match suite {
+            Suite::Layers => "layers",
+            Suite::Commands => "commands",
+            Suite::Diagnostics | Suite::Pipeline => "diagnostics",
         };
         let mut build = Command::new("cargo");
         build.current_dir(root).envs(&environment).args([
@@ -136,6 +137,14 @@ impl Measurement<'_> {
             .clone();
         let mut command = Command::new(&runner);
         command.current_dir(root).envs(&environment);
+        let mut objects = vec![runner];
+        if suite == Suite::Commands {
+            let graph = WorkspaceGraph::load_with(root, io.files())?;
+            let programs =
+                fixture_programs(io, root, &graph, &["vlie-tests".to_owned()], &environment)?;
+            test_program_environment(&mut command, &programs);
+            objects.extend(programs.into_values());
+        }
         if suite == Suite::Layers {
             for other in ["java", "kotlin"].iter().filter(|other| *other != language) {
                 command.args(["--skip", &format!("/{other}/")]);
@@ -155,7 +164,7 @@ impl Measurement<'_> {
             io.files().write(path, b"passed\n")?;
         }
         let (mut files, damaged_profiles) =
-            report(io, root, counted, scratch, &[runner], &environment)?;
+            report(io, root, counted, scratch, &objects, &environment)?;
         files.retain(|path, _| {
             crate_of(plan, path)
                 .and_then(|krate| plan.crates.get(krate))

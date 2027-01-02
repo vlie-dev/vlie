@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Good.java": "class Good {}",
+    "custom-config.toml": "[project]\njava_version = 21\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--config",
+        "${workspace_path:custom-config.toml}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"src/main/java\",\"kind\":\"source\",\"language\":\"java\"},{\"path\":\"src/main/kotlin\",\"kind\":\"source\",\"language\":\"kotlin\"}],\"dependencies\":[]}]}",
+    "src/main/java/dep/Helper.java": "package dep;\n\npublic class Helper {}\n",
+    "src/main/java/dep/Unused.java": "package dep;\n\npublic class Unused {}\n",
+    "src/main/kotlin/dep/KtHelper.kt": "package dep\n\nclass KtHelper\n"
+  },
+  "scenarios": [
+    [
+      {
+        "files": {
+          "src/main/java/app/Messy.java": "package app;\n\nimport dep.Unused;\nimport dep.Helper;\n\npublic class Messy {\n    Helper h;\n}\n"
+        },
+        "args": [
+          "fix",
+          "src/main/java/app/Messy.java",
+          "--fix",
+          "organize-imports"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "-import dep.Unused;"
+          ]
+        },
+        "expected_files": {
+          "src/main/java/app/Messy.java": {
+            "content": {
+              "exact": "package app;\n\nimport dep.Unused;\nimport dep.Helper;\n\npublic class Messy {\n    Helper h;\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fix",
+          "src/main/java/app/Messy.java",
+          "--fix",
+          "organize-imports",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/main/java/app/Messy.java": {
+            "content": {
+              "contains": [
+                "import dep.Helper;"
+              ],
+              "excludes": [
+                "dep.Unused"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "files": {
+          "src/main/java/app/FixAllTarget.java": "package app;\n\nimport dep.Unused;\n\npublic class FixAllTarget {\n    Helper h;\n}\n"
+        },
+        "args": [
+          "fix",
+          "src/main/java/app/FixAllTarget.java",
+          "--fix",
+          "fix-all"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "+import dep.Helper;",
+            "-import dep.Unused;"
+          ]
+        },
+        "expected_files": {
+          "src/main/java/app/FixAllTarget.java": {
+            "content": {
+              "exact": "package app;\n\nimport dep.Unused;\n\npublic class FixAllTarget {\n    Helper h;\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fix",
+          "src/main/java/app/FixAllTarget.java",
+          "--fix",
+          "fix-all",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/main/java/app/FixAllTarget.java": {
+            "content": {
+              "contains": [
+                "import dep.Helper;"
+              ],
+              "excludes": [
+                "dep.Unused"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

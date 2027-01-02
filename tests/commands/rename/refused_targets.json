@@ -1,0 +1,18 @@
+{
+  "files": {"src/p/A.java": "package p; class A { void area() {} void other() {} }\n"},
+  "cases": [
+    {"args": ["rename", "p.A#missing", "newName", "--no-sync"], "exit": 3},
+    {
+      "args": ["rename", "p.A#area", "other", "--apply", "--allow-dirty", "--no-sync"],
+      "exit": 2,
+      "stderr": {"contains": ["other"]},
+      "expected_files": {"src/p/A.java": {"content": {"exact": "package p; class A { void area() {} void other() {} }\n"}}}
+    },
+    {
+      "args": ["rename", "java.lang.String", "Other", "--apply", "--allow-dirty", "--no-sync"],
+      "exit": 2,
+      "stderr": {"contains": ["library"]},
+      "expected_files": {"src/p/A.java": {"content": {"exact": "package p; class A { void area() {} void other() {} }\n"}}}
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java"
+      ],
+      "exit": 0,
+      "files": {
+        "A.java": "class A { int x = ; ) }\n"
+      },
+      "stdout": {
+        "json_descendants_contain": [
+          {
+            "kind": "ERROR"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.kt"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class ) { ] }\n"
+      },
+      "stdout": {
+        "json_descendants_contain": [
+          {
+            "kind": "ERROR"
+          }
+        ]
+      }
+    }
+  ]
+}

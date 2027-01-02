@@ -1,0 +1,103 @@
+{
+  "files": {
+    "settings.gradle": "",
+    "gradle.properties": "systemProp.https.proxyHost=project-proxy\nsystemProp.https.proxyPort=3128\nsystemProp.https.proxyPassword=pr0ject-s3cret\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "doctor",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "network": {
+            "status": "ok",
+            "proxy": "project-proxy:3128",
+            "proxy_source": "${workspace_path:gradle.properties}",
+            "settings_file": "${home_path:.gradle/gradle.properties}",
+            "proxy_variable": "env-proxy:8080"
+          }
+        },
+        "excludes": [
+          "s3cret"
+        ]
+      },
+      "stderr": {
+        "exact": ""
+      },
+      "env": {
+        "VLIE_DAEMON_ENABLED": null,
+        "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+        "VLIE_DAEMON_IDLE_SECS": null,
+        "VLIE_DAEMON_MAX_MEMORY_MB": null,
+        "VLIE_DAEMON_ADDRESS": null,
+        "VLIE_DAEMON_ADDR": null,
+        "VLIE_DAEMON_LOG_LEVEL": null,
+        "VLIE_LOG": null,
+        "RUST_LOG": null,
+        "MAVEN_OPTS": null,
+        "MAVEN_ARGS": null,
+        "JAVA_TOOL_OPTIONS": null,
+        "GRADLE_USER_HOME": null,
+        "GRADLE_OPTS": null,
+        "GRADLE_HOME": null,
+        "JAVA_OPTS": null,
+        "HTTP_PROXY": null,
+        "HTTPS_PROXY": "http://me:env-s3cret@env-proxy:8080",
+        "ALL_PROXY": null,
+        "http_proxy": null,
+        "https_proxy": null,
+        "all_proxy": null
+      },
+      "home_files": {
+        ".gradle/gradle.properties": "repoPassword=us3r-s3cret\n"
+      }
+    },
+    {
+      "args": [
+        "doctor",
+        "--format",
+        "text"
+      ],
+      "exit": 0,
+      "stdout": {
+        "excludes": [
+          "s3cret"
+        ]
+      },
+      "stderr": {
+        "exact": ""
+      },
+      "env": {
+        "VLIE_DAEMON_ENABLED": null,
+        "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+        "VLIE_DAEMON_IDLE_SECS": null,
+        "VLIE_DAEMON_MAX_MEMORY_MB": null,
+        "VLIE_DAEMON_ADDRESS": null,
+        "VLIE_DAEMON_ADDR": null,
+        "VLIE_DAEMON_LOG_LEVEL": null,
+        "VLIE_LOG": null,
+        "RUST_LOG": null,
+        "MAVEN_OPTS": null,
+        "MAVEN_ARGS": null,
+        "JAVA_TOOL_OPTIONS": null,
+        "GRADLE_USER_HOME": null,
+        "GRADLE_OPTS": null,
+        "GRADLE_HOME": null,
+        "JAVA_OPTS": null,
+        "HTTP_PROXY": null,
+        "HTTPS_PROXY": "http://me:env-s3cret@env-proxy:8080",
+        "ALL_PROXY": null,
+        "http_proxy": null,
+        "https_proxy": null,
+        "all_proxy": null
+      },
+      "home_files": {
+        ".gradle/gradle.properties": "repoPassword=us3r-s3cret\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "files": {
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--color",
+        "always",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "env": {},
+      "stdout": {
+        "contains": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}",
+        "--color=always"
+      ],
+      "exit": 1,
+      "env": {
+        "NO_COLOR": "1"
+      },
+      "stdout": {
+        "contains": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--color",
+        "never",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "env": {},
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "env": {},
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "--color",
+        "always",
+        "--help"
+      ],
+      "exit": 0,
+      "env": {},
+      "stdout": {
+        "contains": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--color=always",
+        "--bogus"
+      ],
+      "exit": 2,
+      "env": {},
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "--color",
+        "never",
+        "--help"
+      ],
+      "exit": 0,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--color=never",
+        "--bogus"
+      ],
+      "exit": 2,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    }
+  ]
+}

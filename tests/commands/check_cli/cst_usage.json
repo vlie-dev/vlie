@@ -1,0 +1,65 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--dump-cst"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java",
+        "--watch"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java",
+        "--output",
+        "out.json"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java",
+        "--fail-on",
+        "error"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java",
+        "--min-severity",
+        "error"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "A.java",
+        "--limit",
+        "1"
+      ],
+      "exit": 2
+    }
+  ]
+}

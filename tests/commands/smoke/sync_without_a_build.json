@@ -1,0 +1,23 @@
+{
+  "cases": [
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "no Maven, Gradle, or Bazel build found"
+        ]
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      }
+    }
+  ]
+}

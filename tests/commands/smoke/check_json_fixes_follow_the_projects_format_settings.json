@@ -1,0 +1,45 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    ".vlie.toml": "[format]\nindent_width = 2\n",
+    "p/Single.java": "package p;\npublic class Single {}\n",
+    "A.java": "class A { Single s; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "A.java",
+            "codeActions": [
+              {
+                "title": "Import 'p.Single'"
+              }
+            ]
+          }
+        ],
+        "json_field_values": {
+          "/0/codeActions/0/title": "Import 'p.Single'"
+        },
+        "json_field_serialized_contains": {
+          "/0/codeActions/0/edit": "import p.Single;\\n\\n"
+        },
+        "json_array_string_fields": {
+          "/0/codeActions": [
+            "/id",
+            "/title"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -82,8 +82,7 @@ fn zero_initial_lines_skip_history_and_follow_new_records() {
     add(&path, true, "newest\n");
     let mut reader = Reader::new(&path);
     let initial = reader.read_initial(Some(0)).unwrap();
-    assert!(last_lines(&initial, 0).is_empty());
-    assert_eq!(reader.bytes_read(), 0);
+    assert!(initial.is_empty());
     assert!(reader.has_log());
     add(&path, false, "next\n");
     add(&path, true, "rotated\n");
@@ -114,4 +113,96 @@ fn a_reader_beside_a_rotating_writer_repeats_nothing() {
         .collect();
     assert!(numbers.is_sorted_by(|a, b| a < b), "{numbers:?}");
     assert_eq!(numbers.last(), Some(&299));
+}
+
+#[test]
+fn a_small_nonzero_tail_does_not_read_an_inaccessible_older_generation() {
+    use std::io;
+    use vlie::client::management::logs::{TailRead, read_tail};
+    let read = |generation, operation: TailRead<'_>| {
+        if generation == 0 {
+            let TailRead::Append(output) = operation else {
+                panic!("expected a history read")
+            };
+            output.extend_from_slice(b"first\nsecond\nthird\n");
+            Ok(true)
+        } else {
+            Err(io::ErrorKind::PermissionDenied.into())
+        }
+    };
+    assert_eq!(read_tail(1, read).unwrap(), b"third\n");
+    assert_eq!(read_tail(2, read).unwrap(), b"second\nthird\n");
+    assert_eq!(
+        read_tail(3, read).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
+fn a_log_tail_across_generations_treats_their_bytes_as_one_stream() {
+    use vlie::client::management::logs::{TailRead, read_tail};
+    for generations in [
+        [b"third\n".as_slice(), b"second\n", b"first\n"],
+        [b"ird\n".as_slice(), b"second\nth", b"first\n"],
+        [b"".as_slice(), b"second\n", b"first\n"],
+        [b"third".as_slice(), b"second\n", b"first\n"],
+        [b"\n".as_slice(), b"\n", b"first"],
+        [b"\xff".as_slice(), b"", b"\n"],
+    ] {
+        let history: Vec<u8> = generations
+            .iter()
+            .rev()
+            .flat_map(|bytes| bytes.iter().copied())
+            .collect();
+        for count in [0, 1, 2, 3, 5, usize::MAX] {
+            let tail = read_tail(count, |generation, operation| {
+                match operation {
+                    TailRead::Append(output) => output.extend_from_slice(generations[generation]),
+                    TailRead::SeekEnd => assert_eq!(count, 0),
+                }
+                Ok(true)
+            })
+            .unwrap();
+            assert_eq!(
+                tail,
+                last_lines(&history, count),
+                "{generations:?}, {count}"
+            );
+        }
+    }
+}
+
+#[test]
+fn native_tail_keeps_the_newest_file_position_without_opening_unneeded_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vlied-x.log");
+    add(&path, false, "first\nsecond\nthird\n");
+    // Opening and reading this older generation as a file fails on both
+    // Unix and Windows even when the test user has elevated permissions.
+    std::fs::create_dir(daemon::log_generation(&path, 1)).unwrap();
+    let mut zero = Reader::new(&path);
+    assert!(zero.read_initial(Some(0)).unwrap().is_empty());
+    assert!(zero.has_log());
+    let mut reader = Reader::new(&path);
+    assert_eq!(reader.read_initial(Some(1)).unwrap(), b"third\n");
+    assert!(reader.has_log());
+    add(&path, false, "new record\n");
+    assert_eq!(reader.read_new().unwrap(), b"new record\n");
+    assert_eq!(zero.read_new().unwrap(), b"new record\n");
+    assert!(Reader::new(&path).read_initial(Some(4)).is_err());
+}
+
+#[test]
+fn a_zero_tail_seeks_only_the_newest_existing_generation() {
+    use vlie::client::management::logs::{TailRead, read_tail};
+    let mut sought = Vec::new();
+    let tail = read_tail(0, |generation, operation| {
+        assert!(matches!(operation, TailRead::SeekEnd));
+        sought.push(generation);
+        assert!(generation <= 1, "older history must not be opened");
+        Ok(generation == 1)
+    })
+    .unwrap();
+    assert!(tail.is_empty());
+    assert_eq!(sought, [0, 1]);
 }

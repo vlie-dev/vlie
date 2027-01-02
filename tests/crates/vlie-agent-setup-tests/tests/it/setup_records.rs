@@ -109,3 +109,69 @@ fn records_render_and_parse_roundtrip_property() {
         assert_eq!(parsed, records, "case {case}");
     }
 }
+
+#[cfg(any(unix, windows))]
+#[test]
+fn records_keep_distinct_native_path_identities_across_serialization() {
+    use std::ffi::OsString;
+
+    #[cfg(unix)]
+    let (a, b) = {
+        use std::os::unix::ffi::OsStringExt as _;
+        (
+            OsString::from_vec(vec![b'a', 0xfe]),
+            OsString::from_vec(vec![b'a', 0xff]),
+        )
+    };
+    #[cfg(windows)]
+    let (a, b) = {
+        use std::os::windows::ffi::OsStringExt as _;
+        (
+            OsString::from_wide(&[97, 0xd800]),
+            OsString::from_wide(&[97, 0xd801]),
+        )
+    };
+    let a = PathBuf::from(a);
+    let b = PathBuf::from(b);
+    let unicode = PathBuf::from("a\u{fffd}");
+    assert_eq!(a.to_string_lossy(), b.to_string_lossy());
+    assert_eq!(a.to_string_lossy(), unicode.to_string_lossy());
+
+    let mut records = Records::default();
+    records.wrote(&a, None, "first", false, false);
+    assert!(!records.contains(&b));
+    assert!(!records.contains(&unicode));
+    records.wrote(&b, Some("original"), "second", false, true);
+    records.wrote(&unicode, None, "third", false, false);
+    let text = records.render().unwrap();
+    let mut parsed = Records::parse(Some(&text)).unwrap();
+    assert_eq!(parsed, records);
+    assert!(parsed.matches(&a, Some("first")));
+    assert!(!parsed.matches(&a, Some("second")));
+    assert!(parsed.matches(&b, Some("second")));
+    assert!(parsed.matches(&unicode, Some("third")));
+    assert_eq!(
+        parsed.removal(&a, "first", "removed".into(), None).after,
+        None
+    );
+    assert_eq!(
+        parsed.removal(&b, "second", "removed".into(), Some("original")),
+        Removal {
+            after: Some("original".into()),
+            drop_backup: true,
+            back_up: false
+        }
+    );
+    parsed.forget(&a);
+    assert!(!parsed.contains(&a));
+    assert!(parsed.contains(&b));
+    assert!(parsed.contains(&unicode));
+}
+
+#[test]
+fn legacy_lossy_record_keys_cannot_claim_a_replacement_character_path() {
+    let text = r#"{"schema_version":1,"configs":{"a�":{"written":"unknown"}}}"#;
+    let records = Records::parse(Some(text)).unwrap();
+    assert!(!records.contains(Path::new("a�")));
+    assert!(!records.matches(Path::new("a�"), Some("unknown")));
+}

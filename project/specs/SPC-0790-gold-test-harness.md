@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-0518,
@@ -89,52 +89,55 @@ implemented.
 ## Scope
 
 This specification owns Vlie's gold-file test infrastructure: the
-`vlie-testsuite` diagnostics and pipeline runners, the per-layer gold
-trees under `tests/layers/`, the multi-file project golds under
-`tests/projects/`, fixture headers/annotations/verdicts, incremental
-edit checks, descriptor-driven coverage and counterpart tests, and
-reader property/fuzz verification. Side-by-side compiler comparison
-(`cargo xtask oracle`) belongs to `SPC-0815`, and real-world corpus
-harnesses (`corpus` and `check-corpus`) belong to `SPC-0800` and
-`SPC-0820`.
+`vlie-testsuite` diagnostics, pipeline, and command runners, the
+per-layer gold trees under `tests/layers/`, the multi-file project golds
+under `tests/projects/`, command golds under `tests/commands/`, fixture
+headers/annotations/verdicts, incremental edit checks, descriptor-driven
+coverage and counterpart tests, and reader property/fuzz verification.
+Side-by-side compiler comparison (`cargo xtask oracle`) belongs to
+`SPC-0815`, and real-world corpus harnesses (`corpus` and
+`check-corpus`) belong to `SPC-0800` and `SPC-0820`.
 
 ## Boundary
 
 Source-observable outputs of the assembled pipeline belong in layer or
-diagnostics gold fixtures (`REQ-9418`). Companion crates exercise the
-owner's public API with small inputs, covering its branches, boundaries,
-and error paths without adding test-only production exports. Unit-test
-coverage is independent of the gold suites: a gold fixture never
-replaces or forbids focused unit tests, and no unit test is omitted or
-deleted solely because gold fixtures exercise the same input
-(`REQ-9419`). Every workspace crate is covered by isolated unit tests
-for its public API, invariants, error paths, incremental recomputation
-(`REQ-9422`), concurrency/cancellation, and port contracts using
-`tests/crates/vlie-test-mocks/` (`REQ-9420`). The VFS, workspace writes,
-workspace extensions, workspace bootstrap and workspace Git have
-separate companion test crates. Their CI subjects include
-`Workspace, Git and VFS` and `Workspace writes`.
+diagnostics gold fixtures (`REQ-9418`). Stable command behavior belongs
+in command golds with recorded process inputs, outputs, and filesystem
+effects. Companion crates exercise the owner's public API with small
+inputs, covering its branches, boundaries, and error paths without
+adding test-only production exports. Unit-test coverage is independent
+of the gold suites: a gold fixture never replaces or forbids focused
+unit tests, and no unit test is omitted or deleted solely because gold
+fixtures exercise the same input (`REQ-9419`). Every workspace crate is
+covered by isolated unit tests for its public API, invariants, error
+paths, incremental recomputation (`REQ-9422`), concurrency/cancellation,
+and port contracts using `tests/crates/vlie-test-mocks/` (`REQ-9420`).
+The VFS, workspace writes, workspace extensions, workspace bootstrap and
+workspace Git have separate companion test crates. Their CI subjects
+include `Workspace, Git and VFS` and `Workspace writes`.
 
 ## Behaviour
 
 ### Suite layout and execution
 
 Every crate with gold tests uses the workspace-level `tests/` fixture
-layout, `expect_test::expect_file!`, and shared loading/rendering
-helpers in `vlie-gold` (`REQ-8942`, `REQ-8084`). The diagnostics,
+layout and shared loading/rendering helpers in `vlie-gold` (`REQ-8942`,
+`REQ-8084`). Source and project golds use `expect_test::expect_file!`.
+Command golds use structured JSON expectations. The diagnostics,
 pipeline, and layer runners compare the verbatim sidecar text before
 delegating ordinary mismatches to `expect_test`. This preserves CRLF
 inside fixture source and detects a line-ending-only difference that
-`expect_test` would normalize (`REQ-9406`). Only a gold that holds the
-rendered text to the byte passes: a missing, empty or truncated one, one
-with text after its last section and one that isn't UTF-8 all fail, and
-a missing or unreadable gold is named as that.
+`expect_test` would normalize (`REQ-9406`). A source sidecar must hold
+the rendered text to the byte to pass: a missing, empty or truncated
+one, one with text after its last section and one that isn't UTF-8 all
+fail, and a missing or unreadable gold is named as that.
 
 | Suite                        | Fixture root                          | Sidecar                  | Runner                                             |
 | ---------------------------- | ------------------------------------- | ------------------------ | -------------------------------------------------- |
 | `vlie-testsuite` diagnostics | `tests/diagnostics/<lang>/<MM-slug>/` | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs` |
 | `vlie-testsuite` pipeline    | `tests/pipeline/<lang>/<feature>/`    | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs` |
 | Per-layer gold trees         | `tests/layers/<layer>/<lang>/`        | `<Name>.<lang>.<d>.gold` | `tests/crates/vlie-testsuite/tests/layers.rs`      |
+| Command golds                | `tests/commands/<subject>/`           | `<Name>.json`            | `tests/crates/vlie-testsuite/tests/commands.rs`    |
 | Multi-file project golds     | `tests/projects/<name>/`              | `project.gold`           | `tests/crates/vlie-testsuite/tests/it/projects.rs` |
 
 - `<lang>` is `java` or `kotlin`.
@@ -150,6 +153,7 @@ a missing or unreadable gold is named as that.
 ```bash
 cargo test --workspace --test diagnostics # run diagnostics and pipeline suites
 cargo test --workspace --test diagnostics -- 01-syntax # run one theme
+cargo test --workspace --test commands -- init # run one command subject
 UPDATE_EXPECT=1 cargo test --workspace --test diagnostics # regenerate .gold sidecars only
 UPDATE_EXPECT=1 cargo test --workspace --test layers -- cst:: # regenerate one layer tree
 UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects:: # regenerate project golds
@@ -339,13 +343,14 @@ the tests again.
   has a subject. The dependencies and executable inputs of those tests,
   together with the gold runners, reach every workspace crate. Gold jobs
   group fixtures by language and diagnostic subject, with pipeline and
-  layer jobs by language. The names begin with
-  `Gold diagnostics / Java:`, `Gold layers / Java`, or
-  `Gold pipeline / Java`, with Kotlin jobs following the same scheme.
-  `cargo xtask test-jobs` validates its listing, subject ownership, and
-  gold job names before creating the gold fixture lists. It rejects
-  selected fixtures that do not belong to a supported language or gold
-  subject, and job names that cannot be used as single file names.
+  layer jobs by language, and the independent `Gold commands` job. The
+  language-specific names begin with `Gold diagnostics / Java:`,
+  `Gold layers / Java`, or `Gold pipeline / Java`, with Kotlin jobs
+  following the same scheme. `cargo xtask test-jobs` validates its
+  listing, subject ownership, and gold job names before creating the
+  gold fixture lists. It rejects selected fixtures that do not belong to
+  a supported language or gold subject, and job names that cannot be
+  used as single file names.
 - **Selection** — the merge queue and nightly run select every test and
   every gold fixture. A pull request selects changed crates, all their
   transitive dependents (including dev, build, platform and executable
@@ -353,7 +358,9 @@ the tests again.
   as `cargo xtask verify --fast`. Root `Cargo.toml` or `Cargo.lock`
   changes select everything. Gold edit trials use
   `VLIE_GOLD_EDITS=stated` for a selected change and `full` for a
-  complete run.
+  complete run. Command fixture edits select the command gold job
+  independently of unit subjects. Changes to the client, engine, or
+  command harness also select it.
 - **Build** — each subject compiles only the test packages it runs, with
   coverage counters, and their required dependencies. Listing and
   running use the same Cargo inputs so the executable is built once on
@@ -411,8 +418,8 @@ tests produce the required test verdict and the coverage figures.
   package such as `vlie-test-support` with no counted product dependency
   may have passed tests and no coverage figures.
 - **Gold** — the product code exercised by `tests/diagnostics/`,
-  `tests/layers/` and `tests/pipeline/`, in total, by kind and by
-  language.
+  `tests/layers/`, `tests/pipeline/`, and `tests/commands/`, in total,
+  by kind and by language (command fixtures are language-independent).
 - **Reports** — `combine` validates the commit, planned parts and source
   figures, rejecting missing or inconsistent data and linked artifact
   entries. Cleanup and both exports use the instrumented build
@@ -449,6 +456,72 @@ diagnostic code that offered it is still reported at the edited position
 (`REQ-9410`). `SPC-0370` defines the harness's whole contract.
 
 ### Gold formats
+
+#### Command golds
+
+`tests/commands/<subject>/<name>.json` contains common workspace files
+in `files`, independent invocations in `cases`, and optional ordered
+`scenarios` (each a nonempty array of cases sharing one sandbox). A case
+records `args`, the exact `exit` code, and optional `stdin`, `stdout`,
+and `stderr`. Stream expectations support exact text, line prefixes with
+an exact line count, complete line membership, required or forbidden
+text, and absence of diagnostic codes. `json_contains` checks a parsed
+JSON document recursively by object fields, array members, and exact
+scalar values. An empty expected array requires an empty actual array.
+`json_lines` checks one parsed JSON value per line in order with an
+exact count, and `json_lines_contain` checks members of the parsed
+lines. Text checks also support counts, byte-length bounds, alignment,
+and comparison with saved output or selected lines. `contains_file`
+checks that the output contains the complete text of a previously
+prepared file. JSON checks support record counts, forbidden members,
+field presence, array and string lengths, exact field values, descendant
+membership, and comparison with previously captured JSON fields using
+JSON pointers. `json_array_string_fields` maps pointers to nonempty
+arrays to lists of relative pointers that must resolve to string values
+in every member. `mixed_json_lines` selects object records from a mixed
+text stream and rejects malformed object records.
+`stderr_contains_stdout_json_fields` compares text at stdout JSON-line
+pointers with the stderr stream.
+
+Each independent case or scenario starts in a fresh temporary workspace
+with separate home, cache and configuration paths. A case may write
+`files`, `home_files`, and `config_files` before invocation.
+`generated_files` repeats text to construct large inputs, `json_files`
+serializes structured data with substitutions, `template_files` expands
+substitutions in text, and `byte_files` supplies binary input files.
+`stdin_bytes` supplies raw input bytes. `remove_files` deletes named
+workspace files before the invocation. `copy_config_files` copies from
+the configuration tree into named workspace destinations. `hard_links`
+prepares native file aliases and `git_before` executes Git setup
+commands with isolated configuration. `executable_files` installs fake
+wrappers with executable permission on Unix. A fixture with `unix_only`
+is ignored on other platforms, preserving the platform contract of the
+original tests. Cases may use a workspace-relative `cwd`, and select an
+empty or client-only `path` for executable discovery. The runner clears
+inherited daemon address, path-map, token, logging, measurement, and
+color settings. A case may set or remove variables using `env` (a string
+sets the value and `null` removes it). `expected_files`,
+`expected_home_files`, and `expected_config_files` assert presence or
+absence, text or structured content, TOML field values (`null` for an
+absent dotted key), required TOML keys, or an empty TOML table.
+`unchanged` compares the workspace, home and configuration directory
+trees before and after the invocation. `files_exclude` rejects forbidden
+text in files across those trees. `stdout_file` saves the observed
+stdout to a workspace-relative file for a later scenario step, creating
+its parent directories as needed. `${workspace}`, `${home}`,
+`${config}`, and `${version}` expand in arguments, environment values
+and text or JSON string expectations. `${workspace_path:relative/file}`,
+`${home_path:relative/file}`, and `${config_path:relative/file}` join
+path components using native separators.
+`${workspace_slash_path:relative/file}` normalizes the joined path to
+slash separators for structured output. The command runner uses the
+actual client and its sibling engine with daemon and release checks
+disabled by default. The `Gold commands` subject runs these trials
+separately from unit coverage and records external instrumented
+executable coverage in the gold report. `vlie_gold::command` loads and
+verifies them. `cargo test --workspace --test commands -- <subject>`
+runs a named group of trials. Expectations are reviewed data, without
+regeneration.
 
 #### Diagnostics golds
 
@@ -1094,9 +1167,10 @@ The edit sequence covers:
   including intervening multiline attributes, with the module path
   resolved through `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a
   gold directory below `tests/layers/`, `tests/diagnostics/`,
-  `tests/pipeline/` or `tests/projects/`, when a table is malformed or
-  has no rows, and when a crate in the test's `REQUIRED` list has no
-  section (`REQ-9464`). The parser has tests of its own.
+  `tests/pipeline/`, `tests/projects/` or `tests/commands/`, when a
+  table is malformed or has no rows, and when a crate in the test's
+  `REQUIRED` list has no section (`REQ-9464`). The parser has tests of
+  its own.
 - **Javac counterpart and position alignment
   (`tests/crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies
   against committed Java verdicts that every targeted Java code's

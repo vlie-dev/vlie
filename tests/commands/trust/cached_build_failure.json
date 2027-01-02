@@ -1,0 +1,104 @@
+{
+  "unix_only": true,
+  "files": {
+    "src/main/java/Good.java": "class Good {}\n",
+    "settings.gradle.kts": "rootProject.name = \"demo\"\n",
+    "build.gradle.kts": "plugins { java }\napply(from = \"gradle/extra.gradle.kts\")\n",
+    "gradle/extra.gradle.kts": "// extra v1\n",
+    "gradle/libs.versions.toml": "[versions]\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho run >> sync-count.log\nif grep -q BROKEN_BUILD build.gradle.kts; then\n  printf '\\033[31mBUILD FAILED: broken script\\033[0m\\n' >&2\n  exit 1\nfi\nmkdir -p .vlie\nprintf '%s' '{\"version\":2,\"build_system\":\"gradle\",\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"src/main/java\",\"kind\":\"source\",\"language\":\"java\",\"generated\":false}]}]}' > .vlie/sync-output.json\n"
+        },
+        "expected_files": {
+          "sync-count.log": {
+            "content": {
+              "exact": "run\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "build.gradle.kts": "BROKEN_BUILD\n"
+        },
+        "stderr": {
+          "contains": [
+            "automatic sync failed",
+            "broken script",
+            "Build-model sync attempted and failed before check."
+          ],
+          "excludes": [
+            "No build-system invocation."
+          ]
+        },
+        "expected_files": {
+          "sync-count.log": {
+            "content": {
+              "exact": "run\nrun\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "previous sync failed",
+            "broken script",
+            "No build-system invocation."
+          ]
+        },
+        "expected_files": {
+          "sync-count.log": {
+            "content": {
+              "exact": "run\nrun\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "files": {
+          "src/main/java/Good.java": "class Good {\n"
+        },
+        "expected_files": {
+          "sync-count.log": {
+            "content": {
+              "exact": "run\nrun\n"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

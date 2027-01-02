@@ -1,0 +1,55 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Unused.java": "package p;\npublic class Unused {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--dry-run",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.java": "import p.Unused;\nclass A {}\n"
+      },
+      "stdout": {
+        "contains": [
+          "--- A.java",
+          "-import p.Unused;"
+        ]
+      },
+      "stderr": {
+        "contains": [
+          "Would fix 1 diagnostic(s), 0 remaining."
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "import p.Unused;\nclass A {}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--dry-run",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.java": "class A {}\n"
+      },
+      "stdout": {
+        "exact": ""
+      }
+    }
+  ]
+}

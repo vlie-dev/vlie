@@ -1,0 +1,101 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    ".gitignore": ".vlie/\n",
+    "Callee.java": "class Callee { int greet() { return 1; } }\n",
+    "Caller.java": "class Caller { int run(Callee c) { return c.greet(); } }\n",
+    "Unrelated.java": "class Unrelated { int bad = true; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "init",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "."
+          ],
+          [
+            "commit",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "files": {
+          "Callee.java": "class Callee { int greet(int x) { return x; } }\n"
+        },
+        "stdout": {
+          "contains": [
+            "Caller.java"
+          ],
+          "excludes": [
+            "Unrelated.java"
+          ]
+        },
+        "stderr": {
+          "contains": [
+            "vlie: checked 1 changed file and 1 dependent; pass --all for the whole workspace"
+          ]
+        },
+        "stdout_file": "first.report"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "first.report"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "files": {
+          "Callee.java": "class Callee { int greet() { int bad = true; return 1; } }\n"
+        },
+        "stdout": {
+          "contains": [
+            "Callee.java"
+          ],
+          "excludes": [
+            "Caller.java",
+            "Unrelated.java"
+          ]
+        },
+        "stderr": {
+          "contains": [
+            "vlie: checked 1 changed file and 0 dependents; pass --all for the whole workspace"
+          ]
+        }
+      }
+    ]
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "files": {
+    ".vlie.toml": "[format.java]\nindent_width = 2\n[format.kotlin]\nindent_width = 3\n",
+    ".editorconfig": "root = true\n[*]\nindent_size = 8\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--language",
+        "java"
+      ],
+      "exit": 0,
+      "stdin": "class A{int x;}\n",
+      "stdout": {
+        "exact": "class A {\n  int x;\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--language",
+        "kotlin"
+      ],
+      "exit": 0,
+      "stdin": "class K{val x=1}\n",
+      "stdout": {
+        "exact": "class K {\n   val x = 1\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--language",
+        "kts"
+      ],
+      "exit": 0,
+      "stdin": "fun f(){println(1)}\n",
+      "stdout": {
+        "exact": "fun f() {\n   println(1)\n}\n"
+      }
+    }
+  ]
+}

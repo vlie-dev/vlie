@@ -165,3 +165,89 @@ fn render_reports_unexpected_buffer_and_error_replies() {
         .expect_err("daemon error reply must fail");
     assert!(err.to_string().contains("cannot gc"), "{err}");
 }
+
+#[tokio::test]
+async fn administration_sends_the_requested_control_and_validates_replies() {
+    for (reply, valid) in [
+        (daemon::to_payload(&ControlReply::Done).unwrap(), true),
+        (vec![255], false),
+    ] {
+        let (_dir, mut client, mut server) = channel_pair().await;
+        let serve = async {
+            let Some(Message::Request {
+                id,
+                method,
+                payload,
+            }) = server.receive().await.unwrap()
+            else {
+                panic!("missing control request")
+            };
+            assert_eq!(id, daemon::CALL_ID);
+            assert_eq!(method, daemon::CONTROL_METHOD);
+            assert!(matches!(
+                daemon::from_payload::<Control>(&payload).unwrap(),
+                Control::Gc
+            ));
+            server
+                .send(&Message::Response { id, payload: reply })
+                .await
+                .unwrap();
+        };
+        let ((), result) = tokio::join!(serve, ask(&mut client, &Control::Gc));
+        if valid {
+            assert!(matches!(result, Ok(ControlReply::Done)));
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_trace_can_finish_before_progress_or_after_cancellation() {
+    for immediate in [true, false] {
+        let (_dir, client, mut server) = channel_pair().await;
+        let output = PathBuf::from("trace.json");
+        let serve = async {
+            let Some(Message::Request {
+                id,
+                method,
+                payload,
+            }) = server.receive().await.unwrap()
+            else {
+                panic!("missing trace request")
+            };
+            assert_eq!(id, daemon::CALL_ID);
+            assert_eq!(method, daemon::CONTROL_METHOD);
+            assert!(
+                matches!(daemon::from_payload::<Control>(&payload).unwrap(), Control::Trace { output } if output == "trace.json")
+            );
+            if !immediate {
+                server
+                    .send(&Message::Progress {
+                        id,
+                        payload: Vec::new(),
+                    })
+                    .await
+                    .unwrap();
+                assert!(matches!(
+                    server.receive().await.unwrap(),
+                    Some(Message::Cancel {
+                        id: daemon::CALL_ID
+                    })
+                ));
+            }
+            server
+                .send(&Message::Response {
+                    id,
+                    payload: daemon::to_payload(&ControlReply::Done).unwrap(),
+                })
+                .await
+                .unwrap();
+        };
+        let ((), result) = tokio::join!(
+            serve,
+            record_trace(client, output, Some(0), OutputFormat::Json)
+        );
+        assert_eq!(result.unwrap(), 0);
+    }
+}

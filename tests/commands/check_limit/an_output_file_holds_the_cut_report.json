@@ -1,0 +1,38 @@
+{
+  "files": {
+    ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n",
+    "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--limit",
+        "1",
+        "--output",
+        "${workspace_path:report.txt}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "3 more",
+          "not shown"
+        ]
+      },
+      "expected_files": {
+        "report.txt": {
+          "content": {
+            "line_count": 1
+          }
+        }
+      }
+    }
+  ]
+}

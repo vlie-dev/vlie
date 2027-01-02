@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: refactoring
-revised: 2026-12-29
+revised: 2027-01-02
 ---
 
 # Refactoring requirements
@@ -83,9 +83,12 @@ empty, unchanged, and inadmissible transactions require none.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
+- tests: [tests/commands/script/staging_modes.json,
+  tests/commands/script/transform_cross_language.json,
+  tests/commands/script/transform_large_diff.json,
+  tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
   tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
   tests/crates/vlied-tests/tests/it/script_cli_contract.rs]
@@ -218,10 +221,11 @@ the sole safeguard.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/fix_cli.rs,
-  crates/ide/vlie-ide-edit/src/transaction.rs,
+- tests: [crates/ide/vlie-ide-edit/src/transaction.rs,
+  tests/commands/fix/generated_files.json,
+  tests/commands/rename/generated_references.json,
   tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library,
@@ -340,9 +344,14 @@ schemas.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
+- tests: [tests/commands/script/staging_modes.json,
+  tests/commands/script/transform_cross_language.json,
+  tests/commands/script/transform_large_diff.json,
+  tests/commands/script/transform_library_edit.json,
+  tests/commands/script/transform_refusals.json,
+  tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
   tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
   tests/crates/vlied-tests/tests/it/script.rs]
 
@@ -439,9 +448,14 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests: [tests/commands/refactor/change_signature.json,
+  tests/commands/refactor/extract_list_and_unknown_kind.json,
+  tests/commands/refactor/extract_options.json,
+  tests/commands/refactor/extract_preview_apply.json,
+  tests/commands/refactor/quoted_list_commands.json,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -688,9 +702,12 @@ missing `@Override`, MUST carry that edit as a fix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/app/vlied-output/src/output.rs,
+  tests/commands/check_limit/a_cut_keeps_the_fixes_of_what_it_keeps.json,
+  tests/commands/smoke/check_fixes_carry_stable_identifiers_in_json_and_agent.json,
+  tests/commands/smoke/check_json_fixes_follow_the_projects_format_settings.json,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,

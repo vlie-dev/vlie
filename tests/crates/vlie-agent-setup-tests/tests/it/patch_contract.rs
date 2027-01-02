@@ -699,3 +699,177 @@ fn edit_json_array_validates_segments_rejects_non_array_and_roundtrips() {
         Some(json!([{"command": "other"}]))
     );
 }
+
+#[test]
+fn yaml_named_sequence_creates_nested_paths_and_ignores_scalar_parent_on_remove() {
+    let segments = ["outer", "servers"];
+    let entry = json!({"name": "vlie", "command": "vlie"});
+    for doc in ["", "# comment\n", "other: keep\n", "outer: {}\n"] {
+        assert_eq!(
+            read_yaml_named_seq(doc, &segments, "name", "vlie").unwrap(),
+            None
+        );
+        let removed = remove_yaml_named_seq(doc, &segments, "name", "vlie").unwrap();
+        assert!(!removed.changed);
+        assert!(removed.diff.is_empty());
+        assert_eq!(removed.content, doc);
+        let installed =
+            upsert_yaml_named_seq(doc, &segments, "name", "vlie", &entry, &[("version", "1")])
+                .unwrap();
+        assert!(installed.changed);
+        assert_eq!(
+            read_yaml_named_seq(&installed.content, &segments, "name", "vlie").unwrap(),
+            Some(entry.clone())
+        );
+        let version = read(Format::Yaml, &installed.content, "version").unwrap();
+        assert_eq!(
+            version,
+            if doc.is_empty() || doc.starts_with('#') {
+                Some(json!("1"))
+            } else {
+                None
+            }
+        );
+        if doc.starts_with('#') {
+            assert!(installed.content.contains("# comment"));
+        }
+        if doc.starts_with("other") {
+            assert_eq!(
+                read(Format::Yaml, &installed.content, "other").unwrap(),
+                Some(json!("keep"))
+            );
+        }
+    }
+    let scalar = "outer: blocked\n";
+    assert!(
+        matches!(upsert_yaml_named_seq(scalar, &segments, "name", "vlie", &entry, &[]), Err(PatchError::NotAnObject { segment, .. }) if segment == "outer")
+    );
+    assert_eq!(
+        remove_yaml_named_seq(scalar, &segments, "name", "vlie")
+            .unwrap()
+            .content,
+        scalar
+    );
+}
+
+#[test]
+fn yaml_named_sequence_updates_only_the_matching_string_field() {
+    let doc = "servers:\n  - name: 7\n    command: numeric\n  - unrelated: keep\n  - name: '7'\n    command: old\n";
+    let replacement = json!({"name": "7", "command": "new"});
+    let segments = ["servers"];
+    let updated = upsert_yaml_named_seq(doc, &segments, "name", "7", &replacement, &[]).unwrap();
+    assert!(updated.changed);
+    let items = read(Format::Yaml, &updated.content, "servers")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        items,
+        json!([
+            {"name": 7, "command": "numeric"},
+            {"unrelated": "keep"},
+            {"name": "7", "command": "new"}
+        ])
+    );
+    let repeated =
+        upsert_yaml_named_seq(&updated.content, &segments, "name", "7", &replacement, &[]).unwrap();
+    assert!(!repeated.changed);
+    assert_eq!(repeated.content, updated.content);
+    let removed = remove_yaml_named_seq(&updated.content, &segments, "name", "7").unwrap();
+    assert!(removed.changed);
+    assert_eq!(
+        read(Format::Yaml, &removed.content, "servers").unwrap(),
+        Some(json!([{"name": 7, "command": "numeric"}, {"unrelated": "keep"}]))
+    );
+    assert_eq!(
+        read_yaml_named_seq(&removed.content, &segments, "name", "7").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn yaml_named_sequence_rejects_malformed_documents_and_empty_key_paths() {
+    let entry = json!({"name": "vlie"});
+    for segments in [&[][..], &[""][..], &["outer", ""][..]] {
+        assert!(matches!(
+            read_yaml_named_seq("{}", segments, "name", "vlie"),
+            Err(PatchError::InvalidKeyPath { .. })
+        ));
+        assert!(matches!(
+            upsert_yaml_named_seq("{}", segments, "name", "vlie", &entry, &[]),
+            Err(PatchError::InvalidKeyPath { .. })
+        ));
+        assert!(matches!(
+            remove_yaml_named_seq("{}", segments, "name", "vlie"),
+            Err(PatchError::InvalidKeyPath { .. })
+        ));
+    }
+    let malformed = "servers: [\n";
+    let segments = ["servers"];
+    assert!(matches!(
+        read_yaml_named_seq(malformed, &segments, "name", "vlie"),
+        Err(PatchError::Parse {
+            format: Format::Yaml,
+            ..
+        })
+    ));
+    assert!(matches!(
+        upsert_yaml_named_seq(malformed, &segments, "name", "vlie", &entry, &[]),
+        Err(PatchError::Parse {
+            format: Format::Yaml,
+            ..
+        })
+    ));
+    assert!(matches!(
+        remove_yaml_named_seq(malformed, &segments, "name", "vlie"),
+        Err(PatchError::Parse {
+            format: Format::Yaml,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn large_deep_json_documents_patch_only_the_requested_leaf() {
+    let parents: Vec<_> = (0..64).map(|depth| format!("parent{depth}")).collect();
+    let mut segments: Vec<_> = parents.iter().map(String::as_str).collect();
+    segments.push("vlie");
+    let siblings: serde_json::Map<String, Value> = (0..1024)
+        .map(|index| {
+            (
+                format!("other{index:04}"),
+                json!({"index": index, "text": "keep"}),
+            )
+        })
+        .collect();
+    let nested = parents
+        .iter()
+        .rev()
+        .fold(Value::Object(siblings), |child, name| {
+            Value::Object([(name.clone(), child)].into_iter().collect())
+        });
+    for (format, doc) in [
+        (Format::Json, nested.to_string()),
+        (Format::Jsonc, format!("/* preserve */ {}", nested)),
+    ] {
+        let entry = sample_entry();
+        let up = upsert_segments(format, &doc, &segments, &entry).unwrap();
+        assert!(up.changed);
+        assert_eq!(
+            read_segments(format, &up.content, &segments).unwrap(),
+            Some(entry)
+        );
+        let mut neighbor = segments.clone();
+        *neighbor.last_mut().unwrap() = "other1023";
+        assert_eq!(
+            read_segments(format, &up.content, &neighbor).unwrap(),
+            Some(json!({"index":1023,"text":"keep"}))
+        );
+        let removed = remove_segments(format, &up.content, &segments).unwrap();
+        assert_eq!(removed.content, doc);
+        let malformed = format!("{doc} trailing garbage");
+        assert!(matches!(
+            upsert_segments(format, &malformed, &segments, &sample_entry()),
+            Err(PatchError::Parse { .. })
+        ));
+    }
+}

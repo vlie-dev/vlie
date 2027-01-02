@@ -51,6 +51,8 @@
 //! | Cache delta requires a fresh regular destination within the budget | error path | REQ-9420 | `tests/xtask_contracts/compiler_cache.rs::delta_respects_size_budget_and_refuses_a_nonempty_or_linked_output` |
 //! | Coverage rejects malformed counts and region positions | error path | REQ-9420 | `tests/xtask_contracts/coverage_export.rs::malformed_counts_and_regions_cannot_become_coverage_hits` |
 //! | Unit measurement checks exact execution before writing verdict and evidence | port contract | REQ-9420 | `tests/xtask_contracts/coverage_measure.rs::unit_measurement_checks_exact_execution_before_publishing_verdict_and_evidence` |
+//! | Command gold accepts only the independent fixture language | pure data structure or algorithm | — | `tests/xtask_contracts/coverage_measure.rs::command_gold_fixture_shares_require_the_independent_language` |
+//! | Command gold coverage exports the instrumented runner, client and engine | port contract | REQ-9420 | `tests/xtask_contracts/coverage_measure.rs::command_gold_measures_the_instrumented_client_and_engine` |
 //! | Gold verdict survives a failed export and the fixture selection is exact | port contract | REQ-9420 | `tests/xtask_contracts/coverage_measure.rs::gold_measurement_separates_test_failure_from_export_failure_and_preserves_fixture_selection` |
 //! | Source inventory counts shared production sources and directory binaries | port contract | REQ-9420 | `tests/xtask_contracts/coverage_source.rs::shared_source_and_directory_binary_targets_are_counted_as_product` |
 //! | Source inventory refuses module cycles and escapes | error path | REQ-9420 | `tests/xtask_contracts/coverage_source.rs::module_inventory_refuses_cycles_and_paths_outside_the_checkout` |

@@ -1,0 +1,133 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "."
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--changed-since",
+        "main",
+        "."
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--staged",
+        "."
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--file",
+        "A.java",
+        "."
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--changed-since",
+        "main"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--staged"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--file",
+        "A.java"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--changed-since",
+        "main",
+        "--staged"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--changed-since",
+        "main",
+        "--file",
+        "A.java"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--staged",
+        "--file",
+        "A.java"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--all"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--changed-since",
+        "main"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--staged"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "."
+      ],
+      "exit": 2
+    }
+  ]
+}

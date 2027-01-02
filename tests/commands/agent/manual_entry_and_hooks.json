@@ -1,0 +1,253 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"vlie\": {\n      \"command\": \"vlie\",\n      \"args\": [\n        \"mcp\"\n      ]\n    }\n  }\n}\n"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "exact": "{\n  \"mcpServers\": {\n    \"vlie\": {\n      \"command\": \"vlie\",\n      \"args\": [\n        \"mcp\"\n      ]\n    }\n  }\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {}
+              },
+              "excludes": [
+                "\"vlie\""
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\": {\"other\": {\"command\": \"x\"}}}\n",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "other": {
+                    "command": "x"
+                  },
+                  "vlie": {
+                    "command": "vlie",
+                    "args": [
+                      "mcp"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\": {\"other\": {\"command\": \"y\"}, \"vlie\": {\"command\": \"vlie\", \"args\": [\"mcp\"]}}}\n"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "other": {
+                    "command": "y"
+                  }
+                }
+              },
+              "excludes": [
+                "\"vlie\""
+              ]
+            }
+          },
+          ".cursor/skills/mine/SKILL.md": {
+            "content": {
+              "exact": "mine\n"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--hooks",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".cursor/hooks.json": {
+            "content": {
+              "json_contains": {
+                "hooks": {
+                  "postToolUse": [
+                    {
+                      "command": "vlie agent hook --agent cursor",
+                      "matcher": "Edit|Write|MultiEdit|edit_file|write_file"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--hooks",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/hooks.json": "{\n  \"version\": 1,\n  \"hooks\": {\n    \"postToolUse\": [\n      {\n        \"timeout\": 5,\n        \"command\": \"vlie agent hook --agent cursor\",\n        \"matcher\": \"Edit|Write|MultiEdit|edit_file|write_file\"\n      }\n    ]\n  }\n}\n"
+        },
+        "stderr": {
+          "contains": [
+            "keeping customized hook"
+          ]
+        },
+        "unchanged": true,
+        "expected_home_files": {
+          ".cursor/hooks.json": {
+            "content": {
+              "exact": "{\n  \"version\": 1,\n  \"hooks\": {\n    \"postToolUse\": [\n      {\n        \"timeout\": 5,\n        \"command\": \"vlie agent hook --agent cursor\",\n        \"matcher\": \"Edit|Write|MultiEdit|edit_file|write_file\"\n      }\n    ]\n  }\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".cursor/hooks.json": {
+            "content": {
+              "excludes": [
+                "vlie agent hook"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--hooks",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[\n// user hook\n{\"command\":\"mine\"}]}}\n"
+        },
+        "expected_home_files": {
+          ".cursor/hooks.json": {
+            "content": {
+              "contains": [
+                "// user hook",
+                "vlie agent hook"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "uninstall",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[\n// user hook\n{\"command\":\"mine-updated\"},{\"command\": \"vlie agent hook --agent cursor\", \"matcher\": \"Edit|Write|MultiEdit|edit_file|write_file\"}]}}\n"
+        },
+        "expected_home_files": {
+          ".cursor/hooks.json": {
+            "content": {
+              "contains": [
+                "// user hook",
+                "mine-updated"
+              ],
+              "excludes": [
+                "vlie agent hook"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

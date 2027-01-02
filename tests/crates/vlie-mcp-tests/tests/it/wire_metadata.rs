@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use proptest::prelude::*;
+
 use super::*;
 
 #[test]
@@ -486,4 +488,211 @@ fn the_disk_argument_defaults_to_false_and_is_a_boolean() {
     assert_eq!(text(2), "true");
     assert_eq!(reply(&output, 3)["result"]["isError"], true);
     assert_eq!(text(3), "disk must be a boolean");
+}
+
+proptest! {
+    // Generate the same 256 signed, unsigned and text samples in sixteen
+    // batches so most samples share a transport and its worker threads.
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    #[test]
+    fn generated_request_ids_round_trip_without_numeric_or_text_coercion(
+        samples in proptest::collection::vec(
+            (
+                any::<i64>(),
+                any::<u64>(),
+                proptest::collection::vec(
+                    prop_oneof![
+                        any::<char>(),
+                        proptest::sample::select(vec!['\0', '\n', '"', '\\', 'é', '😀']),
+                    ],
+                    0..64,
+                ),
+            ),
+            16,
+        ),
+    ) {
+        let mut ids = vec![json!(i64::MIN), json!(i64::MAX), json!(u64::MAX), json!("")];
+        for (signed, unsigned, characters) in samples {
+            ids.extend([
+                json!(signed),
+                json!(signed.to_string()),
+                json!(unsigned),
+                json!(unsigned.to_string()),
+                json!(characters.into_iter().collect::<String>()),
+            ]);
+        }
+        for version in [MODERN, LEGACY] {
+            let mut messages = startup(version);
+            messages.extend(ids.iter().map(|id| {
+                let mut frame = request(0, "tools/list", json!({}), version);
+                frame["id"] = id.clone();
+                frame
+            }));
+            let output = exchange(&Fixture::default(), frames(&messages), ids.len() + 1);
+            for (frame, id) in output[1..].iter().zip(&ids) {
+                prop_assert_eq!(&frame["id"], id, "{}: {}", version, id);
+                prop_assert_eq!(&frame["result"]["tools"][0]["name"], &json!("vlie_eval"));
+            }
+        }
+    }
+}
+
+#[test]
+fn extension_key_grammar_checks_each_boundary_character() {
+    const CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
+    let cases = [
+        ("a/", true),
+        ("A9.b-2/9", true),
+        ("a.b/Name_1.demo-2", true),
+        ("a.b/", true),
+        ("/name", false),
+        ("a..b/name", false),
+        ("a./name", false),
+        (".a/name", false),
+        ("9a/name", false),
+        ("a-/name", false),
+        ("a_b/name", false),
+        ("é/name", false),
+        ("a/é", false),
+        ("a/-name", false),
+        ("a/name_", false),
+        ("a/name.", false),
+        ("a/na me", false),
+        ("a/name/other", false),
+    ];
+    let requests: Vec<_> = cases
+        .iter()
+        .enumerate()
+        .map(|(index, (key, _))| {
+            let mut frame = request(index as u32, "tools/list", json!({}), MODERN);
+            frame["params"]["_meta"][CAPS] = json!({"extensions":{(*key):{}}});
+            frame
+        })
+        .collect();
+    let output = exchange(&Fixture::default(), frames(&requests), requests.len());
+    for (response, (key, valid)) in output.iter().zip(cases) {
+        if valid {
+            assert_eq!(response["result"]["tools"][0]["name"], "vlie_eval", "{key}");
+        } else {
+            assert_eq!(response["error"]["code"], -32602, "{key}");
+        }
+    }
+}
+
+#[test]
+fn legacy_handshake_gates_calls_and_can_only_be_completed_once() {
+    let initialize = |id| {
+        request(
+            id,
+            "initialize",
+            json!({
+                "protocolVersion": LEGACY,
+                "capabilities": {},
+                "clientInfo": {"name":"fixture","version":"1"}
+            }),
+            LEGACY,
+        )
+    };
+    let list = |id| request(id, "tools/list", json!({}), LEGACY);
+    let initialized = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+    let requests = [
+        initialized.clone(),
+        list(1),
+        request(2, "ping", json!({}), LEGACY),
+        request(
+            3,
+            "initialize",
+            json!({"protocolVersion":LEGACY,"capabilities":{}}),
+            LEGACY,
+        ),
+        initialize(4),
+        initialize(5),
+        list(6),
+        request(7, "ping", json!({}), LEGACY),
+        initialized.clone(),
+        initialized,
+        list(8),
+        initialize(9),
+    ];
+    let output = exchange(&Fixture::default(), frames(&requests), 9);
+    for id in [1, 2, 3, 6] {
+        assert_eq!(reply(&output, id)["error"]["code"], -32602, "{id}");
+    }
+    assert_eq!(reply(&output, 4)["result"]["protocolVersion"], LEGACY);
+    for id in [5, 9] {
+        assert_eq!(reply(&output, id)["error"]["code"], -32601, "{id}");
+    }
+    assert_eq!(reply(&output, 7)["result"], json!({}));
+    assert_eq!(reply(&output, 8)["result"]["tools"][0]["name"], "vlie_eval");
+}
+
+#[test]
+fn tool_arguments_report_the_specific_invalid_field_in_both_revisions() {
+    let invalid = [
+        (
+            json!({"script":"1","future":true}),
+            "Unknown vlie_eval argument",
+        ),
+        (json!({"name":false}), "name must be a string"),
+        (
+            json!({"script":"1","verify":"full"}),
+            "verify must be none, parse_ok or no_new_errors",
+        ),
+        (
+            json!({"script":"1","allow_dirty":null}),
+            "allow_dirty must be a boolean",
+        ),
+        (json!({"script":"1","base":1}), "base must be a string"),
+        (
+            json!({"script":"1","base":"HEAD","disk":true}),
+            "base and disk cannot be used together",
+        ),
+        (
+            json!({"script":"1","max_output_bytes":255}),
+            "max_output_bytes must be an integer from 256 to 262144",
+        ),
+        (
+            json!({"script":"1","max_output_bytes":262145}),
+            "max_output_bytes must be an integer from 256 to 262144",
+        ),
+        (
+            json!({"script":"1","max_steps":1.5}),
+            "max_steps must be a positive integer",
+        ),
+    ];
+    for version in [MODERN, LEGACY] {
+        let mut messages = startup(version);
+        messages.push(request(
+            2,
+            "tools/call",
+            json!({"name":"vlie_eval"}),
+            version,
+        ));
+        messages.push(request(
+            3,
+            "tools/call",
+            json!({"name":"vlie_eval","arguments":null}),
+            version,
+        ));
+        messages.extend(invalid.iter().enumerate().map(|(index, (arguments, _))| {
+            request(
+                index as u32 + 4,
+                "tools/call",
+                params(arguments.clone()),
+                version,
+            )
+        }));
+        let output = exchange(&Fixture::default(), frames(&messages), 3 + invalid.len());
+        assert_eq!(
+            reply(&output, 2)["result"]["content"][0]["text"],
+            "Give exactly one of script and name"
+        );
+        assert_eq!(reply(&output, 3)["error"]["code"], -32602);
+        for (index, (_, message)) in invalid.iter().enumerate() {
+            let response = reply(&output, index as u32 + 4);
+            assert_eq!(response["result"]["isError"], true, "{response}");
+            assert_eq!(response["result"]["content"][0]["text"], *message);
+        }
+    }
 }

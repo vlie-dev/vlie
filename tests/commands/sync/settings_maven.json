@@ -1,0 +1,39 @@
+{
+  "unix_only": true,
+  "files": {
+    "pom.xml": "<project/>",
+    ".vlie.toml": "[sync.maven]\nprofiles = ['configured']\nproperties = { feature = 'config', keep = 'yes' }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}",
+        "--maven-profile",
+        "extra",
+        "--maven-property",
+        "feature=override"
+      ],
+      "exit": 2,
+      "executable_files": {
+        "mvnw": "#!/bin/sh\necho \"$*\" >> args.log\necho '[ERROR] fixture Maven failure' >&2\nexit 1\n"
+      },
+      "expected_files": {
+        "args.log": {
+          "content": {
+            "contains": [
+              "-Pextra",
+              "-Dfeature=override",
+              "-Dkeep=yes"
+            ],
+            "excludes": [
+              "-Pconfigured"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

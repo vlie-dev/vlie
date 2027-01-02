@@ -1,0 +1,264 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 1,
+        "cwd": "original",
+        "files": {
+          "original/A.java": "class A { int x = \"s\"; }\n"
+        },
+        "stdout": {
+          "json_lines_contain": [
+            {
+              "code": "J33061"
+            },
+            {
+              "file": "A.java",
+              "severity": "error",
+              "code": "J08001",
+              "message": "Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type."
+            }
+          ],
+          "json_line_counts": [
+            {
+              "matches": {
+                "severity": "error"
+              },
+              "count": 1
+            }
+          ]
+        },
+        "stdout_file": "baseline.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 0,
+        "cwd": "checkout",
+        "files": {
+          "checkout/A.java": "\n\nclass A { int x = \"s\"; }\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 1,
+        "cwd": "checkout",
+        "files": {
+          "checkout/A.java": "\n\nclass A { int x = \"s\";\n int y = \"s\"; }\n"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "code": "J08001",
+              "message": "Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.",
+              "range": {
+                "start": {
+                  "line": 3
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 1,
+        "cwd": "checkout",
+        "files": {
+          "checkout/A.java": "class A { int x = \"s\"; boolean z = 1; }\n"
+        },
+        "stdout": {
+          "json_lines_count": 1,
+          "json_lines_exclude": [
+            {
+              "message": "Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type."
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error"
+        ],
+        "exit": 1,
+        "cwd": "original",
+        "files": {
+          "original/B.kt": "val x: Int = \"s\"\n"
+        },
+        "stdout": {
+          "json_lines_contain": [
+            {
+              "code": "J33061"
+            },
+            {
+              "file": "B.kt",
+              "severity": "error",
+              "code": "K08001",
+              "message": "Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type."
+            }
+          ],
+          "json_line_counts": [
+            {
+              "matches": {
+                "severity": "error"
+              },
+              "count": 1
+            }
+          ]
+        },
+        "stdout_file": "baseline.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 0,
+        "cwd": "checkout",
+        "files": {
+          "checkout/B.kt": "\n\nval x: Int = \"s\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 1,
+        "cwd": "checkout",
+        "files": {
+          "checkout/B.kt": "\n\nval x: Int = \"s\"\nval y: Int = \"s\"\n"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "code": "K08001",
+              "message": "Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.",
+              "range": {
+                "start": {
+                  "line": 3
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "B.kt",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "error",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 1,
+        "cwd": "checkout",
+        "files": {
+          "checkout/B.kt": "val x: Int = \"s\"\nval z: Boolean = 1\n"
+        },
+        "stdout": {
+          "json_lines_count": 1,
+          "json_lines_exclude": [
+            {
+              "message": "Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type."
+            }
+          ]
+        }
+      }
+    ]
+  ]
+}

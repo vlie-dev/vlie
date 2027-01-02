@@ -1,0 +1,49 @@
+{
+  "files": {
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--output",
+        "${workspace_path:report.txt}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "expected_files": {
+        "report.txt": {
+          "content": {
+            "excludes": [
+              "\u001b"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--output",
+        "${workspace_path:report.txt}",
+        "--color",
+        "always",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "expected_files": {
+        "report.txt": {
+          "content": {
+            "contains": [
+              "\u001b"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

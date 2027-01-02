@@ -34,11 +34,11 @@ shlex = "2"
 syn = { version = "2", features = ["full"] }
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signal", "sync", "time"] }
+tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signal", "sync", "time", "test-util"] }
 toml = "1"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
-vlie = { path = "../../..", features = ["test-utils"] }
+vlie = { path = "../../.." }
 vlie-agent-setup = { path = "../../../crates/app/vlie-agent-setup" }
 vlie-config = { path = "../../../crates/base/vlie-config" }
 vlie-core = { path = "../../../crates/base/vlie-core" }

@@ -1,0 +1,36 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\", \"generated\": false}], \"dependencies\": [{\"id\": \"g:missing:1.0\", \"group\": \"g\", \"artifact\": \"missing\", \"version\": \"1.0\", \"path\": \"libs/missing-1.0.jar\", \"scope\": \"compile\"}]}]}",
+    "src/main/java/Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stderr": {
+        "contains": [
+          "warning: JAR not found: ${workspace_path:libs/missing-1.0.jar}"
+        ],
+        "substring_counts": {
+          "JAR not found:": 1
+        }
+      },
+      "stdout": {
+        "json_lines_every": {
+          "file": "src/main/java/Bad.java"
+        },
+        "min_length": 1,
+        "excludes": [
+          "JAR not found"
+        ]
+      }
+    }
+  ]
+}

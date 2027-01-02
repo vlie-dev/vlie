@@ -1,0 +1,79 @@
+{
+  "files": {
+    ".vlie.toml": "[lint.groups]\nstyle = \"off\"\nunused = \"off\"\n\n[lint.categories]\nunused-code = \"hint\"\n\n[lint.rules]\n\"J50001\" = \"warning\"\n",
+    "A.java": "class A { int x = \"s\"; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "groups": [
+            {
+              "name": "style",
+              "configured": "off"
+            },
+            {
+              "name": "unused",
+              "members": [
+                {
+                  "code": "J50001",
+                  "level": "warning",
+                  "setting": "[lint.rules] \"J50001\" = \"warning\""
+                },
+                {
+                  "code": "K50001",
+                  "level": "hint",
+                  "setting": "[lint.categories] unused-code = \"hint\""
+                }
+              ]
+            }
+          ],
+          "categories": [
+            {
+              "name": "unused-code",
+              "configured": "hint",
+              "members": [
+                {
+                  "code": "J50001",
+                  "level": "warning",
+                  "setting": "[lint.rules] \"J50001\" = \"warning\""
+                },
+                {
+                  "code": "K50001",
+                  "level": "hint",
+                  "setting": "[lint.categories] unused-code = \"hint\""
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "text"
+      ],
+      "exit": 0,
+      "stdout": {
+        "lines_contain": [
+          "[lint.groups]",
+          "[lint.categories]",
+          "style = \"off\"",
+          "  J50001  warning      [lint.rules] \"J50001\" = \"warning\"",
+          "unused-code = \"hint\"",
+          "  K50001  hint         [lint.categories] unused-code = \"hint\""
+        ]
+      }
+    }
+  ]
+}

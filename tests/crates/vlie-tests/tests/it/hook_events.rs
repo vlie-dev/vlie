@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::Value;
-use std::path::PathBuf;
-use vlie::hook::{edited_paths, prior_text, response};
+use std::path::{Path, PathBuf};
+use vlie::hook::{edited_paths, edited_paths_in_workspace, prior_text, read_event, response};
 
 #[test]
 fn extracts_only_source_paths() {
@@ -98,16 +98,129 @@ fn adapter_events_and_responses() {
 
 #[test]
 fn prior_text_reverses_edits_and_rejects_ambiguous_replacements() {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(file.path(), "new first new second").unwrap();
+    let current = "new first new second";
     let event = serde_json::json!({"tool_info":{"edits":[
         {"old_string":"old first", "new_string":"new first"},
         {"old_string":"old second", "new_string":"new second"}
     ]}});
     assert_eq!(
-        prior_text(&event, file.path()).as_deref(),
+        prior_text(&event, current.as_bytes()).as_deref(),
         Some("old first old second")
     );
     let ambiguous = serde_json::json!({"old_string":"old", "new_string":"new"});
-    assert_eq!(prior_text(&ambiguous, file.path()), None);
+    assert_eq!(prior_text(&ambiguous, current.as_bytes()), None);
+}
+
+#[test]
+fn physical_path_aliases_collapse_and_escapes_are_excluded() {
+    let root = Path::new("workspace");
+    let cwd = root.join("src");
+    let event = serde_json::json!({"paths":["A.java","./A.java","Alias.java","Outside.kt","Lost.kts","B.kt","data.java","notes.txt"]});
+    let resolved = edited_paths_in_workspace(&event, &cwd, root, |path| {
+        match path.file_name()?.to_str()? {
+            "A.java" | "Alias.java" => Some(root.join("src/A.java")),
+            "B.kt" => Some(root.join("src/B.kt")),
+            "Outside.kt" => Some(PathBuf::from("workspace-other/Outside.kt")),
+            "data.java" => Some(root.join("plain.txt")),
+            "Lost.kts" => None,
+            other => panic!("a non-source path passed resolution: {other}"),
+        }
+    });
+    assert_eq!(resolved, [root.join("src/A.java"), root.join("src/B.kt")]);
+}
+
+#[test]
+fn patch_operation_paths_accept_tool_case_and_aliases() {
+    let patch = "*** Add File: New.java\n*** Update File: A.kt\n*** Move to: B.kt\n*** Delete File: C.kts\n*** Update File: notes.txt";
+    for event in [
+        serde_json::json!({"tool_name":"Apply_Patch","tool_input":{"command":patch}}),
+        serde_json::json!({"toolName":"patch","tool_input":{"patchText":patch}}),
+    ] {
+        assert_eq!(
+            edited_paths(&event),
+            [
+                PathBuf::from("A.kt"),
+                PathBuf::from("B.kt"),
+                PathBuf::from("C.kts"),
+                PathBuf::from("New.java")
+            ]
+        );
+    }
+    let event = serde_json::json!({"tool_name":"read","tool_input":{"command":patch}});
+    assert!(edited_paths(&event).is_empty());
+}
+
+#[test]
+fn bounded_event_reader_accepts_exact_limit_and_rejects_bad_input() {
+    let limit = 1024 * 1024;
+    let mut bytes = br#"{"paths":["A.kt"]}"#.to_vec();
+    bytes.resize(limit, b' ');
+    assert_eq!(read_event(bytes.as_slice()).unwrap()["paths"][0], "A.kt");
+    bytes.push(b' ');
+    assert!(read_event(bytes.as_slice()).is_none());
+    for malformed in [b"".as_slice(), b"{", b"{}{}", &[0xff]] {
+        assert!(read_event(malformed).is_none());
+    }
+    struct Failed;
+    impl std::io::Read for Failed {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("agent input interrupted"))
+        }
+    }
+    assert!(read_event(Failed).is_none());
+}
+
+#[test]
+fn prior_text_bounds_utf8_and_reverses_replacements_in_reverse_order() {
+    let event = serde_json::json!({"tool_input":{"edits":[
+        {"oldText":"original", "newText":"intermediate"},
+        {"oldString":"intermediate", "newString":"latest"}
+    ]}});
+    assert_eq!(
+        prior_text(&event, b"latest".as_slice()).as_deref(),
+        Some("original")
+    );
+    assert!(prior_text(&event, b"latest latest".as_slice()).is_none());
+    assert!(prior_text(&event, b"absent".as_slice()).is_none());
+    assert!(prior_text(&event, &[0xff][..]).is_none());
+    let event = serde_json::json!({"old_string":"old", "new_string":"new"});
+    let limit = 8 * 1024 * 1024;
+    let mut current = vec![b'x'; limit];
+    current[..3].copy_from_slice(b"new");
+    let prior = prior_text(&event, current.as_slice()).unwrap();
+    assert_eq!(&prior.as_bytes()[..3], b"old");
+    assert_eq!(prior.len(), limit);
+    current.push(b'x');
+    assert!(prior_text(&event, current.as_slice()).is_none());
+    for invalid in [
+        serde_json::json!({"old_string":"old","new_string":""}),
+        serde_json::json!({"new_string":"new"}),
+        serde_json::json!({"old_string":"old"}),
+    ] {
+        assert!(prior_text(&invalid, b"new".as_slice()).is_none());
+    }
+}
+
+#[test]
+fn no_reported_replacement_cannot_supply_a_prior_buffer() {
+    let event = serde_json::json!({"tool_input":{"edits":[]}});
+    assert!(prior_text(&event, b"unchanged".as_slice()).is_none());
+}
+
+#[test]
+fn many_dependent_replacements_reverse_in_order_or_refuse_the_whole_buffer() {
+    let edits: Vec<_> = (0..512)
+        .map(|index| {
+            serde_json::json!({
+                "old_string": format!("step{index:04}"),
+                "new_string": format!("step{:04}", index + 1),
+            })
+        })
+        .collect();
+    let event = serde_json::json!({"tool_input":{"edits":edits}});
+    assert_eq!(
+        prior_text(&event, b"before step0512 after".as_slice()).as_deref(),
+        Some("before step0000 after")
+    );
+    assert!(prior_text(&event, b"step0256 before step0512 after".as_slice()).is_none());
 }

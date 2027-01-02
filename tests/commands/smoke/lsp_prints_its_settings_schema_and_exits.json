@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "args": [
+        "lsp",
+        "--settings-schema"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "type": "object",
+          "properties": {
+            "vlie.telemetry": {
+              "type": "boolean"
+            },
+            "vlie.inlayHints.types": {
+              "default": true
+            },
+            "vlie.formatOnSave": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "json_field_values": {
+          "/properties/vlie.sync/enum": [
+            "ask",
+            "automatic"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -18,6 +18,10 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use crate::atomic_output::AtomicFileOps;
+
+use super::LockMode;
+use super::ReplaceOutcome;
 use super::SkillsError;
 use super::manifest::sha256_hex;
 
@@ -29,7 +33,7 @@ pub const LOCK_FILE_NAME: &str = ".vlie-skills.lock";
 /// installations and uninstalls so waiters always acquire the same lock.
 pub(super) fn with_dir_lock<T>(
     dir: &Path,
-    create_dir: bool,
+    mode: LockMode,
     f: impl FnOnce() -> Result<T, SkillsError>,
 ) -> Result<T, SkillsError> {
     match std::fs::metadata(dir) {
@@ -44,7 +48,7 @@ pub(super) fn with_dir_lock<T>(
             });
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            if !create_dir {
+            if mode == LockMode::ExistingDirectory {
                 return f();
             }
             std::fs::create_dir_all(dir).map_err(|source| SkillsError::Io {
@@ -78,33 +82,6 @@ pub(super) fn with_dir_lock<T>(
         source,
     })?;
     f()
-}
-
-/// Outcome of a conflict-aware tracked file replacement.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum ReplaceOutcome {
-    /// On-disk bytes already matched the desired payload; no write performed.
-    AlreadyMatches,
-    /// On-disk bytes differed from the recorded manifest digest; file kept untouched.
-    ModifiedLocally,
-    /// Untouched (or forced) tracked file was atomically replaced.
-    Replaced,
-}
-
-/// What replacing `current` with `payload` does to a tracked file whose
-/// recorded digest is `expected_sha256` (`None` to overwrite any content).
-pub(super) fn classify_replacement(
-    current: &[u8],
-    expected_sha256: Option<&str>,
-    payload: &[u8],
-) -> ReplaceOutcome {
-    if current == payload {
-        ReplaceOutcome::AlreadyMatches
-    } else if expected_sha256.is_some_and(|expected| sha256_hex(current) != expected) {
-        ReplaceOutcome::ModifiedLocally
-    } else {
-        ReplaceOutcome::Replaced
-    }
 }
 
 /// Resolves `rel_path` under `root`, verifying that every existing intermediate
@@ -218,6 +195,7 @@ pub(super) fn inspect_confined_target(
 /// returning [`SkillsError::Conflict`] if another writer created it concurrently.
 pub(super) fn create_confined_file(
     root: &Path,
+    operations: &dyn AtomicFileOps,
     rel_path: &str,
     payload: &[u8],
 ) -> Result<(), SkillsError> {
@@ -240,25 +218,17 @@ pub(super) fn create_confined_file(
             source,
         })?;
 
-    #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| {
-        SkillsError::Io {
-            path: target.clone(),
-            source,
-        }
-    })?;
-
-    match temp.persist_noclobber(&target) {
+    match operations.publish_new(temp, &target) {
         Ok(_) => {
             sync_dir(parent);
             Ok(())
         }
-        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             Err(SkillsError::Conflict { path: target })
         }
         Err(error) => Err(SkillsError::Io {
             path: target,
-            source: error.error,
+            source: error,
         }),
     }
 }
@@ -272,6 +242,7 @@ pub(super) fn create_confined_file(
 /// [`ReplaceOutcome::ModifiedLocally`] without modifying the file.
 pub(super) fn replace_confined_file(
     root: &Path,
+    operations: &dyn AtomicFileOps,
     rel_path: &str,
     expected_sha256: Option<&str>,
     payload: &[u8],
@@ -305,7 +276,7 @@ pub(super) fn replace_confined_file(
             source,
         })?;
 
-    let outcome = classify_replacement(&current_bytes, expected_sha256, payload);
+    let outcome = ReplaceOutcome::classify(&current_bytes, expected_sha256, payload);
     if outcome != ReplaceOutcome::Replaced {
         return Ok(outcome);
     }
@@ -344,16 +315,8 @@ pub(super) fn replace_confined_file(
             source,
         })?;
 
-    #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| {
-        SkillsError::Io {
-            path: target.clone(),
-            source,
-        }
-    })?;
-
     // Reject if another writer modified, removed, or replaced the path concurrently.
-    let current_meta = match std::fs::symlink_metadata(&target) {
+    let current_meta = match operations.current_metadata(&target) {
         Ok(meta) if meta.file_type().is_symlink() => {
             return Err(SkillsError::SymlinkNotAllowed { path: target });
         }
@@ -375,10 +338,12 @@ pub(super) fn replace_confined_file(
         return Err(SkillsError::Conflict { path: target });
     }
 
-    crate::atomic_output::publish(temp, &target).map_err(|source| SkillsError::Io {
-        path: target.clone(),
-        source,
-    })?;
+    operations
+        .publish(temp, &target)
+        .map_err(|source| SkillsError::Io {
+            path: target.clone(),
+            source,
+        })?;
     sync_dir(parent);
     drop(guard);
     Ok(ReplaceOutcome::Replaced)
@@ -392,6 +357,7 @@ pub(super) fn replace_confined_file(
 /// metadata snapshot has not changed concurrently before unlinking.
 pub(super) fn remove_confined_file(
     root: &Path,
+    operations: &dyn AtomicFileOps,
     rel_path: &str,
     expected_sha256: Option<&str>,
 ) -> Result<bool, SkillsError> {
@@ -438,15 +404,7 @@ pub(super) fn remove_confined_file(
             return Err(SkillsError::Conflict { path: target });
         }
 
-        #[cfg(feature = "test-utils")]
-        crate::faults::at(crate::faults::Point::BeforeRemove, &target).map_err(|source| {
-            SkillsError::Io {
-                path: target.clone(),
-                source,
-            }
-        })?;
-
-        let current_meta = match std::fs::symlink_metadata(&target) {
+        let current_meta = match operations.current_metadata(&target) {
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(SkillsError::SymlinkNotAllowed { path: target });
             }
@@ -468,16 +426,18 @@ pub(super) fn remove_confined_file(
             return Err(SkillsError::Conflict { path: target });
         }
 
-        std::fs::remove_file(&target).map_err(|source| SkillsError::Io {
-            path: target.clone(),
-            source,
-        })?;
+        operations
+            .remove(&target)
+            .map_err(|source| SkillsError::Io {
+                path: target.clone(),
+                source,
+            })?;
         drop(guard);
         prune_empty_parents(root, target.parent());
         return Ok(true);
     }
 
-    match std::fs::remove_file(&target) {
+    match operations.remove(&target) {
         Ok(()) => {
             prune_empty_parents(root, target.parent());
             Ok(true)
@@ -497,6 +457,7 @@ pub(super) fn remove_confined_file(
 /// symlinks and non-regular files.
 pub(super) fn atomic_write_manifest_file(
     root: &Path,
+    operations: &dyn AtomicFileOps,
     path: &Path,
     payload: &[u8],
 ) -> Result<(), SkillsError> {
@@ -556,10 +517,12 @@ pub(super) fn atomic_write_manifest_file(
             path: temp.path().to_path_buf(),
             source,
         })?;
-    crate::atomic_output::publish(temp, path).map_err(|source| SkillsError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    operations
+        .publish(temp, path)
+        .map_err(|source| SkillsError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
     sync_dir(parent);
     Ok(())
 }

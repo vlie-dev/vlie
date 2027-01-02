@@ -1,0 +1,227 @@
+{
+  "files": {
+    ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "files": {
+          "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+        },
+        "stdout": {
+          "json_lines_count": 2
+        },
+        "stderr": {
+          "excludes": [
+            "Found "
+          ]
+        },
+        "stdout_file": "plain.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--count-severities",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "plain.report"
+          },
+          "json_lines_count": 2
+        },
+        "stderr": {
+          "lines_contain": [
+            "Found 2 error(s), 2 warning(s), 0 information and 0 hint(s) before --min-severity and --limit."
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--count-severities",
+          "--limit",
+          "1",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "plain.report",
+            "take": 1
+          },
+          "json_lines_count": 1
+        },
+        "stderr": {
+          "lines_contain": [
+            "Found 2 error(s), 2 warning(s), 0 information and 0 hint(s) before --min-severity and --limit."
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--count-severities",
+          "--quiet",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "plain.report"
+          },
+          "json_lines_count": 2
+        },
+        "stderr": {
+          "lines_contain": [
+            "Found 2 error(s), 2 warning(s), 0 information and 0 hint(s) before --min-severity and --limit."
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+        },
+        "stdout": {
+          "json_lines_count": 0
+        },
+        "stderr": {
+          "excludes": [
+            "Found "
+          ]
+        },
+        "stdout_file": "plain.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--count-severities",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "reference_lines": {
+            "file": "plain.report"
+          },
+          "json_lines_count": 0
+        },
+        "stderr": {
+          "lines_contain": [
+            "Found 0 error(s), 2 warning(s), 0 information and 0 hint(s) before --min-severity and --limit."
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--count-severities",
+          "--limit",
+          "1",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "reference_lines": {
+            "file": "plain.report",
+            "take": 1
+          },
+          "json_lines_count": 0
+        },
+        "stderr": {
+          "lines_contain": [
+            "Found 0 error(s), 2 warning(s), 0 information and 0 hint(s) before --min-severity and --limit."
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--min-severity",
+          "error",
+          "--count-severities",
+          "--quiet",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "reference_lines": {
+            "file": "plain.report"
+          },
+          "json_lines_count": 0
+        },
+        "stderr": {
+          "lines_contain": [
+            "Found 0 error(s), 2 warning(s), 0 information and 0 hint(s) before --min-severity and --limit."
+          ]
+        }
+      }
+    ]
+  ]
+}

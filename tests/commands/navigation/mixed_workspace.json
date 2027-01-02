@@ -1,0 +1,336 @@
+{
+  "files": {
+    "Base.java": "package p; public interface Base { Base navigate884(); }",
+    "Child.kt": "package p\nclass Child : Base { override fun navigate884(): Base = this }\nfun use(b: Base): Base = b.navigate884()\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "p.Base",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":29,\"target\":\"p.Base\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "p.Child",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":2,\"column\":7,\"target\":\"p.Child\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "p.Base#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":41,\"target\":\"p.Base#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "p.Child#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":2,\"column\":35,\"target\":\"p.Child#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "p.use",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":3,\"column\":5,\"target\":\"p.use\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "type-def",
+        "p.Base#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":29,\"target\":\"p.Base\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "type-def",
+        "p.Child#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":29,\"target\":\"p.Base\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "impls",
+        "p.Base",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":2,\"column\":7,\"target\":\"p.Child\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "impls",
+        "p.Base#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":2,\"column\":35,\"target\":\"p.Child#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "refs",
+        "p.Base#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":3,\"column\":28,\"target\":\"p.Base#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "refs",
+        "p.Child#navigate884",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":3,\"column\":28,\"target\":\"p.Base#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.Base",
+        "--type",
+        "--in",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":2,\"column\":7,\"target\":\"p.Child\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.Base#navigate884",
+        "--call",
+        "--in",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Child.kt\",\"line\":3,\"column\":5,\"target\":\"p.use\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.use",
+        "--call",
+        "--out",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":41,\"target\":\"p.Base#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.use",
+        "--call",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":41,\"target\":\"p.Base#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "NoSuchDeclaration884",
+        "--no-sync"
+      ],
+      "exit": 3,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "p.Base#",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "impls",
+        "p.Child",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "navigate884",
+        "--limit",
+        "1",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":41,\"target\":\"p.Base#navigate884\"}\n{\"path\":\"Child.kt\",\"line\":2,\"column\":35,\"target\":\"p.Child#navigate884\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "Base.java:1:29",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":29,\"target\":\"p.Base\"}\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "def",
+        "Base.java::Base",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "{\"path\":\"Base.java\",\"line\":1,\"column\":29,\"target\":\"p.Base\"}\n"
+      }
+    },
+    {
+      "args": [
+        "def",
+        "p.Base",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Base.java:1:29 p.Base\n"
+      }
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.Base",
+        "--no-sync"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.Base",
+        "--call",
+        "--type",
+        "--no-sync"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "--format",
+        "json",
+        "hierarchy",
+        "p.Base",
+        "--call",
+        "--in",
+        "--out",
+        "--no-sync"
+      ],
+      "exit": 2
+    }
+  ]
+}

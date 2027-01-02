@@ -1,0 +1,32 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "agent",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines": [
+          {
+            "schema_version": 1
+          }
+        ],
+        "json_fields_present": [
+          "/0/partial_ast",
+          "/0/enclosing_scope",
+          "/0/expected_tokens",
+          "/0/recovery"
+        ]
+      }
+    }
+  ]
+}

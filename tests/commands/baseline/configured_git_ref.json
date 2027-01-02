@@ -1,0 +1,128 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\".\",\"kind\":\"source\",\"language\":\"java\"}],\"dependencies\":[]}]}",
+    "A.java": "class A { int x = \"s\"; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "stdout_file": "baseline.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "baseline.jsonl"
+        },
+        "stdout_file": "override.jsonl"
+      },
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"baseline.jsonl\"\n"
+        },
+        "git_before": [
+          [
+            "init",
+            "-q",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "-A"
+          ],
+          [
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--base",
+          "HEAD",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--base",
+          "HEAD"
+        ],
+        "exit": 2,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"missing.jsonl\"\n"
+        },
+        "git_before": [
+          [
+            "add",
+            ".vlie.toml"
+          ],
+          [
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "broken baseline"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--base",
+          "HEAD",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--baseline",
+          "${workspace_path:override.jsonl}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        }
+      }
+    ]
+  ]
+}

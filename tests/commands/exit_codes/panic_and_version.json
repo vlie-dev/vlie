@@ -1,0 +1,58 @@
+{
+  "cases": [
+    {
+      "args": [
+        "panic-probe"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "panic-probe"
+        ]
+      }
+    },
+    {
+      "args": [
+        "panic-probe",
+        "--caught"
+      ],
+      "exit": 0,
+      "stderr": {
+        "contains": [
+          "recovered: true"
+        ]
+      }
+    },
+    {
+      "args": [
+        "--help"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "version"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "vlie ${version}\n"
+      }
+    },
+    {
+      "args": [],
+      "exit": 0,
+      "stdout": {
+        "exact": "vlie ${version}\n"
+      }
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "vlie ${version}\n"
+      }
+    }
+  ]
+}

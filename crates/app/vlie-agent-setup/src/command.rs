@@ -25,6 +25,7 @@ use super::agents;
 use super::agents::AgentAdapter;
 use super::agents::HostEnv;
 use super::agents::Scope;
+use crate::atomic_output::AtomicFileOps;
 use crate::cli::AgentApply;
 use crate::cli::AgentCommand;
 use crate::cli::AgentScope;
@@ -81,29 +82,50 @@ impl DaemonEnv {
         path_map: &[String],
         token_file: Option<&Path>,
     ) -> Self {
-        let env_non_empty = |key: &str| std::env::var(key).ok().filter(|value| !value.is_empty());
-        let address = daemon_addr
-            .map(str::to_owned)
-            .or_else(|| std::env::var(vlie_ipc::ADDRESS_VAR).ok())
-            .or_else(|| std::env::var(vlie_ipc::ADDRESS_ALIAS_VAR).ok());
+        Self::from_environment(project_root, daemon_addr, path_map, token_file, |key| {
+            std::env::var_os(key)
+        })
+    }
+
+    /// Captures daemon passthrough flags and values from the embedding host's
+    /// environment. Non-Unicode values cannot be written to text configuration.
+    #[must_use]
+    pub fn from_environment(
+        project_root: &Path,
+        daemon_addr: Option<&str>,
+        path_map: &[String],
+        token_file: Option<&Path>,
+        environment: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Self {
+        let env_non_empty = |key| {
+            environment(key)
+                .and_then(|value| value.into_string().ok())
+                .filter(|value| !value.is_empty())
+        };
+        let address = daemon_addr.map(str::to_owned).or_else(|| {
+            environment(vlie_ipc::ADDRESS_VAR)
+                .or_else(|| environment(vlie_ipc::ADDRESS_ALIAS_VAR))
+                .and_then(|value| value.into_string().ok())
+        });
         let path_map = if path_map.is_empty() {
             env_non_empty(vlie_ipc::PATH_MAP_VAR)
         } else {
             Some(path_map.join(";"))
         };
-        let token_file = token_file
-            .filter(|path| !path.as_os_str().is_empty())
-            .map(|path| {
-                if path.is_relative() {
+        let token_file = match token_file {
+            Some(path) if path.as_os_str().is_empty() => None,
+            Some(path) => {
+                let path = if path.is_relative() {
                     project_root.join(path)
                 } else {
                     path.to_path_buf()
-                }
-            })
-            .and_then(|path| path.to_str().map(str::to_owned))
-            .or_else(|| env_non_empty(vlie_ipc::TOKEN_FILE_VAR));
+                };
+                path.to_str().map(str::to_owned)
+            }
+            None => env_non_empty(vlie_ipc::TOKEN_FILE_VAR),
+        };
         let raw_token_present =
-            std::env::var_os(vlie_ipc::TOKEN_VAR).is_some_and(|value| !value.is_empty());
+            environment(vlie_ipc::TOKEN_VAR).is_some_and(|value| !value.is_empty());
         Self {
             address,
             path_map,
@@ -140,7 +162,12 @@ pub struct Console<'a> {
 
 /// Runs an agent configuration command and returns its exit code. The client
 /// dispatches the diagnostic hook through its daemon connection.
-pub fn run(command: &AgentCommand, host: &Host, console: &mut Console<'_>) -> i32 {
+pub fn run(
+    command: &AgentCommand,
+    host: &Host,
+    console: &mut Console<'_>,
+    publication: &dyn AtomicFileOps,
+) -> i32 {
     let ran = match command {
         AgentCommand::Hook { .. } => return REFUSED,
         AgentCommand::Detect => detect(host, console),
@@ -157,7 +184,13 @@ pub fn run(command: &AgentCommand, host: &Host, console: &mut Console<'_>) -> i3
                 skills: !mcp_only,
                 hooks: *hooks,
             };
-            change(host, &Request::setup(host, target, parts), *apply, console)
+            change(
+                host,
+                &Request::setup(host, target, parts),
+                *apply,
+                console,
+                publication,
+            )
         }
         AgentCommand::Update {
             target,
@@ -168,12 +201,14 @@ pub fn run(command: &AgentCommand, host: &Host, console: &mut Console<'_>) -> i3
             &Request::installed(target, Action::Update { force: *force }),
             *apply,
             console,
+            publication,
         ),
         AgentCommand::Uninstall { target, apply } => change(
             host,
             &Request::installed(target, Action::Uninstall),
             *apply,
             console,
+            publication,
         ),
     };
     // A closed stream leaves nothing to report the failure to.
@@ -275,6 +310,7 @@ fn change(
     request: &Request,
     apply: AgentApply,
     console: &mut Console<'_>,
+    publication: &dyn AtomicFileOps,
 ) -> io::Result<i32> {
     if request.agents.is_empty() {
         writeln!(
@@ -345,7 +381,7 @@ fn change(
     let mut applied = 0;
     let mut apply_errors = Vec::new();
     for step in &steps {
-        match step.apply(&mut records) {
+        match step.apply(&mut records, publication) {
             Ok(warnings) => {
                 applied += 1;
                 for warning in warnings {

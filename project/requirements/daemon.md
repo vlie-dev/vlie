@@ -274,6 +274,7 @@ text version produced the answer.
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,
+  tests/crates/vlie-tests/tests/it/engine_installation.rs,
   tests/crates/vlie-tests/tests/it/build_id.rs,
   tests/crates/vlied-tests/tests/it/main.rs,
   crates/base/vlie-ipc/src/lib.rs,

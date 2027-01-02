@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 1,
+      "stdin": "class A { int x = \"s\"; }\n",
+      "stdout": {
+        "json_lines": [
+          {
+            "file": "<stdin>",
+            "severity": "error"
+          }
+        ]
+      },
+      "unchanged": true
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "kotlin",
+        "--format",
+        "json"
+      ],
+      "exit": 1,
+      "stdin": "val x: Int = \"s\"\n",
+      "stdout": {
+        "json_lines": [
+          {
+            "file": "<stdin>",
+            "severity": "error"
+          }
+        ]
+      },
+      "unchanged": true
+    }
+  ]
+}

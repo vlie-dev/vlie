@@ -1,0 +1,29 @@
+{
+  "files": {
+    ".vlie.toml": "[format]\nindent_width = 3\n",
+    "pkg/.vlie.toml": "[format]\nindent_width = 2\n",
+    "A.java": "class A{void f(){int x=1;}}\n",
+    "pkg/B.java": "class A{void f(){int x=1;}}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "."
+      ],
+      "exit": 0,
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {\n   void f() {\n      int x = 1;\n   }\n}\n"
+          }
+        },
+        "pkg/B.java": {
+          "content": {
+            "exact": "class A {\n  void f() {\n    int x = 1;\n  }\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

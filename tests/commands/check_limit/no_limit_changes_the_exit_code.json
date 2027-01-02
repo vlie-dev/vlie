@@ -1,0 +1,461 @@
+{
+  "files": {
+    ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "0",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "1",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "3",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "warning",
+        "--limit",
+        "0",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "warning",
+        "--limit",
+        "1",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "warning",
+        "--limit",
+        "3",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "0",
+        "--min-severity",
+        "warning",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "1",
+        "--min-severity",
+        "warning",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "3",
+        "--min-severity",
+        "warning",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "hint",
+        "--limit",
+        "0",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "hint",
+        "--limit",
+        "1",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "hint",
+        "--limit",
+        "3",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "0",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "1",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "error",
+        "--limit",
+        "3",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "warning",
+        "--limit",
+        "0",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "warning",
+        "--limit",
+        "1",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "warning",
+        "--limit",
+        "3",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "information",
+        "--limit",
+        "0",
+        "--min-severity",
+        "warning",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "information",
+        "--limit",
+        "1",
+        "--min-severity",
+        "warning",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "information",
+        "--limit",
+        "3",
+        "--min-severity",
+        "warning",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "hint",
+        "--limit",
+        "0",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "hint",
+        "--limit",
+        "1",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--fail-on",
+        "hint",
+        "--limit",
+        "3",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--min-severity",
+        "error",
+        "--limit",
+        "1",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\nval e0: Boolean = 1\nval e1: Boolean = 1\n"
+      },
+      "stderr": {
+        "lines_contain": [
+          "vlie: 1 more diagnostic in 1 file not shown; pass --limit 0 or narrow the paths"
+        ]
+      }
+    }
+  ]
+}

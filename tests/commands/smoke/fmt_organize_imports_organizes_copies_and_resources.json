@@ -1,0 +1,64 @@
+{
+  "files": {
+    "p/Alpha.java": "package p;\n\npublic class Alpha {}\n",
+    "p/Beta.java": "package p;\n\npublic class Beta {}\n",
+    "p/Dead.java": "package p;\n\npublic class Dead {}\n",
+    "one/Same.java": "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n",
+    "two/Same.java": "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n",
+    "src/main/resources/Same.java": "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stderr": {
+          "contains": [
+            "one/Same.java",
+            "two/Same.java",
+            "resources/Same.java"
+          ]
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "one/Same.java": {
+            "content": {
+              "exact": "package q;\n\nimport p.Alpha;\nimport p.Beta;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n"
+            }
+          },
+          "two/Same.java": {
+            "content": {
+              "exact": "package q;\n\nimport p.Alpha;\nimport p.Beta;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n"
+            }
+          },
+          "src/main/resources/Same.java": {
+            "content": {
+              "exact": "package q;\n\nimport p.Alpha;\nimport p.Beta;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 0
+      }
+    ]
+  ]
+}

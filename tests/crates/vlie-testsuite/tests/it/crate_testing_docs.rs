@@ -130,6 +130,7 @@ const GOLD_ROOTS: &[&str] = &[
     "tests/diagnostics/",
     "tests/pipeline/",
     "tests/projects/",
+    "tests/commands/",
 ];
 
 /// One row of a `# Testing` table.
@@ -678,9 +679,25 @@ pub fn f() {}
     fn only_gold_trees_count_as_gold_directories() {
         let scratch = Scratch::new(LEXER);
         let lib = scratch.path().join("src/lib.rs");
-        for path in ["src/", "crates/", "tests/", "tests/layers/"] {
+        for path in ["tests/layers/cst/", "tests/commands/check/"] {
+            std::fs::create_dir_all(scratch.path().join(path)).unwrap();
             assert!(
-                check_test_cell(scratch.path(), &lib, workspace_root(), path).is_err(),
+                check_test_cell(scratch.path(), &lib, scratch.path(), path).is_ok(),
+                "{path}"
+            );
+        }
+        std::fs::create_dir(scratch.path().join("crates")).unwrap();
+        for path in [
+            "src/",
+            "crates/",
+            "tests/",
+            "tests/layers/",
+            "tests/commands/",
+            "tests/commands/missing/",
+            "tests/commands/check/../",
+        ] {
+            assert!(
+                check_test_cell(scratch.path(), &lib, scratch.path(), path).is_err(),
                 "{path}"
             );
         }

@@ -1,0 +1,105 @@
+{
+  "unix_only": true,
+  "files": {
+    "settings.gradle": ""
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "agent"
+        ],
+        "exit": 0,
+        "stderr": {
+          "json_lines_contain": [
+            {
+              "kind": "sync_started",
+              "schema_version": 1,
+              "build_tool": "Gradle",
+              "first_sync": true,
+              "message": "vlie: syncing Gradle model\u2026"
+            },
+            {
+              "kind": "sync_finished",
+              "schema_version": 1,
+              "status": "ok",
+              "first_sync": true,
+              "modules": 1
+            }
+          ],
+          "mixed_json_lines": true
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "agent"
+        ],
+        "exit": 0,
+        "files": {
+          "settings.gradle": "// agent edit 1\n"
+        },
+        "stderr": {
+          "json_lines_contain": [
+            {
+              "kind": "sync_started",
+              "schema_version": 1,
+              "build_tool": "Gradle",
+              "first_sync": false,
+              "message": "vlie: project model is stale; syncing Gradle model\u2026"
+            },
+            {
+              "kind": "sync_finished",
+              "schema_version": 1,
+              "status": "ok",
+              "first_sync": false,
+              "modules": 1
+            }
+          ],
+          "mixed_json_lines": true
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "agent",
+          "--quiet"
+        ],
+        "exit": 0,
+        "files": {
+          "settings.gradle": "// agent edit 2\n"
+        },
+        "stderr": {
+          "excludes": [
+            "sync_started",
+            "sync_finished"
+          ]
+        }
+      }
+    ]
+  ]
+}

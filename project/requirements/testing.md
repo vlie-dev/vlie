@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2027-01-01
+revised: 2027-01-02
 ---
 
 # Testing requirements
@@ -598,9 +598,10 @@ receive a recorded compiler verdict.
 
 A property of the complete compiler or service pipeline that a source
 file can show MUST be tested by a gold fixture in the gold tree of the
-layer that owns it. Its crate-level unit tests remain independent. The
-owning crate MUST also have focused unit tests for its own decisions
-under REQ-9419 and REQ-9420.
+layer that owns it. Stable command-line behavior MUST be represented in
+command gold fixtures when it spans multiple crates. Its crate-level
+unit tests remain independent. The owning crate MUST also have focused
+unit tests for its own decisions under REQ-9419 and REQ-9420.
 
 One form per layer lets a fixture receive a compiler verdict, which a
 source held in a Rust string can't, and lets a catalog row land as one
@@ -669,14 +670,14 @@ file.
   tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs]
 
-Full unit-test coverage is independent of gold fixtures: contributors
-MUST NOT delete, omit, or convert a unit test solely because a gold
-fixture exercises the same source input.
+Full unit-test coverage is independent of gold fixtures, which count
+separately. Contributors MUST NOT delete, omit, or convert a unit test
+solely because a gold fixture exercises the same source input.
 
 Gold fixtures verify end-to-end diagnostics and layer dumps against
-recorded compiler verdicts, while unit tests verify each crate's own
-public contract, boundary conditions, and port substitutes directly and
-fast in isolation.
+recorded compiler verdicts and command results against recorded stream
+and filesystem expectations. Unit tests verify each crate's public
+contract, boundary conditions, and port substitutes in isolation.
 
 ## REQ-9420
 
@@ -757,7 +758,9 @@ generated-input properties, pure algorithms, parsing or configuration,
 bytecode decoding, error paths, and port contracts using shared
 substitutes from `tests/crates/vlie-test-mocks/` without relying on live
 disks, processes, or servers. Test-only production exports MUST NOT be
-added.
+added. Production APIs MUST have production callers or purposes
+independent of testing. A test of a real adapter retains the platform
+contract and pairs with the substitute.
 
 Independent crate-level unit tests catch regressions immediately at the
 owning crate boundary and keep every port contract verifiable without

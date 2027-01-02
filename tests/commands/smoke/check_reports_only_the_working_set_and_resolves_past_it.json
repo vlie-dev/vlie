@@ -1,0 +1,29 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\", \"generated\": false}]}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\", \"generated\": false}]}], \"working_set\": [\":core\"]}",
+    "core/src/main/java/core/A.java": "package core;\nclass A {\n  web.B b;\n  void f() { int x = \"s\"; }\n}\n",
+    "web/src/main/java/web/B.java": "package web;\npublic class B {\n  void g() { int y = \"t\"; }\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_every": {
+          "file": "core/src/main/java/core/A.java"
+        },
+        "min_length": 1,
+        "excludes": [
+          "cannot find"
+        ]
+      }
+    }
+  ]
+}

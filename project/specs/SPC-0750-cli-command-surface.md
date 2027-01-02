@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1985,
@@ -146,8 +146,10 @@ calls itself (`src/handoff/console.rs`). `vlied`, in `crates/app/vlied`,
 is the engine and links every analysis crate; it depends on the root
 package's library for the command line the two share (`src/cli.rs`), so
 both parse one surface, report usage errors in one form and take one
-color decision. No `vlie-cli` crate exists. An installation is the pair,
-side by side in one directory, built from one build. Engine startup and
+color decision. The shared parser emits help, version text, and usage
+failures through `ParseOutput`. `StdParseOutput` uses the process
+streams. No `vlie-cli` crate exists. An installation is the pair, side
+by side in one directory, built from one build. Engine startup and
 process exit live in `crates/app/vlied/src/main.rs`; parsed command
 dispatch lives in `crates/app/vlied/src/command.rs` and serves
 standalone runs and compatible in-process daemon calls.
@@ -207,11 +209,12 @@ the run without a daemon.
   prints the engine's. Before each command it runs here or sends to the
   local daemon, and so not one for an address, `vlie` runs
   `vlied --build-id` with standard input closed, and goes on only when
-  the answer equals its own. A running daemon also proves its own build
-  in the handshake. The client then states its own identity to the
-  engine it starts (`--client-build-id=<id>`), and that engine refuses
-  another one before it runs anything, so a file replaced between the
-  two starts doesn't run the command.
+  the probe succeeds and its answer equals its own. A failed probe is an
+  unrunnable installation. A running daemon also proves its own build in
+  the handshake. The client then states its own identity to the engine
+  it starts (`--client-build-id=<id>`), and that engine refuses another
+  one before it runs anything, so a file replaced between the two starts
+  doesn't run the command.
 - **Broken installation.** A missing engine, one that can't run or
   reports no build, and one of another build each print
   `vlie: broken installation: <reason>` on stderr, naming the engine's
@@ -1510,7 +1513,9 @@ command delegates analysis to the daemon. The command group accepts
   then hold what was previewed. Anything that changed since the preview
   is reported and left as it is, and the command exits `2`. Each file is
   replaced atomically while a lock on the old one is held, on Windows
-  too.
+  too. Backup creation uses the same no-clobber publication boundary.
+  Updating a skill removes empty parents of obsolete tracked files,
+  including files that are already absent.
 - **Failures.** A file or directory that can't be read, parsed or
   written is reported on stderr and left alone. The other changes are
   still previewed and applied, and the command exits `2`. An unreadable
@@ -1520,10 +1525,14 @@ command delegates analysis to the daemon. The command group accepts
   directory (`$XDG_CONFIG_HOME` or `~/.config`, `%APPDATA%` on Windows).
   For each configuration file whose `vlie` entry Vlie added, it keeps
   SHA-256 digests of the file before (none for a file Vlie created), of
-  the file as Vlie last wrote it, and of a `.bak` Vlie created. A write
-  to a file that changed in between drops its record. A file that
-  already had a `vlie` entry is never recorded, even when the entry
-  equals what Vlie writes. The record is deleted when it is empty.
+  the file as Vlie last wrote it, and of a `.bak` Vlie created. Ordinary
+  Unicode paths use textual keys. Non-Unicode native paths and paths
+  containing the replacement character use NUL-prefixed platform-tagged
+  hexadecimal native-unit keys. An ambiguous lossy key cannot confer
+  ownership of a replacement-character path. A write to a file that
+  changed in between drops its record. A file that already had a `vlie`
+  entry is never recorded, even when the entry equals what Vlie writes.
+  The record is deleted when it is empty.
 - **Uninstall** removes the `vlie` entry, installed post-edit hook and
   the manifest-tracked `vlie-*` skill files. While a file is as the
   record says Vlie last wrote it, a file Vlie created is deleted,
@@ -1565,9 +1574,11 @@ command delegates analysis to the daemon. The command group accepts
 `vlie agent hook` consumes one JSON event from standard input, with a 1
 MiB input bound. It accepts source paths in `file_path`, `filePath`,
 `path`, `paths`, agent tool arguments, and file operations in an
-`apply_patch` event. Only Java and Kotlin source paths inside the
-workspace are checked. The event's `cwd` or the current directory
-locates the workspace, using the nearest ancestor with a saved model.
+`apply_patch` event. Tool names are matched case-insensitively. Only
+canonical Java and Kotlin source paths inside the workspace are checked.
+Multiple spellings of one physical path produce one entry. The event's
+`cwd` or the current directory locates the workspace, using the nearest
+ancestor with a saved model.
 
 The hook uses the daemon's finite disk check, including daemon-launched
 workers, with automatic sync skipped. A missing or invalid saved model,
@@ -1581,18 +1592,20 @@ The scope includes edited files and the changed-file dependency cone. A
 hook reports effective error-level diagnostics in the edited files and
 errors in dependents that are absent from the earlier-buffer check. For
 a replacement event with an unambiguous old and new string, that check
-restores the old text in a private overlay. Otherwise it restores the
-prior retained disk buffers that differ from disk or available HEAD
-contents for the edited paths while keeping other files at their
-working-tree contents. Physical path identity is canonicalized before
-matching, so a supplied earlier buffer takes precedence over a retained
-or HEAD buffer even when the edited path has another spelling. When an
-earlier-buffer check is unavailable, dependent errors are omitted. A
-whole-workspace fallback checks the working set and compares all
-reported dependent errors with the earlier-buffer check. The report uses
-the standard 50-diagnostic limit. A clean report is empty. The direct
-hook prints compact diagnostics; `--agent` wraps the report for the
-named agent's context protocol when needed.
+restores the old text in a private overlay. Reversal reads at most 8 MiB
+of valid UTF-8 and processes replacements in reverse order. An empty
+edit list supplies no earlier buffer. Otherwise it restores the prior
+retained disk buffers that differ from disk or available HEAD contents
+for the edited paths while keeping other files at their working-tree
+contents. Physical path identity is canonicalized before matching, so a
+supplied earlier buffer takes precedence over a retained or HEAD buffer
+even when the edited path has another spelling. When an earlier-buffer
+check is unavailable, dependent errors are omitted. A whole-workspace
+fallback checks the working set and compares all reported dependent
+errors with the earlier-buffer check. The report uses the standard
+50-diagnostic limit. A clean report is empty. The direct hook prints
+compact diagnostics; `--agent` wraps the report for the named agent's
+context protocol when needed.
 
 ### Hidden `vlie mcp [--root <DIR>]`
 
@@ -1613,6 +1626,8 @@ transport-error path. The forwarding client reports the same transport
 failure and exits `2`.
 
 `vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. The
+shutdown-aware entry point also accepts the embedding host's monotonic
+clock for admission and progress rate decisions. The
 [MCP base protocol](https://modelcontextprotocol.io/specification/2026-07-28/basic),
 [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning),
 [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio),
@@ -1765,21 +1780,24 @@ and diagnostic lists. Vlie omits empty diagnostic arrays and the
 optional result-size statistic as needed. If metadata alone still
 exceeds the limit, an error report with `truncated: true` retains the
 transaction status, file count and complete diff byte count, and
-includes the fixed-diagnostic count when it fits. In that compact error
-report the result value and diff fields are omitted. The CLI's JSON
-evaluation also preserves the mandatory status and counts under its byte
-bound, omitting optional empty lists and statistics if necessary.
-Invalid embedding-host evaluation metadata produces a bounded error
-rather than unwinding the evaluator. A default read-only call refuses
-every staging primitive. Dry runs and unsuccessful validation perform no
-source writes. A commit applies the validated, admitted edits to
-version-capable attached editors through `workspace/applyEdit`; those
-files stay unsaved in their buffers. The atomic writer writes the
-remaining batch (SPC-0350, REQ-6221, REQ-0747, REQ-0754). After any
-staging call, subsequent `workspace`/`ws` reads and `tx.check(paths)` in
-the same evaluation run against an isolated per-call overlay snapshot of
-the staged texts without mutating the shared VFS or disk (`SPC-0330`,
-`REQ-0668`).
+includes the fixed-diagnostic count when it fits. If the mandatory write
+outcome and complete text-source provenance fit together, the compact
+error retains that provenance before adding the optional
+fixed-diagnostic count. The compact error omits the result value and
+diff fields. The CLI's JSON evaluation also preserves the mandatory
+status and counts under its byte bound, omitting optional empty lists
+and statistics if necessary. Invalid embedding-host evaluation metadata
+produces a bounded error in both encoders. When present, `tx.error` is a
+string and `stats.max_output_bytes` is an unsigned integer. A default
+read-only call refuses every staging primitive. Dry runs and
+unsuccessful validation perform no source writes. A commit applies the
+validated, admitted edits to version-capable attached editors through
+`workspace/applyEdit`; those files stay unsaved in their buffers. The
+atomic writer writes the remaining batch (SPC-0350, REQ-6221, REQ-0747,
+REQ-0754). After any staging call, subsequent `workspace`/`ws` reads and
+`tx.check(paths)` in the same evaluation run against an isolated
+per-call overlay snapshot of the staged texts without mutating the
+shared VFS or disk (`SPC-0330`, `REQ-0668`).
 
 The `tools/list`, `resources/list`, and `resources/templates/list`
 responses fit in one page and omit `nextCursor`. A supplied cursor was
@@ -1887,20 +1905,22 @@ retained blocks and diagnostic objects are materialized. Minimum
 transaction sizing constructs the required metadata without copying the
 diff, introduced diagnostics, or script value. Vlie keeps items in order
 and preserves each diagnostic's text and structured representations
-together. If the omission summary would displace a whole script value,
-the result is an error. When a value is too large, the error still
-carries the provenance block if it fits. A fitting provenance-only
-result needs no summary reservation. If the required provenance cannot
-share the bound with an omission summary, the tool reports an error and
-retains the whole provenance whenever it fits. Rebudgeting cannot leave
-the shared evaluation report successful after an output refusal. If the
-first item that cannot fit is ordinary text, Vlie includes the longest
-prefix that fits after JSON escaping, ending at a UTF-8 character
-boundary. When it omits any content, it sets `truncated: true` and
-reports `omittedResults` and `omittedFiles` in `summary`. The former
-counts items with any omitted content, and the latter counts distinct
-files among omitted diagnostics. If a partial text block is present,
-`partialResults: 1` identifies the item included in the omission count.
+together. Host evaluation metadata cannot replace the diagnostic objects
+produced by the MCP item encoder. If the omission summary would displace
+a whole script value, the result is an error. When a value is too large,
+the error still carries the provenance block if it fits. A fitting
+provenance-only result needs no summary reservation. If the required
+provenance cannot share the bound with an omission summary, the tool
+reports an error and retains the whole provenance whenever it fits.
+Rebudgeting cannot leave the shared evaluation report successful after
+an output refusal. If the first item that cannot fit is ordinary text,
+Vlie includes the longest prefix that fits after JSON escaping, ending
+at a UTF-8 character boundary. When it omits any content, it sets
+`truncated: true` and reports `omittedResults` and `omittedFiles` in
+`summary`. The former counts items with any omitted content, and the
+latter counts distinct files among omitted diagnostics. If a partial
+text block is present, `partialResults: 1` identifies the item included
+in the omission count.
 
 ### `vlie version [OPTIONS]`
 
@@ -1918,7 +1938,7 @@ with `vlied --editor-protocol`, which returns before starting the
 analysis runtime. A missing or mismatched sibling, or a failed probe,
 yields null for both editor fields. The probe must report the same build
 identity as the client, matching positive 32-bit unsigned integer
-protocol versions, and all six feature lists as arrays of nonempty
+protocol versions, and all seven feature lists as arrays of nonempty
 strings. `local` indicates a successful local build-ID and IPC
 handshake, `none` indicates no listening daemon, `remote` indicates that
 `--daemon-addr` or the
@@ -2221,10 +2241,18 @@ sharing one generic implementation in
   location), and project-local paths relative to a workspace root. Three
   adapters are user-scope MCP only (`mcp_target(Scope::Project)` returns
   `None` and file operations return `AdapterError::UnsupportedScope`).
+- **Daemon settings:** `DaemonEnv` takes the host's environment reader
+  and explicit flag values. The native process adapter reads OS strings.
+  A present primary address retains precedence over the alias, even when
+  empty or non-Unicode. Non-Unicode values cannot be written into a
+  textual agent entry. Explicit token paths resolve against the project,
+  and raw token values determine whether to warn.
 - **Detection:** `detect(&env)` checks each adapter's configured
   user-level config paths and executable names on `env.path_dirs`,
   requiring execute permissions on Unix and checking
   `.exe`/`.cmd`/`.bat` suffixes on Windows (`HostEnv::find_executable`).
+  Detection and existing-path selection take an `AgentPathProbe`, with
+  `FilesystemProbe` providing the native filesystem checks.
   `EntryShape::launch` reads the command and arguments of an entry.
 - **Entry shapes and patching:** `McpServerSpec` renders through
   `EntryShape::{Standard, TypedLocal, TypedStdio, CommandArrayLocal, GooseExtension, ContinueServer}`
@@ -2306,13 +2334,17 @@ updates, uninstallation, and status inspection through
   (`SkillsError::SymlinkNotAllowed`) and non-regular files
   (`SkillsError::NotRegularFile`).
 - **Serialization, incremental bookkeeping, and conflict-aware atomic
-  writes:** Mutating operations serialize per directory via an exclusive
-  advisory lock on `.vlie-skills.lock`. The lock file remains across
-  uninstalls so that waiters and new callers acquire the same lock. New
-  files are created via `persist_noclobber`; tracked replacements hold
-  an exclusive lock on the target, verify its digest and metadata
-  snapshot before atomic rename, and return `SkillsError::Conflict` on
-  concurrent creation or modification. After each file mutation,
+  writes:** The `SkillInstallation` operations use `SkillStore` for
+  manifest and skill-file storage. `DirectoryStore` implements the real
+  filesystem and lock operations. Patching and skill writes publish and
+  remove through `AtomicFileOps` and its `NativeFileOps` adapter.
+  Mutating operations serialize per directory via an exclusive advisory
+  lock on `.vlie-skills.lock`. The lock file remains across uninstalls
+  so that waiters and new callers acquire the same lock. New files are
+  created via `persist_noclobber`; tracked replacements hold an
+  exclusive lock on the target, verify its digest and metadata snapshot
+  before atomic rename, and return `SkillsError::Conflict` on concurrent
+  creation or modification. After each file mutation,
   `.vlie-skills.manifest.json` is atomically checkpointed so a
   mid-operation failure leaves already-written files accurately tracked
   and recoverable.
@@ -2342,7 +2374,9 @@ updates, uninstallation, and status inspection through
   listed in `.vlie-skills.manifest.json`, preserves locally modified
   tracked files with a warning, prunes now-empty real directories
   strictly inside the skills directory, and deletes the manifest. The
-  persistent lock and all non-Vlie and user-modified files remain.
+  persistent lock and all non-Vlie and user-modified files remain. A
+  tracked path observed missing is never force-deleted if a new file
+  appears there during uninstall.
 - **Status inspection (`status` / `status_bundle`):** Reports
   `SkillsStatus::NotInstalled` when no manifest exists,
   `SkillsStatus::Modified` when any manifest-tracked file is missing or

@@ -1,0 +1,34 @@
+{
+  "files": {
+    "B.java": "class B {\n  public void m() {}\n}\nclass C extends B {\n  void m() {}\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines": [
+          {
+            "code": "J33061"
+          },
+          {
+            "code": "J13005"
+          }
+        ],
+        "json_field_values": {
+          "/1/relatedInformation/0/file": "B.java",
+          "/1/relatedInformation/0/range/start/line": 1,
+          "/1/relatedInformation/0/range/start/character": 14,
+          "/1/relatedInformation/0/message": "overridden method"
+        }
+      }
+    }
+  ]
+}

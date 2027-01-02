@@ -418,3 +418,119 @@ fn evaluator_invalid_params_becomes_json_rpc_error() {
         "{response}"
     );
 }
+
+#[test]
+fn frame_limit_counts_the_newline_and_drains_only_the_oversized_frame() {
+    let frame = request(1, "server/discover", json!({}), MODERN).to_string();
+    let padded = |size: usize| {
+        let mut bytes = frame.as_bytes().to_vec();
+        bytes.resize(size - 1, b' ');
+        bytes.push(b'\n');
+        bytes
+    };
+    let mut input = padded(1_048_576);
+    input.extend(padded(1_048_577));
+    input.extend(padded(1_048_578));
+    input.extend(frames(&[request(2, "tools/list", json!({}), MODERN)]));
+    let output = exchange(&Fixture::default(), input, 4);
+    assert_eq!(output[0]["id"], 1);
+    assert_eq!(output[0]["result"]["resultType"], "complete");
+    for frame in &output[1..3] {
+        assert_eq!(frame["error"]["code"], -32000);
+        assert!(frame.get("id").is_none());
+    }
+    assert_eq!(output[3]["id"], 2);
+    assert_eq!(output[3]["result"]["tools"][0]["name"], "vlie_eval");
+}
+
+#[test]
+fn output_failure_outranks_a_subsequent_evaluator_panic() {
+    let (started, ready) = mpsc::sync_channel(0);
+    let (stopped, cancelled) = mpsc::channel();
+    let host = Fixture {
+        started: Some(started),
+        stopped: Some(stopped),
+        ..Fixture::default()
+    };
+    let ((), result) = session(&host, |send, replies| {
+        let mut call = request(
+            1,
+            "tools/call",
+            params(json!({"script":"write-fails-then-panic"})),
+            MODERN,
+        );
+        call["params"]["_meta"]["progressToken"] = json!(1);
+        drop(replies);
+        send.send(frames(&[call])).unwrap();
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        cancelled.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(send);
+    });
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn input_read_failure_is_returned_without_a_protocol_reply() {
+    struct BrokenReader;
+    impl Read for BrokenReader {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("input failed"))
+        }
+    }
+    let mut output = Vec::new();
+    let result = serve(
+        BufReader::new(BrokenReader),
+        &mut output,
+        &Fixture::default(),
+        Path::new("selected"),
+        "1.2.3",
+    );
+    assert_eq!(result.unwrap_err().to_string(), "input failed");
+    assert!(output.is_empty());
+}
+
+#[test]
+fn shutdown_during_a_frame_read_skips_that_frame() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct StoppingReader<'a> {
+        bytes: Cursor<Vec<u8>>,
+        shutdown: &'a AtomicBool,
+        stop: bool,
+    }
+    impl Read for StoppingReader<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.bytes.read(buffer)?;
+            if count > 0 && self.stop {
+                self.shutdown.store(true, Ordering::Release);
+            }
+            Ok(count)
+        }
+    }
+    for stop in [false, true] {
+        let shutdown = AtomicBool::new(false);
+        let reader = StoppingReader {
+            bytes: Cursor::new(frames(&[request(1, "server/discover", json!({}), MODERN)])),
+            shutdown: &shutdown,
+            stop,
+        };
+        let mut output = Vec::new();
+        vlie_mcp::serve_with_shutdown(
+            BufReader::new(reader),
+            &mut output,
+            &Fixture::default(),
+            Path::new("selected"),
+            "1.2.3",
+            Instant::now,
+            || shutdown.load(Ordering::Acquire),
+        )
+        .unwrap();
+        if stop {
+            assert!(output.is_empty());
+        } else {
+            let reply: Value = serde_json::from_slice(&output).unwrap();
+            assert_eq!(reply["id"], 1);
+            assert_eq!(reply["result"]["resultType"], "complete");
+        }
+    }
+}

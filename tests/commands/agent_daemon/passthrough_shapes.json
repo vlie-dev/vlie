@@ -1,0 +1,474 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "excludes": [
+                "VLIE_DAEMON_",
+                "\"env\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "copilot",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".copilot/mcp-config.json": {
+            "content": {
+              "excludes": [
+                "VLIE_DAEMON_",
+                "\"env\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "copilot",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_files": {
+          ".vscode/mcp.json": {
+            "content": {
+              "excludes": [
+                "VLIE_DAEMON_",
+                "\"env\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "opencode",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_config_files": {
+          "opencode/opencode.json": {
+            "content": {
+              "excludes": [
+                "VLIE_DAEMON_",
+                "\"environment\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "continue",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".continue/config.yaml": {
+            "content": {
+              "excludes": [
+                "VLIE_DAEMON_"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "cursor",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "files": {
+          "secrets/direct.token": "direct-token\n"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+                      "VLIE_PATH_MAP": "/workspace:/host/workspace",
+                      "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "\"VLIE_DAEMON_TOKEN\"",
+                "tcp://127.0.0.1:9999"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "copilot",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "expected_home_files": {
+          ".copilot/mcp-config.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+                      "VLIE_PATH_MAP": "/workspace:/host/workspace",
+                      "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "\"VLIE_DAEMON_TOKEN\"",
+                "tcp://127.0.0.1:9999"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "copilot",
+          "--scope",
+          "project",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "expected_files": {
+          ".vscode/mcp.json": {
+            "content": {
+              "json_contains": {
+                "servers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+                      "VLIE_PATH_MAP": "/workspace:/host/workspace",
+                      "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "\"VLIE_DAEMON_TOKEN\"",
+                "tcp://127.0.0.1:9999"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "opencode",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "expected_config_files": {
+          "opencode/opencode.json": {
+            "content": {
+              "json_contains": {
+                "mcp": {
+                  "vlie": {
+                    "environment": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+                      "VLIE_PATH_MAP": "/workspace:/host/workspace",
+                      "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "\"VLIE_DAEMON_TOKEN\"",
+                "tcp://127.0.0.1:9999"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "continue",
+          "--scope",
+          "user",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "expected_home_files": {
+          ".continue/config.yaml": {
+            "content": {
+              "contains": [
+                "VLIE_DAEMON_ADDR: tcp://127.0.0.1:41234"
+              ],
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "VLIE_DAEMON_TOKEN:",
+                "tcp://127.0.0.1:9999"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "stdout": {
+          "contains": [
+            "Nothing to change."
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "cursor",
+          "--daemon-addr",
+          "tcp://127.0.0.1:45678",
+          "--path-map",
+          "/a:/host/a",
+          "--path-map",
+          "/b:/host/b",
+          "--token-file",
+          "secrets/rel.token",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "files": {
+          "secrets/rel.token": "relative-token\n"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:45678",
+                      "VLIE_PATH_MAP": "/a:/host/a;/b:/host/b",
+                      "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/rel.token}"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "opencode",
+          "--daemon-addr",
+          "tcp://127.0.0.1:45678",
+          "--path-map",
+          "/a:/host/a",
+          "--path-map",
+          "/b:/host/b",
+          "--token-file",
+          "secrets/rel.token",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:9999",
+          "VLIE_PATH_MAP": "/workspace:/host/workspace",
+          "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/direct.token}",
+          "VLIE_DAEMON_TOKEN": "super-secret-token-value-do-not-leak"
+        },
+        "files_exclude": [
+          "super-secret-token-value-do-not-leak",
+          "VLIE_DAEMON_TOKEN\""
+        ],
+        "expected_config_files": {
+          "opencode/opencode.json": {
+            "content": {
+              "json_contains": {
+                "mcp": {
+                  "vlie": {
+                    "environment": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:45678",
+                      "VLIE_PATH_MAP": "/a:/host/a;/b:/host/b",
+                      "VLIE_DAEMON_TOKEN_FILE": "${workspace_path:secrets/rel.token}"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "super-secret-token-value-do-not-leak",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

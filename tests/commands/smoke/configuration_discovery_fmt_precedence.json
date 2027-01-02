@@ -1,0 +1,158 @@
+{
+  "files": {
+    "A.java": "class A{int x;}\n",
+    "nested/K.kt": "class K{val x=1}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "A.java",
+        "nested/K.kt"
+      ],
+      "exit": 0,
+      "files": {},
+      "stderr": {
+        "excludes": [
+          "ignoring the user configuration",
+          "[daemon] in workspace"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {\n  int x;\n}\n"
+          }
+        },
+        "nested/K.kt": {
+          "content": {
+            "exact": "class K {\n      val x = 1\n}\n"
+          }
+        }
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "[format]\nindent_width = 7\n"
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\n[format]\nindent_width = 2\n[format.kotlin]\nindent_width = 6\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "A.java",
+        "nested/K.kt"
+      ],
+      "exit": 0,
+      "files": {
+        "nested/.vlie.toml": "[format]\nindent_width = 3\n"
+      },
+      "stderr": {
+        "excludes": [
+          "ignoring the user configuration",
+          "[daemon] in workspace"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {\n  int x;\n}\n"
+          }
+        },
+        "nested/K.kt": {
+          "content": {
+            "exact": "class K {\n   val x = 1\n}\n"
+          }
+        }
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "[format]\nindent_width = 7\n"
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\n[format]\nindent_width = 2\n[format.kotlin]\nindent_width = 6\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--config",
+        "explicit.toml",
+        "A.java",
+        "nested/K.kt"
+      ],
+      "exit": 0,
+      "files": {
+        "nested/.vlie.toml": "[format]\nindent_width = 3\n",
+        "explicit.toml": "[format]\nindent_width = 5\n"
+      },
+      "stderr": {
+        "excludes": [
+          "ignoring the user configuration",
+          "[daemon] in workspace"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {\n     int x;\n}\n"
+          }
+        },
+        "nested/K.kt": {
+          "content": {
+            "exact": "class K {\n     val x = 1\n}\n"
+          }
+        }
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "[format]\nindent_width = 7\n"
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\n[format]\nindent_width = 2\n[format.kotlin]\nindent_width = 6\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--config",
+        "missing.toml",
+        "A.java"
+      ],
+      "exit": 2,
+      "files": {
+        "nested/.vlie.toml": "[format]\nindent_width = 3\n",
+        "explicit.toml": "[format]\nindent_width = 5\n"
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "[format]\nindent_width = 7\n"
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\n[format]\nindent_width = 2\n[format.kotlin]\nindent_width = 6\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--config",
+        "explicit.toml",
+        "--stdin",
+        "--stdin-filepath",
+        "nested/K.kt"
+      ],
+      "exit": 0,
+      "files": {
+        "nested/.vlie.toml": "[format]\nindent_width = 3\n",
+        "explicit.toml": "[format]\nindent_width = 5\n"
+      },
+      "stdin": "class K{val x=1}\n",
+      "stdout": {
+        "exact": "class K {\n     val x = 1\n}\n"
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "[format]\nindent_width = 7\n"
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\n[format]\nindent_width = 2\n[format.kotlin]\nindent_width = 6\n"
+      }
+    }
+  ]
+}

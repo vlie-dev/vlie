@@ -1,0 +1,125 @@
+{
+  "files": {
+    "j/Shape885.java": "package p;\n/** A <b>shape</b> with an {@code area}. */\npublic class Shape885 {\n    int sides885;\n    public Shape885() {}\n    public double area885(int scale) { var half = scale / 2.0; return half; }\n    static class Inner885 {}\n    record Point885(int x) {}\n}\n",
+    "k/Use885.kt": "package p\nclass Use885 {\n    val names885 = listOf(\"a\")\n    companion object\n    fun count885(): Int {\n        val total885 = names885.size + 1\n        val ints885 = intArrayOf(total885)\n        return total885\n    }\n}\nfun top885(shape: Shape885) = shape.area885(2)\ntypealias Alias885 = Shape885\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--scope",
+          "source-root",
+          "--source-root",
+          "j",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout_file": "scoped.jsonl",
+        "stdout": {
+          "min_length": 1,
+          "json_lines_every": {}
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--scope",
+          "source-root",
+          "--source-root",
+          "k/../j",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "same_as": "scoped.jsonl"
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--scope",
+          "source-root",
+          "--source-root",
+          "${workspace_path:k/../j}",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "same_as": "scoped.jsonl"
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "outline",
+          "j/Shape885.java",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout_file": "outline.jsonl",
+        "stdout": {
+          "json_lines_every": {}
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "outline",
+          "k/../j/Shape885.java",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "same_as": "outline.jsonl"
+        }
+      },
+      {
+        "args": [
+          "type-at",
+          "k/../j/Shape885.java:6:44",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": "double\n"
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "outline",
+          "${workspace_path:k/../j/Shape885.java}",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "same_as": "outline.jsonl"
+        }
+      },
+      {
+        "args": [
+          "type-at",
+          "${workspace_path:k/../j/Shape885.java}:6:44",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": "double\n"
+        }
+      }
+    ]
+  ]
+}

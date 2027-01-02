@@ -1,0 +1,163 @@
+{
+  "files": {
+    "B.java": "class B {",
+    "A.java": "class A {\n  int x = \"nope\";\n}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "text",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "min_length": 1
+        },
+        "stdout_file": "first.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "text",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "first.report"
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "compact",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "min_length": 1
+        },
+        "stdout_file": "first.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "compact",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "first.report"
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "min_length": 1
+        },
+        "stdout_file": "first.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "first.report"
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "sarif",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "min_length": 1
+        },
+        "stdout_file": "first.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "sarif",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "first.report"
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "agent",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "min_length": 1
+        },
+        "stdout_file": "first.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "agent",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "first.report"
+        }
+      }
+    ]
+  ]
+}

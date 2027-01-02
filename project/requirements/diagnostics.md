@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: diagnostics
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Diagnostics requirements
@@ -230,13 +230,19 @@ names, `"all"`, or other foreign-tool names.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
-  tests/crates/vlie-tests/tests/it/baseline_cli.rs]
+  tests/crates/vlie-tests/tests/it/baseline_cli.rs,
+  tests/commands/baseline/configured_paths_and_fix.json,
+  tests/commands/baseline/configured_overlay_and_stdin.json,
+  tests/commands/baseline/configured_git_ref.json,
+  tests/commands/baseline/configured.json,
+  tests/commands/baseline/configured_errors.json,
+  tests/commands/baseline/override.json]
 
 When `DiagnosticsConfig` names a baseline file, the service layer MUST
 NOT report a diagnostic the baseline records as pre-existing.
@@ -401,9 +407,9 @@ be shown to users.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests: [tests/commands/check/severity.json]
 
 Each severity SHOULD map to an LSP `DiagnosticSeverity` and a CLI exit
 contribution as Error to `Error` (1) and non-zero, Warning to `Warning`
@@ -531,8 +537,11 @@ previous line; on javac's examples that misplaced 56 errors.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/commands/smoke/check_format_json_relates_a_redeclaration_to_the_first_declaration.json,
+  tests/commands/smoke/check_format_json_relates_an_override_to_the_overridden_method.json]
 
 A diagnostic about a conflict between two source locations, such as an
 override and the method it overrides or a redeclaration and the first
@@ -840,7 +849,7 @@ flicker.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: judgement
 - verifier: person
 - tests:
@@ -855,8 +864,10 @@ flicker.
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
   tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/commands/sync/missing_or_invalid_model.json,
+  tests/commands/smoke/check_reports_incomplete_classpath_once.json,
+  tests/commands/sync/maven_test_kapt.json,
+  tests/commands/sync/unresolved_dependencies.json]
 
 A missing stdlib class or missing dependency class SHOULD be reported as
 a project or classpath configuration problem, not as an error in user

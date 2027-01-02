@@ -103,8 +103,6 @@ pub struct Mirror {
     folders: Vec<Value>,
     configuration: Option<Value>,
     pending: ActiveIds,
-    #[cfg(feature = "test-utils")]
-    folder_checks: std::cell::Cell<usize>,
 }
 
 impl Mirror {
@@ -128,12 +126,6 @@ impl Mirror {
         self.closing
     }
 
-    /// Number of initial folder membership checks performed by replay.
-    #[cfg(feature = "test-utils")]
-    pub fn folder_checks(&self) -> usize {
-        self.folder_checks.get()
-    }
-
     /// Record a complete editor message before forwarding any of its bytes.
     pub fn record(&mut self, message: &Value) {
         if let (Some(_), Some(id)) = (message.get("method"), message.get("id")) {
@@ -143,7 +135,7 @@ impl Mirror {
         let document = &params["textDocument"];
         let uri = document["uri"].as_str();
         match message["method"].as_str() {
-            Some("initialize") if self.initialize.is_none() => {
+            Some("initialize") if self.initialize.is_none() && params.is_object() => {
                 self.initialize = Some(message.clone());
                 self.initial_folders = initial_folders(params);
                 self.folders.clone_from(&self.initial_folders);
@@ -286,35 +278,13 @@ impl Mirror {
         })
     }
 
-    /// Keep the longest prefix of the current folders obtainable by removing
-    /// initial folders. The server appends the remaining additions in order.
-    fn folder_changes(&self) -> (&[Value], Vec<&Value>) {
-        let mut initial = self.initial_folders.iter();
-        let kept = self
-            .folders
-            .iter()
-            .take_while(|folder| initial.any(|original| original["uri"] == folder["uri"]))
-            .count();
-        let kept_uris: FxHashSet<_> = self.folders[..kept]
-            .iter()
-            .map(|folder| &folder["uri"])
-            .collect();
-        let removed = self
-            .initial_folders
-            .iter()
-            .filter(|original| {
-                #[cfg(feature = "test-utils")]
-                self.folder_checks.set(self.folder_checks.get() + 1);
-                !kept_uris.contains(&original["uri"])
-            })
-            .collect();
-        (&self.folders[kept..], removed)
-    }
-
     /// Restore the editor state after the replacement answers initialize.
     pub fn replay(&self) -> Vec<Value> {
         let mut messages: Vec<_> = self.initialized.iter().cloned().collect();
-        let (added, removed) = self.folder_changes();
+        let (added, removed) = folder_changes(&self.initial_folders, &self.folders, |retained| {
+            let index: FxHashSet<_> = retained.iter().map(|folder| &folder["uri"]).collect();
+            move |uri: &Value| index.contains(uri)
+        });
         if !added.is_empty() || !removed.is_empty() {
             messages.push(notification(
                 "workspace/didChangeWorkspaceFolders",
@@ -329,6 +299,32 @@ impl Mirror {
         }));
         messages
     }
+}
+
+/// Compute ordered removals and additions for workspace folder replay.
+/// Keep the longest current prefix obtainable by removing initial folders:
+/// the server appends the remaining additions in order. The index adapter
+/// indexes that retained prefix by URI and answers membership queries for the
+/// initial folder URIs. Each initial folder needs one membership lookup.
+pub fn folder_changes<'a, Contains>(
+    initial: &'a [Value],
+    current: &'a [Value],
+    index: impl FnOnce(&'a [Value]) -> Contains,
+) -> (&'a [Value], Vec<&'a Value>)
+where
+    Contains: FnMut(&Value) -> bool,
+{
+    let mut originals = initial.iter();
+    let kept = current
+        .iter()
+        .take_while(|folder| originals.any(|original| original["uri"] == folder["uri"]))
+        .count();
+    let mut contains = index(&current[..kept]);
+    let removed = initial
+        .iter()
+        .filter(|folder| !contains(&folder["uri"]))
+        .collect();
+    (&current[kept..], removed)
 }
 
 fn initial_folders(params: &Value) -> Vec<Value> {

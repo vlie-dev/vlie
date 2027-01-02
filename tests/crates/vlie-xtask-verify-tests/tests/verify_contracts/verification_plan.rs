@@ -25,6 +25,7 @@ fn parse(options: &[&str]) -> VerifyArgs {
 fn environment(nextest: bool) -> Environment<'static> {
     Environment {
         jobs: 3,
+        commands_available: true,
         has_nextest: nextest,
         java_home: Some("/java"),
         kotlin_stdlib: Some("/kotlin.jar"),
@@ -145,6 +146,7 @@ fn fast_tier_without_changes_has_only_skipped_steps() {
             "crate tests",
             "testsuite meta",
             "layer gold trees",
+            "command gold fixtures",
             "diagnostics gold",
             "markdown checks"
         ]
@@ -152,6 +154,27 @@ fn fast_tier_without_changes_has_only_skipped_steps() {
     assert_eq!(report.skipped["fmt-check"], "skipped in --fast");
     assert_eq!(report.skipped["clippy"], "no Rust crate changes");
     assert_eq!(report.skipped["crate tests"], "no workspace crate changes");
+}
+
+#[test]
+fn command_gold_runs_for_its_fixture_with_its_own_environment() {
+    let fixtures = BTreeSet::new();
+    let mut environment = environment(true);
+    environment.gold = Some(GoldSelection {
+        fixtures: &fixtures,
+        list: Path::new("gold-list"),
+    });
+    let path = "tests/commands/check/example.json";
+    let report = capture(&["--fast"], &[path], true, &environment);
+    let command = &report.commands["command gold fixtures (commands)"];
+    assert_eq!(command.args, ["test", "--workspace", "--test", "commands"]);
+    assert!(command.slot);
+    assert!(!command.env.contains_key("VLIE_GOLD_ONLY"));
+    assert!(!command.env.contains_key("VLIE_GOLD_EDITS"));
+    assert!(report.skipped.contains_key("diagnostics gold"));
+    environment.commands_available = false;
+    let report = capture(&["--fast"], &[path], true, &environment);
+    assert!(report.skipped.contains_key("command gold fixtures"));
 }
 
 #[test]

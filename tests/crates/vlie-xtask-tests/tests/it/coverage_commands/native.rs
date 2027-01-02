@@ -22,8 +22,19 @@ fn measure_exports_covered_lines_from_a_real_crate() -> Result<()> {
             "src/lib.rs",
             "pub fn covered(x: u32) -> u32 {\n    x + 1\n}\n\n#[test]\nfn calls_product() { assert_eq!(covered(2), 3); }\n",
         ),
-        ("tests/diagnostics.rs", "#[test]\nfn excluded() {}\n"),
-        ("tests/layers.rs", "#[test]\nfn excluded() {}\n"),
+        (
+            "tests/diagnostics.rs",
+            "#[test]\nfn excluded() { panic!(\"gold runner in unit job\"); }\n",
+        ),
+        (
+            "tests/layers.rs",
+            "#[test]\nfn excluded() { panic!(\"gold runner in unit job\"); }\n",
+        ),
+        (
+            "tests/commands.rs",
+            "#[test]\nfn excluded() { panic!(\"gold runner in unit job\"); }\n",
+        ),
+        ("tests/commands/.gitkeep", ""),
         ("tests/layers/.gitkeep", ""),
         ("tests/diagnostics/.gitkeep", ""),
         ("tests/pipeline/.gitkeep", ""),

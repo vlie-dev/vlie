@@ -1,0 +1,29 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--fix"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "sarif"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "A.java"
+      ],
+      "exit": 2
+    }
+  ]
+}

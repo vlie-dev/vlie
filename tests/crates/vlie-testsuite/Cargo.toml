@@ -56,5 +56,9 @@ name = "layers"
 harness = false
 
 [[test]]
+name = "commands"
+harness = false
+
+[[test]]
 name = "meta"
 path = "tests/it/main.rs"

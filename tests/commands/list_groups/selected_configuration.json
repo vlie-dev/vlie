@@ -1,0 +1,102 @@
+{
+  "files": {
+    "project/nested/.keep": ""
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "json",
+        "--project",
+        "project/nested"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "groups": [
+            {
+              "name": "unused",
+              "members": [
+                {
+                  "code": "J50001",
+                  "level": "information",
+                  "setting": "default"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "json",
+        "--project",
+        "project/nested"
+      ],
+      "exit": 0,
+      "files": {
+        "project/.vlie.toml": "[lint]\nenabled = false\n"
+      },
+      "stdout": {
+        "json_contains": {
+          "groups": [
+            {
+              "name": "unused",
+              "members": [
+                {
+                  "code": "J50001",
+                  "level": "off",
+                  "setting": "[lint] enabled = false"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "json",
+        "--project",
+        "project/nested",
+        "--config",
+        "other.toml"
+      ],
+      "exit": 0,
+      "files": {
+        "project/.vlie.toml": "[lint]\nenabled = false\n",
+        "other.toml": "[lint]\nseverity = \"error\"\n[lint.groups]\nstlye = \"off\"\n"
+      },
+      "stdout": {
+        "json_contains": {
+          "groups": [
+            {
+              "name": "unused",
+              "members": [
+                {
+                  "code": "J50001",
+                  "level": "error",
+                  "setting": "[lint] severity = \"error\""
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "stderr": {
+        "contains": [
+          "unknown diagnostic group `stlye`"
+        ]
+      }
+    }
+  ]
+}

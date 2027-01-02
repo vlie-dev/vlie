@@ -64,36 +64,19 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
     }
     let command_line = args.get(1..).unwrap_or_default();
     let forwarding = Forwarding::of(&cli);
-    let agent_passthrough = matches!(
-        cli.command,
-        Some(Commands::Agent {
-            command: AgentCommand::Setup { .. } | AgentCommand::Update { .. },
-        })
-    );
-    if forwarding.is_none() && !agent_passthrough && !cli.path_map.is_empty() {
-        return vlie::cli::report_usage_error(
-            args,
-            "--path-map requires a daemon-forwarded command",
-        );
-    }
+    let path_map = match client::path_map(&cli, forwarding, || {
+        std::env::var_os(vlie_ipc::PATH_MAP_VAR)
+    }) {
+        Ok(path_map) => path_map,
+        Err(message) => return vlie::cli::report_usage_error(args, message),
+    };
     if let Some(forwarding) = forwarding {
-        let env_path_map;
-        let path_map: &[String] = if cli.path_map.is_empty() {
-            let raw = std::env::var_os(vlie_ipc::PATH_MAP_VAR);
-            env_path_map = match vlie::daemon::parse_env_path_map(raw.as_deref()) {
-                Ok(entries) => entries,
-                Err(message) => return vlie::cli::report_usage_error(args, message),
-            };
-            &env_path_map
-        } else {
-            &cli.path_map
-        };
         if let Some(address) = &client::address(cli.daemon_addr.as_deref()) {
             let token_file = cli.token_file.as_deref();
             return client::run_at(
                 address,
                 token_file,
-                path_map,
+                &path_map,
                 command_line,
                 forwarding,
                 terminal,
@@ -101,7 +84,7 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
         }
         if let Some(code) = client::run(
             command_line,
-            path_map,
+            &path_map,
             forwarding,
             terminal,
             cli.quiet,
@@ -209,5 +192,6 @@ fn run_agent(
             output: &mut std::io::stdout().lock(),
             errors: &mut std::io::stderr(),
         },
+        &vlie_agent_setup::atomic_output::NativeFileOps,
     )
 }

@@ -7,7 +7,8 @@ slow-timeout = { period = "300s", terminate-after = 6 }
 # fixtures share the platform's indexes and bounded stub memo; nextest would
 # start a process per fixture, and those starts were nine tenths of the run
 # (ADR-0874). The diagnostics harness has its own generous hang guard.
-default-filter = "not binary(diagnostics) and not binary(layers)"
+# Command golds run in their own subject and coverage report too.
+default-filter = "not binary(diagnostics) and not binary(layers) and not (package(=vlie-testsuite) and binary(=commands))"
 
 # Bound concurrent JVM tool runs so queued tests wait outside their timeout.
 # Four matches the 4-core CI runners: each Gradle test caps itself to one

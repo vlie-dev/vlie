@@ -161,7 +161,8 @@ async fn server_request_ids_configuration_and_late_responses() {
     assert!(from_editor(&mut bridge, &response, &signals).is_none());
     bridge.begin_attempt();
     assert!(from_server(&mut bridge, &request, &mut connection).is_none());
-    frames.push(connection.outgoing().front().unwrap());
+    connection.grant(daemon::INPUT_WINDOW).unwrap();
+    frames.push(&daemon_input(&mut connection).concat());
     assert_eq!(next(&mut frames)["result"], response["result"]);
     let change = json!({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{}}});
     from_editor(&mut bridge, &change, &signals);
@@ -257,7 +258,7 @@ impl Surroundings {
     }
 
     fn context(&self) -> Conversation<'_> {
-        fn closed_input(_: Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> {
+        fn closed_input(_: Option<Signals>) -> mpsc::Receiver<Vec<u8>> {
             mpsc::channel(1).1
         }
         Conversation {
@@ -358,7 +359,63 @@ fn sent_by_editor(bridge: &mut Bridge, messages: &[&str]) -> Connection {
         bridge.feed_editor(&encode(message.as_bytes()));
     }
     while bridge.queue_editor(&mut connection, &signals).unwrap() {}
+    connection.grant(daemon::INPUT_WINDOW).unwrap();
     connection
+}
+
+/// Receive the bytes the connection transmits and return credit as the daemon does.
+fn daemon_input(connection: &mut Connection) -> Vec<Vec<u8>> {
+    let mut chunks = Vec::new();
+    while let Some(message) = connection.next_input_chunk() {
+        let Message::Stream { id, kind, bytes } = message else {
+            panic!("expected daemon input, got {message:?}");
+        };
+        assert_eq!(id, CALL_ID);
+        assert_eq!(kind, StreamKind::Stdin);
+        chunks.push(bytes);
+        connection.grant(1).unwrap();
+    }
+    chunks
+}
+
+/// Start a replacement and capture the initialization and state it receives.
+fn replacement_input(bridge: &mut Bridge) -> Vec<Value> {
+    let (output, _read) = mpsc::channel(16);
+    let surroundings = Surroundings::new(&output);
+    let context = surroundings.context();
+    let mut connection = Connection::new(Method::LspReconnect);
+    bridge.begin_attempt();
+    bridge
+        .credit(
+            &mut connection,
+            &daemon::to_payload(&daemon::INPUT_WINDOW).unwrap(),
+            &context,
+        )
+        .unwrap();
+    let mut frames = FrameDecoder::default();
+    frames.push(&daemon_input(&mut connection).concat());
+    let Some(initial) = frames.next_frame().unwrap() else {
+        return Vec::new();
+    };
+    let initialize: Value = serde_json::from_slice(&initial.body).unwrap();
+    assert_eq!(initialize["id"], REPLAY_ID);
+    assert_eq!(initialize["method"], "initialize");
+    assert_eq!(frames.next_frame(), Ok(None));
+    connection.feed_stdout(&frame(
+        &json!({"jsonrpc":"2.0","id":REPLAY_ID,"result":{"capabilities":{}}}),
+    ));
+    assert!(
+        bridge
+            .stdout_messages(&mut connection, &context)
+            .unwrap()
+            .is_none()
+    );
+    frames.push(&daemon_input(&mut connection).concat());
+    let mut messages = vec![initialize];
+    while let Some(message) = frames.next_frame().unwrap() {
+        messages.push(serde_json::from_slice(&message.body).unwrap());
+    }
+    messages
 }
 
 /// Drain the bridge's real output queue through an editor-owned channel.
@@ -385,7 +442,7 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
     let id = next(&mut frames)["id"].clone();
     let valid = r#"{"jsonrpc":"2.0","id":4,"method":"m"}"#;
     let response = json!({"jsonrpc":"2.0","id":id}).to_string();
-    let connection = sent_by_editor(
+    let mut connection = sent_by_editor(
         &mut bridge,
         &["{", r#"{"id":3,"method":"m"}"#, &response, valid],
     );
@@ -404,9 +461,7 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
         );
     }
     assert_eq!(frames.next_frame(), Ok(None));
-    for bytes in connection.outgoing() {
-        frames.push(bytes);
-    }
+    frames.push(&daemon_input(&mut connection).concat());
     let failure = next(&mut frames);
     assert_eq!(failure["id"], 7);
     assert_eq!(failure["error"]["code"], -32600);
@@ -480,7 +535,7 @@ async fn output_waits_for_an_editor_that_does_not_read() {
         read.push(editor.recv().await.unwrap().1);
     }
     assert_eq!(read, [0, 1, 2, 3].map(|id| frame(&json!(id))));
-    assert_eq!(bridge.queued_bytes(), (0, 0));
+    assert!(editor_output(&mut bridge).is_empty());
 }
 
 /// REQ-0767: the server refuses a message that can't be decoded, so it changes
@@ -506,7 +561,7 @@ fn an_undecodable_message_is_not_mirrored() {
     };
     let mut bridge = Bridge::default();
     sent_by_editor(&mut bridge, &[&undecodable("initialize")]);
-    assert_eq!(bridge.mirror().initialize().cloned(), None);
+    assert!(replacement_input(&mut bridge).is_empty());
     bridge.cancel_pending();
 
     let valid = [
@@ -520,23 +575,40 @@ fn an_undecodable_message_is_not_mirrored() {
     .map(|message| message.to_string());
     sent_by_editor(&mut bridge, &valid.each_ref().map(String::as_str));
     bridge.cancel_pending();
-    let (initialize, replay) = (
-        bridge.mirror().initialize().cloned(),
-        bridge.mirror().replay(),
-    );
-    assert_eq!(replay.len(), 3);
-    let version = bridge.configuration_version();
+    let replay = replacement_input(&mut bridge);
+    assert_eq!(replay.len(), 5);
+    assert_eq!(replay[0]["params"]["trace"], "verbose");
+    assert_eq!(replay[1]["method"], "initialized");
+    assert_eq!(replay[2]["method"], "workspace/didChangeConfiguration");
+    assert_eq!(replay[3]["method"], "textDocument/didOpen");
+    assert_eq!(replay[4]["method"], "vlie/metrics");
+    let request = json!({"jsonrpc":"2.0","id":7,"method":"workspace/configuration","params":{"items":[{"section":"vlie"}]}});
+    let mut configuration = Connection::new(Method::Lsp);
+    configuration.grant(daemon::INPUT_WINDOW).unwrap();
+    let forwarded = from_server(&mut bridge, &request, &mut configuration).unwrap();
+    let mut frames = FrameDecoder::default();
+    frames.push(&forwarded);
+    let external = next(&mut frames)["id"].clone();
+    let answer = json!({"jsonrpc":"2.0","id":external,"result":[{}]});
+    from_editor(&mut bridge, &answer, &Signals::new()).unwrap();
     for method in MIRRORED {
         let message = undecodable(method);
-        let connection = sent_by_editor(&mut bridge, &[&message]);
-        assert_eq!(*connection.outgoing(), [encode(message.as_bytes())]);
+        let mut connection = sent_by_editor(&mut bridge, &[&message]);
         assert_eq!(
-            bridge.mirror().initialize().cloned(),
-            initialize,
+            daemon_input(&mut connection).concat(),
+            encode(message.as_bytes())
+        );
+        assert_eq!(replacement_input(&mut bridge), replay, "{method}");
+        assert!(
+            from_server(&mut bridge, &request, &mut configuration).is_none(),
             "{method}"
         );
-        assert_eq!(bridge.mirror().replay(), replay, "{method}");
-        assert_eq!(bridge.configuration_version(), version, "{method}");
+        frames.push(&daemon_input(&mut configuration).concat());
+        assert_eq!(
+            next(&mut frames),
+            json!({"jsonrpc":"2.0","id":7,"result":[{}]})
+        );
+        assert_eq!(frames.next_frame(), Ok(None));
         let awaited = bridge.cancel_pending();
         assert_eq!(awaited.len(), 1);
         assert_eq!(awaited[0]["id"], method);
@@ -559,8 +631,8 @@ fn an_undecodable_configuration_is_not_kept() {
         let id = &next(&mut frames)["id"];
         let response = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#);
         assert_eq!(
-            sent_by_editor(&mut bridge, &[&response]).outgoing().len(),
-            1
+            daemon_input(&mut sent_by_editor(&mut bridge, &[&response])).concat(),
+            encode(format!(r#"{{"jsonrpc":"2.0","id":7,"result":{result}}}"#).as_bytes())
         );
         bridge.begin_attempt();
         assert_eq!(
@@ -588,9 +660,9 @@ fn a_refused_initialize_request_is_not_replayed() {
     sent_by_editor(&mut bridge, &[&request(2).to_string()]);
     let result = json!({"jsonrpc":"2.0","id":2,"result":{"capabilities":{}}});
     from_server(&mut bridge, &result, &mut connection).unwrap();
-    assert!(bridge.mirror().initialize_answered());
-    assert_eq!(bridge.mirror().initialize().cloned(), Some(request(2)));
-    assert!(bridge.mirror().replay().is_empty());
+    let mut expected = request(2);
+    expected["id"] = json!(REPLAY_ID);
+    assert_eq!(replacement_input(&mut bridge), vec![expected]);
 }
 
 /// REQ-9812: a long message of the server that crosses the limit of what waits
@@ -599,12 +671,12 @@ fn a_refused_initialize_request_is_not_replayed() {
 async fn a_long_message_past_the_output_limit_lets_a_cancellation_pass() {
     let (_directory, client, server) = channel_pair().await;
     let (_to_client, mut from_client) = server.split();
-    let (output, _unread) = mpsc::channel(1);
+    let (output, mut unread) = mpsc::channel(1);
     output.try_send((StreamKind::Stdout, Vec::new())).unwrap();
     let surroundings = Surroundings::new(&output);
     let mut context = surroundings.context();
     let mut connection = Connection::new(Method::Lsp);
-    connection.grant(1);
+    connection.grant(1).unwrap();
     let (input, receive) = mpsc::channel(1);
     let mut bridge = Bridge::with_input(receive);
     bridge.queue_output(StreamKind::Stdout, vec![b' '; MAX_UNSENT - 1]);
@@ -616,7 +688,7 @@ async fn a_long_message_past_the_output_limit_lets_a_cancellation_pass() {
             .unwrap()
             .is_none()
     );
-    assert!(bridge.queued_bytes().0 > MAX_UNSENT + ANSWERS);
+    assert!(MAX_UNSENT - 1 + frame(&long).len() > MAX_UNSENT + ANSWERS);
 
     let cancel = frame(&json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":4}}));
     input.send(cancel.clone()).await.unwrap();
@@ -635,6 +707,12 @@ async fn a_long_message_past_the_output_limit_lets_a_cancellation_pass() {
         passed = passed => assert_eq!(passed, cancel),
         () = tokio::time::sleep(Duration::from_secs(30)) => panic!("the cancellation waits"),
     }
+    assert!(unread.recv().await.unwrap().1.is_empty());
+    bridge.offer(&output).unwrap();
+    assert_eq!(unread.recv().await.unwrap().1.len(), MAX_UNSENT - 1);
+    bridge.offer(&output).unwrap();
+    assert_eq!(unread.recv().await.unwrap().1, frame(&long));
+    assert!(!bridge.has_pending_output());
 }
 
 /// REQ-9812: an editor that reads none of the bridge's answers to its invalid
@@ -752,5 +830,185 @@ async fn a_server_that_ends_inside_a_message_is_lost() {
             "{end:?}"
         );
         assert_eq!(matches!(end, CallEnd::Lost(_)), !closing, "{end:?}");
+    }
+}
+
+#[test]
+fn excessive_input_credit_is_rejected_before_starting_editor_input() {
+    let (output, _read) = mpsc::channel(1);
+    let surroundings = Surroundings::new(&output);
+    let mut bridge = Bridge::default();
+    let mut connection = Connection::new(Method::Lsp);
+    let mut invalid_context = surroundings.context();
+    invalid_context.read_input = &|_| panic!("invalid credit starts editor input");
+    for grant in [0, daemon::INPUT_WINDOW + 1, usize::MAX] {
+        let payload = daemon::to_payload(&grant).unwrap();
+        assert!(matches!(
+            bridge.credit(&mut connection, &payload, &invalid_context),
+            Err(vlie_ipc::Error::InvalidFrame)
+        ));
+    }
+    assert!(
+        bridge
+            .credit(
+                &mut connection,
+                &daemon::to_payload(&daemon::INPUT_WINDOW).unwrap(),
+                &surroundings.context()
+            )
+            .is_ok()
+    );
+    assert!(matches!(
+        bridge.credit(
+            &mut connection,
+            &daemon::to_payload(&1usize).unwrap(),
+            &surroundings.context()
+        ),
+        Err(vlie_ipc::Error::InvalidFrame)
+    ));
+}
+
+#[tokio::test]
+async fn cancellation_ids_remap_among_many_outstanding_requests_and_retire_on_response() {
+    let mut bridge = Bridge::default();
+    let signals = Signals::new();
+    let mut connection = Connection::new(Method::Lsp);
+    let mut frames = FrameDecoder::default();
+    let mut outstanding = Vec::new();
+    for id in (0..256)
+        .map(|id| json!(id))
+        .chain((0..256).map(|id| json!(id.to_string())))
+    {
+        let request =
+            json!({"jsonrpc":"2.0","id":id,"method":"window/showMessageRequest","params":{}});
+        frames.push(&from_server(&mut bridge, &request, &mut connection).unwrap());
+        outstanding.push((id, next(&mut frames)["id"].clone()));
+    }
+    let cancel = |bridge: &mut Bridge,
+                  connection: &mut Connection,
+                  frames: &mut FrameDecoder,
+                  id: &Value| {
+        let cancellation = notification("$/cancelRequest", json!({"id":id}));
+        frames.push(&from_server(bridge, &cancellation, connection).unwrap());
+        next(frames)["params"]["id"].clone()
+    };
+    for (original, external) in [
+        &outstanding[0],
+        &outstanding[255],
+        &outstanding[256],
+        &outstanding[511],
+    ] {
+        assert_eq!(
+            cancel(&mut bridge, &mut connection, &mut frames, original),
+            *external
+        );
+        let response = json!({"jsonrpc":"2.0","id":external,"result":null});
+        frames.push(&from_editor(&mut bridge, &response, &signals).unwrap());
+        assert_eq!(next(&mut frames)["id"], *original);
+        assert_eq!(
+            cancel(&mut bridge, &mut connection, &mut frames, original),
+            *original
+        );
+    }
+    let (output, mut editor) = mpsc::channel(outstanding.len());
+    bridge.retire_server(&output).await.unwrap();
+    let mut retired = 0;
+    while editor.try_recv().is_ok() {
+        retired += 1;
+    }
+    assert_eq!(retired, outstanding.len() - 4);
+    let id = &outstanding[128].0;
+    assert_eq!(cancel(&mut bridge, &mut connection, &mut frames, id), *id);
+}
+
+#[test]
+fn a_repeated_server_id_keeps_its_other_external_request_cancellable() {
+    let mut bridge = Bridge::default();
+    let signals = Signals::new();
+    let mut connection = Connection::new(Method::Lsp);
+    let mut frames = FrameDecoder::default();
+    let request = json!({"jsonrpc":"2.0","id":1,"method":"window/showMessageRequest","params":{}});
+    frames.push(&from_server(&mut bridge, &request, &mut connection).unwrap());
+    let first = next(&mut frames)["id"].clone();
+    frames.push(&from_server(&mut bridge, &request, &mut connection).unwrap());
+    let second = next(&mut frames)["id"].clone();
+    assert_ne!(first, second);
+    let cancel = notification("$/cancelRequest", json!({"id":1}));
+    frames.push(&from_server(&mut bridge, &cancel, &mut connection).unwrap());
+    assert_eq!(next(&mut frames)["params"]["id"], first);
+    let response = json!({"jsonrpc":"2.0","id":first,"result":null});
+    assert!(from_editor(&mut bridge, &response, &signals).is_some());
+    frames.push(&from_server(&mut bridge, &cancel, &mut connection).unwrap());
+    assert_eq!(next(&mut frames)["params"]["id"], second);
+}
+
+#[tokio::test(start_paused = true)]
+async fn editor_lifetime_ends_on_death_recovery_eof_or_elapsed_deadline() {
+    async fn assert_waits(signals: &Signals) {
+        tokio::select! {
+            biased;
+            () = signals.editor_gone() => panic!("the editor should still be attached"),
+            () = std::future::ready(()) => {},
+        }
+    }
+    async fn assert_ends(signals: &Signals) {
+        tokio::time::timeout(Duration::from_secs(1), signals.editor_gone())
+            .await
+            .unwrap();
+    }
+    let signals = Signals::new();
+    assert_waits(&signals).await;
+    signals.process_gone();
+    assert_ends(&signals).await;
+    let signals = Signals::new();
+    signals.input_closed(Instant::now());
+    assert_waits(&signals).await;
+    signals.recovery_started();
+    assert_ends(&signals).await;
+    signals.recovery_completed();
+    assert_waits(&signals).await;
+    tokio::time::advance(Duration::from_millis(4_999)).await;
+    assert_waits(&signals).await;
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert_ends(&signals).await;
+    signals.exiting();
+    signals.process_gone();
+    assert_waits(&signals).await;
+}
+
+#[tokio::test]
+async fn local_editor_relay_preserves_outcome_and_unstarted_reason() {
+    use std::path::Path;
+    use vlie::client::{
+        Forwarding,
+        relay::{End, relay_lsp},
+    };
+    for (outcome, completed) in [
+        (Outcome::Exited(7), true),
+        (Outcome::Unstarted("not ready".to_owned()), false),
+    ] {
+        let (_directory, client, mut server) = channel_pair().await;
+        let call = test_call();
+        let peer = async {
+            let request = server.receive().await.unwrap().unwrap();
+            assert!(matches!(request, Message::Request { id: CALL_ID, .. }));
+            // No input credit is granted. The editor relay cannot consume process stdin.
+            server
+                .send(&Message::Response {
+                    id: CALL_ID,
+                    payload: daemon::to_payload(&outcome).unwrap(),
+                })
+                .await
+                .unwrap();
+        };
+        let forwarding = Forwarding::new(Method::Lsp, true, false, false);
+        let (end, ()) = tokio::join!(
+            relay_lsp(client, Path::new("no-engine-needed"), &call, forwarding),
+            peer
+        );
+        if completed {
+            assert!(matches!(end, End::Exited(7)));
+        } else {
+            assert!(matches!(end, End::Unstarted(reason) if reason == "not ready"));
+        }
     }
 }

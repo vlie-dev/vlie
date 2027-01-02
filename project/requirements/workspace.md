@@ -55,12 +55,14 @@ module, the check MUST NOT report a diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/model_api/completeness.rs,
+  [tests/commands/smoke/check_reports_duplicate_classes_in_an_unsynced_module.json,
+  tests/commands/smoke/check_reports_incomplete_classpath_once.json,
+  tests/commands/smoke/check_unsynced_builds_hint_or_sync_according_to_trust.json,
+  tests/crates/vlie-project-tests/tests/it/model_api/completeness.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generator.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
@@ -84,12 +86,12 @@ continue to report them.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  [tests/commands/smoke/check_reports_duplicate_classes_in_an_unsynced_module.json,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs]
 
 For a file marked classpath-incomplete, the analyzer MUST still report
@@ -99,9 +101,11 @@ syntax, structural, and non-classpath semantic diagnostics.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests:
+  [tests/commands/smoke/check_reports_incomplete_classpath_once.json,
+  tests/commands/smoke/check_unsynced_builds_hint_or_sync_according_to_trust.json,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs]
 
 The classpath-incomplete suppression MUST apply identically to

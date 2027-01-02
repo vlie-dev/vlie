@@ -1,0 +1,51 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    ".vlie.toml": "[lint.rules]\n\"J54001\" = \"warning\"\n\"J54002\" = \"warning\"\n",
+    "Nested.java": "class Nested {\n    int f(int i) {\n        return Integer.valueOf(Integer.valueOf(i).toString()).intValue();\n    }\n}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "Fixed 2 diagnostic(s), 0 remaining."
+          ]
+        },
+        "expected_files": {
+          "Nested.java": {
+            "content": {
+              "contains": [
+                "Integer.parseInt(Integer.toString(i))"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "Fixed 0 diagnostic(s), 0 remaining."
+          ]
+        },
+        "unchanged": true
+      }
+    ]
+  ]
+}

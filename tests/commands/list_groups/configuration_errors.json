@@ -1,0 +1,45 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "json",
+        "--config",
+        "broken.toml"
+      ],
+      "exit": 2,
+      "files": {
+        "broken.toml": "[lint\n"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "broken.toml"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--list-groups",
+        "--format",
+        "json",
+        "--config",
+        "absent.toml"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "absent.toml"
+        ]
+      }
+    }
+  ]
+}

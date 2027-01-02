@@ -1,0 +1,78 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    ".vlie.toml": "",
+    "p/Single.java": "package p;\npublic class Single {}\n",
+    "A.java": "class A { List s; }\n",
+    "p/List.java": "package p;\npublic class List {}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "json_lines_contain": [
+            {
+              "file": "A.java",
+              "codeActions": [
+                {
+                  "id": "add-import:p.List"
+                }
+              ]
+            }
+          ],
+          "json_field_values": {
+            "/0/file": "A.java"
+          },
+          "json_array_string_fields": {
+            "/0/codeActions": [
+              "/id"
+            ]
+          }
+        },
+        "stdout_file": "json.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "agent",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "json_lines_contain": [
+            {
+              "file": "A.java"
+            }
+          ],
+          "json_field_values": {
+            "/0/file": "A.java"
+          },
+          "json_field_same_as": [
+            {
+              "pointer": "/0/codeActions",
+              "file": "json.report",
+              "reference_pointer": "/0/codeActions"
+            }
+          ],
+          "json_array_string_fields": {
+            "/0/codeActions": [
+              "/id"
+            ]
+          }
+        }
+      }
+    ]
+  ]
+}

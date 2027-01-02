@@ -1,0 +1,476 @@
+{
+  "cases": [
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--mcp-only",
+        "--yes"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "cursor: MCP entry",
+          "mcp.json.bak, a copy of ",
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "json_contains": {
+              "mcpServers": {
+                "other": {
+                  "command": "user-tool"
+                },
+                "vlie": {
+                  "command": "vlie",
+                  "args": [
+                    "mcp"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client"
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--mcp-only",
+        "--hooks",
+        "--dry-run"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "cursor: MCP entry",
+          "post-edit hook",
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/hooks.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--mcp-only",
+        "--hooks",
+        "--yes"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "cursor: MCP entry",
+          "post-edit hook"
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "json_contains": {
+              "mcpServers": {
+                "other": {
+                  "command": "user-tool"
+                },
+                "vlie": {
+                  "command": "vlie",
+                  "args": [
+                    "mcp"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "json_contains": {
+              "version": 1,
+              "hooks": {
+                "postToolUse": [
+                  {
+                    "command": "mine"
+                  },
+                  {
+                    "command": "vlie agent hook --agent cursor"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json.bak": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client"
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--mcp-only",
+        "--hooks"
+      ],
+      "exit": 2,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stderr": {
+        "contains": [
+          "stdin isn't a terminal",
+          "pass --yes"
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/hooks.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--dry-run"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project"
+      ],
+      "exit": 2,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stderr": {
+        "contains": [
+          "pass --yes"
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--dry-run",
+        "--mcp-only"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--mcp-only"
+      ],
+      "exit": 2,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stderr": {
+        "contains": [
+          "pass --yes"
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--dry-run",
+        "--skills-only"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--skills-only"
+      ],
+      "exit": 2,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+      },
+      "stderr": {
+        "contains": [
+          "pass --yes"
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    }
+  ]
+}

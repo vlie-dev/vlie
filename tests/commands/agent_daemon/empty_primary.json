@@ -1,0 +1,71 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDRESS": "",
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "cursor",
+          "--path-map",
+          "/new:/host/new",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"vlie\": {\n      \"command\": \"vlie\",\n      \"args\": [\n        \"mcp\"\n      ],\n      \"env\": {\n        \"CUSTOM_STR\": \"keep-me\",\n        \"CUSTOM_NUM\": 42,\n        \"CUSTOM_BOOL\": true,\n        \"VLIE_DAEMON_ADDR\": \"tcp://127.0.0.1:41234\",\n        \"VLIE_PATH_MAP\": \"/old:/host/old\"\n      }\n    }\n  }\n}\n"
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "CUSTOM_STR": "keep-me",
+                      "CUSTOM_NUM": 42,
+                      "CUSTOM_BOOL": true,
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+                      "VLIE_PATH_MAP": "/new:/host/new"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

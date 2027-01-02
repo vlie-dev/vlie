@@ -1,0 +1,32 @@
+{
+  "files": {
+    "proj/.vlie.toml": "[format]\nindent_width = 2\n",
+    "proj/.editorconfig": "[*]\nindent_size = 2\n",
+    "other2/.editorconfig": "root = true\n[*]\nindent_size = 3\n",
+    "other/A.java": "class A{int x;}\n",
+    "other2/A.java": "class A{int x;}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "../other/A.java",
+        "../other2/A.java"
+      ],
+      "exit": 0,
+      "cwd": "proj",
+      "expected_files": {
+        "other/A.java": {
+          "content": {
+            "exact": "class A {\n    int x;\n}\n"
+          }
+        },
+        "other2/A.java": {
+          "content": {
+            "exact": "class A {\n   int x;\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "files": {
+    "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version><properties><maven.compiler.release>8</maven.compiler.release></properties></project>",
+    "src/main/java/B.java": "class B {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--no-sync",
+        "--format",
+        "json"
+      ],
+      "exit": 1,
+      "stdin": "class A { int f = switch (1) { default -> 2; }; }\n"
+    }
+  ]
+}

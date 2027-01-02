@@ -1,0 +1,90 @@
+{
+  "unix_only": true,
+  "files": {
+    "settings.gradle": ""
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}",
+          "--capture",
+          "off"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie/captured.json": "{\"version\":1,\"compilations\":[{\"diagnostics\":[{\"key\":\"compiler.err.proc.messager\",\"kind\":\"ERROR\",\"message\":\"old\"}]}]}"
+        },
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+        },
+        "stderr": {
+          "contains": [
+            "Success! Synced 1 module(s)",
+            "capture is off"
+          ],
+          "excludes": [
+            "were not captured"
+          ]
+        },
+        "expected_files": {
+          "calls.log": {
+            "content": {
+              "exact": "model\n"
+            }
+          },
+          ".vlie/captured.json": {
+            "content": {
+              "json_contains": {
+                "disabled": true,
+                "compilations": []
+              }
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "settings.gradle": "// changed\n"
+        },
+        "stderr": {
+          "contains": [
+            "synced 1 module(s)"
+          ]
+        },
+        "expected_files": {
+          "calls.log": {
+            "content": {
+              "exact": "model\nmodel\n"
+            }
+          },
+          ".vlie/captured.json": {
+            "content": {
+              "json_contains": {
+                "disabled": true,
+                "compilations": []
+              }
+            }
+          },
+          ".vlie/sync-run.json": {
+            "content": {
+              "contains": [
+                "\"capture\": \"disabled\""
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

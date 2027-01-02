@@ -1,0 +1,74 @@
+{
+  "files": {
+    "j/Shape885.java": "package p;\n/** A <b>shape</b> with an {@code area}. */\npublic class Shape885 {\n    int sides885;\n    public Shape885() {}\n    public double area885(int scale) { var half = scale / 2.0; return half; }\n    static class Inner885 {}\n    record Point885(int x) {}\n}\n",
+    "k/Use885.kt": "package p\nclass Use885 {\n    val names885 = listOf(\"a\")\n    companion object\n    fun count885(): Int {\n        val total885 = names885.size + 1\n        val ints885 = intArrayOf(total885)\n        return total885\n    }\n}\nfun top885(shape: Shape885) = shape.area885(2)\ntypealias Alias885 = Shape885\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "hover",
+        "p.Use885.Companion",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "companion object\n\np.Use885\n"
+      }
+    },
+    {
+      "args": [
+        "hover",
+        "k/Use885.kt:4:5",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "companion object\n\np.Use885\n"
+      }
+    },
+    {
+      "args": [
+        "hover",
+        "k/Use885.kt:4:15",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "companion object\n\np.Use885\n"
+      }
+    },
+    {
+      "args": [
+        "type-at",
+        "p.Use885.Companion",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "p.Use885.Companion\n"
+      }
+    },
+    {
+      "args": [
+        "type-at",
+        "k/Use885.kt:4:5",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "p.Use885.Companion\n"
+      }
+    },
+    {
+      "args": [
+        "type-at",
+        "k/Use885.kt:4:15",
+        "--no-sync"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "p.Use885.Companion\n"
+      }
+    }
+  ]
+}

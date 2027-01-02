@@ -1,0 +1,249 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--quiet",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stderr": {
+          "contains": [
+            "trust --grant",
+            "generated members",
+            "own"
+          ],
+          "excludes": [
+            "editor trust"
+          ]
+        },
+        "stdout": {
+          "contains": [
+            "generated",
+            "skipped_extensions"
+          ],
+          "json_lines_contain": [
+            {
+              "file": "p/Good.java"
+            },
+            {
+              "skipped_extensions": [
+                "${workspace_slash_path:.vlie/extensions/own}"
+              ]
+            }
+          ],
+          "excludes": [
+            "editor trust"
+          ],
+          "json_lines_count": 2,
+          "json_array_lengths": {
+            "/1/skipped_extensions": 1
+          },
+          "json_field_contains": {
+            "/0/message": "generated",
+            "/1/message": "generated members"
+          },
+          "json_fields_present": [
+            "/0/code"
+          ],
+          "json_line_counts": [
+            {
+              "matches": {
+                "skipped_extensions": [
+                  "${workspace_slash_path:.vlie/extensions/own}"
+                ]
+              },
+              "count": 1
+            }
+          ]
+        },
+        "files": {
+          ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\".\",\"kind\":\"source\",\"language\":\"java\"}],\"dependencies\":[]}]}",
+          "p/Good.java": "package p; @interface Gen {} @Gen class Good { int value() { return generated(); } }",
+          ".vlie/extensions/own/vlie-extension.toml": "[extension]\nid = \"own\"\nversion = \"1.0.0\"\napi = \">=1.5, <2.0\"\nkinds = [\"plugin\"]\n[plugin]\nentry = \"main.star\"\n[enable]\nalways = true\n",
+          ".vlie/extensions/own/main.star": "PLUGIN = plugin(annotations = [\"p.Gen\"], members = lambda cls: [method(\"generated\", primitive_type(\"int\"))])"
+        },
+        "stderr_contains_stdout_json_fields": [
+          "/1/message"
+        ]
+      },
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--quiet",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--quiet",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stderr": {
+          "contains": [
+            "trust --grant",
+            "generated members",
+            "own"
+          ],
+          "excludes": [
+            "editor trust"
+          ]
+        },
+        "stdout": {
+          "contains": [
+            "generated",
+            "skipped_extensions"
+          ],
+          "json_lines_contain": [
+            {
+              "file": "p/Good.java"
+            },
+            {
+              "skipped_extensions": [
+                "${workspace_slash_path:.vlie/extensions/own}"
+              ]
+            }
+          ],
+          "excludes": [
+            "editor trust"
+          ],
+          "json_lines_count": 2,
+          "json_array_lengths": {
+            "/1/skipped_extensions": 1
+          },
+          "json_field_contains": {
+            "/0/message": "generated",
+            "/1/message": "generated members"
+          },
+          "json_fields_present": [
+            "/0/code"
+          ],
+          "json_line_counts": [
+            {
+              "matches": {
+                "skipped_extensions": [
+                  "${workspace_slash_path:.vlie/extensions/own}"
+                ]
+              },
+              "count": 1
+            }
+          ]
+        },
+        "stderr_contains_stdout_json_fields": [
+          "/1/message"
+        ],
+        "copy_config_files": {
+          "config/vlie/trust.toml": "vlie/trust.toml"
+        },
+        "env": {
+          "XDG_CONFIG_HOME": "${workspace_path:config}",
+          "APPDATA": "${workspace_path:config}"
+        }
+      },
+      {
+        "args": [
+          "trust",
+          "--revoke",
+          "${workspace}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--quiet",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stderr": {
+          "contains": [
+            "trust --grant",
+            "generated members",
+            "own"
+          ],
+          "excludes": [
+            "editor trust"
+          ]
+        },
+        "stdout": {
+          "contains": [
+            "generated",
+            "skipped_extensions"
+          ],
+          "json_lines_contain": [
+            {
+              "file": "p/Good.java"
+            },
+            {
+              "skipped_extensions": [
+                "${workspace_slash_path:.vlie/extensions/own}"
+              ]
+            }
+          ],
+          "excludes": [
+            "editor trust"
+          ],
+          "json_lines_count": 2,
+          "json_array_lengths": {
+            "/1/skipped_extensions": 1
+          },
+          "json_field_contains": {
+            "/0/message": "generated",
+            "/1/message": "generated members"
+          },
+          "json_fields_present": [
+            "/0/code"
+          ],
+          "json_line_counts": [
+            {
+              "matches": {
+                "skipped_extensions": [
+                  "${workspace_slash_path:.vlie/extensions/own}"
+                ]
+              },
+              "count": 1
+            }
+          ]
+        },
+        "stderr_contains_stdout_json_fields": [
+          "/1/message"
+        ]
+      }
+    ]
+  ]
+}

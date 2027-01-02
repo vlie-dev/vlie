@@ -1,0 +1,24 @@
+{
+  "files": {
+    "pom.xml": "<project/>",
+    "src/main/java/p/One.java": "package p; class X {}",
+    "src/main/java/p/Two.java": "package p; class X { int field; }"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "contains": [
+          "J05001"
+        ]
+      }
+    }
+  ]
+}

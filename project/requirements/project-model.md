@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Project Model requirements
@@ -10,10 +10,16 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-tests/tests/it/trust_cli.rs]
+- tests: [tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/lifecycle.json,
+  tests/commands/trust/refuse_real_wrappers.json,
+  tests/commands/trust/sync_grant_lifecycle.json,
+  tests/commands/trust/untrusted_legacy_wrapper.json,
+  tests/commands/trust/untrusted_sync.json,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 When the CLI refuses an invocation because the target workspace is
 untrusted, it MUST exit with status code `2`.
@@ -25,10 +31,23 @@ workspace-trust refusal from diagnostic findings and other errors.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-sync-inputs-tests/tests/inputs.rs,
+- tests:
+  [tests/commands/smoke/check_unsynced_builds_hint_or_sync_according_to_trust.json,
+  tests/commands/smoke/untrusted_refusals_name_only_the_options_of_the_command.json,
+  tests/commands/sync/automatic_sync_agent.json,
+  tests/commands/sync/automatic_sync_agent_failure.json,
+  tests/commands/sync/automatic_sync_off_terminal.json,
+  tests/commands/sync/first_sync_progress.json,
+  tests/commands/trust/bare_check_sync_fallback.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/cached_build_failure.json,
+  tests/commands/trust/stale_model_diagnostic.json,
+  tests/commands/trust/untrusted_legacy_model.json,
+  tests/commands/trust/untrusted_legacy_wrapper.json,
+  tests/crates/vlie-sync-inputs-tests/tests/inputs.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/inspection.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
@@ -76,13 +95,23 @@ instead of analyzing against a stale project model.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [editors/neovim/test/spec/trust.lua,
   editors/neovim/test/spec/unit.lua,
   editors/vim/coc-vlie/test/lookup.test.ts,
   editors/vscode/test/lookup.test.ts,
+  tests/commands/smoke/check_unsynced_builds_hint_or_sync_according_to_trust.json,
+  tests/commands/smoke/untrusted_refusals_name_only_the_options_of_the_command.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/grant_without_build.json,
+  tests/commands/trust/nested_clone_wrapper.json,
+  tests/commands/trust/refuse_real_wrappers.json,
+  tests/commands/trust/sync_grant_lifecycle.json,
+  tests/commands/trust/untrusted_legacy_model.json,
+  tests/commands/trust/untrusted_legacy_wrapper.json,
+  tests/commands/trust/untrusted_sync.json,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -107,17 +136,24 @@ and editors that do not provide their own workspace-trust prompt.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+- tests:
+  [tests/commands/smoke/untrusted_refusals_name_only_the_options_of_the_command.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/refuse_real_wrappers.json,
+  tests/commands/trust/sync_grant_lifecycle.json,
+  tests/commands/trust/untrusted_legacy_model.json,
+  tests/commands/trust/untrusted_legacy_wrapper.json,
+  tests/commands/trust/untrusted_sync.json,
+  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs]
+  tests/crates/vlie-lsp-tests/tests/it/window.rs]
 
 When a call needs a sync in a workspace the user has not trusted, Vlie
 MUST refuse it immediately with a message that names what grants trust
@@ -133,9 +169,17 @@ the refusal; on the CLI, this refusal exits with code 2.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/path.rs,
+  tests/commands/sync/usage.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/errors.json,
+  tests/commands/trust/grant_without_build.json,
+  tests/commands/trust/lifecycle.json,
+  tests/commands/trust/listing_config.json,
+  tests/commands/trust/nested_clone_wrapper.json,
+  tests/commands/trust/sync_grant_lifecycle.json,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -143,7 +187,6 @@ the refusal; on the CLI, this refusal exits with code 2.
   tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
   tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 Trust the user grants to a workspace MUST hold for every later CLI, MCP,
@@ -201,10 +244,10 @@ resolve a project model; the build tool reports its own resolved model.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs]
+- tests: [tests/commands/trust/build_file_invalidation.json,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 In an untrusted workspace, or in the language server unless `vlie.sync`
 is explicitly set to `"automatic"` for a trusted workspace, Vlie MUST
@@ -244,13 +287,14 @@ sync never reports success for a model nothing can load.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests: [tests/commands/smoke/sync_without_a_build.json,
+  tests/commands/sync/missing_or_invalid_model.json,
+  tests/commands/sync/resync.json,
+  tests/commands/sync/wrapper_failure_exit.json,
+  tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs]
 
 When `vlie sync` fails and writes no usable model, it MUST exit with a
 non-zero status and an actionable message.
@@ -259,10 +303,11 @@ non-zero status and an actionable message.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
+- tests: [tests/commands/sync/incomplete_model.json,
+  tests/commands/sync/unresolved_dependencies.json,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
@@ -273,8 +318,7 @@ non-zero status and an actionable message.
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs]
 
 When some modules fail to sync, `vlie sync` MUST warn once per failed
 module and write the modules that succeeded.
@@ -325,15 +369,16 @@ later or a `JAVA_HOME` setting.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
+- tests: [tests/commands/trust/stale_model_diagnostic.json,
+  tests/commands/trust/untrusted_legacy_wrapper.json,
+  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_staleness_race.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-sync-inputs-tests/tests/contracts/hashes.rs,
   tests/crates/vlie-sync-inputs-tests/tests/hashes.rs,
   tests/crates/vlie-sync-inputs-tests/tests/contracts/input_hash.rs,
@@ -409,9 +454,13 @@ executable bit, warn, and retry.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
+- tests: [tests/commands/doctor/configured_proxy.json,
+  tests/commands/sync/settings_gradle.json,
+  tests/commands/sync/settings_maven.json,
+  tests/commands/sync/usage_does_not_run_wrapper.json,
+  tests/crates/vlie-config-tests/tests/it/sync.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
@@ -422,7 +471,6 @@ executable bit, warn, and retry.
   tests/crates/vlie-project-tests/tests/it/private_network.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/download_reports.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-tests/tests/it/private_network.rs,
   tests/crates/vlie-project-tests/tests/it/template.rs]
@@ -442,10 +490,10 @@ contain a credential.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/options.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+- tests: [tests/commands/sync/missing_or_invalid_model.json,
+  crates/workspace/vlie-sync-core/src/options.rs]
 
 When no build wrapper or system build tool is found, `vlie sync` MUST
 suggest `gradle wrapper` or a Maven installation.
@@ -454,16 +502,16 @@ suggest `gradle wrapper` or a Maven installation.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
+- tests: [tests/commands/sync/automatic_sync_agent_failure.json,
+  tests/commands/sync/wrapper_failure_exit.json,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
-  tests/crates/vlie-project-tests/tests/it/freshness.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-project-tests/tests/it/freshness.rs]
 
 When the build script fails, `vlie sync` MUST show the first relevant
 lines of the build tool's standard error.
@@ -718,7 +766,7 @@ reported `J11002` that javac doesn't.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
@@ -730,14 +778,15 @@ reported `J11002` that javac doesn't.
   tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-maven/src/lib.rs,
+  tests/commands/sync/incomplete_model.json,
+  tests/commands/sync/resync.json,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_sync_contracts.rs,
-  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 A sync that failed partway MUST NOT be reported as synced or cached as
 complete; `vlie sync --resync` discards the existing model and re-runs
@@ -796,9 +845,9 @@ attachments.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests: [tests/commands/smoke/sync_without_a_build.json,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 On a directory where it finds neither a Maven, Gradle, nor Bazel build,
@@ -879,9 +928,11 @@ compilations incomplete when the required platform is unavailable.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/freshness.rs,
+- tests: [tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/cached_build_failure.json,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]

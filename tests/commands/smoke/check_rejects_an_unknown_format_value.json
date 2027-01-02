@@ -1,0 +1,18 @@
+{
+  "files": {
+    "Good.java": "class Good {}"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "bogus",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "files": {
+    "A.java": "class A {}",
+    "new.txt": "class T { int n = \"s\"; }",
+    ".hidden/.keep": ""
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--format",
+        "json",
+        "--overlay",
+        ".hidden/T.java=new.txt"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": ".hidden/T.java",
+            "code": "J08001"
+          }
+        ]
+      },
+      "expected_files": {
+        ".hidden/T.java": {
+          "absent": true
+        }
+      }
+    }
+  ]
+}

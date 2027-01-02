@@ -345,6 +345,7 @@ pub struct ChangeScope {
     pub gold_filters: BTreeSet<String>,
     pub run_meta_testsuite: bool,
     pub run_layers: bool,
+    pub run_commands: bool,
     pub run_codegen: bool,
     /// The Rust workspace, or a workflow that checks it, changed.
     pub run_rust: bool,
@@ -455,6 +456,7 @@ impl ChangeScope {
         let mut gold_filters = BTreeSet::new();
         let mut run_meta_testsuite = !git_available;
         let mut run_layers = !git_available;
+        let mut run_commands = !git_available;
         let mut run_codegen = !git_available;
         let mut run_rust = !git_available;
         let mut run_tooling = !git_available;
@@ -487,6 +489,7 @@ impl ChangeScope {
                 run_all_diagnostics = true;
                 run_meta_testsuite = true;
                 run_layers = true;
+                run_commands = true;
             }
             // The root manifest is also the `vlie` package's own.
             if path == "Cargo.toml" && graph.all_packages.contains("vlie") {
@@ -519,6 +522,8 @@ impl ChangeScope {
                 gold_filters.insert("tests/pipeline/".to_owned());
             } else if path.starts_with("tests/layers/") {
                 run_layers = true;
+            } else if path.starts_with("tests/commands/") {
+                run_commands = true;
             } else if path.starts_with("tests/projects/")
                 || path.starts_with("tests/counting/")
                 || path.starts_with("project/specs/SPC-1")
@@ -664,6 +669,18 @@ impl ChangeScope {
         };
 
         let fast_companions = graph.companion_tests(&changed_crates);
+        let rebuilt_dependents = graph.reverse_closure(&rebuilt);
+        run_commands |= affected_crates
+            .iter()
+            .chain(&readers)
+            .chain(&rebuilt_dependents)
+            .any(|name| {
+                matches!(
+                    name.as_str(),
+                    "vlie" | "vlied" | "vlie-tests" | "vlie-gold" | "vlie-testsuite"
+                )
+            });
+
         Self {
             files,
             git_available,
@@ -677,6 +694,7 @@ impl ChangeScope {
             gold_filters,
             run_meta_testsuite,
             run_layers,
+            run_commands,
             run_codegen,
             run_rust,
             run_tooling,

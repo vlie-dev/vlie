@@ -117,16 +117,31 @@ pub enum Suite {
     Diagnostics,
     Layers,
     Pipeline,
+    Commands,
 }
 
 impl Suite {
-    const ALL: [Self; 3] = [Self::Diagnostics, Self::Layers, Self::Pipeline];
+    const ALL: [Self; 4] = [
+        Self::Diagnostics,
+        Self::Layers,
+        Self::Pipeline,
+        Self::Commands,
+    ];
+
+    /// The fixture languages owned by this suite.
+    pub fn languages(self) -> &'static [&'static str] {
+        match self {
+            Self::Commands => &["independent"],
+            _ => &LANGUAGES,
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Diagnostics => "diagnostics",
             Self::Layers => "layers",
             Self::Pipeline => "pipeline",
+            Self::Commands => "commands",
         }
     }
 }
@@ -166,6 +181,20 @@ fn fixtures_with(
     language: &str,
     fs: &impl FileSystem,
 ) -> Result<Vec<String>> {
+    if suite == Suite::Commands {
+        let directory = root.join("tests/commands");
+        let mut found = Vec::new();
+        match fs.entry_kind(&directory) {
+            Ok(EntryKind::Directory) => sources(root, &directory, &["json"], &mut found, fs)?,
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("reading {}", directory.display()));
+            }
+        }
+        found.sort();
+        return Ok(found);
+    }
     if suite == Suite::Layers {
         let tree = root.join("tests/layers");
         let mut found = Vec::new();
@@ -175,7 +204,9 @@ fn fixtures_with(
             }
             let folder = layer.join(language);
             match fs.entry_kind(&folder) {
-                Ok(EntryKind::Directory) => sources(root, &folder, &mut found, fs)?,
+                Ok(EntryKind::Directory) => {
+                    sources(root, &folder, &["java", "kt", "kts"], &mut found, fs)?;
+                }
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
@@ -212,7 +243,7 @@ pub fn gold_inventory_with(
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let mut inventory = BTreeMap::<String, BTreeSet<String>>::new();
     for suite in Suite::ALL {
-        for language in LANGUAGES {
+        for &language in suite.languages() {
             let ids: BTreeSet<_> = fixtures_with(root, suite, language, fs)?
                 .into_iter()
                 .map(|fixture| format!("{}:{language}:{fixture}", suite.name()))
@@ -238,6 +269,7 @@ pub fn gold_inventory_with(
 fn sources(
     root: &Path,
     folder: &Path,
+    extensions: &[&str],
     found: &mut Vec<String>,
     fs: &impl FileSystem,
 ) -> Result<()> {
@@ -248,7 +280,7 @@ fn sources(
             EntryKind::File
                 if path
                     .extension()
-                    .is_some_and(|ext| matches!(ext.to_str(), Some("java" | "kt" | "kts"))) =>
+                    .is_some_and(|ext| extensions.iter().any(|known| ext == *known)) =>
             {
                 found.push(
                     path.strip_prefix(root)?
@@ -364,14 +396,26 @@ pub fn from_workspace_with(
     let subjects = subjects::Subjects::read(root, fs)?;
     let all = subjects.configured_packages(&graph)?;
     validate_package_coverage(all.clone(), &graph)?;
-    let (selected_names, selected_fixtures, layers, edits) = match mode {
-        Mode::Full => (all, selection::all_with(root, fs)?, true, EditScope::Full),
+    let (selected_names, selected_fixtures, layers, commands, edits) = match mode {
+        Mode::Full => (
+            all,
+            selection::all_with(root, fs)?,
+            true,
+            true,
+            EditScope::Full,
+        ),
         Mode::Changed => {
             let (changed, available) = changed_files_with(Some("HEAD^1"), &mut git)?;
             let scope = ChangeScope::classify(&graph, changed, available);
             ensure!(scope.git_available, "git cannot tell what changed");
             if scope.run_all_crates {
-                (all, selection::all_with(root, fs)?, true, EditScope::Stated)
+                (
+                    all,
+                    selection::all_with(root, fs)?,
+                    true,
+                    true,
+                    EditScope::Stated,
+                )
             } else {
                 let diff = rust_diff_with(root, Some("HEAD^1"), fs, &mut git);
                 let selected = all
@@ -382,6 +426,7 @@ pub fn from_workspace_with(
                     selected,
                     selection::select_with(root, &scope, &diff, extra, fs)?,
                     scope.run_layers,
+                    scope.run_commands,
                     EditScope::Stated,
                 )
             }
@@ -408,8 +453,14 @@ pub fn from_workspace_with(
     let mut covered_fixtures = BTreeSet::new();
     let gold_topics = subjects.gold_topics()?;
     for suite in Suite::ALL {
-        for language in LANGUAGES {
-            let chosen: Vec<_> = if suite == Suite::Layers {
+        for &language in suite.languages() {
+            let chosen: Vec<_> = if suite == Suite::Commands {
+                if commands {
+                    fixtures_with(root, suite, language, fs)?
+                } else {
+                    Vec::new()
+                }
+            } else if suite == Suite::Layers {
                 if layers {
                     fixtures_with(root, suite, language, fs)?
                 } else {
@@ -426,7 +477,7 @@ pub fn from_workspace_with(
             if chosen.is_empty() {
                 continue;
             }
-            if suite != Suite::Layers {
+            if matches!(suite, Suite::Diagnostics | Suite::Pipeline) {
                 covered_fixtures.extend(chosen.iter().cloned());
             }
             let mut topics: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -446,12 +497,19 @@ pub fn from_workspace_with(
                     shards: 1,
                 };
                 let language_label = if language == "java" { "Java" } else { "Kotlin" };
-                let label = if suite == Suite::Diagnostics {
+                let label = if suite == Suite::Commands {
+                    subjects.command_gold_name()?.to_owned()
+                } else if suite == Suite::Diagnostics {
                     format!("Gold diagnostics / {language_label}: {topic}")
                 } else {
                     format!("Gold {} / {language_label}", suite.name())
                 };
-                let mut job = Job::new(label, work, [TestTool::Jdk, TestTool::Gold].into());
+                let tools = if suite == Suite::Commands {
+                    [TestTool::Jdk].into()
+                } else {
+                    [TestTool::Jdk, TestTool::Gold].into()
+                };
+                let mut job = Job::new(label, work, tools);
                 job.gold_fixtures = fixtures;
                 job.edits = edits.as_env().to_owned();
                 jobs.push(job);

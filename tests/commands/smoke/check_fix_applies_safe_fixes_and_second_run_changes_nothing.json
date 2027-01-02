@@ -1,0 +1,104 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+          "p/Helper.java": "package p;\npublic class Helper {}\n",
+          "p/Unused.java": "package p;\npublic class Unused {}\n",
+          "Use.java": "import p.Unused;\nclass Use {\n    Helper h;\n}\n"
+        },
+        "stderr": {
+          "contains": [
+            "Fixed 2 diagnostic(s), 0 remaining."
+          ]
+        },
+        "stdout": {
+          "exact": ""
+        },
+        "expected_files": {
+          "Use.java": {
+            "content": {
+              "contains": [
+                "import p.Helper;"
+              ],
+              "excludes": [
+                "import p.Unused;"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "Fixed 0 diagnostic(s), 0 remaining."
+          ]
+        },
+        "unchanged": true
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "src/main/kotlin/k/KtHelper.kt": "package k\nclass KtHelper\n",
+          "src/main/kotlin/KtUse.kt": "import k.KtHelper\nclass KtUse\n"
+        },
+        "stderr": {
+          "contains": [
+            "Fixed 1 diagnostic(s),"
+          ]
+        },
+        "expected_files": {
+          "src/main/kotlin/KtUse.kt": {
+            "content": {
+              "excludes": [
+                "import k.KtHelper"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "Fixed 0 diagnostic(s),"
+          ]
+        },
+        "unchanged": true
+      }
+    ]
+  ]
+}

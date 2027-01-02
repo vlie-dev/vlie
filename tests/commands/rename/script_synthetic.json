@@ -1,0 +1,20 @@
+{
+  "files": {
+    "src/p/Color.java": "package p; enum Color { RED }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "eval",
+        "rename_preview(workspace.find('p.Color#values').items[0], 'all')",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      }
+    }
+  ]
+}

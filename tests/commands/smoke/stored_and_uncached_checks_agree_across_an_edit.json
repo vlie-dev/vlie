@@ -1,0 +1,121 @@
+{
+  "files": {
+    "A.java": "class A {",
+    "B.java": "class B {}",
+    "C.kt": "class C {"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "env": {
+          "VLIE_STORE": "0"
+        },
+        "stdout": {
+          "min_length": 1
+        },
+        "stdout_file": "cold.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "env": {
+          "VLIE_STORE": "1"
+        },
+        "stdout": {
+          "same_as": "cold.report"
+        },
+        "expected_files": {
+          ".vlie/cache/index": {
+            "absent": true
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "env": {
+          "VLIE_STORE": "1"
+        },
+        "stdout": {
+          "same_as": "cold.report"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "env": {
+          "VLIE_STORE": "0"
+        },
+        "files": {
+          "A.java": "class A extends B {}",
+          "C.kt": "class C"
+        },
+        "stdout_file": "edited.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "env": {
+          "VLIE_STORE": "1"
+        },
+        "stdout": {
+          "same_as": "edited.report"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "env": {
+          "VLIE_STORE": "1"
+        },
+        "stdout": {
+          "same_as": "edited.report"
+        }
+      }
+    ]
+  ]
+}

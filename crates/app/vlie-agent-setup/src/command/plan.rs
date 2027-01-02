@@ -19,6 +19,7 @@ use super::entry::read_optional;
 use super::format_error_chain;
 use super::skills_dirs;
 use crate::agents::AgentAdapter;
+use crate::atomic_output::AtomicFileOps;
 use crate::daemon_target::EntryDaemon;
 use crate::patch;
 use crate::patch::PatchError;
@@ -148,7 +149,11 @@ impl Step {
     }
 
     /// Writes the previewed change and returns what it has to warn about.
-    pub(super) fn apply(&self, records: &mut Ledger) -> Result<Vec<String>, String> {
+    pub(super) fn apply(
+        &self,
+        records: &mut Ledger,
+        publication: &dyn AtomicFileOps,
+    ) -> Result<Vec<String>, String> {
         match self {
             Self::Config {
                 file,
@@ -164,10 +169,11 @@ impl Step {
                     file.after.as_deref(),
                     creates,
                     *executable,
+                    publication,
                 )
                 .map_err(|error| patch_error(&file.path, &error))?;
                 if let Backup::Delete(path, text) = backup {
-                    patch::commit(path, Some(text), None, false)
+                    patch::commit_with(path, Some(text), None, false, publication)
                         .map_err(|error| patch_error(path, &error))?;
                 }
                 let mut next = records.saved.clone();
@@ -181,7 +187,7 @@ impl Step {
                     ),
                     _ => next.forget(&file.path),
                 }
-                records.save(next)?;
+                records.save(next, publication)?;
                 let kept = creates && created.is_none();
                 Ok(kept
                     .then(|| {
@@ -198,16 +204,22 @@ impl Step {
                 force,
                 owners,
                 report,
-            } => skills::apply_update(&dir.path, *force, owners, report)
-                .map(|_| Vec::new())
-                .map_err(|error| skills_error(&dir.path, &error)),
+            } => {
+                let store = skills::DirectoryStore::with_operations(&dir.path, publication);
+                skills::SkillInstallation::new(&store)
+                    .apply_update(&skills::embedded_bundle(), *force, owners, report)
+                    .map(|_| Vec::new())
+                    .map_err(|error| skills_error(&dir.path, &error))
+            }
             Self::Uninstall {
                 dir,
                 release,
                 report,
             } => {
                 let owners = release.then_some(dir.agents.as_slice());
-                skills::apply_uninstall(&dir.path, owners, report)
+                let store = skills::DirectoryStore::with_operations(&dir.path, publication);
+                skills::SkillInstallation::new(&store)
+                    .apply_uninstall(owners, report)
                     .map(|_| Vec::new())
                     .map_err(|error| skills_error(&dir.path, &error))
             }
@@ -291,7 +303,7 @@ impl Ledger {
         })
     }
 
-    fn save(&mut self, next: Records) -> Result<(), String> {
+    fn save(&mut self, next: Records, publication: &dyn AtomicFileOps) -> Result<(), String> {
         let Some(path) = &self.path else {
             return Ok(());
         };
@@ -299,8 +311,14 @@ impl Ledger {
             return Ok(());
         }
         let text = next.render();
-        patch::commit(path, self.text.as_deref(), text.as_deref(), false)
-            .map_err(|error| patch_error(path, &error))?;
+        patch::commit_with(
+            path,
+            self.text.as_deref(),
+            text.as_deref(),
+            false,
+            publication,
+        )
+        .map_err(|error| patch_error(path, &error))?;
         self.text = text;
         self.saved = next;
         Ok(())

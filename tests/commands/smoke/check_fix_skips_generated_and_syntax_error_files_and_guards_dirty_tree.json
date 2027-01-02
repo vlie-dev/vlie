@@ -1,0 +1,58 @@
+{
+  "files": {
+    "p/Unused.java": "package p;\npublic class Unused {}\n",
+    ".vlie.toml": "[lint]\ngenerated = true\n",
+    "target/generated-sources/Gen.java": "import p.Unused;\nclass Gen {}\n",
+    "Broken.java": "import p.Unused;\nclass Broken {\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stderr": {
+          "contains": [
+            "Fixed 0 diagnostic(s)"
+          ]
+        },
+        "expected_files": {
+          "target/generated-sources/Gen.java": {
+            "content": {
+              "exact": "import p.Unused;\nclass Gen {}\n"
+            }
+          },
+          "Broken.java": {
+            "content": {
+              "exact": "import p.Unused;\nclass Broken {\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "files": {
+          "Good.java": "import p.Unused;\nclass Good {}\n"
+        },
+        "expected_files": {
+          "Good.java": {
+            "content": {
+              "exact": "import p.Unused;\nclass Good {}\n"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "Bad.java": "class Bad {",
+    "report.compact": "previous report"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "compact",
+        "--output",
+        "${workspace_path:report.compact}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "hard_links": {
+        "previous.compact": "report.compact"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "expected_files": {
+        "previous.compact": {
+          "content": {
+            "exact": "previous report"
+          }
+        },
+        "report.compact": {
+          "content": {
+            "starts_with": "Bad.java:1:",
+            "excludes": [
+              "\u001b"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--output",
+        "${workspace_path:missing-dir/report.compact}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "Error:"
+        ]
+      }
+    }
+  ]
+}
