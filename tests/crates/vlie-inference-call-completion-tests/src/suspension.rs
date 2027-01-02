@@ -75,7 +75,8 @@ fn accepting_attribution<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>
 #[test]
 fn rejected_suspension_rolls_back_trial_writes_and_implicit_return_dependencies() {
     kotlin(
-        "class A; fun <T> target(x: A, cb: (T) -> T): T = missing(); fun test(x: A, y: Any?) = outer(target(x) { it })",
+        "class A; fun <T> target(x: A, cb: (T) -> T): T = missing(); fun test(x: A, y: Any?) = \
+            outer(target(x) { it })",
         |ctx| {
             let (expr, args) = call(ctx, "target");
             let arg = args[0];
@@ -117,7 +118,8 @@ fn rejected_suspension_rolls_back_trial_writes_and_implicit_return_dependencies(
 #[test]
 fn accepted_suspension_keeps_joint_state_but_discards_trial_diagnostics() {
     kotlin(
-        "class A; fun <T> target(x: A, cb: (T) -> T): T = missing(); fun test(x: A, y: Any?) = outer(target(x) { it })",
+        "class A; fun <T> target(x: A, cb: (T) -> T): T = missing(); fun test(x: A, y: Any?) = \
+            outer(target(x) { it })",
         |ctx| {
             let (expr, args) = call(ctx, "target");
             let unit = Type::new_unit(ctx.db);
@@ -361,7 +363,8 @@ fn ready_nested_call_resumes_before_later_ready_callback_and_discards_trial_fact
 #[test]
 fn resumed_call_and_proper_target_force_callback_without_another_trial() {
     kotlin(
-        "class A; fun <T> target(x: A, cb: (T) -> T): A = x; fun test(x: A) = outer(target(x) { it })",
+        "class A; fun <T> target(x: A, cb: (T) -> T): A = x; fun test(x: A) = outer(target(x) { \
+            it })",
         |ctx| {
             let (expr, args) = call(ctx, "target");
             let a = class(ctx, "A");
@@ -389,4 +392,47 @@ fn resumed_call_and_proper_target_force_callback_without_another_trial() {
             }
         },
     );
+}
+
+#[test]
+fn forced_nested_call_resumes_with_unknown_target_before_unready_callback() {
+    kotlin("fun test() = missing(make { it }, { it })", |ctx| {
+        let (outer, args) = call(ctx, "missing");
+        let nested = args[0];
+        let flow = ctx.refinements.freeze_point();
+        ctx.kotlin_suspended.insert(nested, flow);
+        ctx.kotlin_nested_no_information
+            .insert(nested, vec![(0, "T".into())]);
+        ctx.open_calls.insert(nested);
+        ctx.in_progress.call_resolutions.insert(nested, None);
+        let mut steps = Vec::new();
+        complete_kotlin_call::<InferenceWalk>(ctx, &mut steps, outer, true);
+        assert!(matches!(
+            steps.pop(),
+            Some(Step::PushExpected(
+                vlie_inference_context::context::Expected::Unknown,
+            ))
+        ));
+        assert!(
+            matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+            expr, resumed: true,
+        })) if expr == nested)
+        );
+        assert!(matches!(steps.pop(), Some(Step::PopExpected)));
+        assert!(matches!(steps.pop(), Some(Step::CheckFlowReachability(id)) if id == nested));
+        assert!(
+            matches!(steps.pop(), Some(Step::Post(PostStep::JoinRefinements(id)))
+            if id == nested)
+        );
+        assert!(
+            matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+            expr, resumed: true,
+        })) if expr == outer)
+        );
+        assert!(steps.is_empty());
+        assert!(!ctx.kotlin_suspended.contains_key(&nested));
+        assert!(!ctx.kotlin_nested_no_information.contains_key(&nested));
+        assert!(!ctx.open_calls.contains(&nested));
+        assert!(ctx.in_progress.call_resolutions.get(nested).is_none());
+    });
 }

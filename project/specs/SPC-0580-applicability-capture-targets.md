@@ -63,16 +63,16 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                   |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin postponed-atom completion and scope-level candidate resolution)                                                                                                                                 |
-| Owning crate and modules | `vlie-inference-bodies`: `walk/candidate.rs`, `walk/overload.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/postponed.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                  |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin postponed-atom completion and scope-level candidate resolution)                                                                                                                                |
+| Owning crate and modules | `vlie-inference-context`, `vlie-inference-call-completion`, `vlie-inference-call-selection`, `vlie-inference-overload-applicability`, `vlie-inference-candidate-preparation`, `vlie-inference-candidate-mapping`, `vlie-inference-functional`, `vlie-inference-bodies` |
 
 Java phased applicability, most-specific selection, origin-independent
 `Candidate` modeling, JLS §5.1.10 capture conversion
 (`TypeKind::Captured` and `capture_java_type`), JLS §18.5.2 joint
-invocation checking (`walk/java_call.rs`), and poly target-type framing
-run on the shared constraint engine (`SPC-0570`).
+invocation checking (`java_invocation_completion.rs`), and poly
+target-type framing run on the shared constraint engine (`SPC-0570`).
 
 ## Scope
 
@@ -201,8 +201,8 @@ fixed.
   phase read `Candidate` (`REQ-5843`). Kotlin selection reads the
   signature and its declaration metadata through `KotlinCandidate`
   (SPC-0550).
-- **Pre-selection argument classification (`walk/java_call.rs`,
-  `walk/overload.rs`)**: Takes `&InferenceContext` and writes no
+- **Pre-selection argument classification (`java_argument_mapping.rs`,
+  `overload_selection.rs`)**: Takes `&InferenceContext` and writes no
   expression types or diagnostics, so speculative applicability solves
   cannot leak provisional types or inference variables into
   `InferenceResult`. Before selecting a Java overload, each argument is
@@ -623,7 +623,8 @@ Capture conversion is implemented using
 
 ### Postponed atoms, Java check phase, and nested poly expressions
 
-- **Java check phase (`walk/java_call.rs`, `walk/solve.rs`)**:
+- **Java check phase (`vlie-inference-call-completion`,
+  `java_invocation_completion.rs`)**:
 - `InferenceContext` (`context.rs::add_poly_operands`) expands both
   `call_arguments` and `lambda_results` recursively through Java
   conditional operands and switch expression results (including block
@@ -679,16 +680,16 @@ Capture conversion is implemented using
   (`exact_method_ref_function_type`) directly constrain the enclosing
   invocation's type variables (JLS §18.2.1, `REQ-6031, REQ-6032`), so
   conflicting inputs trigger `J10002` and incompatible results trigger
-  `J08001`; in `walk/java_call.rs::finish`, method-reference arguments
-  are re-typed against the instantiated formal parameter
+  `J08001`; in `java_invocation_completion.rs::finish`, method-reference
+  arguments are re-typed against the instantiated formal parameter
   (`type_method_ref`) so missing compile-time declarations report
   `J11003` (generic) or `J08010` (non-generic).
 - When an inexact Java method reference in argument position elides
   explicit type arguments and denotes a generic method whose return type
   mentions one of its own type parameters (`ReferencedMethod::joins`,
   `REQ-5821`, `REQ-5825`), `infer_method_ref_combine` stores it in
-  `ctx.nested_method_refs` and `walk/java_call.rs` joins it via
-  `JoinedKind::MethodRef`. Joining introduces fresh variables with
+  `ctx.nested_method_refs` and `java_invocation_completion.rs` joins it
+  via `JoinedKind::MethodRef`. Joining introduces fresh variables with
   declared bounds for the referenced method's type parameters,
   constrains each function-type parameter (past an unbound reference's
   receiver via `actuals`) against the method's parameter, captures and
@@ -769,7 +770,8 @@ Capture conversion is implemented using
   bare type variable goes first, because it needs no input from the
   call, and else the first atom does: in
   `with(block = {}, receiver = { 1 })` the second lambda decides the
-  receiver of the first. `walk/func.rs::partial_instantiation` runs
+  receiver of the first.
+  `callback_candidate_filtering::partial_instantiation` runs
   `CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)` via
   `walk/solve.rs::solve_until_first_lambda` with `postponed_outputs`
   populated from callback-output-only variables and open nested call
@@ -857,7 +859,8 @@ Capture conversion is implemented using
   contextual expected type for no-information diagnostics.
   `resolve_generic_method` applies `K10003`–`K10005` uniformly to source
   and complete class-path callees. Callback-target discovery
-  (`walk/func.rs::call_candidates` and `receiver_call_candidates`)
+  (`invocation_and_lambda_attribution::call_candidates` and
+  `vlie-inference-candidate-mapping/src/receiver_call_candidates.rs`)
   resolves bound members and extensions for all concrete Kotlin receiver
   kinds (including type parameters, intersections, arrays, and captures)
   while skipping unresolved error or inference-variable receivers.

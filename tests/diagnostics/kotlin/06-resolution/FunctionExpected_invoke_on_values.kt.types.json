@@ -123,7 +123,6 @@
 ["23:30-31","x","kotlin.Int!"]
 ],
 "known_differences":[
-["10:34-37","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["10:34-42","s",["f(;kotlin.String!,kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+["10:34-37","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

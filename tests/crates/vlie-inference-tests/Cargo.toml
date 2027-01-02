@@ -42,7 +42,6 @@ vlie-inference-type-lookup = { path = "../../../crates/infer/vlie-inference-type
 vlie-inference-callback-attribution = { path = "../../../crates/infer/vlie-inference-callback-attribution" }
 vlie-inference-candidate-mapping = { path = "../../../crates/infer/vlie-inference-candidate-mapping" }
 vlie-inference-candidate-preparation = { path = "../../../crates/infer/vlie-inference-candidate-preparation" }
-vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion" }
 vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots", features = ["test-utils"] }
 vlie-inference-flow-attribution = { path = "../../../crates/infer/vlie-inference-flow-attribution" }
 vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }

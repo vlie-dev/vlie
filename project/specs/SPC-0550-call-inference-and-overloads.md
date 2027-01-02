@@ -53,22 +53,22 @@ states:
 
 ## Status
 
-| Field                    | Value                                                                                                                                                                                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                    | Partially implemented                                                                                                                                                                                                                                               |
-| Owning crate and modules | `vlie-inference-bodies`: `walk/candidate.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/java_call.rs`, `walk/call.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/resolve.rs`, `walk/solve.rs`, `walk/expr.rs` |
-| Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                                                                                                      |
-| Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                                                                                                     |
+| Field                    | Value                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                    | Partially implemented                                                                                                                                                                                                                                                                                                       |
+| Owning crate and modules | `vlie-inference-bodies`, `vlie-inference-expressions`, `vlie-inference-call-completion`, `vlie-inference-call-selection`, `vlie-inference-candidate-preparation`, `vlie-inference-candidate-mapping`, `vlie-inference-expression-disambiguation`, `vlie-inference-overload-applicability`, `vlie-inference-receiver-lookup` |
+| Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                                                                                                                                                              |
+| Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                                                                                                                                                             |
 
 Java call inference, JLS §15.12.2 phased overload selection, Kotlin
 scope-level overload selection, uniform invocation signatures across
 source, bytecode, and Kotlin JVM-projected declarations, JLS §18.5.2
-check-phase dependency ordering (`walk/java_call.rs`), generic varargs
-binding, independent class/method type-parameter solving, constructor
-overload resolution, source and bytecode diamond inference (including
-anonymous diamonds and generic constructors), method references,
-inherited member and field lookup, and Kotlin postponed-atom completion
-are implemented.
+check-phase dependency ordering (`java_invocation_completion.rs`),
+generic varargs binding, independent class/method type-parameter
+solving, constructor overload resolution, source and bytecode diamond
+inference (including anonymous diamonds and generic constructors),
+method references, inherited member and field lookup, and Kotlin
+postponed-atom completion are implemented.
 
 ## Scope
 
@@ -90,10 +90,17 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   `DeclProvider` / `declarations_in` — covering Java source, bytecode
   stubs, local/anonymous classes, and Kotlin source declarations via
   `vlie_def::jvm_projection`.
-- **`walk/java_call.rs`**: Drives Java invocation scheduling
-  (`schedule_call`), argument leaf splitting (`Arguments::of`), JLS
-  §18.5.2.2 check-phase dependency ordering (`attribute_in_order`), and
-  generic invocation solving (`infer_generic_invocation`).
+- **`vlie-inference-call-completion`**: Owns candidate target
+  instantiation, Kotlin bare-call and extension applicability, receiver
+  and function-value dispatch, implicit-parameter candidates, branch and
+  call result completion, and Java invocation and lambda check-phase
+  attribution. `java_invocation_completion.rs` drives JLS §18.5.2.2
+  dependency ordering (`attribute_in_order`) and generic invocation
+  solving (`infer_generic_invocation`). Java invocation scheduling
+  (`schedule_call`) is in `vlie-inference-receiver-lookup`
+  (`java_invocation_parts.rs`), and argument leaf splitting
+  (`Arguments::of`) is in `vlie-inference-candidate-mapping`
+  (`java_argument_mapping.rs`).
 - **`walk/call.rs`**: Implements `infer_call_combine`, receiver and
   supertype method lookup (`lookup_method_in_type`, `SelectionLookup`,
   `type_through_receiver`), constructor diagnosis
@@ -112,60 +119,60 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   with it and the implicit-return edge of a Kotlin override (`SPC-1610`)
   all come from that one candidate. A getter the code can access comes
   before a hidden one of the same property.
-- **`walk/invoke.rs`**: Types a Kotlin call of a value. A value takes
-  part in a call only when an `invoke` of it, its own or an extension,
-  takes the arguments. Otherwise the functions of its name are asked,
-  those of an implicit receiver included. Scheduling a call and
-  selection both require the `invoke` to be accessible and its
-  parameters to take the lambdas' shapes and the types of the arguments
-  typed so far. When no function of the name takes the arguments' shape
-  either, the value stays the callee that the call is judged against. In
-  a bare call the property of a receiver's Java getter whose value is a
-  function, or has an `invoke` that takes the arguments, comes before a
-  function declared further out than the receiver. A value that needs a
-  top-level extension `invoke` comes after every function that takes the
-  arguments. One whose extension `invoke` an implicit receiver or a
-  local scope declares is asked with the value. For a member property of
-  a function literal's implicit receiver, the callback lookup and
-  invocation selection likewise defer a top-level extension `invoke`
-  until the ordinary callable levels have no applicable candidate. A
-  member extension property can supply a callable value when its
-  dispatch receiver is implicit, including a function literal's
-  receiver. The property lookup follows the dispatch-receiver tower and
-  checks the explicit or implicit extension receiver and invocation
-  applicability before accepting a level. The dispatch receiver's class
-  arguments, projected through inheritance, substitute both types. A
-  property whose value has an applicable member `invoke` or function
-  type precedes a function at a farther dispatch level. Applicable local
-  or captured extension callables precede member extension properties. A
-  property whose receiver or invocation does not apply leaves later
-  levels open. In a call through a written receiver, an implicit
-  receiver's member property of a non-null function type with a receiver
-  competes at that receiver's level when the body can access it, its
-  receiver type, type arguments included, takes the written receiver (a
-  receiver that may hold null, a type variable whose bounds allow it
-  included, only if the receiver type allows null), and its parameters
-  take the arguments. Local declarations and the member extensions of
-  that receiver or a nearer one come before it, and it comes before
-  every declaration farther out, including an applicable top-level
-  extension. A call with a lambda argument chooses the property before
-  the lambda is typed, a member or an extension property, by the shape
-  of the arguments and the types already known, against extensions that
-  pass the same tests, so the chosen parameter types type the lambda.
-  Where other declarations compete, an extension property with a
-  nullable dispatch receiver or value type is no candidate, and none
-  recovers a nullable written receiver. When reporting a receiver miss
-  (`receiver_miss`), the call gathers failed receiver-function values
-  from lexical scopes, implicit receivers, and outer declarations.
-  Invocations of the same arity and suspension kind retain the last
-  occurrence of their `invoke` declaration; different invoke signatures
-  count as distinct candidates. A unique wrong-receiver candidate gives
-  the failed call its result type. For a member extension reached
-  through different implicit receivers, the last sighting of the
-  declaration supplies the dispatch type arguments. Explicit method type
-  arguments can substitute its own variables, while uninferred variables
-  remain unknown. No candidate result is invented for an unresolved or
-  ambiguous call.
+- **`function_value_dispatch.rs` in call completion**: Types a Kotlin
+  call of a value. A value takes part in a call only when an `invoke` of
+  it, its own or an extension, takes the arguments. Otherwise the
+  functions of its name are asked, those of an implicit receiver
+  included. Scheduling a call and selection both require the `invoke` to
+  be accessible and its parameters to take the lambdas' shapes and the
+  types of the arguments typed so far. When no function of the name
+  takes the arguments' shape either, the value stays the callee that the
+  call is judged against. In a bare call the property of a receiver's
+  Java getter whose value is a function, or has an `invoke` that takes
+  the arguments, comes before a function declared further out than the
+  receiver. A value that needs a top-level extension `invoke` comes
+  after every function that takes the arguments. One whose extension
+  `invoke` an implicit receiver or a local scope declares is asked with
+  the value. For a member property of a function literal's implicit
+  receiver, the callback lookup and invocation selection likewise defer
+  a top-level extension `invoke` until the ordinary callable levels have
+  no applicable candidate. A member extension property can supply a
+  callable value when its dispatch receiver is implicit, including a
+  function literal's receiver. The property lookup follows the
+  dispatch-receiver tower and checks the explicit or implicit extension
+  receiver and invocation applicability before accepting a level. The
+  dispatch receiver's class arguments, projected through inheritance,
+  substitute both types. A property whose value has an applicable member
+  `invoke` or function type precedes a function at a farther dispatch
+  level. Applicable local or captured extension callables precede member
+  extension properties. A property whose receiver or invocation does not
+  apply leaves later levels open. In a call through a written receiver,
+  an implicit receiver's member property of a non-null function type
+  with a receiver competes at that receiver's level when the body can
+  access it, its receiver type, type arguments included, takes the
+  written receiver (a receiver that may hold null, a type variable whose
+  bounds allow it included, only if the receiver type allows null), and
+  its parameters take the arguments. Local declarations and the member
+  extensions of that receiver or a nearer one come before it, and it
+  comes before every declaration farther out, including an applicable
+  top-level extension. A call with a lambda argument chooses the
+  property before the lambda is typed, a member or an extension
+  property, by the shape of the arguments and the types already known,
+  against extensions that pass the same tests, so the chosen parameter
+  types type the lambda. Where other declarations compete, an extension
+  property with a nullable dispatch receiver or value type is no
+  candidate, and none recovers a nullable written receiver. When
+  reporting a receiver miss (`receiver_miss`), the call gathers failed
+  receiver-function values from lexical scopes, implicit receivers, and
+  outer declarations. Invocations of the same arity and suspension kind
+  retain the last occurrence of their `invoke` declaration; different
+  invoke signatures count as distinct candidates. A unique
+  wrong-receiver candidate gives the failed call its result type. For a
+  member extension reached through different implicit receivers, the
+  last sighting of the declaration supplies the dispatch type arguments.
+  Explicit method type arguments can substitute its own variables, while
+  uninferred variables remain unknown. No candidate result is invented
+  for an unresolved or ambiguous call.
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),
@@ -174,13 +181,17 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   (`diagnose_call_application`). `walk/overload/selection.rs` holds
   `CallSelection`, the one selection of a call site, and what an
   unresolved argument leaves of it.
-- **`walk/kotlin_call.rs` and `walk/kotlin_call/`**: Build Kotlin
-  candidates, select within each scope level, map value arguments and
-  report Kotlin call-application diagnostics.
-  `walk/kotlin_call/postponed.rs` drives Kotlin call scheduling
+- **Kotlin selection and completion**: `vlie-inference-call-selection`
+  selects candidates within each scope level and reports Kotlin
+  call-application diagnostics; `vlie-inference-candidate-preparation`
+  and `vlie-inference-candidate-mapping` prepare their mapped arguments.
+  `kotlin_call_postponed.rs` drives Kotlin call scheduling
   (`schedule_call`) and postponed-atom completion
-  (`complete_kotlin_call`). `walk/kotlin_call/callee.rs` decides what a
-  call passes its arguments to: a function, or the value a name holds.
+  (`complete_kotlin_call`). Its private callee resolver in
+  `kotlin_call_callee.rs` decides whether a call passes its arguments to
+  a function or a value. The scheduler aligns one expected entry with
+  each argument position, using `Expected::Unknown` for a missing
+  target. Its unfinished callback positions index this aligned list.
 - **`walk/callable_ref.rs` and `walk/callable_ref/`**: Resolve Kotlin
   callable references (`::f`, `x::f`, `T::f`, properties, extensions,
   and constructors) as postponed atoms against expected function,
@@ -203,10 +214,13 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   qualified member collection is complete. The unqualified receiver
   tower requires every implicit receiver to be a resolved applied type
   with fully resolved supertypes.
-- **`walk/func.rs`**: Implements method reference typing
-  (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
-  `exact_constructor`), SAM extraction (`extract_sam_signature`), and
-  Kotlin call-signature pre-resolution (`resolve_call_targets`,
+- **Method references**: `method_reference_attribution.rs` in callback
+  attribution implements `infer_method_ref_combine`;
+  `callable_reference_signatures.rs` in overload applicability
+  implements `ReferenceSite`, `exact_method`, and `exact_constructor`.
+  Receiver lookup (`callback_signatures.rs`) extracts SAM signatures.
+  Call completion (`invocation_and_lambda_attribution.rs`) owns Kotlin
+  call-signature pre-resolution (`resolve_call_targets`,
   `positions_candidates_disagree_on`).
 - **`walk/resolve.rs`**: Implements `resolve_new_expr_type`,
   `infer_field_access`, `lookup_field_in_type`, and JLS §6.5.5 lexical
@@ -254,17 +268,17 @@ invocation inference has a `Candidate<'db>` signature:
 
 ### Java vs. Kotlin call scheduling
 
-#### Java invocations (`walk/java_call.rs`)
+#### Java invocations (`java_invocation_completion.rs`)
 
 Java calls follow JLS §15.12.2 and §18.5:
 
-1. `java_call::schedule_call` evaluates the outer instance (if any),
-   receiver, and every argument with no expected type — no target is
-   guessed from candidates before selection. Standalone expressions get
-   their types; explicitly typed lambdas are attributed with their
-   declared parameters; nested generic invocations and diamonds keep
-   their `NestedCall` contexts open; implicitly typed lambdas and
-   inexact method references wait.
+1. `java_invocation_parts::schedule_call` evaluates the outer instance
+   (if any), receiver, and every argument with no expected type — no
+   target is guessed from candidates before selection. Standalone
+   expressions get their types; explicitly typed lambdas are attributed
+   with their declared parameters; nested generic invocations and
+   diamonds keep their `NestedCall` contexts open; implicitly typed
+   lambdas and inexact method references wait.
 2. Overload selection (`overload::CallSelection`) runs JLS §15.12.2
    phases — strict, loose (with boxing/unboxing), and variable-arity —
    and selects the unique most-specific candidate (JLS §15.12.2.5,
@@ -281,22 +295,23 @@ Java calls follow JLS §15.12.2 and §18.5:
    `NestedCall`, `JoinedLambda`, and generic `MethodRef` contexts into
    `solve::solve_joint`.
 4. For non-generic invocations, invocations with explicit method type
-   arguments, and constructors, `walk/call.rs::check_selected_arguments`
-   invokes the unified check phase in `walk/java_call.rs`
-   (`check_arguments` / `check_against_formal` / `finish_lambda`,
-   alongside `attribute_in_order`), attributing waiting Java lambda
-   arguments — including overloaded calls and variable-arity tail
-   arguments — once against the chosen method or constructor's
-   instantiated parameter type (REQ-5700), setting parameter types and
-   target return type and recording the functional-interface type.
-   Explicit method type arguments substitute into the formal parameters
-   before lambda attribution. For ordinary arguments, the check phase
-   records unchecked conversion against the instantiated formal
-   parameter, including when the invocation is nested. A standalone
-   lambda already attributed before selection retains the selected SAM
-   descriptor and its expected body result in opt-in type records even
-   when mismatched arity rejects conversion. Rejected arity does not
-   install semantic lambda targets or SAM conversions.
+   arguments, and constructors, `vlie-inference-expressions`
+   (`invocation_attribution.rs::check_selected_arguments`) invokes the
+   unified check phase in `java_invocation_completion.rs`
+   (`check_against_formal` / `finish_lambda`, alongside
+   `attribute_in_order`), attributing waiting Java lambda arguments —
+   including overloaded calls and variable-arity tail arguments — once
+   against the chosen method or constructor's instantiated parameter
+   type (REQ-5700), setting parameter types and target return type and
+   recording the functional-interface type. Explicit method type
+   arguments substitute into the formal parameters before lambda
+   attribution. For ordinary arguments, the check phase records
+   unchecked conversion against the instantiated formal parameter,
+   including when the invocation is nested. A standalone lambda already
+   attributed before selection retains the selected SAM descriptor and
+   its expected body result in opt-in type records even when mismatched
+   arity rejects conversion. Rejected arity does not install semantic
+   lambda targets or SAM conversions.
 
 For Java and Kotlin method and constructor calls with no applicable or
 uniquely most specific overload, selection retains the same-name
@@ -307,16 +322,17 @@ selection. Kotlin method calls collect rejected receiver members and
 further visible callable layers after selection fails. Recovery typing
 uses the selected recovery candidate.
 
-#### Kotlin calls (`walk/kotlin_call/postponed.rs`)
+#### Kotlin calls (`kotlin_call_postponed.rs`)
 
 Kotlin calls use candidate-owned postponed atoms and joint constraint
-completion. `walk/kotlin_call/mapping.rs` runs
-`vlie_def::map_kotlin_arguments` for pre-typing expected-type
-propagation (`apply_expected_argument_mapping`), `KotlinCandidate`
-applicability (`map_candidate_arguments`), and check-phase typing —
-covering named arguments, Kotlin 1.4+ mixed positional-named arguments,
-defaulted parameters (including non-trailing defaults, defaults
-inherited from overridden source or bytecode declarations via
+completion. `vlie-inference-candidate-preparation`
+(`kotlin_call_mapping.rs`) runs `vlie_item_tree::map_kotlin_arguments`
+for pre-typing expected-type propagation
+(`apply_expected_argument_mapping`), `KotlinCandidate` applicability
+(`map_candidate_arguments`), and check-phase typing — covering named
+arguments, Kotlin 1.4+ mixed positional-named arguments, defaulted
+parameters (including non-trailing defaults, defaults inherited from
+overridden source or bytecode declarations via
 `effective_kotlin_parameters`, and named arguments after a default),
 `vararg` parameters (including non-trailing `vararg` and `*spread`,
 checking spread compatibility against `kotlin_view::vararg_parameter`),
@@ -406,29 +422,30 @@ formal types once to the check phase:
    already-typed plain arguments when any scope does) for expected types
    and disagreements (`extension_callback_candidates`), and bare calls
    apply the same known-argument narrowing when walking scopes in
-   `bare_call::candidates_by_shape`. A generic class or function formal
-   still has a fixed outer type before its arguments are inferred. For a
-   typed plain Kotlin argument with a resolved hierarchy,
-   `candidate_fits_known_args` compares that erased shape before
-   applying declaration priority. A concrete `Sequence` seed rules out
-   the ordinary function-seed overload of `generateSequence`; its
-   low-priority value-seed overload then supplies the callback input
+   `bare_call_applicability::candidates_by_shape`. A generic class or
+   function formal still has a fixed outer type before its arguments are
+   inferred. For a typed plain Kotlin argument with a resolved
+   hierarchy, `candidate_fits_known_args` compares that erased shape
+   before applying declaration priority. A concrete `Sequence` seed
+   rules out the ordinary function-seed overload of `generateSequence`;
+   its low-priority value-seed overload then supplies the callback input
    type. An inapplicable explicitly imported extension does not hide a
    star- or default-imported one on either an explicit or an implicit
    receiver. A layer's candidates are its functions and function values,
    and the member `invoke` operators of the class of a value
-   (`bare_call::mapped_candidates_by_shape`) that the body can access. A
-   value of an extension function type takes its receiver from the
-   implicit receivers or as its first argument
-   (`bare_call::function_value_forms`). A function comes before the call
-   of a value in the same layer, a value that doesn't take the arguments
-   hides nothing further out, and a function literal's receiver offers
-   its accessible member functions before its accessible properties
-   (`bare_call::property_candidates`). The property of a function
-   literal's receiver supplies extension `invoke` callback targets by
-   the same applicability walk as other extension calls, with the
-   arguments already typed and the property's type as the receiver. A
-   member the body can't access comes after every accessible member,
+   (`bare_call_priority::mapped_candidates_by_shape`) that the body can
+   access. A value of an extension function type takes its receiver from
+   the implicit receivers or as its first argument
+   (`bare_candidate_mapping::function_value_forms`). A function comes
+   before the call of a value in the same layer, a value that doesn't
+   take the arguments hides nothing further out, and a function
+   literal's receiver offers its accessible member functions before its
+   accessible properties
+   (`bare_call_applicability::property_candidates`). The property of a
+   function literal's receiver supplies extension `invoke` callback
+   targets by the same applicability walk as other extension calls, with
+   the arguments already typed and the property's type as the receiver.
+   A member the body can't access comes after every accessible member,
    property and extension. It is no candidate of the call
    (`CallCandidates::Inaccessible`) and gives its parameter types only
    to the arguments of a call that nothing else takes. When a Kotlin
@@ -464,10 +481,13 @@ formal types once to the check phase:
    the receiver and implicit parameter through the shared lambda scope
    binding. The receiver and parameters whose types are inferred must be
    free of unresolved inference variables. Explicitly typed lambda
-   parameters are ready from their annotations. If none has usable
-   inputs, recover in source order. Repeat the partial solve after every
-   atom so a sibling argument, lambda result, or callable reference can
-   inform the next atom (REQ-2350, REQ-2351).
+   parameters are ready from their annotations. Anonymous functions also
+   declare context parameter types, which precede their written value
+   parameters in the callback signature and are ready from their own
+   declarations. If none has usable inputs, recover in source order.
+   Repeat the partial solve after every atom so a sibling argument,
+   lambda result, or callable reference can inform the next atom
+   (REQ-2350, REQ-2351).
 5. Complete the selected candidate using `solve_joint` with the Kotlin
    policy. During `KotlinSelection`
    (`walk/kotlin_call/applicability.rs`), each candidate probes concrete
@@ -553,34 +573,36 @@ bound takes precedence over an open bound regardless of traversal order.
 `receivers::member_classes` reads the retained classes for member
 selection, property lookup and callback input inference. One receiver
 contributes the members of all its classes to the same selection
-(`kotlin_call::type_receiver_call_among`), with each candidate carrying
-its receiver class and substituted type arguments. This holds for
-written and implicit receivers, including function literals. Declared
-extension applicability (`walk/call.rs::takes_receiver`, also used by
-`walk/bare_call.rs::fits_receiver`) checks both receiver class
-membership and receiver type arguments against the resolved upper-bound
-classes, including expanded aliases and function signatures, leaving
-`Open` and `Unresolved` receivers unrestricted for recovery. Local
-extension and receiver-function-value applicability uses the same class
-projection and the resolved receiver arguments. Non-extension methods of
-class-file and synthetic class declarations are classified as
-non-extension library functions rather than callable values, so
-inherited bytecode members such as `Object.toString` or `Any.toString`
-do not shadow outer extensions such as `Any?.toString` during
-receiver-qualified extension lookup. On a nullable Kotlin receiver
-outside a safe call (`?.`), ordinary member functions and member
-properties require a non-null dispatch receiver and are skipped during
-applicable lookup so applicable nullable-receiver extensions (matching
-both receiver nullability and call arguments) are selected and recorded
-first; only when no applicable nullable-receiver extension answers the
-call does selection report `K12004`/`K12008` and fall back to
-unsafe-member recovery. Source member extensions, including those in
-local classes, resolve their receiver through the same candidate
-signature builder as other declared extensions, using the member's
-declaration scope and own type parameters. The class prefilter
-(`walk/call.rs::receiver_classes`) resolves the receiver of a source
-member extension, one of a local class included, in its declaring
-class's lexical scope
+(`kotlin_receiver_completion::type_receiver_call_among`), with each
+candidate carrying its receiver class and substituted type arguments.
+This holds for written and implicit receivers, including function
+literals. Declared extension applicability
+(`extension_applicability::takes_receiver` and
+`bare_call_receiver_selection::fits_receiver`) checks both receiver
+class membership and receiver type arguments against the resolved
+upper-bound classes, including expanded aliases and function signatures,
+leaving `Open` and `Unresolved` receivers unrestricted for recovery.
+Local extension and receiver-function-value applicability uses the same
+class projection and the resolved receiver arguments. A Java platform
+receiver can call an applicable member; an explicitly nullable receiver
+needs an extension that accepts it. Non-extension methods of class-file
+and synthetic class declarations are classified as non-extension library
+functions rather than callable values, so inherited bytecode members
+such as `Object.toString` or `Any.toString` do not shadow outer
+extensions such as `Any?.toString` during receiver-qualified extension
+lookup. On a nullable Kotlin receiver outside a safe call (`?.`),
+ordinary member functions and member properties require a non-null
+dispatch receiver and are skipped during applicable lookup so applicable
+nullable-receiver extensions (matching both receiver nullability and
+call arguments) are selected and recorded first; only when no applicable
+nullable-receiver extension answers the call does selection report
+`K12004`/`K12008` and fall back to unsafe-member recovery. Source member
+extensions, including those in local classes, resolve their receiver
+through the same candidate signature builder as other declared
+extensions, using the member's declaration scope and own type
+parameters. The class prefilter (`invocation_types::receiver_classes`)
+resolves the receiver of a source member extension, one of a local class
+included, in its declaring class's lexical scope
 (`vlie_resolve::resolve_type_ref_to_id_in_class_scope`) with both its
 own and the enclosing class's type parameters, so a nested receiver type
 that shadows a classifier of the same package isn't rejected before
@@ -596,18 +618,19 @@ type read the pair. One declaration is a candidate through each implicit
 receiver that has it, innermost first, so where the inner `Scope<Int>`
 takes no `List<String>`, the outer `Scope<String>` gives `pick`. A bare
 name asks each implicit receiver as the extension receiver in turn
-(`bare_call::nearer_extensions`), for the member extensions of a
-function literal's receiver as for those in lexical scope. The search is
-the same before the callbacks have types, when it gives them their
-expected inputs (`bare_call::candidates_by_shape`), and in the final
-selection (`bare_call::callees`). On a `Scope<String>`,
-`fun List<T>.pick(): T` extends `List<String>` and returns a `String`.
-Candidate receiver selection
-(`walk/kotlin_call/candidate.rs::extension_receiver`), generic extension
-constraints (`walk/call.rs::extension_constraint`), receiver
-type-argument solving (`walk/extension.rs::receiver_type_args`), and
-extension callable references (`walk/callable_ref/candidates.rs`) all
-read `Candidate::extended`. For a generic extension
+(`bare_call_priority::nearer_extensions`), for the member extensions of
+a function literal's receiver as for those in lexical scope. The search
+is the same before the callbacks have types, when it gives them their
+expected inputs (`bare_call_applicability::candidates_by_shape`), and in
+the final selection (`bare_call_applicability::callees`). On a
+`Scope<String>`, `fun List<T>.pick(): T` extends `List<String>` and
+returns a `String`. Candidate receiver selection
+(`kotlin_call_candidate::extension_receiver`), generic extension
+constraints (`candidate_preparation::extension_constraint`), receiver
+type-argument solving
+(`extension_overload_mapping::receiver_type_args`), and extension
+callable references (`walk/callable_ref/candidates.rs`) all read
+`Candidate::extended`. For a generic extension
 (`walk/delegate.rs::solve_receiver`), a declared receiver type that
 names none of the extension's type parameters is checked by subtyping,
 as for a non-generic extension, because the solver bounds type variables
@@ -621,23 +644,24 @@ inconclusive. A bare recovery extension call with an incomplete
 enclosing implicit receiver also leaves the tower inconclusive. Argument
 application and overload ambiguity diagnostics cannot be decided by the
 recovered extension candidates in these cases. Extension-function values
-and local extension functions (`walk/extension.rs::receiver_accepts`)
-check full `SubtypeChecker::is_assignable` (type arguments included)
-when both the receiver and bound are free of error and solver state,
-falling back to `receiver_bound_classes` as a class-only prefilter
-against the receiver's erased nullable classifier, leaving `Open` and
-`Unresolved` receivers unrestricted. An invocation of a
-receiver-function value with an implicit or written extension receiver
-keeps both the actual receiver and its declared slot on the candidate.
-The selected candidate supplies that pair to builder inference
-(SPC-0560). For library extensions, the ambiguity check can group mapped
-declarations with equal parameter lists, vararg status, and default
-counts when each is at least as specific as the other. The mapped
-projection comparison uses the default count, vararg status, and vararg
-element type. Recording the declaration-order parameter types for
-lowering facts does not affect this comparison. Receiver specificity
-compares the declared extension receiver types, using the receiver
-classifier when its declared type is unresolved.
+and local extension functions
+(`extension_receiver_match::receiver_accepts`) check full
+`SubtypeChecker::is_assignable` (type arguments included) when both the
+receiver and bound are free of error and solver state, falling back to
+`receiver_bound_classes` as a class-only prefilter against the
+receiver's erased nullable classifier, leaving `Open` and `Unresolved`
+receivers unrestricted. An invocation of a receiver-function value with
+an implicit or written extension receiver keeps both the actual receiver
+and its declared slot on the candidate. The selected candidate supplies
+that pair to builder inference (SPC-0560). For library extensions, the
+ambiguity check can group mapped declarations with equal parameter
+lists, vararg status, and default counts when each is at least as
+specific as the other. The mapped projection comparison uses the default
+count, vararg status, and vararg element type. Recording the
+declaration-order parameter types for lowering facts does not affect
+this comparison. Receiver specificity compares the declared extension
+receiver types, using the receiver classifier when its declared type is
+unresolved.
 
 Kotlin specificity compares parameter types by subtyping, reading a
 platform subtype at its non-null bound. On the JVM a flexible primitive
@@ -675,20 +699,21 @@ ambiguous (`K06008`).
   passed to `vararg p: () -> T` infer `T` from both `A` and `B`, and
   values that violate `T`'s declared bound leave the candidate
   inapplicable.
-- **Selection before attribution (`walk/kotlin_call/postponed.rs`,
-  `walk/func.rs`, `walk/operator_call.rs`)**: A lambda that writes no
-  parameter type, or a suspended nested call, can have no target because
-  the candidates expect different types or a type parameter is still
-  unsolved. The call, operator calls included, then first selects from
-  the lambda shapes, its other arguments and specificity, over the same
-  constructors and argument types as its final selection. The unique
-  candidate's parameter types the argument, so `{ get() }` resolves
-  `get` on the receiver of an `App.() -> Unit` parameter chosen over a
-  `() -> T` one. The candidate's parameter types a lambda only when the
-  lambda's receiver and parameters are known from it. Without a unique
-  candidate, or with an input still unsolved, the lambda keeps the
-  target it had, or none. It selects none of the members the body can't
-  access (`CallCandidates::Inaccessible`).
+- **Selection before attribution (`kotlin_call_postponed.rs`,
+  `invocation_and_lambda_attribution.rs`,
+  `vlie-inference-expressions/src/operator_attribution.rs`)**: A lambda
+  that writes no parameter type, or a suspended nested call, can have no
+  target because the candidates expect different types or a type
+  parameter is still unsolved. The call, operator calls included, then
+  first selects from the lambda shapes, its other arguments and
+  specificity, over the same constructors and argument types as its
+  final selection. The unique candidate's parameter types the argument,
+  so `{ get() }` resolves `get` on the receiver of an `App.() -> Unit`
+  parameter chosen over a `() -> T` one. The candidate's parameter types
+  a lambda only when the lambda's receiver and parameters are known from
+  it. Without a unique candidate, or with an input still unsolved, the
+  lambda keeps the target it had, or none. It selects none of the
+  members the body can't access (`CallCandidates::Inaccessible`).
 - **Operator candidates (`walk/operator_selection.rs`)**: The argument
   targets of an operator call, the calls of `get` with several indices
   included, come from the functions its final selection finds: the
@@ -810,15 +835,15 @@ ambiguous (`K06008`).
 A Kotlin call `a.b.f()` whose first name means no value or type looks up
 non-extension top-level functions `f` in package `a.b`, from workspace
 source and the reading compilation's Kotlin classpath facades
-(`package_qualified_functions`, `walk/call.rs`). Binary lookup uses the
-Kotlin declaration name and signature supplied by facade metadata.
-Selection compares these functions with the package classifier's
-constructors, including constructors of a class named by a type alias,
-using receiverless Kotlin applicability and specificity. An applicable
-factory can answer the call when the classifier has no applicable
-constructor. When no function or constructor applies, an applicable
-`invoke` on the classifier's object or companion answers. A private
-source function of another file is no candidate.
+(`package_qualified_functions`, `qualified_call_candidates.rs`). Binary
+lookup uses the Kotlin declaration name and signature supplied by facade
+metadata. Selection compares these functions with the package
+classifier's constructors, including constructors of a class named by a
+type alias, using receiverless Kotlin applicability and specificity. An
+applicable factory can answer the call when the classifier has no
+applicable constructor. When no function or constructor applies, an
+applicable `invoke` on the classifier's object or companion answers. A
+private source function of another file is no candidate.
 
 ### Inherited member lookup and field access
 
@@ -1038,33 +1063,35 @@ source function of another file is no candidate.
 - **Source and bytecode expansion**: Both source and classpath callees
   walk `parameterized_supertypes` to the declaring ancestor via unified
   `Candidate::of` (`walk/candidate.rs`, REQ-2344) and
-  `resolve_call_targets` (`walk/func.rs`), converting wildcard receiver
-  arguments through `java_captured_type_args` (Java) or
-  `type_args_as_solved` (Kotlin, REQ-2345). For Java, vararg element
-  phase (`walk/java_call.rs::formal_at`, REQ-2331, REQ-8550, REQ-8552)
-  rather than pre-selection, while a single trailing array-typed
-  argument takes the direct array pass per JLS §15.12.4.2 (REQ-2332).
-  For Kotlin, `generic_param_types` folds `ctx.current_expected` into
-  early expected-type computation when resolved (REQ-2333), and
-  `walk/func.rs::expand_vararg_params` expands trailing arguments past
-  fixed arity to the element type; at equal arity
-  (`arg_count == declared.len`), `vararg_slot_takes_element`
+  `invocation_and_lambda_attribution::resolve_call_targets`, converting
+  wildcard receiver arguments through `java_captured_type_args` (Java)
+  or `type_args_as_solved` (Kotlin, REQ-2345). For Java, vararg element
+  phase (`java_argument_mapping::formal_at`, REQ-2331, REQ-8550,
+  REQ-8552) rather than pre-selection, while a single trailing
+  array-typed argument takes the direct array pass per JLS §15.12.4.2
+  (REQ-2332). For Kotlin, `generic_param_types` folds
+  `ctx.current_expected` into early expected-type computation when
+  resolved (REQ-2333), and `callback_signatures::expand_vararg_params`
+  expands trailing arguments past fixed arity to the element type; at
+  equal arity (`arg_count == declared.len`), `vararg_slot_takes_element`
   distinguishes direct-array/`null` pass (array type), element pass
   (element type), or undecided (`None`, pushing no guess).
-- `type_through_receiver` (`java_call::type_receiver_selection`)
-  compares applicable candidates with JLS §15.12.2.5 specificity over
-  fixed and variadic shapes (REQ-2334).
+- `type_through_receiver`
+  (`java_member_attribution::type_receiver_selection`) compares
+  applicable candidates with JLS §15.12.2.5 specificity over fixed and
+  variadic shapes (REQ-2334).
 
 ### Constructors and diamond inference
 
 - **Constructor overload resolution
-  (`walk/call.rs::diagnose_constructor_call`)**: Runs JLS §15.9.3 /
-  §8.8.7.1 phased overload selection for Java `new` expressions,
-  anonymous class creations, and `this(...)`/`super(...)` calls —
-  filtering inaccessible and cross-package `protected` constructors (JLS
-  §6.6.2.2), checking default zero-argument constructors on source and
-  local classes, recording `constructor_resolutions`, solving generic
-  constructors via `java_call::infer_generic_invocation`, and diagnosing
+  (`invocation_attribution::diagnose_constructor_call`)**: Runs JLS
+  §15.9.3 / §8.8.7.1 phased overload selection for Java `new`
+  expressions, anonymous class creations, and `this(...)`/`super(...)`
+  calls — filtering inaccessible and cross-package `protected`
+  constructors (JLS §6.6.2.2), checking default zero-argument
+  constructors on source and local classes, recording
+  `constructor_resolutions`, solving generic constructors via
+  `java_invocation_completion::infer_generic_invocation`, and diagnosing
   argument mismatches (`J11001`, `J11002`, `J11003`, `J11004`,
   `J11006`). Local constructors use the declaring body's member indices
   and class type parameters. Local and anonymous declarations share
@@ -1083,15 +1110,16 @@ source function of another file is no candidate.
   `this(...)`), `diagnose_constructor_call` completes deferred poly
   arguments (generic method invocations still at applicability
   inference, diamonds, lambdas, and method references): generic
-  constructors run `java_call::infer_generic_invocation` (and `finish`),
+  constructors run
+  `java_invocation_completion::infer_generic_invocation` (and `finish`),
   while non-generic constructors run `check_selected_arguments` ->
-  `java_call::check_arguments`, re-typing each poly argument via
-  `retype_and_record_poly_argument` against the selected constructor's
-  instantiated formal parameter (or varargs element type via
-  `formal_at`), skipping any formal that still names unsubstituted class
-  or own type parameters, so `method_type_args` and final expression
-  types are recorded for downstream invocation lints (`J09016`,
-  `J09017`, `J09011`).
+  `java_member_attribution::check_arguments`, re-typing each poly
+  argument via `retype_and_record_poly_argument` against the selected
+  constructor's instantiated formal parameter (or varargs element type
+  via `formal_at`), skipping any formal that still names unsubstituted
+  class or own type parameters, so `method_type_args` and final
+  expression types are recorded for downstream invocation lints
+  (`J09016`, `J09017`, `J09011`).
 - **Diamond inference (`diamond_constructor_candidates`,
   `solve_diamond`)**: Handles source classes, bytecode classes, local
   classes, anonymous diamond creations (including interfaces
@@ -1175,7 +1203,8 @@ instantiation and joint solving read the same signature:
   created class type with generic class type arguments inferred from the
   SAM parameters as for a diamond (`REQ-5745`); in the check phase, raw
   generic constructor references with unresolved class type arguments
-  join via `raw_generic_constructor_reference` in `walk/java_call.rs`
+  join via `raw_generic_constructor_reference` in
+  `vlie-inference-candidate-mapping/src/java_argument_mapping.rs`
   (`REQ-5836`).
 - **No SAM context**: Constructs `TypeKind::Function` from the resolved
   method signature (REQ-2312).
@@ -1276,19 +1305,20 @@ Every Java invocation computes overload resolution once as a
 (`crates/infer/vlie-inference-invocation-checks/src/invocation_checks.rs`)
 consumed by both typing and diagnosis:
 
-- **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):**
-  `receiver_call_candidates` gathers own and inherited methods
-  (including local/anonymous class methods from their declaring body,
-  dropping overridden supertype methods by erased parameter signature).
-  `select_through_receiver` and `type_receiver_selection` select and
-  diagnose applicability before invocation inference, as for bare calls.
-  `ReceiverSelection` retains the `CallDiagnosis` for the check that
-  reads the typed invocation. The selected member's access is checked
-  before applicability, so inaccessible inherited candidates can produce
-  `J04001` or an overload failure as javac's `Resolve.findMethod` does.
-  Inapplicable calls type through `CallSelection::typed_candidate`
-  (`recovery_candidate`); a contradictory recovery solve has an
-  erroneous result and its overload diagnosis accounts for the failure.
+- **Java receiver calls (`walk/call.rs`,
+  `java_invocation_completion.rs`):** `receiver_call_candidates` gathers
+  own and inherited methods (including local/anonymous class methods
+  from their declaring body, dropping overridden supertype methods by
+  erased parameter signature). `select_through_receiver` and
+  `type_receiver_selection` select and diagnose applicability before
+  invocation inference, as for bare calls. `ReceiverSelection` retains
+  the `CallDiagnosis` for the check that reads the typed invocation. The
+  selected member's access is checked before applicability, so
+  inaccessible inherited candidates can produce `J04001` or an overload
+  failure as javac's `Resolve.findMethod` does. Inapplicable calls type
+  through `CallSelection::typed_candidate` (`recovery_candidate`); a
+  contradictory recovery solve has an erroneous result and its overload
+  diagnosis accounts for the failure.
 - **Java calls with an unresolved argument:** a type that didn't
   resolve, on its own or as an array element or a type argument, fits
   every parameter. It can apply several candidates, and one in an
@@ -1363,19 +1393,19 @@ compiled declarations.
   carries the written arguments into subsequent member calls, including
   the language level's flexible nullability and warning enhancement for
   an explicit nullable Java argument.
-- `bare_call::callees` searches lexical declarations (local functions of
-  a lexical block, callable values and local classifiers) and implicit
-  receiver levels, then named imports, the same package, the default
-  named imports, written star imports and default star imports. A
-  default named import (`SPC-0600`) brings in the package's functions of
-  the name and the classifier's constructors, and like every level it
-  leaves the call to the next one when none of them applies, so a
-  star-imported `IntRange(String)` answers a call the built-in's
-  constructor can't take. A star import of a class brings in the
-  constructors of the classes nested in it. The scope resolver groups
-  captured declarations, including local extensions, by the enclosing
-  body's lexical block as well. Superclass constructor argument
-  expressions of an object literal offer inherited classifier
+- `bare_call_applicability::callees` searches lexical declarations
+  (local functions of a lexical block, callable values and local
+  classifiers) and implicit receiver levels, then named imports, the
+  same package, the default named imports, written star imports and
+  default star imports. A default named import (`SPC-0600`) brings in
+  the package's functions of the name and the classifier's constructors,
+  and like every level it leaves the call to the next one when none of
+  them applies, so a star-imported `IntRange(String)` answers a call the
+  built-in's constructor can't take. A star import of a class brings in
+  the constructors of the classes nested in it. The scope resolver
+  groups captured declarations, including local extensions, by the
+  enclosing body's lexical block as well. Superclass constructor
+  argument expressions of an object literal offer inherited classifier
   constructors after applicable local and captured calls and before
   enclosing class and import levels. A callable value of
   extension-function type offers an implicit-receiver shape where a
@@ -1459,11 +1489,16 @@ compiled declarations.
   concrete overload with incompatible receiver arguments is excluded
   before specificity comparison. When no extension applies but the
   applicability search encountered a receiver-compatible declaration,
-  `extension::call_names` can recover from the nearest
-  receiver-compatible scope. A search with no receiver-compatible
-  declaration does not repeat the visible extension lookup for recovery.
-  Member recovery and unresolved-call diagnostics consume the empty
-  candidate set.
+  `extension_applicability::call_names` can recover from the nearest
+  receiver-compatible scope. Properties with receiver-function values
+  participate in extension selection through the same invocation
+  applicability check as local receiver-function values. An extension
+  property whose value is invoked separately also competes through
+  property call dispatch. A property that cannot be invoked does not
+  stop the search for an applicable extension. A search with no
+  receiver-compatible declaration does not repeat the visible extension
+  lookup for recovery. Member recovery and unresolved-call diagnostics
+  consume the empty candidate set.
 - For a class-name receiver, the static and nested-class lookup precedes
   the companion receiver. Its type comes from the source declaration or
   Kotlin metadata in the reader's class view (SPC-0720). Extension
@@ -1492,11 +1527,11 @@ compiled declarations.
   own type parameters. A concrete overload with incompatible receiver
   arguments is excluded before specificity comparison. When no extension
   applies but the applicability search encountered a receiver-compatible
-  declaration, `extension::call_names` can recover from the nearest
-  receiver-compatible scope. A search with no receiver-compatible
-  declaration does not repeat the visible extension lookup for recovery.
-  Member recovery and unresolved-call diagnostics consume the empty
-  candidate set.
+  declaration, `extension_applicability::call_names` can recover from
+  the nearest receiver-compatible scope. A search with no
+  receiver-compatible declaration does not repeat the visible extension
+  lookup for recovery. Member recovery and unresolved-call diagnostics
+  consume the empty candidate set.
 - A Kotlin call with an argument under an unstable smart cast searches
   the whole tower twice (`infer_call_at`), members, extensions, local
   declarations, implicit receivers and package levels alike.
@@ -1507,8 +1542,9 @@ compiled declarations.
   doesn't. Any other call has the final pass alone. Operators
   (`operator_selection::select`), superclass constructors
   (`check_supertype_constructor`) and the candidates that give a
-  callback its input types (`bare_call::candidates_by_shape`) search in
-  the same order. The selected function then settles each argument
+  callback its input types
+  (`bare_call_applicability::candidates_by_shape`) search in the same
+  order. The selected function then settles each argument
   (`unstable_smartcast::settle_arguments`, SPC-1680), and a
   functional-interface constructor the one it takes.
 - A superclass call selects one constructor of the class as it is

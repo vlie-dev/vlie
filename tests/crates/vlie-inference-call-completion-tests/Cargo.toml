@@ -13,13 +13,16 @@ workspace = true
 
 [dev-dependencies]
 inventory = "0.3"
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
-vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion", features = ["test-utils"] }
+vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion" }
 vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots", features = ["test-utils"] }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", features = ["test-utils"] }
+vlie-inference-flow-attribution = { path = "../../../crates/infer/vlie-inference-flow-attribution" }
 vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
 vlie-inference-invocation-checks = { path = "../../../crates/infer/vlie-inference-invocation-checks" }
 vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }

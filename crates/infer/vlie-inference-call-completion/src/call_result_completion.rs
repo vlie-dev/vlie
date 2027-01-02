@@ -362,6 +362,7 @@ pub fn classifier_fallback_applicable<'db, Walk: vlie_inference_context::ExprWal
 /// Finalize any partially completed nested Kotlin arguments passed to a
 /// non-generic enclosing Kotlin call against its concrete parameter types,
 /// recording their solved type arguments and expression types at every depth.
+/// Returns whether any argument's own expression type was updated.
 pub fn finalize_nested_kotlin_args_against_params<
     'db,
     Walk: vlie_inference_context::ExprWalk<'db>,
@@ -370,9 +371,9 @@ pub fn finalize_nested_kotlin_args_against_params<
     params: &[Type<'db>],
     is_vararg: bool,
     args: &[ExprId<'db>],
-) {
+) -> bool {
     if ctx.nested_calls.is_empty() {
-        return;
+        return false;
     }
     let fixed = if is_vararg {
         params.len().saturating_sub(1)
@@ -387,6 +388,7 @@ pub fn finalize_nested_kotlin_args_against_params<
                 TypeKind::Array(elem) => Some(*elem),
                 _ => None,
             });
+    let mut completed = false;
     for (k, &arg_expr) in args.iter().enumerate() {
         let param = if k < fixed {
             params.get(k).copied()
@@ -446,22 +448,35 @@ pub fn finalize_nested_kotlin_args_against_params<
             }
             if sol.types.iter().all(Option::is_some) {
                 let resolved: Vec<Type<'db>> = sol.types.iter().filter_map(|t| *t).collect();
+                let final_ret = substitute_type_params(ctx, nested.owner, nested.ret, &resolved);
+                let final_ret = vlie_inference_constraints_kotlin::approximate_exit_captures(
+                    ctx.db, ctx.view, final_ret,
+                );
+                let stored_types = resolved
+                    .into_iter()
+                    .map(|ty| {
+                        vlie_inference_constraints_kotlin::approximate_exit_captures(
+                            ctx.db, ctx.view, ty,
+                        )
+                    })
+                    .collect();
                 ctx.in_progress
                     .method_type_args
-                    .insert(leaf_expr, (nested.owner, resolved.clone()));
-                let final_ret = substitute_type_params(ctx, nested.owner, nested.ret, &resolved);
+                    .insert(leaf_expr, (nested.owner, stored_types));
                 ctx.in_progress
                     .expr_tys
                     .insert(leaf_expr, InferTy::Resolved(final_ret));
                 solved_branch = true;
+                completed |= leaf_expr == arg_expr;
             }
             crate::kotlin_call_postponed::record_nested::<Walk>(ctx, leaf_expr, &sol);
             ctx.nested_calls.remove(&leaf_expr);
         }
         if solved_branch && !ctx.nested_calls.contains_key(&arg_expr) {
-            crate::kotlin_call_postponed::refresh_branch_expr(ctx, arg_expr);
+            completed |= crate::kotlin_call_postponed::refresh_branch_expr(ctx, arg_expr);
         }
     }
+    completed
 }
 
 /// Receiver information retained through call result attribution.

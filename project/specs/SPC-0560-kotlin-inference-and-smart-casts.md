@@ -296,23 +296,31 @@ return the property's type with receiver arguments substituted.
   identities. A lambda literal's `vlie_hir_queries::Expr::Lambda`
   carries no receiver because the expected function type is known only
   during inference after HIR lowering.
-- `generic_param_types` runs `partial_instantiation` for the candidate's
-  remaining postponed atoms. It joins open generic argument calls and
-  uses the receiver, expected result, attributed arguments, and recorded
-  builder bounds to determine the next atom's input types (`REQ-8467`),
-  keeping a builder type parameter open as `BuilderReceiver` across all
-  builder lambdas of the same call (`pending_builder_for`) so several
-  builder lambdas contribute lower bounds jointly. Completion attributes
-  one ready atom at a time, preferring known inputs in source order and
-  recovering in source order if none are ready. A lambda result can
-  inform a later lambda's input or a nested invocation's type argument.
-  The selected candidate completes the joined system (`SPC-0550`).
-  Speculative nested-call attribution uses `try_call_attribution` in
-  `vlie-inference-call-snapshots` (`call_snapshot.rs`). The operation
-  retains accepted constraints, flow facts and implicit-return
-  dependencies while discarding trial diagnostics. A rejected attempt
-  restores the saved call-subtree state. Call completion owns the
-  suspension eligibility and continuation.
+- `generic_param_types` in `vlie-inference-call-completion`
+  (`invocation_and_lambda_attribution.rs`) runs `partial_instantiation`
+  for the candidate's remaining postponed atoms. It joins open generic
+  argument calls and uses the receiver, expected result, attributed
+  arguments, and recorded builder bounds to determine the next atom's
+  input types (`REQ-8467`), keeping a builder type parameter open as
+  `BuilderReceiver` across all builder lambdas of the same call
+  (`pending_builder_for`) so several builder lambdas contribute lower
+  bounds jointly. Completion attributes one ready atom at a time,
+  preferring known inputs in source order. When none are ready, recovery
+  prefers a function literal whose target is a bare inference variable
+  before other pending callbacks, with nested invocations retaining
+  their source-order position. A lambda result can inform a later
+  lambda's input or a nested invocation's type argument. A callback
+  input dependent on an enclosing variable with a proper lower or
+  equality bound fixes that variable when the callback is ready. An
+  upper-only representative supplies member lookup for that callback.
+  The value type retains the open variable, and the lookup view is
+  popped when attribution ends. The selected candidate completes the
+  joined system (`SPC-0550`). Speculative nested-call attribution uses
+  `try_call_attribution` in `vlie-inference-call-snapshots`
+  (`call_snapshot.rs`). The operation retains accepted constraints, flow
+  facts and implicit-return dependencies while discarding trial
+  diagnostics. A rejected attempt restores the saved call-subtree state.
+  Call completion owns the suspension eligibility and continuation.
 - A remaining type parameter occurring in a lambda's receiver, in a
   compound value parameter of a function or SAM callback, or in a
   callback's return position is minted as
@@ -501,10 +509,10 @@ return the property's type with receiver arguments substituted.
   result of one of them isn't known. A third lambda doesn't replace
   that, so all entries of a `when`, and the values inside a nested
   branch without a type, are judged together. Before two types join,
-  `branch_join::complete` gives each type argument that one branch
-  leaves unknown the one another branch has, in either order and at any
-  depth: `if (b) emptyList() else names` is a `List<String>` for a
-  `names: List<String>`, and `Pair(emptyList(), listOf("x"))` beside
+  `branch_join::complete_nested` gives each type argument that one
+  branch leaves unknown the one another branch has, in either order and
+  at any depth: `if (b) emptyList() else names` is a `List<String>` for
+  a `names: List<String>`, and `Pair(emptyList(), listOf("x"))` beside
   `Pair(listOf(1), emptyList())` gives a
   `Pair<List<Int>, List<String>>`. A branch of a subclass completes one
   of its supertype through the type arguments it gives that. The known
@@ -515,11 +523,13 @@ return the property's type with receiver arguments substituted.
   SPC-1610). Standalone branching expressions retain incomplete leaf
   calls until the common result supplies their completion target. The
   solver publishes the leaf instantiations with their declared bounds
-  and the nullability of each branch, including the nullable left
-  operand of an elvis and a nullable fallback. Branches inside an
-  enclosing invocation or callback continue in its joint constraint
-  system. A type variable is one unknown type, so `U : Animal` and `Dog`
-  join to `Animal`.
+  and approximates captured types when publishing the result and type
+  arguments. If the nested solve cannot complete, the branch keeps its
+  newly computed join. Completion preserves the nullability of each
+  branch, including the nullable left operand of an elvis and a nullable
+  fallback. Branches inside an enclosing invocation or callback continue
+  in its joint constraint system. A type variable is one unknown type,
+  so `U : Animal` and `Dog` join to `Animal`.
 - **Implicit parameter `it` (callback attribution, type attribution,
   expression disambiguation, call completion, `REQ-8482`)**: A lambda
   written without a parameter list takes an implicit parameter `it` only
@@ -580,8 +590,10 @@ return the property's type with receiver arguments substituted.
   flow facts, whose cycle recovery yields `Unknown`. Captured declared
   bindings retain their defining body and binding identity. Captured
   implicit parameters retain their narrowed types in lexical order. The
-  candidates follow the member's own lexical scopes. A class nested in
-  such a member passes the enclosing sequence on.
+  candidates follow the member's own lexical scopes. A parameterless
+  literal that inherits the enclosing parameter retains that candidate
+  even when the captured dotted-call sequence is empty. A class nested
+  in such a member passes the enclosing sequence on.
 - A lambda without a parameter list never takes Case C, since `kotlinc`
   gives a lambda with no expected function type no implicit parameter to
   infer. `InferenceResult::implicit_lambda_param` gives consumers the

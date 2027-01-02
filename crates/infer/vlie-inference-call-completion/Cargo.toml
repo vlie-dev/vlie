@@ -11,9 +11,6 @@ description = "Call result and argument completion, postponed callback schedulin
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-inference-nullability-kotlin = { path = "../vlie-inference-nullability-kotlin" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }

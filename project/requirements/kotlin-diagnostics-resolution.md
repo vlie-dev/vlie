@@ -251,7 +251,9 @@ NestedClassViaInstance.
   tests/diagnostics/kotlin/06-resolution/FunctionExpected_values_with_no_invoke_hide_no_receiver_function.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_local_extension_functions_take_their_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_qualified_call_beside_same_named_value.kt,
-  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/implicit.rs]
 
 When a Kotlin call's callee is a value whose fully known type is neither
 a function type nor reachable by any invoke member or extension, the

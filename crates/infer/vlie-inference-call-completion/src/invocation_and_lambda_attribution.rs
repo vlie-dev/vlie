@@ -27,7 +27,6 @@ use vlie_inference_context::state::CallCandidates;
 use vlie_inference_expression_disambiguation::callback_candidate_filtering::bind_lambda_context_params;
 use vlie_inference_expression_disambiguation::callback_candidate_filtering::candidate_fits_known_args;
 use vlie_inference_expression_disambiguation::callback_candidate_filtering::classifier_call_candidates;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::extension_callback_candidates;
 use vlie_inference_expression_disambiguation::callback_candidate_filtering::filter_signature_candidates;
 use vlie_inference_expression_disambiguation::callback_candidate_filtering::members_by_access;
 use vlie_inference_expression_disambiguation::callback_candidate_filtering::narrow_by_known_args;
@@ -270,19 +269,6 @@ pub fn call_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             }
         }
         return receiver_call_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
-    }
-    if let Some(InferTy::Resolved(recv)) = receiver_ty
-        && !vlie_inference_context::utils::is_java(ctx)
-        && matches!(recv.kind(ctx.db), TypeKind::Function { .. })
-    {
-        return CallCandidates::Extensions(extension_callback_candidates(
-            ctx,
-            expr_id,
-            *recv,
-            method_name,
-            args,
-            known_arg_tys,
-        ));
     }
     if receiver_ty.is_some() {
         return CallCandidates::Functions(Vec::new());

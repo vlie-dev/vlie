@@ -44,7 +44,7 @@ impl<'db> CallCandidate<'db> {
         }
     }
 
-    pub fn takes_receiver<Walk: vlie_inference_context::ExprWalk<'db>>(
+    pub(crate) fn takes_receiver<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &InferenceContext<'db>,
         expr: ExprId<'db>,
@@ -202,6 +202,7 @@ pub fn candidates_at<'db>(
             break;
         };
         let ParameterlessLambda::Own(own) = it.lambda else {
+            next = Some(it.lambda);
             break;
         };
         let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[own] else {

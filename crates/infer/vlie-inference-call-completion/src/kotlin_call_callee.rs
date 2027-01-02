@@ -16,7 +16,7 @@ use vlie_inference_context::context::{Expected, InferenceContext};
 use crate::kotlin_call_postponed::Targets;
 
 /// What a Kotlin call passes its arguments to.
-pub enum Callee<'a, 'db> {
+pub(crate) enum Callee<'a, 'db> {
     /// A function of this name: a member or an extension of the receiver's
     /// type, or without a receiver, one in scope.
     Function(Option<InferTy<'db>>, &'a str),
@@ -28,7 +28,7 @@ impl<'db> Callee<'_, 'db> {
     /// What the callee expects of each argument, as far as the types
     /// `known_arg_tys` of the arguments typed so far tell. Empty when it is
     /// no function of the name that takes the arguments.
-    pub fn expected<Walk: vlie_inference_context::ExprWalk<'db>>(
+    pub(crate) fn expected<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
@@ -58,7 +58,7 @@ impl<'db> Callee<'_, 'db> {
 
     /// The targets of the one function the call chooses before attributing
     /// its pending lambdas. A value of a function type has no overloads.
-    pub fn chosen<Walk: vlie_inference_context::ExprWalk<'db>>(
+    pub(crate) fn chosen<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
@@ -82,7 +82,7 @@ impl<'db> Callee<'_, 'db> {
 
     /// Whether the callee takes arguments of the types `known_arg_tys`, as
     /// far as they are known.
-    pub fn takes<Walk: vlie_inference_context::ExprWalk<'db>>(
+    pub(crate) fn takes<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
@@ -101,9 +101,10 @@ impl<'db> Callee<'_, 'db> {
                 )
             }
             Self::Value(params) => {
-                if params.len() != known_arg_tys.len() {
-                    return false;
-                }
+                // `callee` constructs value parameters in call-site order
+                // and only for the call's arity. Known types have one slot
+                // per argument, including unattributed arguments.
+                debug_assert_eq!(params.len(), known_arg_tys.len());
                 let mut checker = vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view);
                 params
                     .iter()
@@ -115,7 +116,7 @@ impl<'db> Callee<'_, 'db> {
 
     /// The argument positions at which the functions the call can mean
     /// expect different types.
-    pub fn disagreements<Walk: vlie_inference_context::ExprWalk<'db>>(
+    pub(crate) fn disagreements<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
@@ -139,15 +140,15 @@ impl<'db> Callee<'_, 'db> {
 }
 
 /// A Kotlin call as it is written, before the types of its arguments are known.
-pub struct CallSite<'a, 'db> {
-    pub expr_id: ExprId<'db>,
-    pub receiver: Option<ExprId<'db>>,
-    pub name: &'a str,
-    pub args: &'a [ExprId<'db>],
+pub(crate) struct CallSite<'a, 'db> {
+    pub(crate) expr_id: ExprId<'db>,
+    pub(crate) receiver: Option<ExprId<'db>>,
+    pub(crate) name: &'a str,
+    pub(crate) args: &'a [ExprId<'db>],
     /// The types of the arguments typed so far.
-    pub known_args: &'a [Option<Type<'db>>],
+    pub(crate) known_args: &'a [Option<Type<'db>>],
     /// An unknown type for each argument.
-    pub no_known_args: &'a [Option<Type<'db>>],
+    pub(crate) no_known_args: &'a [Option<Type<'db>>],
 }
 
 impl<'db> CallSite<'_, 'db> {
@@ -181,7 +182,7 @@ impl<'db> CallSite<'_, 'db> {
 /// around the call, which hold values and functions alike. A value that only
 /// a top-level extension `invoke` calls comes after every function of the
 /// name, and one that a scoped extension `invoke` calls comes with the value.
-pub fn callee<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn callee<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     site: &CallSite<'a, 'db>,
     receiver_ty: Option<InferTy<'db>>,

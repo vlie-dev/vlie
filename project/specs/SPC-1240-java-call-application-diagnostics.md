@@ -270,8 +270,9 @@ of the first offending argument (REQ-4652).
   an unqualified call, or `new` on a creation; REQ-5649).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
-  `walk/java_call.rs`, `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-call-completion`:
+  `call_result_completion.rs`, `java_invocation_completion.rs`;
+  `vlie-inference-overload-applicability`)
 - **javac ref:** `compiler.err.prob.found.req` (alone or with
   `compiler.misc.infer.no.conforming.assignment.exists`),
   `compiler.err.cant.apply.symbol` (with

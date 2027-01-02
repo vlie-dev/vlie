@@ -90,7 +90,8 @@ ImplicitNothingType.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
+  [tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_ordinary-lambda-receiver-binding.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinInferenceOverloadNearMissesFire.kt,
@@ -236,7 +237,8 @@ including compound generic vararg element types.
   tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
-  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
 concrete argument types have no consistent instantiation, the type
@@ -248,7 +250,9 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
   tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
@@ -273,7 +277,8 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_solved_bounds.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_review_pcla.rs]
 
 When a solved Kotlin type argument is not a subtype of its type
 parameter's concrete resolved declared bound, the type inference MUST

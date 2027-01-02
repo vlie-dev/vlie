@@ -19,8 +19,10 @@ use vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback;
 use vlie_type_relations::SubtypeChecker;
 
 use vlie_inference_candidate_mapping::extension_overload_mapping::takes_value;
+use vlie_inference_candidate_preparation::candidate_preparation::value_callee_type;
 /// The function a source file declares as `name`, with that file.
 use vlie_inference_candidate_preparation::extension_candidate::candidate;
+use vlie_inference_receiver_lookup::call_site::is_local_function_declaration;
 
 /// The first extension level with a function that accepts the supplied arguments,
 /// or, if recovery is allowed, the nearest level with a compatible receiver.
@@ -54,10 +56,8 @@ pub fn call_names_with_applicability<'db, Walk: vlie_inference_context::ExprWalk
         .then(|| Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull));
     let competes = |name: &Reached<'db>| {
         function_value.is_none_or(|value| {
-            matches!(
-                name.name,
-                ResolvedName::Local(_) | ResolvedName::Captured { .. }
-            ) || takes_value(ctx, name, value)
+            !vlie_inference_type_attribution::invocation_types::is_extension_function(ctx, name)
+                || takes_value(ctx, name, value)
         })
     };
     let receiver_matched = Cell::new(false);
@@ -128,6 +128,19 @@ pub fn call_names_with_applicability<'db, Walk: vlie_inference_context::ExprWalk
     (names, applicable)
 }
 
+/// The value of a receiver-function callee, excluding declared local functions
+/// whose own parameter lists and type parameters govern their applicability.
+pub fn receiver_function_value<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    name: &ResolvedName<'db>,
+) -> Option<InferTy<'db>> {
+    if is_local_function_declaration(ctx, name) {
+        return None;
+    }
+    value_callee_type(ctx, call.expr_id, name)
+}
+
 /// Check the argument applicability of an extension candidate whose receiver
 /// has already been checked by the lexical lookup.
 pub(crate) fn name_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -136,17 +149,13 @@ pub(crate) fn name_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     receiver: Type<'db>,
     name: &Reached<'db>,
 ) -> bool {
+    if let Some(value) = receiver_function_value(ctx, call, name) {
+        return crate::function_value_dispatch::extension_value_applies::<Walk>(
+            ctx, call, &value, receiver,
+        );
+    }
     if vlie_inference_type_attribution::invocation_types::is_lexical_function_value(ctx, name) {
-        return vlie_inference_candidate_preparation::candidate_preparation::value_callee_type(
-            ctx,
-            call.expr_id,
-            name,
-        )
-        .is_some_and(|value| {
-            crate::function_value_dispatch::extension_value_applies::<Walk>(
-                ctx, call, &value, receiver,
-            )
-        });
+        return false;
     }
     if receiver.nullability(ctx.db) == Nullability::Nullable
         && !vlie_inference_flow_attribution::smart_cast_invalidation::extension_accepts_nullable_receiver(
@@ -171,24 +180,19 @@ pub(crate) fn name_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         candidate.called_on = Some(receiver);
         return crate::bare_call_applicability::takes_arguments::<Walk>(ctx, call, candidate);
     }
-    vlie_inference_candidate_preparation::candidate_preparation::value_callee_type(
-        ctx,
-        call.expr_id,
-        name,
-    )
-    .is_some()
+    false
 }
 
 /// Whether a function takes `call` on a value of type `receiver` as it is: a
-/// member of its type, or an extension in scope. Neither takes a value that
-/// may be null unless it says so.
+/// member of its type, or an extension in scope. A nullable receiver needs
+/// a nullable-receiver extension; a platform receiver can call its members.
 pub fn takes_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> bool {
     let member = || {
-        receiver.nullability(ctx.db) == Nullability::NotNull
+        receiver.nullability(ctx.db) != Nullability::Nullable
             && vlie_inference_candidate_mapping::lambda_candidate_mapping::receiver_member_candidates(
                 ctx,
                 call.expr_id,
@@ -225,6 +229,7 @@ pub fn takes_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 _ => false,
             }
         }
+        _ if receiver_function_value(ctx, call, name).is_some() => true,
         _ => Candidate::extension_function(ctx, name, name.site(ctx)).is_some_and(|function| {
             vlie_inference_candidate_preparation::delegate_extension_probe::extension_probe(
                 ctx, &function, receiver,
@@ -249,13 +254,7 @@ pub fn type_extension_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names::<Walk>(ctx, call, receiver, ArityFallback::Refused);
     if let [name] = names.as_slice()
-        && vlie_inference_type_attribution::invocation_types::is_lexical_function_value(ctx, name)
-        && let Some(value) =
-            vlie_inference_candidate_preparation::candidate_preparation::value_callee_type(
-                ctx,
-                call.expr_id,
-                name,
-            )
+        && let Some(value) = receiver_function_value(ctx, call, name)
     {
         let result = crate::function_value_dispatch::extension_value_call::<Walk>(
             ctx,

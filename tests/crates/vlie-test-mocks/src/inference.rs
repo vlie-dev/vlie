@@ -20,11 +20,14 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 pub struct InferenceWalk;
 
 type PostCall = for<'db> fn(&mut InferenceContext<'db>, ExprId<'db>);
+type RetypePoly =
+    for<'db> fn(&mut InferenceContext<'db>, ExprId<'db>, Type<'db>) -> Option<Type<'db>>;
 type Narrowings =
     for<'db> fn(&InferenceContext<'db>, ExprId<'db>) -> (NarrowingVec<'db>, NarrowingVec<'db>);
 
 thread_local! {
     static POST_CALL: Cell<Option<PostCall>> = const { Cell::new(None) };
+    static RETYPE_POLY: Cell<Option<RetypePoly>> = const { Cell::new(None) };
     static NARROWINGS: Cell<Option<Narrowings>> = const { Cell::new(None) };
 }
 
@@ -33,6 +36,14 @@ struct RestorePostCall(Option<PostCall>);
 impl Drop for RestorePostCall {
     fn drop(&mut self) {
         POST_CALL.set(self.0);
+    }
+}
+
+struct RestoreRetypePoly(Option<RetypePoly>);
+
+impl Drop for RestoreRetypePoly {
+    fn drop(&mut self) {
+        RETYPE_POLY.set(self.0);
     }
 }
 
@@ -52,6 +63,20 @@ impl InferenceWalk {
         check: impl FnOnce() -> R,
     ) -> R {
         let _restore = RestorePostCall(POST_CALL.replace(Some(script)));
+        check()
+    }
+
+    /// Supply a scripted Java poly-argument attribution during a scoped check.
+    /// Restore the previous response even when the check unwinds.
+    pub fn with_retype_poly_argument<R>(
+        script: for<'db> fn(
+            &mut InferenceContext<'db>,
+            ExprId<'db>,
+            Type<'db>,
+        ) -> Option<Type<'db>>,
+        check: impl FnOnce() -> R,
+    ) -> R {
+        let _restore = RestoreRetypePoly(RETYPE_POLY.replace(Some(script)));
         check()
     }
 
@@ -78,11 +103,14 @@ impl<'db> ExprWalk<'db> for InferenceWalk {
     }
 
     fn retype_poly_argument_in_place(
-        _: &mut InferenceContext<'db>,
-        _: ExprId<'db>,
-        _: Type<'db>,
+        ctx: &mut InferenceContext<'db>,
+        expr: ExprId<'db>,
+        target: Type<'db>,
     ) -> Option<Type<'db>> {
-        panic!("unexpected argument reattribution")
+        let script = RETYPE_POLY
+            .get()
+            .expect("unexpected argument reattribution");
+        script(ctx, expr, target)
     }
 
     fn post_call_args(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
