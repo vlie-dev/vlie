@@ -57,8 +57,7 @@ the syntax analysis MUST report K22004 EmptyWhenExpression.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
   tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubject_destructuring.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_negative.kt,

@@ -503,9 +503,16 @@ fn indentation_inside_multiline_verbatim_text_uses_its_mapped_end() {
         for needle in ["body", "    \"\"\""] {
             let offset = size(source.find(needle).unwrap());
             assert_eq!(
-                line_indentation(&root, source, offset, language(name), &FormatOptions::default())
-                    .as_deref(),
-                Some("    "), "{name}: {needle:?}"
+                line_indentation(
+                    &root,
+                    source,
+                    offset,
+                    language(name),
+                    &FormatOptions::default()
+                )
+                .as_deref(),
+                Some("    "),
+                "{name}: {needle:?}"
             );
         }
     }
@@ -518,24 +525,38 @@ fn a_blank_line_probe_that_reenters_recovery_has_no_indentation() {
     // line that falls back into the parser's verbatim recovery region.
     let source = "class A { }\n) (\n\n   ) x\n";
     let original = parse("A.java", source);
-    let tokens = original.descendants_with_tokens()
+    let tokens = original
+        .descendants_with_tokens()
         .filter_map(|element| element.into_token())
         .map(|token| rowan::NodeOrToken::Token(token.green().to_owned()))
         .collect::<Vec<_>>();
     let root = vlie_syntax::SyntaxNode::new_root(rowan::GreenNode::new(
-        rowan::SyntaxKind(SyntaxKind::SOURCE_FILE as u16), tokens,
+        rowan::SyntaxKind(SyntaxKind::SOURCE_FILE as u16),
+        tokens,
     ));
     let offset = size(source.find("\n\n").unwrap() + 1);
     assert_eq!(
-        line_indentation(&root, source, offset, Language::Java, &FormatOptions::default()),
+        line_indentation(
+            &root,
+            source,
+            offset,
+            Language::Java,
+            &FormatOptions::default()
+        ),
         None
     );
     let source = "class A {\n\n}";
     let root = parse("A.java", source);
     let offset = size(source.find("\n\n").unwrap() + 1);
     assert_eq!(
-        line_indentation(&root, source, offset, Language::Java, &FormatOptions::default())
-            .as_deref(),
+        line_indentation(
+            &root,
+            source,
+            offset,
+            Language::Java,
+            &FormatOptions::default()
+        )
+        .as_deref(),
         Some("    ")
     );
 }

@@ -44,6 +44,18 @@
 //! | Literal checks ignore tokens nested in recovery children | pure data structure or algorithm | REQ-4066, REQ-4067 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::literal_checks_ignore_tokens_inside_recovery_children` |
 //! | An absent long suffix cannot receive the signed minimum exception | error path | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::recovered_long_token_without_suffix_does_not_get_the_minimum_exception` |
 //! | Detached functional expressions have no reaching target context | error path | REQ-5412, REQ-5413 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::detached_functional_expression_has_no_reaching_target_context` |
+//! | Parameterized var signatures leave restriction to attribution | pure data structure or algorithm | REQ-4187, REQ-5481 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::parameterized_var_signatures_leave_the_restriction_to_attribution` |
+//! | Nameless var declarators retain token or EOF anchors | error path | REQ-4219 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::nameless_var_declarators_use_the_following_token_or_their_own_range` |
+//! | Recovered array element types preserve varargs reifiability fallback | error path | REQ-5794, REQ-4868 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::recovered_varargs_array_element_preserves_reifiability_fallback` |
+//! | Restricted names require exactly one direct identifier | error path | REQ-4187, REQ-5262, REQ-5401 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::restricted_names_require_exactly_one_identifier_in_recovery_nodes` |
+//! | Detached classes use top-level modifier permissions | error path | REQ-4209 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::a_detached_class_uses_top_level_modifier_permissions` |
+//! | Recovered enum bodies use enum constructor permissions | error path | REQ-4209 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::a_recovered_class_body_inherits_enum_constructor_permissions` |
+//! | Nameless catch modifiers retain their source anchors | error path | REQ-4214 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::an_illegal_catch_modifier_without_a_parameter_name_reports_at_the_modifier` |
+//! | Interface and annotation fields require a separator for an equals error | error path | REQ-6837 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::interface_field_without_its_separator_does_not_invent_an_equals_error` |
+//! | Nameless record fields use their declaration range | error path | REQ-4805 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::a_record_field_without_a_name_reports_its_declaration_range` |
+//! | Static inner member class recovery anchors the modifier without a keyword | error path | REQ-4209, REQ-5257 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::static_member_class_without_keyword_reports_modifier_at_its_own_start` |
+//! | Detached class bodies have no enclosing feature-gate owner | error path | REQ-5257 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::detached_class_body_has_no_inner_class_or_interface_owner` |
+//! | Sealing gates require the declaration owner and complete spelling | error path | REQ-5252 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::sealing_version_gate_requires_a_class_or_interface_and_complete_modifier` |
 //! | Abstract and native methods cannot declare bodies | pure data structure or algorithm | REQ-4205, REQ-4206, REQ-8146 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::method_bodies_are_forbidden_with_abstract_or_native` |
 //! | Escaped floating-point spelling retains raw diagnostic ranges | pure data structure or algorithm | REQ-4067, REQ-4068 | `tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs::escaped_float_spelling_preserves_raw_diagnostic_ranges` |
 //! | Escaped integer spelling preserves bounds and negated minimum | pure data structure or algorithm | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs::escaped_integer_spelling_preserves_bounds_and_negated_minimum` |
@@ -145,7 +157,10 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
         .get_or_init(|| {
             vec![
                 kind_scoped_check(switch::MixedSwitchStyles, &[SyntaxKind::SWITCH_BODY]),
-                kind_scoped_check_with_default_context(switch::SwitchLabelStructure, &[SyntaxKind::SWITCH_BODY]),
+                kind_scoped_check_with_default_context(
+                    switch::SwitchLabelStructure,
+                    &[SyntaxKind::SWITCH_BODY],
+                ),
                 kind_scoped_check_with_default_context(
                     lambda::MixedLambdaParameterTypes,
                     &[SyntaxKind::LAMBDA_EXPR],
@@ -214,9 +229,18 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::ENUM_CONSTANT,
                     ],
                 ),
-                kind_scoped_check_with_default_context(restricted::RESTRICTED_BELOW_RELEASE, RESTRICTED_NAME_SITES),
-                kind_scoped_check_with_default_context(restricted::FUTURE_RESTRICTED, RESTRICTED_NAME_SITES),
-                kind_scoped_check_with_default_context(restricted::YieldTypeReference, &[SyntaxKind::CLASS_TYPE]),
+                kind_scoped_check_with_default_context(
+                    restricted::RESTRICTED_BELOW_RELEASE,
+                    RESTRICTED_NAME_SITES,
+                ),
+                kind_scoped_check_with_default_context(
+                    restricted::FUTURE_RESTRICTED,
+                    RESTRICTED_NAME_SITES,
+                ),
+                kind_scoped_check_with_default_context(
+                    restricted::YieldTypeReference,
+                    &[SyntaxKind::CLASS_TYPE],
+                ),
                 kind_scoped_check_with_default_context(
                     restricted::UnderscoreIdentifierBelowRelease9,
                     &[SyntaxKind::NAME, SyntaxKind::NAME_REF],
@@ -289,7 +313,10 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::FIELD_DECL,
                     ],
                 ),
-                kind_scoped_check_with_default_context(version_gates::TextBlockCheck, &[SyntaxKind::LITERAL_EXPR]),
+                kind_scoped_check_with_default_context(
+                    version_gates::TextBlockCheck,
+                    &[SyntaxKind::LITERAL_EXPR],
+                ),
                 kind_scoped_check_with_default_context(
                     version_gates::RecordVersionCheck,
                     &[SyntaxKind::RECORD_DECL],

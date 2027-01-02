@@ -288,19 +288,37 @@ fn variance_on_local_class_not_attributed_to_function() {
 
 #[test]
 fn external_expression_body_only_accepts_the_exact_name() {
-    for source in ["external fun f() = definedExternally()", "external fun f() = other", "external fun f() = 1"] {
+    for source in [
+        "external fun f() = definedExternally()",
+        "external fun f() = other",
+        "external fun f() = 1",
+    ] {
         let diagnostics = check_kotlin(source, DiagnosticKind::KExternalFunctionWithBody);
         assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
     }
-    assert!(check_kotlin("external fun f() = definedExternally", DiagnosticKind::KExternalFunctionWithBody).is_empty());
+    assert!(
+        check_kotlin(
+            "external fun f() = definedExternally",
+            DiagnosticKind::KExternalFunctionWithBody
+        )
+        .is_empty()
+    );
 }
 
 #[test]
 fn reified_type_parameter_and_inline_value_parameter_ownership() {
     use DiagnosticKind as D;
     for (source, code, expected) in [
-        ("fun <@A reified T> f() {}", D::KReifiedWithoutInline, &["reified"][..]),
-        ("inline fun <@A reified T> f() {}", D::KReifiedWithoutInline, &[][..]),
+        (
+            "fun <@A reified T> f() {}",
+            D::KReifiedWithoutInline,
+            &["reified"][..],
+        ),
+        (
+            "inline fun <@A reified T> f() {}",
+            D::KReifiedWithoutInline,
+            &[][..],
+        ),
         ("class C<reified T>", D::KReifiedWithoutInline, &[][..]),
         (
             "class C { constructor(noinline f: () -> Unit) {} }",

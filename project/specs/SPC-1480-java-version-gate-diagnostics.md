@@ -48,13 +48,12 @@ states:
   (`J27001`–`J27014`, `J27019`–`J27021`) and 7 `Warning` codes
   (`J27015`–`J27018`, `J27023` in lint `always`; `J27022`, `J27024` in
   lint `preview`).
-- **Emitting crates**: `vlie-parse-queries`
-  (`parser/java/declarations/08_helpers.rs` for `J27020`–`J27021`;
-  `analysis/java/version_gates.rs` for `J27001`–`J27014`;
-  `analysis/java/restricted.rs` for `J27015`–`J27018`, `J27023`),
-  `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`, `J27011`,
-  `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for `J27022`;
-  `semantic/java/deprecation.rs` for `J27019`, `J27024`), and
+- **Emitting crates**: `vlie-parser-java` (`declarations/08_helpers.rs`
+  for `J27020`–`J27021`), `vlie-syntax-check-java` (`version_gates.rs`
+  for `J27001`–`J27014`; `restricted.rs` for `J27015`–`J27018`,
+  `J27023`), `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`,
+  `J27011`, `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for
+  `J27022`; `semantic/java/deprecation.rs` for `J27019`, `J27024`), and
   `vlie-inference-bodies` (`walk/deprecation.rs` for `J27019`,
   `J27024`).
 

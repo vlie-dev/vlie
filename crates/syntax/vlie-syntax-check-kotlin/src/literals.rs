@@ -28,7 +28,9 @@ fn kt_integer_overflow(text: &str, kind: SyntaxKind) -> bool {
         match digits.get(..2) {
             Some("0x" | "0X") => {
                 digits[2..].bytes().any(|b| b.is_ascii_hexdigit())
-                    && digits[2..].bytes().all(|b| b.is_ascii_hexdigit() || b == b'_')
+                    && digits[2..]
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() || b == b'_')
             }
             Some("0b" | "0B") => {
                 digits[2..].bytes().any(|b| b != b'_')

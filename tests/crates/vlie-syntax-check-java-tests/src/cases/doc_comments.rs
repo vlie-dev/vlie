@@ -23,7 +23,10 @@ fn assert_dangling(source: &str, expected: &[&str]) {
 #[test]
 fn enum_comment_queue_depends_on_annotation_and_name_position() {
     assert_dangling("enum E { A /** discarded */, B }", &[]);
-    assert_dangling("enum E { @Deprecated A /** saved */, B }", &["/** saved */"]);
+    assert_dangling(
+        "enum E { @Deprecated A /** saved */, B }",
+        &["/** saved */"],
+    );
     assert_dangling("enum E { /** old */ /** current */ A, B }", &["/** old */"]);
     assert_dangling("enum E { /** current */ A, B }", &[]);
 }
@@ -142,13 +145,26 @@ fn documentation_checks_require_a_file_root_for_direct_visits() {
         ("JDanglingDocComment", DiagnosticKind::DanglingDocComment),
         ("JavaDocCommentSyntax", DiagnosticKind::DocBadEntity),
     ] {
-        let owner = all_checks().iter().find(|check| check.name() == name).unwrap();
+        let owner = all_checks()
+            .iter()
+            .find(|check| check.name() == name)
+            .unwrap();
         let mut diagnostics = Vec::new();
         owner.visit(
-            &declaration, &parents, FileId::new(0), Language::Java, &mut diagnostics,
+            &declaration,
+            &parents,
+            FileId::new(0),
+            Language::Java,
+            &mut diagnostics,
         );
         assert!(diagnostics.is_empty(), "{name}: {source}: {diagnostics:?}");
-        owner.visit(&root, &parents, FileId::new(0), Language::Java, &mut diagnostics);
+        owner.visit(
+            &root,
+            &parents,
+            FileId::new(0),
+            Language::Java,
+            &mut diagnostics,
+        );
         assert_eq!(diagnostics.len(), 1, "{name}: {source}: {diagnostics:?}");
         assert_eq!(diagnostics[0].kind, kind, "{name}: {source}");
     }
@@ -171,13 +187,19 @@ fn empty_recovery_nodes_do_not_consume_the_comment_queue() {
         SyntaxKind::SWITCH_CASE,
         SyntaxKind::CLASS_BODY,
     ] {
-        children.push(rowan::NodeOrToken::Node(rowan::GreenNode::new(raw(kind), [])));
+        children.push(rowan::NodeOrToken::Node(rowan::GreenNode::new(
+            raw(kind),
+            [],
+        )));
     }
     children.extend(parsed.children_with_tokens().map(|element| match element {
         rowan::NodeOrToken::Node(node) => rowan::NodeOrToken::Node(node.green().to_owned()),
         rowan::NodeOrToken::Token(token) => rowan::NodeOrToken::Token(token.green().to_owned()),
     }));
-    let root = SyntaxNode::new_root(rowan::GreenNode::new(raw(SyntaxKind::SOURCE_FILE), children));
+    let root = SyntaxNode::new_root(rowan::GreenNode::new(
+        raw(SyntaxKind::SOURCE_FILE),
+        children,
+    ));
     let owner = all_checks()
         .iter()
         .find(|check| check.name() == "JDanglingDocComment")

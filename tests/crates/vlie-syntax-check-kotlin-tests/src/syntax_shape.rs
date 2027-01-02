@@ -202,7 +202,10 @@ fn partial_assignment_nodes_defer_missing_context_and_operands() {
 
     let source = "fun f() = (x) = 1";
     let tree = parse_kotlin(source, ParseMode::Full);
-    let assignment = tree.tree().syntax().descendants()
+    let assignment = tree
+        .tree()
+        .syntax()
+        .descendants()
         .find(|node| node.kind() == SyntaxKind::KT_ASSIGNMENT_STMT)
         .expect("assignment expression recovery");
     let detached = assignment.clone_subtree();
@@ -221,7 +224,13 @@ fn partial_assignment_nodes_defer_missing_context_and_operands() {
     ] {
         let check = checks.iter().find(|check| check.name() == name).unwrap();
         let mut diagnostics = Vec::new();
-        check.visit(&node, &ParentMap::build(&node), FileId::new(0), Language::Kotlin, &mut diagnostics);
+        check.visit(
+            &node,
+            &ParentMap::build(&node),
+            FileId::new(0),
+            Language::Kotlin,
+            &mut diagnostics,
+        );
         assert!(diagnostics.is_empty(), "{name}: {source}: {diagnostics:?}");
     }
 }

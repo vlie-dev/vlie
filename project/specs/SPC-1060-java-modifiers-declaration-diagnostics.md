@@ -89,8 +89,10 @@ in `SPC-1000`.
   check moves javac's error mark back to `var` even then, as `J02003`'s
   does, so `VarCheck` reports `J01001` where no `;` follows a rejected
   declaration. A declarator whose name is missing reports it at the
-  token that stands there. The first declarator with brackets after its
-  name has an array type and reports no `J02002`.
+  token that stands there, or at the recovered declarator's own range if
+  no token follows it. An empty recovered range uses a missing-token
+  point diagnostic. The first declarator with brackets after its name
+  has an array type and reports no `J02002`.
 - **Method bodies** follow the immediate declaration context.
   `MethodDeclCheck` reports `J02006` for an abstract class method with a
   body. An interface method with a body lacking `default`, `static`, and

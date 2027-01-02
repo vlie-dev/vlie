@@ -73,7 +73,8 @@ analysis MUST report J14005 RecordWithInstanceInitializer.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_beside_later_stage_errors.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_beside_static_field.java,

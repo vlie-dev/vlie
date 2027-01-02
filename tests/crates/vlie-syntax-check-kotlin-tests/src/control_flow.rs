@@ -236,17 +236,31 @@ fn expression_body_return_walk_handles_long_left_associative_chain() {
 fn expression_body_returns_in_accessors_and_anonymous_functions() {
     for (source, expected_before, expected_after) in [
         ("val x: Int get() = return 1", &["return 1"][..], &[][..]),
-        ("val x get() = return 1", &["return 1"][..], &["return 1"][..]),
+        (
+            "val x get() = return 1",
+            &["return 1"][..],
+            &["return 1"][..],
+        ),
         ("var x = 0\nset(v) = return", &["return"][..], &[][..]),
         ("val f = fun(): Int = return 1", &["return 1"][..], &[][..]),
-        ("val f = fun() = return 1", &["return 1"][..], &["return 1"][..]),
+        (
+            "val f = fun() = return 1",
+            &["return 1"][..],
+            &["return 1"][..],
+        ),
         ("val x: Int get() { return 1 }", &[][..], &[][..]),
     ] {
-        for (kotlin, expected) in [(vlie_core::KotlinVersion::V2_2, expected_before), (vlie_core::KotlinVersion::V2_4, expected_after)] {
+        for (kotlin, expected) in [
+            (vlie_core::KotlinVersion::V2_2, expected_before),
+            (vlie_core::KotlinVersion::V2_4, expected_after),
+        ] {
             let diagnostics = super::check_kotlin_with_version(
                 source,
                 DiagnosticKind::KReturnInFunctionWithExpressionBody,
-                vlie_core::TargetVersions { kotlin, ..Default::default() },
+                vlie_core::TargetVersions {
+                    kotlin,
+                    ..Default::default()
+                },
             );
             let actual: Vec<_> = diagnostics.iter().map(|d| source[d.range].trim()).collect();
             assert_eq!(actual, expected, "{source}: {kotlin:?}");
@@ -259,10 +273,17 @@ fn labeled_returns_match_the_expression_body_function_frame() {
     for (source, expected) in [
         ("fun f() = return@f 1", &["return@f 1"][..]),
         ("fun f() = return@other 1", &[][..]),
-        ("val f = label@ fun() = return@label 1", &["return@label 1"][..]),
+        (
+            "val f = label@ fun() = return@label 1",
+            &["return@label 1"][..],
+        ),
         ("val f = label@ fun() = return@other 1", &[][..]),
         ("fun f() = { return@f 1 }", &[][..]),
     ] {
-        super::assert_ranges(source, DiagnosticKind::KReturnInFunctionWithExpressionBody, expected);
+        super::assert_ranges(
+            source,
+            DiagnosticKind::KReturnInFunctionWithExpressionBody,
+            expected,
+        );
     }
 }

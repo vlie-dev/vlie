@@ -227,7 +227,11 @@ fn interface_property_without_initializer_ok() {
 fn property_annotations_and_delegate_sources_are_distinguished() {
     use DiagnosticKind as D;
     for (source, code, expected) in [
-        ("@A const val x: Int", D::KConstWithoutInitializer, &["@A const val x: Int"][..]),
+        (
+            "@A const val x: Int",
+            D::KConstWithoutInitializer,
+            &["@A const val x: Int"][..],
+        ),
         ("@A const val x = 1", D::KConstWithoutInitializer, &[][..]),
         (
             "class C { abstract val x: Int }",
@@ -254,9 +258,21 @@ fn property_annotations_and_delegate_sources_are_distinguished() {
             D::KVariableWithNoTypeNoInitializer,
             &["val x by delegate"][..],
         ),
-        ("val x by delegate", D::KVariableWithNoTypeNoInitializer, &[][..]),
-        ("interface I { val x = 1 }", D::KPropertyInitializerError, &["val x = 1"][..]),
-        ("interface I { val x: Int get() = 1 }", D::KPropertyInitializerError, &[][..]),
+        (
+            "val x by delegate",
+            D::KVariableWithNoTypeNoInitializer,
+            &[][..],
+        ),
+        (
+            "interface I { val x = 1 }",
+            D::KPropertyInitializerError,
+            &["val x = 1"][..],
+        ),
+        (
+            "interface I { val x: Int get() = 1 }",
+            D::KPropertyInitializerError,
+            &[][..],
+        ),
     ] {
         super::assert_ranges(source, code, expected);
     }

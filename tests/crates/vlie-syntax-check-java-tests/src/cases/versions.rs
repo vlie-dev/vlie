@@ -486,15 +486,24 @@ fn forced_preview_keeps_the_reported_offset_for_every_use() {
     target.java_preview = true;
     let warnings = super::check(source, "JFeatureGateCheck", PreviewFeatureUse, target);
     assert_eq!(warnings.len(), 2);
-    for (warning, header) in warnings.iter().zip(["private void first", "private void second"]) {
+    for (warning, header) in warnings
+        .iter()
+        .zip(["private void first", "private void second"])
+    {
         let start = source.find(header).unwrap();
         assert_eq!(usize::from(warning.range.start()), start, "{header}");
-        assert_eq!(usize::from(warning.range.end()), start + header.len(), "{header}");
-        assert_eq!(usize::from(warning.reported_at()), start + header.len(), "{header}");
+        assert_eq!(
+            usize::from(warning.range.end()),
+            start + header.len(),
+            "{header}"
+        );
+        assert_eq!(
+            usize::from(warning.reported_at()),
+            start + header.len(),
+            "{header}"
+        );
     }
-    assert!(
-        super::check(source, "JFeatureGateCheck", JPreviewFeatureDisabled, target).is_empty()
-    );
+    assert!(super::check(source, "JFeatureGateCheck", JPreviewFeatureDisabled, target).is_empty());
 
     target.java_force_preview = false;
     assert!(super::check(source, "JFeatureGateCheck", PreviewFeatureUse, target).is_empty());
@@ -522,7 +531,11 @@ fn static_members_of_inner_classes_depend_on_member_and_release() {
     ] {
         let source = format!("class A {{ class Inner {{ {member} }} }}");
         let diagnostics = super::check(&source, owner, JFeatureBelowMinVersion, at_release(15));
-        assert_eq!(diagnostics.len(), usize::from(expected.is_some()), "{source}: {diagnostics:?}");
+        assert_eq!(
+            diagnostics.len(),
+            usize::from(expected.is_some()),
+            "{source}: {diagnostics:?}"
+        );
         if let Some(expected) = expected {
             let range = diagnostics[0].range;
             assert_eq!(
@@ -534,14 +547,25 @@ fn static_members_of_inner_classes_depend_on_member_and_release() {
         count_at(&source, owner, JFeatureBelowMinVersion, at_release(16), 0);
     }
     // A record has its own version code, never the local-type shared gate.
-    count_at("class A { void m() { record R() {} } }", owner,
-        JFeatureBelowMinVersion, at_release(15), 0);
+    count_at(
+        "class A { void m() { record R() {} } }",
+        owner,
+        JFeatureBelowMinVersion,
+        at_release(15),
+        0,
+    );
     let source = "class A { class Inner { static class Member {} } }";
     let diagnostic = super::check(source, owner, JModifierNotAllowed, at_release(15));
     assert_eq!(diagnostic.len(), 1, "{source}: {diagnostic:?}");
     let range = diagnostic[0].range;
-    assert_eq!(&source[usize::from(range.start())..usize::from(range.end())], "static");
-    assert_eq!(usize::from(diagnostic[0].reported_at()), source.find("class Member").unwrap());
+    assert_eq!(
+        &source[usize::from(range.start())..usize::from(range.end())],
+        "static"
+    );
+    assert_eq!(
+        usize::from(diagnostic[0].reported_at()),
+        source.find("class Member").unwrap()
+    );
     count_at(source, owner, JModifierNotAllowed, at_release(16), 0);
     for source in [
         "class A { static class Nested { static int value; } }",
@@ -572,18 +596,45 @@ fn case_default_requires_pattern_switch_and_preserves_feature_precedence() {
         " case null, default -> {} default -> {} } } }"
     );
     for release in [17, 20, 21] {
-        count_at(source, "JPatternMatchingVersionCheck", JPatternMatchingSwitchBelowMinVersion,
-            at_release(release), usize::from(release < 21));
-        count_at(source, "SwitchLabelStructure", DuplicateDefaultLabel,
-            at_release(release), usize::from(release >= 21));
+        count_at(
+            source,
+            "JPatternMatchingVersionCheck",
+            JPatternMatchingSwitchBelowMinVersion,
+            at_release(release),
+            usize::from(release < 21),
+        );
+        count_at(
+            source,
+            "SwitchLabelStructure",
+            DuplicateDefaultLabel,
+            at_release(release),
+            usize::from(release >= 21),
+        );
     }
     let mut preview = at_release(20);
     preview.java_compiler = JavaVersion(20);
-    count_at(source, "SwitchLabelStructure", DuplicateDefaultLabel, preview, 0);
+    count_at(
+        source,
+        "SwitchLabelStructure",
+        DuplicateDefaultLabel,
+        preview,
+        0,
+    );
     preview.java_preview = true;
-    count_at(source, "SwitchLabelStructure", DuplicateDefaultLabel, preview, 1);
-    count_at("class A { void m(int n) { switch(n) { default -> {} } } }",
-        "JPatternMatchingVersionCheck", JPatternMatchingSwitchBelowMinVersion, at_release(17), 0);
+    count_at(
+        source,
+        "SwitchLabelStructure",
+        DuplicateDefaultLabel,
+        preview,
+        1,
+    );
+    count_at(
+        "class A { void m(int n) { switch(n) { default -> {} } } }",
+        "JPatternMatchingVersionCheck",
+        JPatternMatchingSwitchBelowMinVersion,
+        at_release(17),
+        0,
+    );
 }
 
 #[test]
@@ -610,7 +661,10 @@ fn unnamed_names_and_patterns_obey_declaration_context() {
     let diagnostics = super::check(pattern, checker, JPreviewFeatureDisabled, preview);
     assert_eq!(diagnostics.len(), 1, "{pattern}: {diagnostics:?}");
     let range = diagnostics[0].range;
-    assert_eq!(&pattern[usize::from(range.start())..usize::from(range.end())], "_");
+    assert_eq!(
+        &pattern[usize::from(range.start())..usize::from(range.end())],
+        "_"
+    );
     preview.java_preview = true;
     count_at(pattern, checker, JPreviewFeatureDisabled, preview, 0);
     for source in [
@@ -632,13 +686,20 @@ fn restricted_type_warnings_skip_unchecked_positions_and_anchor_variable_names()
     for (source, name) in [
         ("class A { void m() { record value; } }", "value"),
         ("class A { void m() { record[] values; } }", "values"),
-        ("class A { void m() { for (record item : values) {} } }", "item"),
+        (
+            "class A { void m() { for (record item : values) {} } }",
+            "item",
+        ),
         ("class A { record value; }", "record"),
         ("class A { void m(record value) {} }", "record"),
     ] {
         let diagnostics = super::check(source, checker, FutureRestrictedTypeName, at_release(13));
         assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
-        assert_eq!(usize::from(diagnostics[0].reported_at()), source.find(name).unwrap(), "{source}");
+        assert_eq!(
+            usize::from(diagnostics[0].reported_at()),
+            source.find(name).unwrap(),
+            "{source}"
+        );
     }
     for source in [
         "class A { Object x = new record(); }",
@@ -650,8 +711,13 @@ fn restricted_type_warnings_skip_unchecked_positions_and_anchor_variable_names()
     ] {
         count_at(source, checker, FutureRestrictedTypeName, at_release(13), 0);
     }
-    count_at("class A { Object x = new Box<record>(); }", checker,
-        FutureRestrictedTypeName, at_release(13), 1);
+    count_at(
+        "class A { Object x = new Box<record>(); }",
+        checker,
+        FutureRestrictedTypeName,
+        at_release(13),
+        1,
+    );
 }
 
 #[test]
@@ -663,24 +729,54 @@ fn direct_context_adapter_applies_the_default_target_to_registered_nodes() {
     use vlie_syntax_kind::SyntaxKind;
 
     for (name, kind, source, expected) in [
-        ("JStructureCheck", SyntaxKind::CLASS_TYPE, "class A { record value; }",
-            Some(JRestrictedTypeNotAllowed)),
-        ("Var", SyntaxKind::LOCAL_VAR_DECL, "class A { void m() { var a; } }",
-            Some(JVarWithoutInitializer)),
-        ("MixedLambdaParameterTypes", SyntaxKind::LAMBDA_EXPR,
-            "class A { Object f = (var a, String b) -> a; }", Some(JMixedLambdaParameterTypes)),
-        ("JRecordVersionCheck", SyntaxKind::RECORD_DECL, "record A(int v) {}", None),
+        (
+            "JStructureCheck",
+            SyntaxKind::CLASS_TYPE,
+            "class A { record value; }",
+            Some(JRestrictedTypeNotAllowed),
+        ),
+        (
+            "Var",
+            SyntaxKind::LOCAL_VAR_DECL,
+            "class A { void m() { var a; } }",
+            Some(JVarWithoutInitializer),
+        ),
+        (
+            "MixedLambdaParameterTypes",
+            SyntaxKind::LAMBDA_EXPR,
+            "class A { Object f = (var a, String b) -> a; }",
+            Some(JMixedLambdaParameterTypes),
+        ),
+        (
+            "JRecordVersionCheck",
+            SyntaxKind::RECORD_DECL,
+            "record A(int v) {}",
+            None,
+        ),
     ] {
-        let owner = all_checks().iter().find(|candidate| candidate.name() == name).unwrap();
+        let owner = all_checks()
+            .iter()
+            .find(|candidate| candidate.name() == name)
+            .unwrap();
         let parse = parse_java_raw(source, ParseMode::Full);
         let root = SyntaxNode::new_root(parse.green().clone());
         let parents = ParentMap::build(&root);
         let node = root.descendants().find(|node| node.kind() == kind).unwrap();
         let mut direct = Vec::new();
         owner.visit(&node, &parents, FileId::new(0), Language::Java, &mut direct);
-        let contextual = run_checks(&root, &parents, FileId::new(0), Language::Java,
-            std::slice::from_ref(owner), TargetVersions::default());
-        assert_eq!(direct.len(), usize::from(expected.is_some()), "{source}: {direct:?}");
+        let contextual = run_checks(
+            &root,
+            &parents,
+            FileId::new(0),
+            Language::Java,
+            std::slice::from_ref(owner),
+            TargetVersions::default(),
+        );
+        assert_eq!(
+            direct.len(),
+            usize::from(expected.is_some()),
+            "{source}: {direct:?}"
+        );
         if let Some(expected) = expected {
             assert_eq!(direct[0].kind, expected, "{source}");
         }
@@ -705,35 +801,90 @@ fn direct_checks_do_not_report_diagnostics_on_unrelated_kinds() {
     let parse = parse_java_raw(source, ParseMode::Full);
     let root = SyntaxNode::new_root(parse.green().clone());
     let parents = ParentMap::build(&root);
-    let node = root.descendants().find(|node| node.kind() == SyntaxKind::CLASS_DECL).unwrap();
+    let node = root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::CLASS_DECL)
+        .unwrap();
     for name in [
-        "JAnnotationInterfaceExtends", "JAnnotatedRecordPattern", "JavaMethodDeclCheck",
-        "IntegerOverflow", "FloatRange", "UnexpectedFunctionalExpression", "MixedSwitchStyles",
-        "SwitchLabelStructure", "ModifierList", "JRecordVersionCheck", "JTextBlockCheck",
-        "JPatternMatchingVersionCheck", "JSwitchExpressionVersionCheck", "VarargNotLastParameter",
-        "MultipleVarargParameters", "Var", "JUnderscoreCheck",
-        "JEmptyIfBody", "JTrailingWhitespaceInTextBlock", "JInconsistentTextBlockIndentation",
-        "TryWithoutCatchFinally", "InvalidTryResourceExpression", "RedundantStrictfp",
-        "ModifierOnLocalVariable", "CatchParameterWithIllegalModifier", "JYieldTypeReference",
-        "VoidNotAllowedHere", "JSafeVarargsOnInvalidMethod", "ControlFlow", "JUndefinedLabel",
-        "DuplicateLabel", "JavaTypeMemberCheck",
+        "JAnnotationInterfaceExtends",
+        "JAnnotatedRecordPattern",
+        "JavaMethodDeclCheck",
+        "IntegerOverflow",
+        "FloatRange",
+        "UnexpectedFunctionalExpression",
+        "MixedSwitchStyles",
+        "SwitchLabelStructure",
+        "ModifierList",
+        "JRecordVersionCheck",
+        "JTextBlockCheck",
+        "JPatternMatchingVersionCheck",
+        "JSwitchExpressionVersionCheck",
+        "VarargNotLastParameter",
+        "MultipleVarargParameters",
+        "Var",
+        "JUnderscoreCheck",
+        "JEmptyIfBody",
+        "JTrailingWhitespaceInTextBlock",
+        "JInconsistentTextBlockIndentation",
+        "TryWithoutCatchFinally",
+        "InvalidTryResourceExpression",
+        "RedundantStrictfp",
+        "ModifierOnLocalVariable",
+        "CatchParameterWithIllegalModifier",
+        "JYieldTypeReference",
+        "VoidNotAllowedHere",
+        "JSafeVarargsOnInvalidMethod",
+        "ControlFlow",
+        "JUndefinedLabel",
+        "DuplicateLabel",
+        "JavaTypeMemberCheck",
     ] {
-        let owner = all_checks().iter().find(|owner| owner.name() == name).unwrap();
+        let owner = all_checks()
+            .iter()
+            .find(|owner| owner.name() == name)
+            .unwrap();
         assert!(!owner.interested_kinds().contains(&node.kind()), "{name}");
         let mut diagnostics = Vec::new();
-        owner.visit(&node, &parents, FileId::new(0), Language::Java, &mut diagnostics);
+        owner.visit(
+            &node,
+            &parents,
+            FileId::new(0),
+            Language::Java,
+            &mut diagnostics,
+        );
         assert!(diagnostics.is_empty(), "{name}: {diagnostics:?}");
-        owner.visit_with_context(&node, &parents, &SyntaxContext::new(TargetVersions::default()),
-            FileId::new(0), Language::Java, &mut diagnostics);
+        owner.visit_with_context(
+            &node,
+            &parents,
+            &SyntaxContext::new(TargetVersions::default()),
+            FileId::new(0),
+            Language::Java,
+            &mut diagnostics,
+        );
         assert!(diagnostics.is_empty(), "{name}: {diagnostics:?}");
     }
     let source = "interface A extends B {}";
     let parse = parse_java_raw(source, ParseMode::Full);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let node = root.descendants().find(|node| node.kind() == SyntaxKind::INTERFACE_DECL).unwrap();
-    let owner = all_checks().iter().find(|owner| owner.name() == "JAnnotationInterfaceExtends").unwrap();
-    assert!(node.children().any(|child| child.kind() == SyntaxKind::EXTENDS_LIST));
+    let node = root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::INTERFACE_DECL)
+        .unwrap();
+    let owner = all_checks()
+        .iter()
+        .find(|owner| owner.name() == "JAnnotationInterfaceExtends")
+        .unwrap();
+    assert!(
+        node.children()
+            .any(|child| child.kind() == SyntaxKind::EXTENDS_LIST)
+    );
     let mut diagnostics = Vec::new();
-    owner.visit(&node, &ParentMap::build(&root), FileId::new(0), Language::Java, &mut diagnostics);
+    owner.visit(
+        &node,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Java,
+        &mut diagnostics,
+    );
     assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
 }

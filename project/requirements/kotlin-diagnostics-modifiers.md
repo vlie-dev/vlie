@@ -382,8 +382,7 @@ var, the syntax analysis MUST report K02028 ValOrVarOnParameter.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When noinline or crossinline marks a value parameter of a Kotlin

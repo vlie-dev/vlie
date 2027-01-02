@@ -408,18 +408,18 @@ current entries (`SPC-0770`).
   covered siblings. Neighboring recovery nodes are one sibling. A
   request in blank space selects the declaration after it, and after the
   last declaration nothing. At a token boundary, a cursor selects the
-  token on its right, or the sole token at the end of the file. A request
-  for the whole file, or in a file that holds only comments, formats the
-  file. The replacement spans the
-  earliest output start through the latest output end of all selected
-  tokens and comments. If punctuation moves before a trailing comment,
-  the edit includes the original punctuation and keeps following code
-  outside the comment. An unchanged selection returns `None`, as does
-  one with text that has no entry of its own in the source map: an edit
-  never drops source text. A range request pays whole-file print time;
-  the edit is trimmed through the source map and reaches past the
-  expanded span only to replace punctuation that moves before a trailing
-  comment (`tests/crates/vlie-formatter-tests/tests/it/range.rs`,
+  token on its right, or the sole token at the end of the file. A
+  request for the whole file, or in a file that holds only comments,
+  formats the file. The replacement spans the earliest output start
+  through the latest output end of all selected tokens and comments. If
+  punctuation moves before a trailing comment, the edit includes the
+  original punctuation and keeps following code outside the comment. An
+  unchanged selection returns `None`, as does one with text that has no
+  entry of its own in the source map: an edit never drops source text. A
+  range request pays whole-file print time; the edit is trimmed through
+  the source map and reaches past the expanded span only to replace
+  punctuation that moves before a trailing comment
+  (`tests/crates/vlie-formatter-tests/tests/it/range.rs`,
   `tests/fixtures/range/`).
 - **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
   tree once and returns one edit per `SplicedRegion`. An edit for an

@@ -37,7 +37,8 @@ When a record declaration appears and the target Java version is below
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/SealedClass.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_invalid_permits_clause.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_non_sealed_modifier.java,
@@ -153,7 +154,8 @@ name, so `var x = 1;` is `compiler.err.cant.resolve.location` under
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/RestrictedTypeNameBelowRelease_parameterized_qualifier.java]
 
 When the target release is below 10 and a type declaration or type use
@@ -351,7 +353,8 @@ warning's place.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/01-syntax/ExpectedRParen_try_resource_declarators_var_release_nine.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_below_release_10_negative.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_below_release_10_negative.java]

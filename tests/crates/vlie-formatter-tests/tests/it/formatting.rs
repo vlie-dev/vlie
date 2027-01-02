@@ -583,7 +583,8 @@ fn requested_final_newline_does_not_trim_existing_blank_lines() {
         ] {
             assert_eq!(
                 format_source(source, language, &options).unwrap().code,
-                expected, "{language:?}: {source:?}"
+                expected,
+                "{language:?}: {source:?}"
             );
         }
         let preserve = FormatOptions {
@@ -591,8 +592,11 @@ fn requested_final_newline_does_not_trim_existing_blank_lines() {
             ..options
         };
         assert_eq!(
-            format_source("class A{}\n \t", language, &preserve).unwrap().code,
-            "class A {}\n \t\n", "{language:?}"
+            format_source("class A{}\n \t", language, &preserve)
+                .unwrap()
+                .code,
+            "class A {}\n \t\n",
+            "{language:?}"
         );
     }
 }
@@ -630,10 +634,18 @@ fn a_leading_byte_order_mark_has_its_own_span_and_no_separator() {
         let source = "\u{feff}class A{}";
         let printed = format_source(source, language, &FormatOptions::default()).unwrap();
         assert_eq!(printed.code, "\u{feff}class A {}\n", "{language:?}");
-        let [first,last] = &printed.spans()[0];
+        let [first, last] = &printed.spans()[0];
         assert_eq!(usize::from(first.source_offset), 0, "{language:?}");
         assert_eq!(usize::from(first.output_offset), 0, "{language:?}");
-        assert_eq!(usize::from(last.source_offset), '\u{feff}'.len_utf8(), "{language:?}");
-        assert_eq!(usize::from(last.output_offset), '\u{feff}'.len_utf8(), "{language:?}");
+        assert_eq!(
+            usize::from(last.source_offset),
+            '\u{feff}'.len_utf8(),
+            "{language:?}"
+        );
+        assert_eq!(
+            usize::from(last.output_offset),
+            '\u{feff}'.len_utf8(),
+            "{language:?}"
+        );
     }
 }

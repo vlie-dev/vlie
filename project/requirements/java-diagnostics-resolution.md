@@ -146,6 +146,9 @@ method of the enclosing class.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/06-resolution/IllegalReferenceToRestrictedType.java]
 
 When a Java source compiled for release 10 or later writes `var` with
 type arguments as a type, as in `var<String> list()`, the semantic

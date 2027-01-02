@@ -66,12 +66,12 @@ the kind of a trivia token, belongs to
   resolution or type inference. Any check or lint that requires symbol
   resolution, name lookup, or supertype walks belongs in
   `vlie-cfg-queries` or `vlie-analysis` rather than duplicating scope or
-  field-access resolution in `vlie-parse-queries`. This design trades one
-  extra full-CST walk per validated file and splits semantically dependent
-  checks across layers in exchange for keeping syntax analysis fast and
-  dependency-free. Revisit the dedicated stage only if too few checks
-  stay purely syntactic or if profiling shows the extra CST walk costs a
-  measurable share of time to first diagnostic.
+  field-access resolution in `vlie-parse-queries`. This design trades
+  one extra full-CST walk per validated file and splits semantically
+  dependent checks across layers in exchange for keeping syntax analysis
+  fast and dependency-free. Revisit the dedicated stage only if too few
+  checks stay purely syntactic or if profiling shows the extra CST walk
+  costs a measurable share of time to first diagnostic.
 
 ## Boundary
 
@@ -91,24 +91,24 @@ pub fn run_checks(root: &SyntaxNode, parent_map: &ParentMap, file: FileId, langu
 pub fn run_enabled_checks(root: &SyntaxNode, parent_map: &ParentMap, file: FileId, language: Language, checks: &[Box<dyn SyntaxCheck>], target_versions: TargetVersions, enabled: &dyn Fn(DiagnosticKind) -> bool) -> Vec<Diagnostic>;
 ```
 
-- The traversal calls `visit_with_context` for each matching node.
-  Its default delegates to the context-independent `visit`; `visit`
-  itself defaults to doing nothing for checks that require an active
-  traversal. The `kind_scoped_check_with_default_context` adapter gives
-  checks that support direct visits an empty traversal context at the
-  default target versions. Both kind-scoped adapters delegate full
-  traversal visits with the caller's context.
+- The traversal calls `visit_with_context` for each matching node. Its
+  default delegates to the context-independent `visit`; `visit` itself
+  defaults to doing nothing for checks that require an active traversal.
+  The `kind_scoped_check_with_default_context` adapter gives checks that
+  support direct visits an empty traversal context at the default target
+  versions. Both kind-scoped adapters delegate full traversal visits
+  with the caller's context.
 - Built-in registries (`vlie_syntax_check_java::all_checks` and
   `vlie_syntax_check_kotlin::all_checks`) wrap every check with
   `kind_scoped_check` or `kind_scoped_check_with_default_context` so
   each check declares its exact `SyntaxKind` triggers and is lazily
   initialized via `OnceLock`.
 - `builtin_syntax_checks` in
-  `crates/syntax/vlie-parse-queries/src/analysis.rs` returns the built-in
-  registry for `Language::Java`, one registry for `Language::Kotlin` and
-  `Language::KotlinScript`, and `&[]` for other languages. In a script a
-  statement's parent may be `KT_SOURCE_FILE`, where its value isn't
-  required.
+  `crates/syntax/vlie-parse-queries/src/analysis.rs` returns the
+  built-in registry for `Language::Java`, one registry for
+  `Language::Kotlin` and `Language::KotlinScript`, and `&[]` for other
+  languages. In a script a statement's parent may be `KT_SOURCE_FILE`,
+  where its value isn't required.
 - `ParentMap::ancestors(node)` wraps `node.ancestors.skip(1)` so callers
   never treat a node as its own ancestor.
 - `codes` lets `run_enabled_checks` skip checks when every diagnostic
@@ -243,17 +243,18 @@ codes plus `J02016` (`Attribution`) and `J01098` (`Parser`), and
 per-emission `Diagnostic::with_javac_stage` overrides on `J01072`
 (`void[]` uses `Syntax`) and `J27014` (`shared_code_stage` distinguishes
 7 `Attribution` features from `Parser`-stage features in
-`crates/syntax/vlie-syntax-check-java/src/version_gates.rs`). Checks that
-javac reports after reading a construct attach
+`crates/syntax/vlie-syntax-check-java/src/version_gates.rs`). Checks
+that javac reports after reading a construct attach
 `Diagnostic::with_checked_at`, the start of the token after it. Use
 `checked_after_construct` for a check javac reports at the diagnostic's
-own start (`J01078`, `J01080`, `J01082`,
-`J02001`, `J14006`), and `reported_after_construct`, which attaches
-`with_reported_at` too, for one it reports at that token.
+own start (`J01078`, `J01080`, `J01082`, `J02001`, `J14006`), and
+`reported_after_construct`, which attaches `with_reported_at` too, for
+one it reports at that token.
 
 ### Built-in Java checks (`vlie-syntax-check-java/src/lib.rs`)
 
-`vlie_syntax_check_java::all_checks` registers **51** checks (`REQ-8146`, `REQ-8147`):
+`vlie_syntax_check_java::all_checks` registers **51** checks
+(`REQ-8146`, `REQ-8147`):
 
 - **Declarations, modifiers, and members**: `ModifierListCheck`
   (`J02008` duplicate, `J02012`–`J02014` for `abstract` with `native`,
@@ -319,7 +320,8 @@ than separate syntax-analysis checks.
 
 ### Built-in Kotlin checks (`vlie-syntax-check-kotlin/src/lib.rs`)
 
-`vlie_syntax_check_kotlin::all_checks` registers **59** checks (`REQ-8149`):
+`vlie_syntax_check_kotlin::all_checks` registers **59** checks
+(`REQ-8149`):
 
 - **Modifiers and declarations**: `ModifierListCheck`
   (`K02009`–`K02011`), `PropertyDeclCheck` (`K02012`–`K02017`,
@@ -337,11 +339,10 @@ than separate syntax-analysis checks.
   `FunInterfaceAbstractProperty`,
   `FunInterfaceAbstractMethodWithTypeParameters`,
   `FunInterfaceAbstractMethodWithDefaultValue`, `TypeParametersInEnum`,
-  `TypeParametersInObject`,
-  `AnnotationClassMember`, `AnnotationClassSupertype`,
-  `LocalAnnotationClass`, `LocalValueClass`, `InnerValueClass`,
-  `ValueClassInvalidParameters`, `ValueClassNotFinal`,
-  `ValueClassInvalidMember`,
+  `TypeParametersInObject`, `AnnotationClassMember`,
+  `AnnotationClassSupertype`, `LocalAnnotationClass`, `LocalValueClass`,
+  `InnerValueClass`, `ValueClassInvalidParameters`,
+  `ValueClassNotFinal`, `ValueClassInvalidMember`,
   `NonPrivateOrProtectedConstructorInSealed`,
   `NonPrivateConstructorInEnum`, `DelegationSuperCallInEnumConstructor`,
   `SupertypeInitializedWithoutPrimaryConstructor`,

@@ -198,7 +198,10 @@ fn empty_when_with_else_ok() {
 fn destructuring_subject_is_rejected_only_after_compiler_change() {
     for (compiler, expected) in [
         (vlie_core::KotlinCompilerVersion::new(2, 0, 19), &[][..]),
-        (vlie_core::KotlinCompilerVersion::new(2, 0, 20), &["(a, b)"][..]),
+        (
+            vlie_core::KotlinCompilerVersion::new(2, 0, 20),
+            &["(a, b)"][..],
+        ),
     ] {
         let target = vlie_core::TargetVersions {
             kotlin: vlie_core::KotlinVersion::V2_0,
@@ -214,11 +217,15 @@ fn destructuring_subject_is_rejected_only_after_compiler_change() {
         let actual: Vec<_> = diagnostics.iter().map(|d| source[d.range].trim()).collect();
         assert_eq!(actual, expected, "{source}: {compiler:?}");
         let source = "fun f() = when (val value = pair) { else -> value }";
-        assert!(super::check_kotlin_with_version(
-            source,
-            DiagnosticKind::KIllegalDeclarationInWhenSubject,
-            target,
-        ).is_empty(), "{source}: {compiler:?}");
+        assert!(
+            super::check_kotlin_with_version(
+                source,
+                DiagnosticKind::KIllegalDeclarationInWhenSubject,
+                target,
+            )
+            .is_empty(),
+            "{source}: {compiler:?}"
+        );
     }
 }
 
@@ -233,15 +240,31 @@ fn detached_when_expression_and_entry_have_no_required_value() {
     let source = "val x = when { else -> when {} }";
     super::assert_ranges(source, DiagnosticKind::KEmptyWhenExpression, &["when {}"]);
     let tree = parse_kotlin(source, ParseMode::Full);
-    let entry = tree.tree().syntax().descendants()
-        .find(|node| node.kind() == SyntaxKind::KT_WHEN_ENTRY).unwrap().clone_subtree();
-    let nested = entry.descendants().find(|node| node.kind() == SyntaxKind::KT_WHEN_EXPR).unwrap();
-    let check = vlie_syntax_check_kotlin::all_checks().iter()
-        .find(|check| check.name() == "KEmptyWhenExpression").unwrap();
+    let entry = tree
+        .tree()
+        .syntax()
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_WHEN_ENTRY)
+        .unwrap()
+        .clone_subtree();
+    let nested = entry
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_WHEN_EXPR)
+        .unwrap();
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KEmptyWhenExpression")
+        .unwrap();
     let detached = nested.clone_subtree();
     for (node, root) in [(nested, entry), (detached.clone(), detached)] {
         let mut diagnostics = Vec::new();
-        check.visit(&node, &ParentMap::build(&root), FileId::new(0), Language::Kotlin, &mut diagnostics);
+        check.visit(
+            &node,
+            &ParentMap::build(&root),
+            FileId::new(0),
+            Language::Kotlin,
+            &mut diagnostics,
+        );
         assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
     }
 }
@@ -270,11 +293,27 @@ fn partial_when_without_keyword_anchors_the_whole_expression() {
     builder.finish_node();
     builder.finish_node();
     let root = SyntaxNode::new_root(builder.finish());
-    let check = vlie_syntax_check_kotlin::all_checks().iter()
-        .find(|check| check.name() == "KNoElseInWhen").unwrap();
-    let diagnostics = run_checks(&root, &ParentMap::build(&root), FileId::new(0), Language::Kotlin, std::slice::from_ref(check), TargetVersions::default());
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KNoElseInWhen")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].kind, DiagnosticKind::KNoElseInWhen);
-    assert_eq!(&root.text().to_string()[diagnostics[0].range], "{condition->1}");
-    super::assert_ranges("val x = when { condition -> 1 }", DiagnosticKind::KNoElseInWhen, &["when"]);
+    assert_eq!(
+        &root.text().to_string()[diagnostics[0].range],
+        "{condition->1}"
+    );
+    super::assert_ranges(
+        "val x = when { condition -> 1 }",
+        DiagnosticKind::KNoElseInWhen,
+        &["when"],
+    );
 }

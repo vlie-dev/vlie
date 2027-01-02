@@ -737,10 +737,31 @@ fn direct_checks_ignore_nodes_outside_their_dispatch_kinds() {
             continue;
         }
         let mut diagnostics = Vec::new();
-        check.visit_with_context(&root, &parents, &context, FileId::new(0), Language::Kotlin, &mut diagnostics);
-        assert!(diagnostics.is_empty(), "{}: {source}: {diagnostics:?}", check.name());
-        check.visit(&root, &parents, FileId::new(0), Language::Kotlin, &mut diagnostics);
-        assert!(diagnostics.is_empty(), "{}: {source}: {diagnostics:?}", check.name());
+        check.visit_with_context(
+            &root,
+            &parents,
+            &context,
+            FileId::new(0),
+            Language::Kotlin,
+            &mut diagnostics,
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "{}: {source}: {diagnostics:?}",
+            check.name()
+        );
+        check.visit(
+            &root,
+            &parents,
+            FileId::new(0),
+            Language::Kotlin,
+            &mut diagnostics,
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "{}: {source}: {diagnostics:?}",
+            check.name()
+        );
     }
 }
 
@@ -754,17 +775,33 @@ fn a_detached_constructor_has_no_object_or_interface_owner() {
 
     let source = "interface I { constructor() {} }";
     let tree = parse_kotlin(source, ParseMode::Full);
-    let constructor = tree.tree().syntax().descendants()
+    let constructor = tree
+        .tree()
+        .syntax()
+        .descendants()
         .find(|node| node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR)
         .expect("a recovered secondary constructor");
-    let check = vlie_syntax_check_kotlin::all_checks().iter()
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
         .find(|check| check.name() == "KConstructorInObjectOrInterface")
         .expect("constructor check");
     let mut diagnostics = Vec::new();
-    check.visit(&constructor, &ParentMap::build(tree.tree().syntax()), FileId::new(0), Language::Kotlin, &mut diagnostics);
+    check.visit(
+        &constructor,
+        &ParentMap::build(tree.tree().syntax()),
+        FileId::new(0),
+        Language::Kotlin,
+        &mut diagnostics,
+    );
     assert_eq!(diagnostics.len(), 1, "{source}");
     let detached = constructor.clone_subtree();
     diagnostics.clear();
-    check.visit(&detached, &ParentMap::build(&detached), FileId::new(0), Language::Kotlin, &mut diagnostics);
+    check.visit(
+        &detached,
+        &ParentMap::build(&detached),
+        FileId::new(0),
+        Language::Kotlin,
+        &mut diagnostics,
+    );
     assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
 }

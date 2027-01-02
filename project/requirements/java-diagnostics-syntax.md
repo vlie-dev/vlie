@@ -1185,7 +1185,8 @@ parameter the enclosing type itself, and javac 25 rejects either with
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_class_named_var.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type_java_8_negative.java,
@@ -1720,7 +1721,8 @@ name is missing.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/01-syntax/ExpectedEq_element_pair_without_equals.java]
 
 When a field declarator in the body of an interface or an annotation

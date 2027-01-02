@@ -4,7 +4,9 @@
 use rowan::GreenNodeBuilder;
 use text_size::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_formatter::{FormatOptions, TextEdit, format_node_with_source, format_range, format_source};
+use vlie_formatter::{
+    FormatOptions, TextEdit, format_node_with_source, format_range, format_source,
+};
 use vlie_syntax::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -198,8 +200,16 @@ fn kotlin_and_java_source_map_keeps_comments_and_significant_tokens() {
 fn multiline_comment_normalizes_crlf_and_lone_carriage_return() {
     let options = FormatOptions::default();
     for (language, source, expected) in [
-        (Language::Java, "/* a\r\nb\rc */\nclass A{}", "/* a\nb\nc */\nclass A {}\n"),
-        (Language::Kotlin, "/* a\r\nb\rc */\nclass A{}", "/* a\nb\nc */\nclass A {}\n"),
+        (
+            Language::Java,
+            "/* a\r\nb\rc */\nclass A{}",
+            "/* a\nb\nc */\nclass A {}\n",
+        ),
+        (
+            Language::Kotlin,
+            "/* a\r\nb\rc */\nclass A{}",
+            "/* a\nb\nc */\nclass A {}\n",
+        ),
     ] {
         let printed = format_source(source, language, &options).unwrap();
         assert_eq!(printed.code, expected, "{language:?}: {source:?}");
@@ -229,7 +239,10 @@ fn a_comment_leading_a_direct_recovery_token_keeps_its_own_mapping() {
         if middle.starts_with(' ') {
             builder.token(rowan::SyntaxKind(SyntaxKind::WHITESPACE as u16), " ");
         }
-        builder.token(rowan::SyntaxKind(SyntaxKind::BLOCK_COMMENT as u16), "/* why */");
+        builder.token(
+            rowan::SyntaxKind(SyntaxKind::BLOCK_COMMENT as u16),
+            "/* why */",
+        );
         builder.token(rowan::SyntaxKind(SyntaxKind::ERROR as u16), "$");
         builder.token(rowan::SyntaxKind(SyntaxKind::WHITESPACE as u16), "  ");
         builder.token(rowan::SyntaxKind(SyntaxKind::ERROR as u16), "#");
@@ -237,24 +250,27 @@ fn a_comment_leading_a_direct_recovery_token_keeps_its_own_mapping() {
         builder.finish_node();
         let root = SyntaxNode::new_root(builder.finish());
         let source = format!("a{middle}$  #");
-        let printed = format_node_with_source(
-            &root, &source, Language::Java, &FormatOptions::default(),
-        )
-        .unwrap();
+        let printed =
+            format_node_with_source(&root, &source, Language::Java, &FormatOptions::default())
+                .unwrap();
         assert_eq!(printed.code, expected, "{source:?}");
-        let comment = printed.spans().iter()
+        let comment = printed
+            .spans()
+            .iter()
             .find(|[first, _]| usize::from(first.source_offset) == comment_start)
             .unwrap();
         let [first, last] = comment;
         assert_eq!(
             &printed.code[usize::from(first.output_offset)..usize::from(last.output_offset)],
-            "/* why */", "{source:?}"
+            "/* why */",
+            "{source:?}"
         );
         let recovery = printed.spans().last().unwrap();
         let [first, last] = recovery;
         assert_eq!(
             &printed.code[usize::from(first.output_offset)..usize::from(last.output_offset)],
-            "$  #", "{source:?}"
+            "$  #",
+            "{source:?}"
         );
     }
 }
@@ -267,13 +283,14 @@ fn a_detached_comment_only_fragment_formats_without_an_owner_token() {
     ] {
         let mut builder = GreenNodeBuilder::new();
         builder.start_node(rowan::SyntaxKind(kind as u16));
-        builder.token(rowan::SyntaxKind(SyntaxKind::BLOCK_COMMENT as u16), "/* x */");
+        builder.token(
+            rowan::SyntaxKind(SyntaxKind::BLOCK_COMMENT as u16),
+            "/* x */",
+        );
         builder.finish_node();
         let root = SyntaxNode::new_root(builder.finish());
-        let printed = format_node_with_source(
-            &root, "/* x */", language, &FormatOptions::default(),
-        )
-        .unwrap();
+        let printed =
+            format_node_with_source(&root, "/* x */", language, &FormatOptions::default()).unwrap();
         assert_eq!(printed.code, "/* x */\n", "{language:?}");
         assert_eq!(printed.spans().len(), 1, "{language:?}");
     }

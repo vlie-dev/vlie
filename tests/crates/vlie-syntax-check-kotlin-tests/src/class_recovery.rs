@@ -21,14 +21,27 @@ fn data_class_stray_commas_report_exact_token() {
 #[test]
 fn generated_data_members_exclude_extension_and_generic_overloads() {
     for (source, expected) in [
-        ("data class D(val x: Int) { fun component1() = x }", &["component1"][..]),
-        ("data class D(val x: Int) { fun String.component1() = x }", &[]),
+        (
+            "data class D(val x: Int) { fun component1() = x }",
+            &["component1"][..],
+        ),
+        (
+            "data class D(val x: Int) { fun String.component1() = x }",
+            &[],
+        ),
         ("data class D(val x: Int) { fun <T> component1() = x }", &[]),
-        ("data class D(val x: Int) { fun copy(vararg x: Int) = this }", &[]),
+        (
+            "data class D(val x: Int) { fun copy(vararg x: Int) = this }",
+            &[],
+        ),
         ("data class D { fun component1() = 0 }", &[]),
         ("data class D() { fun component1() = 0 }", &[]),
     ] {
-        super::assert_ranges(source, DiagnosticKind::KDataClassOwnMemberConflict, expected);
+        super::assert_ranges(
+            source,
+            DiagnosticKind::KDataClassOwnMemberConflict,
+            expected,
+        );
     }
 }
 
@@ -37,20 +50,40 @@ fn class_specific_checks_ignore_sibling_declaration_kinds() {
     use DiagnosticKind as D;
     for (source, code, expected) in [
         ("object O", D::KCompanionObjectInInvalidContext, &[][..]),
-        ("interface I { fun <T> f() }", D::KFunInterfaceAbstractMethodWithTypeParameters, &[]),
+        (
+            "interface I { fun <T> f() }",
+            D::KFunInterfaceAbstractMethodWithTypeParameters,
+            &[],
+        ),
         (
             "fun interface I { fun <T> f() }",
             D::KFunInterfaceAbstractMethodWithTypeParameters,
             &["f"],
         ),
-        ("interface I { fun f(x: Int = 0) }", D::KFunInterfaceAbstractMethodWithDefaultValue, &[]),
+        (
+            "interface I { fun f(x: Int = 0) }",
+            D::KFunInterfaceAbstractMethodWithDefaultValue,
+            &[],
+        ),
         ("open class C", D::KValueClassNotFinal, &[]),
-        ("open value class C(val x: Int)", D::KValueClassNotFinal, &["open"]),
+        (
+            "open value class C(val x: Int)",
+            D::KValueClassNotFinal,
+            &["open"],
+        ),
         ("class Outer { inner class C }", D::KInnerValueClass, &[]),
-        ("class Outer { inner value class C(val x: Int) }", D::KInnerValueClass, &["inner"]),
+        (
+            "class Outer { inner value class C(val x: Int) }",
+            D::KInnerValueClass,
+            &["inner"],
+        ),
         ("class C { val y = 1 }", D::KValueClassBackingField, &[]),
         ("class C", D::KEnumEntryConstructorArityMismatch, &[]),
-        ("interface I : J()", D::KSupertypeInitializedWithoutPrimaryConstructor, &[]),
+        (
+            "interface I : J()",
+            D::KSupertypeInitializedWithoutPrimaryConstructor,
+            &[],
+        ),
     ] {
         super::assert_ranges(source, code, expected);
     }
@@ -61,10 +94,26 @@ fn recovered_class_members_do_not_invent_declarations_or_supertypes() {
     use DiagnosticKind as D;
     for (source, code, expected) in [
         ("annotation class A", D::KAnnotationClassSupertype, &[][..]),
-        ("annotation class A : B", D::KAnnotationClassSupertype, &[": B"][..]),
-        ("value class V(val x: Int)", D::KValueClassBackingField, &[][..]),
-        ("value class V(val x: Int) { val y = 1 }", D::KValueClassBackingField, &["y"][..]),
-        ("enum class E", D::KEnumEntryConstructorArityMismatch, &[][..]),
+        (
+            "annotation class A : B",
+            D::KAnnotationClassSupertype,
+            &[": B"][..],
+        ),
+        (
+            "value class V(val x: Int)",
+            D::KValueClassBackingField,
+            &[][..],
+        ),
+        (
+            "value class V(val x: Int) { val y = 1 }",
+            D::KValueClassBackingField,
+            &["y"][..],
+        ),
+        (
+            "enum class E",
+            D::KEnumEntryConstructorArityMismatch,
+            &[][..],
+        ),
         (
             "class C { constructor() {} }",
             D::KSupertypeInitializedWithoutPrimaryConstructor,
@@ -75,15 +124,27 @@ fn recovered_class_members_do_not_invent_declarations_or_supertypes() {
             D::KSupertypeInitializedWithoutPrimaryConstructor,
             &["B()"][..],
         ),
-        ("data class D(val x: Int) { fun () = 0 }", D::KDataClassOwnMemberConflict, &[][..]),
+        (
+            "data class D(val x: Int) { fun () = 0 }",
+            D::KDataClassOwnMemberConflict,
+            &[][..],
+        ),
         (
             "data class D(val x: Int) { fun copy(x: Int) = this }",
             D::KDataClassOwnMemberConflict,
             &["copy"][..],
         ),
-        ("fun f() { annotation class }", D::KLocalAnnotationClass, &[][..]),
+        (
+            "fun f() { annotation class }",
+            D::KLocalAnnotationClass,
+            &[][..],
+        ),
         ("fun f() { value class }", D::KLocalValueClass, &[][..]),
-        ("enum class { A(1) }", D::KEnumEntryConstructorArityMismatch, &[][..]),
+        (
+            "enum class { A(1) }",
+            D::KEnumEntryConstructorArityMismatch,
+            &[][..],
+        ),
     ] {
         super::assert_ranges(source, code, expected);
     }
@@ -94,9 +155,16 @@ fn data_copy_recovery_does_not_match_unknown_parameter_types() {
     for (source, expected) in [
         ("data class D(val x) { fun copy(x: Int) = this }", &[][..]),
         ("data class D(val x: Int) { fun copy(x) = this }", &[][..]),
-        ("data class D(val x: Int) { fun copy(x: Int) = this }", &["copy"][..]),
+        (
+            "data class D(val x: Int) { fun copy(x: Int) = this }",
+            &["copy"][..],
+        ),
     ] {
-        super::assert_ranges(source, DiagnosticKind::KDataClassOwnMemberConflict, expected);
+        super::assert_ranges(
+            source,
+            DiagnosticKind::KDataClassOwnMemberConflict,
+            expected,
+        );
     }
 }
 
@@ -121,17 +189,34 @@ fn a_partial_supertype_list_without_a_specifier_is_ignored() {
     builder.finish_node();
     builder.finish_node();
     let root = SyntaxNode::new_root(builder.finish());
-    let check = vlie_syntax_check_kotlin::all_checks().iter()
-        .find(|check| check.name() == "KAnnotationClassSupertype").unwrap();
-    let diagnostics = run_checks(&root, &ParentMap::build(&root), FileId::new(0), Language::Kotlin, std::slice::from_ref(check), TargetVersions::default());
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KAnnotationClassSupertype")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    super::assert_ranges("annotation class A : B", DiagnosticKind::KAnnotationClassSupertype, &[": B"]);
+    super::assert_ranges(
+        "annotation class A : B",
+        DiagnosticKind::KAnnotationClassSupertype,
+        &[": B"],
+    );
 }
 
 #[test]
 fn invalid_data_parameter_without_a_name_uses_its_own_range() {
     let source = "data class D(: Int)";
-    super::assert_ranges(source, DiagnosticKind::KDataClassInvalidParameter, &[": Int"]);
+    super::assert_ranges(
+        source,
+        DiagnosticKind::KDataClassInvalidParameter,
+        &[": Int"],
+    );
 }
 
 #[test]
@@ -159,11 +244,24 @@ fn partial_enum_entry_without_name_does_not_invent_an_arity_error() {
     builder.finish_node();
     builder.finish_node();
     let root = SyntaxNode::new_root(builder.finish());
-    let check = vlie_syntax_check_kotlin::all_checks().iter()
-        .find(|check| check.name() == "KEnumEntryConstructorArityMismatch").unwrap();
-    let diagnostics = run_checks(&root, &ParentMap::build(&root), FileId::new(0), Language::Kotlin, std::slice::from_ref(check), TargetVersions::default());
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KEnumEntryConstructorArityMismatch")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    super::assert_ranges("enum class E { A(1) }", DiagnosticKind::KEnumEntryConstructorArityMismatch, &["A"]);
+    super::assert_ranges(
+        "enum class E { A(1) }",
+        DiagnosticKind::KEnumEntryConstructorArityMismatch,
+        &["A"],
+    );
 }
 
 #[test]
@@ -181,9 +279,22 @@ fn a_constructor_under_a_nonclass_recovery_owner_has_no_class_error() {
     builder.finish_node();
     builder.finish_node();
     let root = SyntaxNode::new_root(builder.finish());
-    let check = vlie_syntax_check_kotlin::all_checks().iter()
-        .find(|check| check.name() == "KConstructorInObjectOrInterface").unwrap();
-    let diagnostics = run_checks(&root, &ParentMap::build(&root), FileId::new(0), Language::Kotlin, std::slice::from_ref(check), TargetVersions::default());
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KConstructorInObjectOrInterface")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    super::assert_ranges("interface I { constructor() {} }", DiagnosticKind::KConstructorInObjectOrInterface, &["constructor"]);
+    super::assert_ranges(
+        "interface I { constructor() {} }",
+        DiagnosticKind::KConstructorInObjectOrInterface,
+        &["constructor"],
+    );
 }

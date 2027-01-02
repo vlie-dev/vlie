@@ -345,10 +345,10 @@ IllegalLineContinuation.
 
 When a well-formed integer literal's value is outside the representable
 range of its type, the syntax analysis MUST report J00028
-IntegerOverflow. The literals `2147483648` and `9223372036854775808L`
-as the direct operand of unary minus MUST NOT report J00028, so the
-minimum signed values stay expressible. A token with no digits or an
-invalid digit for its radix MUST NOT also report J00028.
+IntegerOverflow. The literals `2147483648` and `9223372036854775808L` as
+the direct operand of unary minus MUST NOT report J00028, so the minimum
+signed values stay expressible. A token with no digits or an invalid
+digit for its radix MUST NOT also report J00028.
 
 ## REQ-4067
 

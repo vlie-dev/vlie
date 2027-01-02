@@ -88,8 +88,7 @@ NotALoopLabel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs,
   tests/diagnostics/kotlin/19-control-flow-jumps/NotAFunctionLabel_label_on_a_call.kt]
 
 When a labeled Kotlin return binds to an explicit label on a loop, a

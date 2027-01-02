@@ -390,7 +390,12 @@ fn flat_soft_space_never_indents_a_line_start() {
 
 #[test]
 fn no_break_is_widthless_in_group_and_variant_measurement() {
-    let content = ir::list(vec![text("ab"), ir::soft_line(), ir::no_break(), text("cd")]);
+    let content = ir::list(vec![
+        text("ab"),
+        ir::soft_line(),
+        ir::no_break(),
+        text("cd"),
+    ]);
     let doc = ir::best_fitting(vec![content.clone(), text("x")]);
     assert_eq!(print(&doc, &width(4)).code, "abcd");
     assert_eq!(print(&doc, &width(3)).code, "x");
@@ -404,12 +409,21 @@ fn a_pending_suffix_boundary_distinguishes_group_and_continuation() {
     let queued = || ir::line_suffix(ir::list(vec![ir::space(), text("/*c*/")]));
     let pair = || ir::list(vec![text("a"), ir::soft_line_or_space(), text("b")]);
     let inside = ir::list(vec![
-        text("x"), queued(),
-        ir::group(ir::list(vec![pair(), ir::line_suffix_boundary(), text("c")])),
+        text("x"),
+        queued(),
+        ir::group(ir::list(vec![
+            pair(),
+            ir::line_suffix_boundary(),
+            text("c"),
+        ])),
     ]);
     assert_eq!(print(&inside, &width(80)).code, "xa /*c*/\nbc");
     let outside = ir::list(vec![
-        text("x"), queued(), ir::group(pair()), ir::line_suffix_boundary(), text("c"),
+        text("x"),
+        queued(),
+        ir::group(pair()),
+        ir::line_suffix_boundary(),
+        text("c"),
     ]);
     assert_eq!(print(&outside, &width(80)).code, "xa b /*c*/\nc");
 }
@@ -417,10 +431,16 @@ fn a_pending_suffix_boundary_distinguishes_group_and_continuation() {
 #[test]
 fn a_suffix_group_does_not_measure_beyond_its_queued_newline() {
     let suffix = ir::group(ir::list(vec![
-        ir::space(), text("a"), ir::soft_line_or_space(), text("b"),
+        ir::space(),
+        text("a"),
+        ir::soft_line_or_space(),
+        text("b"),
     ]));
     let doc = ir::list(vec![
-        text("x"), ir::line_suffix(suffix), ir::hard_line(), text("longer"),
+        text("x"),
+        ir::line_suffix(suffix),
+        ir::hard_line(),
+        text("longer"),
     ]);
     assert_eq!(print(&doc, &width(5)).code, "x a b\nlonger");
     assert_eq!(print(&doc, &width(4)).code, "x a\nb\nlonger");
@@ -440,12 +460,21 @@ fn empty_nested_choice_takes_no_width_in_variant_measurement() {
 fn shared_nested_group_keeps_its_break_requirement_in_each_alternative() {
     let shared = ir::best_fitting(vec![
         ir::group(ir::list(vec![
-            text("a"), ir::soft_line_or_space(), text("z"), ir::hard_line(), text("b"),
+            text("a"),
+            ir::soft_line_or_space(),
+            text("z"),
+            ir::hard_line(),
+            text("b"),
         ])),
         text("unused"),
     ]);
     let doc = ir::best_fitting(vec![
-        ir::list(vec![text("q"), ir::soft_line_or_space(), shared.clone(), text("long")]),
+        ir::list(vec![
+            text("q"),
+            ir::soft_line_or_space(),
+            shared.clone(),
+            text("long"),
+        ]),
         ir::list(vec![text("q"), ir::soft_line_or_space(), shared, text("c")]),
         text("x"),
     ]);

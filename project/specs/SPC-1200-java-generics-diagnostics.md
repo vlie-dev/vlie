@@ -50,29 +50,29 @@ reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`,
 `J09021` in `unchecked`, all off by default), matching
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
-| Code     | Variant                               | Level   | Lint        | Fixtures | Emitting crates                          |
-| -------- | ------------------------------------- | ------- | ----------- | -------- | ---------------------------------------- |
-| `J09001` | `CannotSelectFromTypeVariable`        | Error   | —           | 4        | `vlie-analysis`                          |
-| `J09002` | `StaticClassFromParameterizedType`    | Error   | —           | 3        | `vlie-analysis`                          |
-| `J09003` | `TypeArgumentNotWithinBounds`         | Error   | —           | 5        | `vlie-analysis`                          |
-| `J09004` | `WrongNumberOfTypeArguments`          | Error   | —           | 4        | `vlie-analysis`                          |
-| `J09005` | `TypeDoesNotTakeParameters`           | Error   | —           | 5        | `vlie-analysis`                          |
-| `J09006` | `GenericArrayCreation`                | Error   | —           | 4        | `vlie-analysis`                          |
-| `J09007` | `GenericThrowable`                    | Error   | —           | 3        | `vlie-analysis`                          |
-| `J09008` | `ImproperlyFormedType`                | Error   | —           | 3        | `vlie-analysis`                          |
-| `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 4        | `vlie-analysis`                          |
-| `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 20       | `vlie-analysis`, `vlie-inference-bodies` |
-| `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-inference-bodies`                  |
-| `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-inference-bodies`                  |
-| `J09013` | `UncheckedCallOnRawType`              | Warning | `unchecked` | 12       | `vlie-inference-bodies`                  |
-| `J09014` | `UnsafeVarargsParameterUse`           | Warning | `varargs`   | 6        | `vlie-inference-bodies`                  |
-| `J09015` | `PossibleHeapPollutionVarargs`        | Warning | `unchecked` | 10       | `vlie-parse-queries`, `vlie-analysis`    |
-| `J09016` | `UncheckedGenericArrayCreation`       | Warning | `unchecked` | 23       | `vlie-inference-bodies`                  |
-| `J09017` | `UncheckedMethodInvocation`           | Warning | `unchecked` | 20       | `vlie-inference-bodies`                  |
-| `J09018` | `AnonymousInterfaceWithTypeArguments` | Error   | —           | 2        | `vlie-analysis`                          |
-| `J09019` | `CannotCreateArrayWithTypeArguments`  | Error   | —           | 1        | `vlie-analysis`                          |
-| `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-inference-bodies`                  |
-| `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-inference-bodies`                  |
+| Code     | Variant                               | Level   | Lint        | Fixtures | Emitting crates                           |
+| -------- | ------------------------------------- | ------- | ----------- | -------- | ----------------------------------------- |
+| `J09001` | `CannotSelectFromTypeVariable`        | Error   | —           | 4        | `vlie-analysis`                           |
+| `J09002` | `StaticClassFromParameterizedType`    | Error   | —           | 3        | `vlie-analysis`                           |
+| `J09003` | `TypeArgumentNotWithinBounds`         | Error   | —           | 5        | `vlie-analysis`                           |
+| `J09004` | `WrongNumberOfTypeArguments`          | Error   | —           | 4        | `vlie-analysis`                           |
+| `J09005` | `TypeDoesNotTakeParameters`           | Error   | —           | 5        | `vlie-analysis`                           |
+| `J09006` | `GenericArrayCreation`                | Error   | —           | 4        | `vlie-analysis`                           |
+| `J09007` | `GenericThrowable`                    | Error   | —           | 3        | `vlie-analysis`                           |
+| `J09008` | `ImproperlyFormedType`                | Error   | —           | 3        | `vlie-analysis`                           |
+| `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 4        | `vlie-analysis`                           |
+| `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 20       | `vlie-analysis`, `vlie-inference-bodies`  |
+| `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-inference-bodies`                   |
+| `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-inference-bodies`                   |
+| `J09013` | `UncheckedCallOnRawType`              | Warning | `unchecked` | 12       | `vlie-inference-bodies`                   |
+| `J09014` | `UnsafeVarargsParameterUse`           | Warning | `varargs`   | 6        | `vlie-inference-bodies`                   |
+| `J09015` | `PossibleHeapPollutionVarargs`        | Warning | `unchecked` | 10       | `vlie-syntax-check-java`, `vlie-analysis` |
+| `J09016` | `UncheckedGenericArrayCreation`       | Warning | `unchecked` | 23       | `vlie-inference-bodies`                   |
+| `J09017` | `UncheckedMethodInvocation`           | Warning | `unchecked` | 20       | `vlie-inference-bodies`                   |
+| `J09018` | `AnonymousInterfaceWithTypeArguments` | Error   | —           | 2        | `vlie-analysis`                           |
+| `J09019` | `CannotCreateArrayWithTypeArguments`  | Error   | —           | 1        | `vlie-analysis`                           |
+| `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-inference-bodies`                   |
+| `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-inference-bodies`                   |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`varargs.rs`),
   `vlie-analysis-declarations-java` (`generics.rs`),

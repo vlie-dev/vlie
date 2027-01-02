@@ -367,26 +367,66 @@ fn restricted_simple_type_uses_and_record_header_positions() {
         ("class A { yield field; }", "yield", "yield"),
         ("class A { permits field; }", "permits", "permits"),
     ] {
-        let diagnostics = super::check(source, owner, JRestrictedTypeNotAllowed,
-            super::at_release(22));
+        let diagnostics = super::check(
+            source,
+            owner,
+            JRestrictedTypeNotAllowed,
+            super::at_release(22),
+        );
         assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
         let range = diagnostics[0].range;
-        assert_eq!(&source[usize::from(range.start())..usize::from(range.end())], name, "{source}");
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            name,
+            "{source}"
+        );
         let expected = source.find(offset).unwrap() + if offset == name { 0 } else { offset.len() };
-        assert_eq!(usize::from(diagnostics[0].reported_at()), expected, "{source}");
-        super::count_at(source, owner, JRestrictedTypeNotAllowed, super::at_release(8), 0);
+        assert_eq!(
+            usize::from(diagnostics[0].reported_at()),
+            expected,
+            "{source}"
+        );
+        super::count_at(
+            source,
+            owner,
+            JRestrictedTypeNotAllowed,
+            super::at_release(8),
+            0,
+        );
     }
-    super::count_at("class A { pkg.record field; }", owner, JRestrictedTypeNotAllowed,
-        super::at_release(22), 0);
+    super::count_at(
+        "class A { pkg.record field; }",
+        owner,
+        JRestrictedTypeNotAllowed,
+        super::at_release(22),
+        0,
+    );
     for source in [
         "class A { boolean m(Object o) { return o instanceof var v; } }",
         "class A { void m(Object o) { switch(o) { case var v -> {} } } }",
     ] {
-        super::count_at(source, owner, JRestrictedTypeNotAllowed, super::at_release(22), 1);
-        super::count_at(source, owner, JRestrictedTypeNotAllowed, super::at_release(8), 0);
+        super::count_at(
+            source,
+            owner,
+            JRestrictedTypeNotAllowed,
+            super::at_release(22),
+            1,
+        );
+        super::count_at(
+            source,
+            owner,
+            JRestrictedTypeNotAllowed,
+            super::at_release(8),
+            0,
+        );
     }
-    super::count_at("class A { boolean m(Object o) { return o instanceof R(var n); } }",
-        owner, JRestrictedTypeNotAllowed, super::at_release(22), 0);
+    super::count_at(
+        "class A { boolean m(Object o) { return o instanceof R(var n); } }",
+        owner,
+        JRestrictedTypeNotAllowed,
+        super::at_release(22),
+        0,
+    );
 }
 
 #[test]
@@ -399,7 +439,11 @@ fn variable_statement_body_is_distinct_from_for_header_and_type_feature_gates() 
         let diagnostics = super::check(source, owner, JVariableNotAllowed, super::at_release(22));
         assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
         let at = usize::from(diagnostics[0].reported_at());
-        let name = if source.contains("int x") { "x = 1" } else { "y = i" };
+        let name = if source.contains("int x") {
+            "x = 1"
+        } else {
+            "y = i"
+        };
         assert_eq!(at, source.find(name).unwrap(), "{source}");
     }
     for source in [
@@ -410,39 +454,90 @@ fn variable_statement_body_is_distinct_from_for_header_and_type_feature_gates() 
         super::count_at(source, owner, JVariableNotAllowed, super::at_release(22), 0);
     }
     let source = "class A { void m() { if (x) record R() {} } }";
-    super::count_at(source, owner, JStatementNotExpected, super::at_release(13), 0);
+    super::count_at(
+        source,
+        owner,
+        JStatementNotExpected,
+        super::at_release(13),
+        0,
+    );
     let mut preview = super::at_release(15);
     preview.java_compiler = vlie_core::JavaVersion(15);
     super::count_at(source, owner, JStatementNotExpected, preview, 0);
     preview.java_preview = true;
     super::count_at(source, owner, JStatementNotExpected, preview, 1);
-    super::count_at(source, owner, JStatementNotExpected, super::at_release(16), 1);
+    super::count_at(
+        source,
+        owner,
+        JStatementNotExpected,
+        super::at_release(16),
+        1,
+    );
 }
 
 #[test]
 fn old_var_lambda_parameter_is_an_explicit_type() {
     let owner = "MixedLambdaParameterTypes";
     let source = "class A { Object f = (var a, String b) -> a; }";
-    super::count_at(source, owner, JMixedLambdaParameterTypes, super::at_release(9), 0);
-    super::count_at(source, owner, JMixedLambdaParameterTypes, super::at_release(11), 1);
-    super::count_at("class A { Object f = (var a, var b) -> a; }", owner,
-        JMixedLambdaParameterTypes, super::at_release(11), 0);
+    super::count_at(
+        source,
+        owner,
+        JMixedLambdaParameterTypes,
+        super::at_release(9),
+        0,
+    );
+    super::count_at(
+        source,
+        owner,
+        JMixedLambdaParameterTypes,
+        super::at_release(11),
+        1,
+    );
+    super::count_at(
+        "class A { Object f = (var a, var b) -> a; }",
+        owner,
+        JMixedLambdaParameterTypes,
+        super::at_release(11),
+        0,
+    );
 }
 
 #[test]
 fn bare_default_uses_pattern_switch_feature() {
     let source = "class A { void m(Object o) { switch(o) { case default -> {} } } }";
     for (release, expected) in [(16, 0), (20, 0), (21, 1)] {
-        super::count_at(source, "JStructureCheck", JDefaultLabelNotAllowed,
-            super::at_release(release), expected);
+        super::count_at(
+            source,
+            "JStructureCheck",
+            JDefaultLabelNotAllowed,
+            super::at_release(release),
+            expected,
+        );
     }
     let mut preview = super::at_release(20);
     preview.java_compiler = vlie_core::JavaVersion(20);
-    super::count_at(source, "JStructureCheck", JDefaultLabelNotAllowed, preview, 0);
+    super::count_at(
+        source,
+        "JStructureCheck",
+        JDefaultLabelNotAllowed,
+        preview,
+        0,
+    );
     preview.java_preview = true;
-    super::count_at(source, "JStructureCheck", JDefaultLabelNotAllowed, preview, 1);
-    super::count_at("class A { void m(Object o) { switch(o) { case null, default -> {} } } }",
-        "JStructureCheck", JDefaultLabelNotAllowed, super::at_release(21), 0);
+    super::count_at(
+        source,
+        "JStructureCheck",
+        JDefaultLabelNotAllowed,
+        preview,
+        1,
+    );
+    super::count_at(
+        "class A { void m(Object o) { switch(o) { case null, default -> {} } } }",
+        "JStructureCheck",
+        JDefaultLabelNotAllowed,
+        super::at_release(21),
+        0,
+    );
 }
 
 #[test]
@@ -453,15 +548,90 @@ fn record_component_contextual_modifier_spans_are_exact() {
         ("final", "final"),
     ] {
         let source = format!("record R({written} int n) {{}}");
-        let diagnostics = super::check(&source, "JStructureCheck", JRecordComponentModifier,
-            super::at_release(22));
+        let diagnostics = super::check(
+            &source,
+            "JStructureCheck",
+            JRecordComponentModifier,
+            super::at_release(22),
+        );
         assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
         let range = diagnostics[0].range;
-        assert_eq!(&source[usize::from(range.start())..usize::from(range.end())], modifier,
-            "{source}");
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            modifier,
+            "{source}"
+        );
     }
     for source in ["record R(int n) {}", "record R(@A int n) {}"] {
-        super::count_at(source, "JStructureCheck", JRecordComponentModifier,
-            super::at_release(22), 0);
+        super::count_at(
+            source,
+            "JStructureCheck",
+            JRecordComponentModifier,
+            super::at_release(22),
+            0,
+        );
+    }
+}
+
+#[test]
+fn parameterized_var_signatures_leave_the_restriction_to_attribution() {
+    use vlie_core::{FileId, Language};
+    use vlie_parser_java::parse_java_raw;
+    use vlie_syntax::analysis::{ParentMap, run_checks};
+    use vlie_syntax::parser::{ParseMode, SyntaxNode};
+    use vlie_syntax_check_java::all_checks;
+    use vlie_syntax_kind::SyntaxKind;
+
+    let owner = all_checks()
+        .iter()
+        .find(|check| check.name() == "JStructureCheck")
+        .expect("registered structure check");
+    for (before, after) in [
+        ("class A{", " field;}"),
+        ("class A{void m(", " parameter){}}"),
+        ("class A{A(", " parameter){}}"),
+    ] {
+        for (written, parameterized) in [("var", false), ("var<String>", true)] {
+            let source = format!("{before}{written}{after}");
+            let parse = parse_java_raw(&source, ParseMode::Full);
+            let root = SyntaxNode::new_root(parse.green().clone());
+            let ty = root
+                .descendants()
+                .find(|node| node.kind() == SyntaxKind::VAR_TYPE)
+                .expect("the declaration preserves the var type node");
+            assert_eq!(ty.text().to_string(), written, "{source}");
+            assert_eq!(
+                ty.children()
+                    .any(|node| node.kind() == SyntaxKind::TYPE_ARG_LIST),
+                parameterized,
+                "{source}"
+            );
+            let parents = ParentMap::build(&root);
+            for release in [9, 10, 22] {
+                let diagnostics = run_checks(
+                    &root,
+                    &parents,
+                    FileId::new(0),
+                    Language::Java,
+                    std::slice::from_ref(owner),
+                    super::at_release(release),
+                );
+                let expected = release >= 10 && !parameterized;
+                assert_eq!(
+                    diagnostics.len(),
+                    usize::from(expected),
+                    "{source} at {release}: {diagnostics:?}"
+                );
+                if expected {
+                    assert_eq!(diagnostics[0].kind, JRestrictedTypeNotAllowed, "{source}");
+                    assert_eq!(diagnostics[0].range, ty.text_range(), "{source}");
+                    assert_eq!(
+                        diagnostics[0].reported_at(),
+                        ty.text_range().start(),
+                        "{source}"
+                    );
+                }
+            }
+        }
     }
 }

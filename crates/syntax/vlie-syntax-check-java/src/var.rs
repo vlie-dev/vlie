@@ -131,10 +131,12 @@ impl SyntaxCheck for VarCheck {
                 ));
             }
             if !has_initializer(variable) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::JVarWithoutInitializer,
-                    name_range(variable),
-                ));
+                let range = name_range(variable);
+                out.push(if range.is_empty() {
+                    Diagnostic::at_point(DiagnosticKind::JVarWithoutInitializer, range.start())
+                } else {
+                    Diagnostic::new(DiagnosticKind::JVarWithoutInitializer, range)
+                });
             }
         }
     }

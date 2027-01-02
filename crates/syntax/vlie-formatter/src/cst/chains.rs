@@ -107,10 +107,7 @@ pub(crate) fn call_chain<F: Frontend>(
         return wrap_comments(root, comments, frontend.format_spaced(root, depth));
     }
 
-    let dots = links
-        .iter()
-        .filter(|(_, rest)| is_dot(&rest[0]))
-        .count();
+    let dots = links.iter().filter(|(_, rest)| is_dot(&rest[0])).count();
     let break_before_dots = dots >= 2;
 
     let mut out = Vec::new();

@@ -458,19 +458,26 @@ fn kotlin_property_accessors_preserve_the_following_semicolon() {
     // after its accessor. Keep the actual parsed getter and reparent only
     // the terminating token.
     let root = crate::support::parse("A.kt", "val x:Int get()=1");
-    let property = root.children().find(|child| child.kind() == K::KT_PROPERTY_DECL)
+    let property = root
+        .children()
+        .find(|child| child.kind() == K::KT_PROPERTY_DECL)
         .expect("parsed property");
     let green = property.green();
-    let with_semicolon = green.insert_child(
-        green.children().len(), token(K::SEMICOLON, ";")
+    let with_semicolon = green.insert_child(green.children().len(), token(K::SEMICOLON, ";"));
+    repaired(
+        Language::Kotlin,
+        NodeOrToken::Node(with_semicolon),
+        "val x: Int\n    get() = 1;\n",
     );
-    repaired(Language::Kotlin, NodeOrToken::Node(with_semicolon), "val x: Int\n    get() = 1;\n");
 }
 
 #[test]
 fn kotlin_empty_when_body_remains_compact() {
     kotlin("fun f(x:Int)=when(x){}", "fun f(x: Int) = when (x) {}\n");
-    kotlin("fun f(x:Int)=when(x){else->1}", "fun f(x: Int) = when (x) {\n    else -> 1\n}\n");
+    kotlin(
+        "fun f(x:Int)=when(x){else->1}",
+        "fun f(x: Int) = when (x) {\n    else -> 1\n}\n",
+    );
 }
 
 #[test]
@@ -485,10 +492,7 @@ fn token(kind: K, text: &str) -> NodeOrToken<GreenNode, GreenToken> {
 
 fn node(
     kind: K,
-    children: impl IntoIterator<
-        Item = NodeOrToken<GreenNode, GreenToken>,
-        IntoIter: ExactSizeIterator,
-    >,
+    children: impl IntoIterator<Item = NodeOrToken<GreenNode, GreenToken>, IntoIter: ExactSizeIterator>,
 ) -> NodeOrToken<GreenNode, GreenToken> {
     NodeOrToken::Node(GreenNode::new(rowan::SyntaxKind(kind as u16), children))
 }
@@ -501,8 +505,8 @@ fn repaired(language: Language, child: NodeOrToken<GreenNode, GreenToken>, expec
     };
     let root = SyntaxNode::new_root(GreenNode::new(rowan::SyntaxKind(root_kind as u16), [child]));
     let source = root.text().to_string();
-    let printed = format_node_with_source(&root, &source, language, &FormatOptions::default())
-        .unwrap();
+    let printed =
+        format_node_with_source(&root, &source, language, &FormatOptions::default()).unwrap();
     assert_eq!(printed.code, expected, "{source:?}: {language:?}");
 }
 
@@ -519,9 +523,16 @@ fn recovered_siblings_keep_general_reference_and_closing_brace_spacing() {
             ],
             "x::f\n",
         ),
-        (vec![token(K::R_BRACE, "}"), token(K::IDENT, "after")], "} after\n"),
         (
-            vec![token(K::R_BRACE, "}"), token(K::WHITESPACE, " "), token(K::SEMICOLON, ";")],
+            vec![token(K::R_BRACE, "}"), token(K::IDENT, "after")],
+            "} after\n",
+        ),
+        (
+            vec![
+                token(K::R_BRACE, "}"),
+                token(K::WHITESPACE, " "),
+                token(K::SEMICOLON, ";"),
+            ],
             "};\n",
         ),
     ] {
@@ -535,9 +546,18 @@ fn a_repaired_call_or_operator_without_its_operator_keeps_the_operand() {
     for kind in [K::CALL_EXPR, K::BINARY_EXPR, K::TERNARY_EXPR] {
         repaired(Language::Java, node(kind, [java_operand()]), "x\n");
     }
-    repaired(Language::Java, node(K::CALL_EXPR, [token(K::IDENT, "f")]), "f\n");
+    repaired(
+        Language::Java,
+        node(K::CALL_EXPR, [token(K::IDENT, "f")]),
+        "f\n",
+    );
     let kotlin_operand = || node(K::KT_NAME_REF, [token(K::IDENT, "x")]);
-    for kind in [K::KT_CALL_EXPR, K::KT_BINARY_EXPR, K::KT_INFIX_EXPR, K::KT_ELVIS_EXPR] {
+    for kind in [
+        K::KT_CALL_EXPR,
+        K::KT_BINARY_EXPR,
+        K::KT_INFIX_EXPR,
+        K::KT_ELVIS_EXPR,
+    ] {
         repaired(Language::Kotlin, node(kind, [kotlin_operand()]), "x\n");
     }
 }
@@ -547,37 +567,52 @@ fn repaired_expression_siblings_without_operator_tokens_remain_separated() {
     for kind in [K::BINARY_EXPR, K::TERNARY_EXPR] {
         repaired(
             Language::Java,
-            node(kind, [
-                node(K::NAME_EXPR, [token(K::IDENT, "a"), token(K::WHITESPACE, " ")]),
-                node(K::NAME_EXPR, [token(K::IDENT, "b")]),
-            ]),
+            node(
+                kind,
+                [
+                    node(
+                        K::NAME_EXPR,
+                        [token(K::IDENT, "a"), token(K::WHITESPACE, " ")],
+                    ),
+                    node(K::NAME_EXPR, [token(K::IDENT, "b")]),
+                ],
+            ),
             "a b\n",
         );
         repaired(
             Language::Java,
-            node(kind, [
-                node(K::BLOCK, [token(K::L_BRACE, "{"), token(K::R_BRACE, "}")]),
-                node(K::NAME_EXPR, [token(K::IDENT, "b")]),
-            ]),
+            node(
+                kind,
+                [
+                    node(K::BLOCK, [token(K::L_BRACE, "{"), token(K::R_BRACE, "}")]),
+                    node(K::NAME_EXPR, [token(K::IDENT, "b")]),
+                ],
+            ),
             "{} b\n",
         );
     }
     repaired(
         Language::Kotlin,
-        node(K::KT_INFIX_EXPR, [
-            node(K::KT_NAME_REF, [token(K::IDENT, "a")]),
-            node(K::KT_NAME_REF, [token(K::IDENT, "b")]),
-            node(K::KT_NAME_REF, [token(K::IDENT, "c")]),
-            node(K::KT_NAME_REF, [token(K::IDENT, "d")]),
-        ]),
+        node(
+            K::KT_INFIX_EXPR,
+            [
+                node(K::KT_NAME_REF, [token(K::IDENT, "a")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "b")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "c")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "d")]),
+            ],
+        ),
         "a b c d\n",
     );
     repaired(
         Language::Kotlin,
-        node(K::KT_BINARY_EXPR, [
-            node(K::KT_NAME_REF, [token(K::IDENT, "a")]),
-            node(K::KT_NAME_REF, [token(K::IDENT, "b")]),
-        ]),
+        node(
+            K::KT_BINARY_EXPR,
+            [
+                node(K::KT_NAME_REF, [token(K::IDENT, "a")]),
+                node(K::KT_NAME_REF, [token(K::IDENT, "b")]),
+            ],
+        ),
         "a b\n",
     );
 }
@@ -586,16 +621,22 @@ fn repaired_expression_siblings_without_operator_tokens_remain_separated() {
 fn repaired_string_pieces_and_lambda_without_opener_keep_their_contents() {
     repaired(
         Language::Kotlin,
-        node(K::KT_PROPERTY_DECL, [
-            token(K::STRING_TEMPLATE_START, "\""),
-            token(K::STRING_TEMPLATE_PART, " x "),
-            token(K::STRING_TEMPLATE_END, "\""),
-        ]),
+        node(
+            K::KT_PROPERTY_DECL,
+            [
+                token(K::STRING_TEMPLATE_START, "\""),
+                token(K::STRING_TEMPLATE_PART, " x "),
+                token(K::STRING_TEMPLATE_END, "\""),
+            ],
+        ),
         "\" x \"\n",
     );
     repaired(
         Language::Kotlin,
-        node(K::KT_LAMBDA_EXPR, [node(K::KT_BLOCK, [token(K::IDENT, "x")])]),
+        node(
+            K::KT_LAMBDA_EXPR,
+            [node(K::KT_BLOCK, [token(K::IDENT, "x")])],
+        ),
         "x\n",
     );
 }

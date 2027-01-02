@@ -198,7 +198,11 @@ fn break_at_loop_label_not_flagged_by_return_check() {
 
 #[test]
 fn incomplete_return_label_is_owned_by_parser() {
-    for source in ["fun f() { return@ }", "fun f() { return }", "fun f() { return@missing }"] {
+    for source in [
+        "fun f() { return@ }",
+        "fun f() { return }",
+        "fun f() { return@missing }",
+    ] {
         super::assert_ranges(source, "KReturnLabelTarget", &[]);
     }
     super::assert_ranges(
@@ -225,10 +229,16 @@ fn jump_target_stops_at_nested_function_and_accessor_boundaries() {
             &[(D::KNonLocalBreakInNonInlineLambda, "break")][..],
         ),
         ("fun f() { do {} while (break) }", &[][..]),
-        ("fun f() { while (break) {} }", &[(D::KBreakOutsideLoop, "break")][..]),
+        (
+            "fun f() { while (break) {} }",
+            &[(D::KBreakOutsideLoop, "break")][..],
+        ),
     ] {
         let diagnostics = check_kotlin(source, "KLoopJumpTarget");
-        let actual: Vec<_> = diagnostics.iter().map(|d| (d.kind, source[d.range].trim())).collect();
+        let actual: Vec<_> = diagnostics
+            .iter()
+            .map(|d| (d.kind, source[d.range].trim()))
+            .collect();
         assert_eq!(actual, expected, "{source}");
     }
 }
@@ -253,8 +263,22 @@ fn unlabeled_partial_cst_does_not_create_a_duplicate_label() {
     builder.finish_node();
     builder.finish_node();
     let root = SyntaxNode::new_root(builder.finish());
-    let check = vlie_syntax_check_kotlin::all_checks().iter().find(|check| check.name() == "KDuplicateLabel").unwrap();
-    let diagnostics = run_checks(&root, &ParentMap::build(&root), FileId::new(0), Language::Kotlin, std::slice::from_ref(check), TargetVersions::default());
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KDuplicateLabel")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    super::assert_ranges("fun f() { loop@ while(true) { loop@ while(true) {} } }", "KDuplicateLabel", &["loop"]);
+    super::assert_ranges(
+        "fun f() { loop@ while(true) { loop@ while(true) {} } }",
+        "KDuplicateLabel",
+        &["loop"],
+    );
 }
