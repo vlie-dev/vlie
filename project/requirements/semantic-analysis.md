@@ -1992,6 +1992,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
   tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
   tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/loop_control_facts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_facts.rs,
   tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,

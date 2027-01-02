@@ -1745,14 +1745,17 @@ pub(crate) enum Narrowing<'db> {
   `crossinline` and the non-local jump feature is enabled. The walk
   retains pending graph edges until the enclosing calls resolve. Direct
   lambda arguments are registered before postponed-atom attribution, and
-  a suspended call's reachability check runs after its atoms resume. The
-  loop's conditional break participates in the exit join unless its
-  condition is literal true. An expression of non-null `Nothing` leaves
-  no continuing path. A jump across a `finally` drops facts invalidated
-  by its writes, gains facts established by its normal completion, and
-  has no exit when the `finally` diverges. Java loop exit restores the
-  cleared entry. Kotlin loop entry clears local bindings with ordinary
-  assignments in the repeatable region. FIR's assignment prepass
+  a suspended call's reachability check runs after its atoms resume.
+  The shared inline-argument classifier may recover a member parameter
+  kind from the resolved receiver type (SPC-0620). Without a resolved
+  receiver it cannot use that fallback. The loop's conditional break
+  participates in the exit join unless its condition is literal true.
+  An expression of non-null `Nothing` leaves no continuing path. A jump
+  across a `finally` drops facts invalidated by its writes, gains facts
+  established by its normal completion, and has no exit when the
+  `finally` diverges. Java loop exit restores the cleared entry. Kotlin
+  loop entry clears local bindings with ordinary assignments in the
+  repeatable region. FIR's assignment prepass
   excludes increment, decrement, and augmented assignments (KT-57563).
   Property and operator writes still transfer facts at execution.
 - A loop has type `Unit` if a break can target it and non-null `Never`

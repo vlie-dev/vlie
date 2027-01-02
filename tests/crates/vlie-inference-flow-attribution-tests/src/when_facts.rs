@@ -860,3 +860,85 @@ fn matching_non_null_value_proves_subject_contract_without_a_subject_place() {
     assert_eq!(facts.matched, [(x, Narrowing::NotNull)]);
     assert!(facts.failed.is_empty());
 }
+
+#[test]
+fn residual_later_alternative_of_same_entry_cannot_refine_written_subject() {
+    let source = "fun f(p: String?) { var x = p; when(x) { run { x = null; \"a\" }, null -> 1; else -> 2 } }";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let versions = vlie_salsa::LanguageVersions::new(fixture.db(), Default::default(), TargetVersions { kotlin_compiler: Some(KotlinCompilerVersion::new(2, 4, 0)), ..Default::default() });
+    fixture.db_mut().set_language_versions(versions);
+    let mut ctx = context(fixture.db(), sf, 0);
+    let when = expr(&ctx, |e| matches!(e, Expr::Match { .. }));
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else {
+        panic!("when");
+    };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let Pat::Or(conditions) = &ctx.bwsm.body.pats[pat] else {
+        panic!("alternatives");
+    };
+    let first = conditions[0];
+    let second = conditions[1];
+    let Pat::Literal(value) = ctx.bwsm.body.pats[first] else {
+        panic!("value");
+    };
+    let string = named(&ctx, "kotlin", "String", Nullability::NotNull);
+    let nullable = string.or_null(ctx.db);
+    record(&mut ctx, subject, nullable);
+    record(&mut ctx, value, string);
+    let x = local(&ctx, "x");
+    let alone = of_entry::<InferenceWalk>(&mut ctx, when, subject, second);
+    assert_eq!(alone.matched, [(x.clone(), Narrowing::Null)]);
+    assert_eq!(alone.failed, [(x, Narrowing::NotNull)]);
+    let combined = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+    assert!(combined.matched.is_empty());
+    assert!(combined.failed.is_empty());
+}
+
+#[test]
+fn residual_nullable_boolean_fallback_does_not_prove_opposite_outcome() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f(x: String?, b: Boolean?) = when(b) { false -> 1; else -> 2 }");
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else {
+        panic!("when");
+    };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let boolean = named(&ctx, "kotlin", "Boolean", Nullability::Nullable);
+    record(&mut ctx, subject, boolean);
+    assert!(ctx.refinements.implications_for(&local(&ctx, "b")).is_none());
+    let facts = InferenceWalk::with_narrowings_of(
+        |ctx, _| (vec![(local(ctx, "x"), Narrowing::NotNull)], vec![(local(ctx, "x"), Narrowing::Null)]),
+        || of_entry::<InferenceWalk>(&mut ctx, when, subject, pat),
+    );
+    assert!(facts.matched.contains(&(local(&ctx, "x"), Narrowing::Null)));
+    assert!(!facts.failed.iter().any(|(place, _)| *place == local(&ctx, "x")));
+    assert!(facts.matched.contains(&(local(&ctx, "b"), Narrowing::NotNull)));
+    assert!(facts.failed.contains(&(local(&ctx, "b"), Narrowing::NotEqualTo(WhenCase::Boolean(false)))));
+}
+
+#[test]
+fn residual_non_boolean_condition_does_not_transfer_stored_boolean_implications() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f(b: Any?, x: String?) = when(b) { \"text\" -> 1; else -> 2 }");
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else {
+        panic!("when");
+    };
+    let subject = *scrutinee;
+    let pat = arms[0].pat;
+    let b = binding(&ctx, "b");
+    let x = local(&ctx, "x");
+    ctx.refinements.record_implications(b, VariableImplications {
+        on_true: vec![(x.clone(), Narrowing::NotNull)],
+        on_false: vec![(x.clone(), Narrowing::Null)],
+        ..Default::default()
+    });
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, pat);
+    assert!(facts.matched.contains(&(local(&ctx, "b"), Narrowing::NotNull)));
+    assert!(facts.matched.iter().chain(&facts.failed).all(|(place, _)| *place != x));
+}

@@ -435,3 +435,31 @@ fn safe_cast_to_nullable_target_proves_only_non_null_target_on_success() {
     assert!(!ctx.refinements.has_narrowing(&x));
     assert!(!ctx.refinements.has_narrowing(&y));
 }
+
+#[test]
+fn residual_pending_implication_revisited_through_another_edge_is_expanded_once() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f(a: String?, b: String?, c: String?, d: String?) = a");
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let a = local(&ctx, "a");
+    let b = local(&ctx, "b");
+    let c = local(&ctx, "c");
+    let d = local(&ctx, "d");
+    for (name, facts) in [
+        ("a", vec![(b.clone(), Narrowing::NotNull), (c.clone(), Narrowing::NotNull)]),
+        ("c", vec![(b.clone(), Narrowing::NotNull)]),
+        ("b", vec![(d.clone(), Narrowing::NotNull)]),
+        ("d", vec![(a.clone(), Narrowing::NotNull)]),
+    ] {
+        let id = binding(&ctx, name);
+        ctx.refinements.record_implications(id, VariableImplications {
+            on_not_null: facts,
+            ..Default::default()
+        });
+    }
+    let root = ctx.bwsm.body.body_expr.expect("local read");
+    assert_eq!(non_null_facts::<InferenceWalk>(&ctx, root), [
+        (a, Narrowing::NotNull), (b, Narrowing::NotNull),
+        (c, Narrowing::NotNull), (d, Narrowing::NotNull),
+    ]);
+}

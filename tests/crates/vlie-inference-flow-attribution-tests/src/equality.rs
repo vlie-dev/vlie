@@ -363,3 +363,29 @@ fn kotlin_equality_of_final_java_class_ignores_static_equals_method() {
     assert_eq!(yes, [(local(&ctx, "b"), Narrowing::IsType(j))]);
     assert!(no.is_empty());
 }
+
+#[test]
+fn residual_compound_equality_requires_an_identity_comparing_bound() {
+    let source = "interface Marker\nclass Plain: Marker\nopen class Open: Marker\nfun f(a: Any, b: Any) = a == b";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.add_kotlin("package kotlin\nopen class Any");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 3);
+    let comparison = ctx.bwsm.body.body_expr.expect("comparison");
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[comparison] else {
+        panic!("comparison");
+    };
+    let marker = named(&ctx, "", "Marker", Nullability::NotNull);
+    let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
+    record(&mut ctx, rhs, any);
+    for (class, narrows) in [("Plain", true), ("Open", false)] {
+        let class = named(&ctx, "", class, Nullability::NotNull);
+        let compound = Type::new(db, TypeKind::Intersection(Box::new([marker, class])), Nullability::NotNull);
+        record(&mut ctx, lhs, compound);
+        let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, comparison, |_| None);
+        let expected = narrows.then_some((local(&ctx, "b"), Narrowing::IsType(compound))).into_iter().collect::<Vec<_>>();
+        assert_eq!(yes, expected, "{class:?}");
+        assert!(no.is_empty());
+    }
+}

@@ -852,13 +852,17 @@ The CFG runs the following passes:
   `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`,
   `fun { ... }`, which is a hard boundary and never inline-transparent
   for `break`/`continue`), leaving jumps across a function or a class to
-  the structural `LoopJumpTarget`. `Walker` uses the shared
-  `vlie-inference-bodies::inline_argument_kind` policy (reading callee
-  declarations in the caller's compilation view via
-  `vlie_def::type_decl_from`, recognizing 2-parameter Kotlin array
-  constructors via `InlineCallee::Constructor`, and verifying resolved
-  non-nullable functional parameter types) and treats unresolved callees
-  as non-transparent (`false`). Inference records reachable non-local
+  the structural `LoopJumpTarget`. `Walker` uses the shared policy in
+  `vlie-type-relations::inline_argument::inline_argument_kind`, exposed
+  through `vlie-inference-bodies`. It reads callee declarations in the
+  caller's compilation view via `vlie_declaration_index::type_decl_from`,
+  recognizes two-parameter Kotlin array constructors via
+  `InlineCallee::Constructor`, and verifies resolved non-nullable
+  functional parameter types. If the selected function does not supply
+  an inline parameter kind, member lookup can recover it from the
+  resolved receiver type and method name, including through a
+  trailing-lambda invoke wrapper. A call whose parameter kind remains
+  unknown is non-transparent. Inference records reachable non-local
   loop jumps keyed by each crossed lambda. The CFG propagates abrupt
   edges through the enclosing callback graphs to the identified loop
   targets alongside normal callback completion. Each edge passes through

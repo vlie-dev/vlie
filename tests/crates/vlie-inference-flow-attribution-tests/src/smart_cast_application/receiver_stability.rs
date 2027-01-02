@@ -5,7 +5,7 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::{Expr, PropertyReceiver};
 use vlie_inference_contract_attribution_kotlin::narrow_places::{CalledOn, resolve_narrow_target};
 use vlie_inference_flow_attribution::smart_cast_application::{
-    apply_local_smartcast, member_callee_cast, member_callee_type, member_smartcast,
+    apply_local_smartcast, field_smartcast, member_callee_cast, member_callee_type, member_smartcast,
 };
 use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 use vlie_name_resolution::ResolvedName;
@@ -312,5 +312,81 @@ fn java_local_flow_narrowing_has_no_kotlin_smartcast_or_capture_demand() {
     assert!(ctx.in_progress.pending_local_smartcasts.is_empty());
     assert!(ctx.in_progress.unstable_smartcasts.is_empty());
     assert!(ctx.in_progress.unstable_type_tests.is_empty());
+    assert!(ctx.in_progress.diagnostics.is_empty());
+}
+
+#[test]
+fn residual_non_null_mutable_property_preserves_declared_type_and_records_consumer_demand() {
+    let source = "open class Base\nclass Sub: Base()\nclass C(var p: Base)\nfun f(c: C) = c.p";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 3);
+    let read = ctx.bwsm.body.body_expr.expect("property read");
+    let Expr::FieldAccess { receiver, .. } = ctx.bwsm.body.exprs[read] else {
+        panic!("field");
+    };
+    let class = named(&ctx, "", "C", Nullability::NotNull);
+    let TypeKind::Applied { base: owner, .. } = class.kind(db) else {
+        panic!("class");
+    };
+    let member = ctx.type_decl(*owner).members(db).iter().find(|m| m.name.as_str() == "p").expect("member").member_index;
+    crate::fixture::record(&mut ctx, receiver, class);
+    let place = NarrowTarget::qualified(crate::fixture::local(&ctx, "c"), ["p".into()]);
+    let base = named(&ctx, "", "Base", Nullability::NotNull);
+    let sub = named(&ctx, "", "Sub", Nullability::NotNull);
+    ctx.record_lowering_facts = true;
+    ctx.refinements.narrow_target(&place, Narrowing::IsType(sub));
+    assert_eq!(field_smartcast::<InferenceWalk>(&mut ctx, read, receiver, "p", *owner, member, base), base);
+    let deferred = ctx.in_progress.unstable_type_tests.get(&read).expect("consumer demand");
+    assert_eq!(deferred.narrowed, sub);
+    let [vlie_inference_context::context::SmartcastDemand::Member(demand)] = deferred.demands.as_slice() else {
+        panic!("one member demand");
+    };
+    assert_eq!(demand.declared, base);
+    assert_eq!(demand.report.kind, DiagnosticKind::KMutablePropertySmartcastImpossible);
+    assert_eq!(demand.report.range, ctx.expr_diagnostic_range(read));
+    assert_eq!(demand.report.args.last().map(|name| name.as_str()), Some("p"));
+    assert!(ctx.in_progress.diagnostics.is_empty());
+    assert!(!ctx.smart_casts.contains(&read));
+    assert!(!ctx.smart_cast_declared_types.contains_key(&read));
+    ctx.refinements.clear_target(&place);
+    assert_eq!(field_smartcast::<InferenceWalk>(&mut ctx, read, receiver, "p", *owner, member, base), base);
+    assert!(!ctx.in_progress.unstable_type_tests.contains_key(&read));
+}
+
+#[test]
+fn residual_inherited_java_field_callee_does_not_get_kotlin_member_cast() {
+    let (mut fixture, sf) = TestDb::single_kotlin("class C : Parent() { fun use() = p() }");
+    fixture.add_java("public class Parent { public Object p; }");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let tree = vlie_item_tree::queries::item_tree(db, sf);
+    let func = vlie_hir_queries::file_functions(db, sf).into_iter().find(|func| {
+        func.function_item(db, tree).is_some_and(|item| item.name.as_str() == "use")
+    }).expect("member body");
+    let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, func);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let parent = named(&ctx, "", "Parent", Nullability::NotNull);
+    let class = named(&ctx, "", "C", Nullability::NotNull);
+    let TypeKind::Applied { base: owner, .. } = parent.kind(db) else {
+        panic!("parent");
+    };
+    let TypeKind::Applied { base: dispatch, .. } = class.kind(db) else {
+        panic!("class");
+    };
+    let member = ctx.type_decl(*owner).members(db).iter().find(|m| m.name.as_str() == "p").expect("field").member_index;
+    let receiver = PropertyReceiver::Dispatch(*dispatch);
+    let on = CalledOn::Implicit(receiver);
+    let place = NarrowTarget::Property { receiver, name: "p".into() };
+    let base = named(&ctx, "kotlin", "Any", Nullability::NotNull);
+    let function = vlie_test_mocks::inference::function_type(db, None, &[], Type::new_unit(db), false, Nullability::NotNull);
+    ctx.refinements.narrow_target(&place, Narrowing::IsType(function));
+    assert_eq!(member_callee_type::<InferenceWalk>(&ctx, call, on, base), function);
+    let cast = member_callee_cast::<InferenceWalk>(&mut ctx, call, on, (*owner, member), base);
+    assert_eq!(cast.declared, base);
+    assert_eq!(cast.ty, base);
+    assert!(cast.unstable_report.is_none());
+    assert!(ctx.smart_casts.is_empty());
     assert!(ctx.in_progress.diagnostics.is_empty());
 }

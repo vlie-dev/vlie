@@ -539,3 +539,67 @@ fn resolving_call_does_not_reclassify_unregistered_lambda_arguments() {
     assert!(ctx.inline_loop_lambdas.contains(&lambdas[1]));
     assert!(can_exit(&ctx, loop_id));
 }
+
+#[test]
+fn residual_inline_receiver_fallback_needs_resolved_receiver_and_skips_value_arguments() {
+    let source = r#"
+        class C { inline fun run(n: Int, block: () -> Unit) {} }
+        fun f(c: C) { while(true) { c.run(1, { break }) } }
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let call = expr(&ctx, |e| matches!(e, Expr::Call { method_name, .. } if method_name == "run"));
+    let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+    let Expr::Call { receiver: Some(receiver), args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("member call");
+    };
+    let receiver = *receiver;
+    let args = args.clone();
+    let lambda = args[1];
+    let class = crate::fixture::named(&ctx, "", "C", Nullability::NotNull);
+    ctx.refinements.begin_loop(loop_id, 0);
+    register_kotlin_lambda_args(&mut ctx, call, &args, None);
+    assert_eq!(ctx.loop_lambda_args.len(), 1);
+    assert!(ctx.loop_lambda_args.contains(&lambda));
+    resolve_lambda_args(&mut ctx, call);
+    assert!(!ctx.inline_loop_lambdas.contains(&lambda));
+    assert!(!can_exit(&ctx, loop_id));
+    crate::fixture::record(&mut ctx, receiver, class);
+    resolve_lambda_args(&mut ctx, call);
+    assert_eq!(ctx.inline_loop_lambdas.len(), 1);
+    assert!(ctx.inline_loop_lambdas.contains(&lambda));
+    assert!(can_exit(&ctx, loop_id));
+}
+
+#[test]
+fn residual_shared_destructuring_receiver_does_not_create_loop_exit() {
+    let source = r#"
+        class Pair(val a: Int, val b: Int) {
+            operator fun component1() = a
+            operator fun component2() = b
+        }
+        fun f(p: Pair) { while(true) { val (a, b) = p } }
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 1);
+    let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+    let accesses = ctx.bwsm.body.exprs.iter().filter_map(|(id, node)| match node {
+        Expr::Call { receiver: Some(receiver), method_name, .. } if method_name == "component1" || method_name == "component2" => Some((id, *receiver)),
+        _ => None,
+    }).collect::<Vec<_>>();
+    let [(_, first), (second_call, second)] = accesses.as_slice() else {
+        panic!("two component calls");
+    };
+    let temporary = ctx.resolve_local(*first).expect("destructuring temporary");
+    assert_eq!(ctx.resolve_local(*second), Some(temporary));
+    // Share the two reads of the same lowered temporary in the HIR graph.
+    let hir = std::sync::Arc::make_mut(&mut ctx.bwsm);
+    let Expr::Call { receiver, .. } = &mut hir.body.exprs[*second_call] else {
+        panic!("component call");
+    };
+    *receiver = Some(*first);
+    assert!(!can_exit(&ctx, loop_id));
+}

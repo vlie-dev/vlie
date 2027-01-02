@@ -816,3 +816,75 @@ fn alias_assignment_ignores_self_write_and_non_local_destinations() {
     assert!(!ctx.refinements.has_narrowing(&p));
     assert!(ctx.refinements.has_narrowing(&x));
 }
+
+#[test]
+fn residual_unprintable_delegated_callee_retires_cast_without_stability_report() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f(delegate: Any) { val g by delegate; g() }");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 0);
+    let call = expr(&ctx, |e| matches!(e, Expr::Call { method_name, .. } if method_name == "g"));
+    let owner = ctx.func;
+    let binding = binding(&ctx, "g");
+    let target = NarrowTarget::Local(binding);
+    let error = Type::new_error(db);
+    let declared = vlie_test_mocks::inference::function_type(
+        db, None, &[], error, false, Nullability::Nullable,
+    );
+    ctx.binding_types.insert(binding, InferTy::Resolved(declared));
+    ctx.refinements.narrow_target(&target, Narrowing::NotNull);
+    let narrowed = declared.with_top_nullability(db, Nullability::NotNull);
+    assert_eq!(ctx.callee_type(call, &target, declared), narrowed);
+    ctx.smart_casts.insert(call);
+    check_unsafe_implicit_invoke(&mut ctx, call, owner, binding);
+    assert!(!ctx.smart_casts.contains(&call));
+    assert!(ctx.in_progress.diagnostics.is_empty());
+    assert!(!ctx.in_progress.pending_local_smartcasts.contains_key(&call));
+}
+
+#[test]
+fn residual_recovered_property_with_unresolved_receiver_identity_cannot_share_facts() {
+    let source = r#"
+        class C(val p: String?) {
+            fun f(y: String?) = when(this@missing.p) { null -> 1; else -> 2 }
+        }
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let tree = vlie_item_tree::queries::item_tree(db, sf);
+    let func = vlie_hir_queries::file_functions(db, sf)
+        .into_iter()
+        .find(|func| {
+            func.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "f")
+        })
+        .expect("member body");
+    let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, func);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee: subject, .. } = ctx.bwsm.body.exprs[when] else {
+        panic!("when");
+    };
+    let Expr::FieldAccess { receiver, .. } = ctx.bwsm.body.exprs[subject] else {
+        panic!("property access");
+    };
+    assert!(matches!(&ctx.bwsm.body.exprs[receiver], Expr::This { qualifier: Some(label) } if label == "missing"));
+    let class = crate::fixture::named(&ctx, "", "C", Nullability::NotNull);
+    let TypeKind::Applied { base: owner, .. } = class.kind(db) else {
+        panic!("class");
+    };
+    let member = ctx.type_decl(*owner).members(db).iter()
+        .find(|m| m.name.as_str() == "p").expect("member").member_index;
+    // Recovery knows the declaration and type, but cannot resolve the label
+    // to a receiver identity. Neither consumer may invent a flow place.
+    crate::fixture::record(&mut ctx, receiver, class);
+    ctx.in_progress.field_resolutions.insert(subject, Some((*owner, member)));
+    let target = local(&ctx, "y");
+    alias_assigned::<InferenceWalk>(&mut ctx, &target, subject);
+    assert_eq!(ctx.refinements.representative(&target), target);
+    assert!(!ctx.refinements.has_narrowing(&target));
+    ctx.ruled_out.insert(when, Box::new([Narrowing::NotEqualTo(WhenCase::Boolean(true))]));
+    record_ruled_out::<InferenceWalk>(&mut ctx, when, subject);
+    assert!(!ctx.ruled_out.contains_key(&when));
+    assert!(!ctx.ruled_out_locals.contains_key(&when));
+}

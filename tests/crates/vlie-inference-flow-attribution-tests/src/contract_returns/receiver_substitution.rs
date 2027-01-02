@@ -744,3 +744,32 @@ fn member_extension_call_substitutes_class_parameter_from_selected_dispatch_rece
         assert!(ctx.refinements.facts().next().is_none());
     }
 }
+
+#[test]
+fn residual_unavailable_implicit_receiver_cannot_supply_type_contract_facts() {
+    let source = r#"
+        import kotlin.contracts.*
+        open class Base
+        class Sub: Base()
+        fun Base?.check(x: Any?): Boolean {
+            contract { returns(true) implies (this@check is Sub && x is Sub) }
+            return false
+        }
+        fun f(x: Any?) = check(x)
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 3);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
+    let args = args.clone();
+    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn { file: ctx.file, item_index: 2 });
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+    let sub = crate::fixture::named(&ctx, "", "Sub", Nullability::NotNull);
+    let facts = ctx.call_contract_narrowings.get(&call).expect("argument fact");
+    assert_eq!(facts.on_true, [(local(&ctx, "x"), Narrowing::IsType(sub))]);
+    assert!(facts.on_false.is_empty());
+    assert!(ctx.refinements.facts().next().is_none());
+}

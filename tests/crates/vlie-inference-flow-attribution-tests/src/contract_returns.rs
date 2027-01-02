@@ -726,3 +726,45 @@ fn return_contract_on_safe_cast_result_transfers_only_non_null_outcome_to_cast_o
         assert!(ctx.refinements.facts().next().is_none());
     }
 }
+
+#[test]
+fn residual_non_place_argument_type_test_only_transfers_non_null_contract() {
+    let source = r#"
+        import kotlin.contracts.*
+        class Payload
+        fun probe(): Any? = null
+        fun check(x: Any?): Boolean {
+            contract {
+                returns(true) implies (x is Payload)
+                returns(false) implies (x !is Payload)
+            }
+            return x is Payload
+        }
+        fun f(y: Any?) = check(probe())
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 3);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
+    let args = args.clone();
+    let y = local(&ctx, "y");
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn { file: ctx.file, item_index: 2 },
+    );
+    ctx.call_contract_narrowings.insert(
+        args[0],
+        CallContractNarrowings {
+            on_not_null: vec![(y.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        },
+    );
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+    let facts = ctx.call_contract_narrowings.get(&call).expect("contract");
+    assert_eq!(facts.on_true, [(y, Narrowing::NotNull)]);
+    assert!(facts.on_false.is_empty());
+    assert!(ctx.refinements.facts().next().is_none());
+}

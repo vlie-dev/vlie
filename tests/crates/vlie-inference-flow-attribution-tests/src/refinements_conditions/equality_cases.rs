@@ -596,3 +596,78 @@ fn equality_retires_old_value_facts_but_narrows_reads_after_the_write() {
         }
     }
 }
+
+#[test]
+fn residual_null_comparison_transfers_call_contracts_and_filters_rhs_writes() {
+    for (right, writes) in [("null", false), ("run { x = null; null }", true)] {
+        let source = format!("fun probe(): String? = null\nfun f(p: String?, y: String?) {{ var x = p; probe() == {right} }}");
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let mut ctx = context(fixture.db(), sf, 1);
+        let condition = expr(&ctx, |e| matches!(e, Expr::BinaryOp { op: BinaryOp::Eq, .. }));
+        let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[condition] else {
+            panic!("comparison");
+        };
+        let null = named(&ctx, "kotlin", "Nothing", Nullability::Nullable);
+        record(&mut ctx, rhs, null);
+        let x = local(&ctx, "x");
+        let y = local(&ctx, "y");
+        ctx.call_contract_narrowings.insert(lhs, CallContractNarrowings {
+            on_null: vec![(x.clone(), Narrowing::Null), (y.clone(), Narrowing::Null)],
+            on_not_null: vec![(x.clone(), Narrowing::NotNull), (y.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        });
+        assert_eq!(collect_assigned_targets(&ctx, rhs).contains(&x), writes);
+        let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, condition, |_| None);
+        let expected = |is_null| {
+            let fact = if is_null {
+                Narrowing::Null
+            } else {
+                Narrowing::NotNull
+            };
+            let mut facts = Vec::new();
+            if !writes {
+                facts.push((x.clone(), fact.clone()));
+            }
+            facts.push((y.clone(), fact));
+            facts
+        };
+        assert_eq!(yes, expected(true), "{right}");
+        assert_eq!(no, expected(false), "{right}");
+    }
+}
+
+#[test]
+fn residual_two_literal_comparison_produces_no_place_facts() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f() = 1 == 2");
+    fixture.seal_workspace();
+    let ctx = context(fixture.db(), sf, 0);
+    let id = ctx.bwsm.body.body_expr.expect("comparison");
+    let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
+    assert!(yes.is_empty());
+    assert!(no.is_empty());
+}
+
+#[test]
+fn residual_non_place_type_check_transfers_only_successful_result_implications() {
+    for (operator, negated) in [("is", false), ("!is", true)] {
+        let source = format!("class C\nfun probe(): Any? = null\nfun f(x: Any?) = probe() {operator} C");
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let mut ctx = context(fixture.db(), sf, 2);
+        let condition = ctx.bwsm.body.body_expr.expect("type check");
+        let Expr::TypeCheck { expr: operand, .. } = ctx.bwsm.body.exprs[condition] else {
+            panic!("type check");
+        };
+        let x = local(&ctx, "x");
+        let class = named(&ctx, "", "C", Nullability::NotNull);
+        ctx.call_contract_narrowings.insert(operand, CallContractNarrowings {
+            on_not_null: vec![(x.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        });
+        let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, condition, |_| Some(class));
+        let (success, failure) = if negated { (no, yes) } else { (yes, no) };
+        assert_eq!(success, [(x, Narrowing::NotNull)], "{operator}");
+        assert!(failure.is_empty(), "{operator}");
+    }
+}
