@@ -15,7 +15,6 @@ use vlie_gold::GoldWriter;
 use vlie_parse_queries::ParseMode;
 use vlie_salsa::AvailabilityLevel;
 
-use super::diagnostic_correspondence::stands_at;
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
@@ -26,6 +25,7 @@ use vlie_ide_edit::{
     formatting::FormatOptions,
     transaction::{TransactionError, apply},
 };
+use vlie_ide_tests::stands_at;
 
 mod fixtures;
 mod qualify;

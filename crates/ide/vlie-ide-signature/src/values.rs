@@ -29,8 +29,9 @@ use super::arguments::{Lambda, Parameters};
 use super::candidates::{
     CallExpr, MemberCall, applied, call_expr, classes_around, constructed, inheriting, invoke_call,
 };
-use super::instantiate::{declared_type, type_text};
+use super::instantiate::type_text;
 use super::{Overload, lambda_for, render_signature};
+use vlie_ide_symbol_queries::type_text::declared_type;
 
 /// The functions and values a call can call by its name.
 pub(super) struct Called<'db> {

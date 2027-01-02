@@ -178,18 +178,28 @@ impl<'a> Batch<'a> {
         options: &'a FormatOptions,
     ) -> Self {
         let block = ImportBlock::of(db, file);
+        let mut named = FxHashMap::default();
+        let mut changes = ImportChanges {
+            remove: indices(&block, remove).into_iter().collect(),
+            add: BTreeSet::new(),
+        };
+        for fqn in add {
+            let simple = SmolStr::new(simple_name(&fqn));
+            if named.contains_key(&simple) {
+                continue;
+            }
+            let Some(updated) = changes.binding(&block, &fqn) else {
+                continue;
+            };
+            changes = updated;
+            named.insert(simple, fqn);
+        }
         let mut batch = Batch {
             db,
             file,
             options,
-            named: add
-                .iter()
-                .map(|fqn| (SmolStr::new(simple_name(fqn)), fqn.clone()))
-                .collect(),
-            changes: ImportChanges {
-                remove: indices(&block, remove).into_iter().collect(),
-                add,
-            },
+            named,
+            changes,
             block,
             import: None,
             sites: BTreeMap::new(),

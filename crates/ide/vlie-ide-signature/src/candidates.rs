@@ -24,10 +24,11 @@ use vlie_ide_symbol_queries::callables::call_member;
 use vlie_ide_symbol_queries::implementation::{all_supertypes, class_of};
 use vlie_ide_symbol_queries::navigation::type_decl;
 
-use super::instantiate::{Instantiation, declared_type};
+use super::instantiate::Instantiation;
 use super::members::{member, members, members_named};
 use super::top_level::{extensions_in_scope, functions_in_scope, functions_of_package};
 use super::{call_parameters, declared_parameters, declared_type_of};
+use vlie_ide_symbol_queries::type_text::declared_type;
 
 /// What a call means.
 pub enum Call<'db> {
@@ -684,6 +685,31 @@ fn overloads<'db>(
         .unwrap_or(resolved.owner);
     let mut out = Vec::new();
     methods(access, root, target.name.as_str(), &mut out);
+    // In Kotlin an inner class does not shadow outer enclosing classes'
+    // overloads on an unqualified call (unlike Java JLS 15.12.1), whereas a
+    // non-inner nested class has no implicit outer receiver.
+    if receiver.is_none() && access.file.language(access.db) != Language::Java {
+        let mut seen: rustc_hash::FxHashSet<MemberId<'db>> = out.iter().copied().collect();
+        for &class in classes {
+            if class != root {
+                let mut extra = Vec::new();
+                methods(access, class, target.name.as_str(), &mut extra);
+                for id in extra {
+                    if seen.insert(id) {
+                        out.push(id);
+                    }
+                }
+            }
+            let decl = type_decl(access.db, access.view, class);
+            let captures_outer = decl
+                .modifiers(access.db)
+                .contains(vlie_item_tree::Modifiers::INNER)
+                || vlie_ide_symbol_queries::access::is_body_class(access.db, class);
+            if !captures_outer {
+                break;
+            }
+        }
+    }
     out
 }
 

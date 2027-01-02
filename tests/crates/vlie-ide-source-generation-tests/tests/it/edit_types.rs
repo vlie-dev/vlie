@@ -8,7 +8,7 @@ use vlie_salsa::{SourceFile, TestDb};
 mod identity;
 mod kotlin;
 
-use vlie_ide_edit::formatting::FormatOptions;
+use vlie_ide_source_generation::formatting::FormatOptions;
 use vlie_ide_source_generation::types::{
     Scope, Slot, TypeWriter, Unrepresentable, import_edit, type_node,
 };

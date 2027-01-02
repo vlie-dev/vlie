@@ -6,19 +6,7 @@ use vlie_ide_edit::diagnostic_correspondence::{
     Change, Edits, Finding, edit_reads, introduced, resolved_count, surviving_findings,
 };
 use vlie_ide_edit::transaction::{TextEdit, apply};
-
-/// Whether `diagnostic` stands at the edited position `at`. A diagnostic that
-/// only touches it belongs to the neighboring text, such as the next unused
-/// import after a removed one.
-pub(super) fn stands_at(diagnostic: TextRange, at: TextRange) -> bool {
-    if diagnostic.is_empty() {
-        at.contains_inclusive(diagnostic.start())
-    } else if at.is_empty() {
-        diagnostic.start() < at.start() && at.start() < diagnostic.end()
-    } else {
-        diagnostic.start() < at.end() && at.start() < diagnostic.end()
-    }
-}
+use vlie_ide_tests::stands_at;
 
 fn range(start: u32, end: u32) -> TextRange {
     TextRange::new(start.into(), end.into())

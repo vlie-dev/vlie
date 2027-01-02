@@ -230,8 +230,6 @@ fn nothing(offset: TextSize, incomplete: bool) -> Completions {
 }
 
 fn gather(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions {
-    #[cfg(feature = "test-utils")]
-    inject_panic();
     let level = db.availability();
     if level == AvailabilityLevel::Lexical {
         return nothing(offset, true);
@@ -273,18 +271,4 @@ fn gather(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions 
         Typed::new(prefix, replace),
     )
     .completions()
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static PANIC_IN_GATHER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Panics when the running test asked `gather` to, standing in for a
-/// candidate provider that breaks.
-#[cfg(feature = "test-utils")]
-fn inject_panic() {
-    if PANIC_IN_GATHER.get() {
-        panic!("injected provider panic");
-    }
 }

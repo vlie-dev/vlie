@@ -582,6 +582,11 @@ the companion test boundaries.
 | `vlie-gold`                                      | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
 | `vlie-gold-tests`                                | Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests.          |
 | `vlie-hir-tests`                                 | Public HIR lowering, body query, source map, and HIR data model tests.                                                |
+| `vlie-ide-code-actions-tests`                    | Public unit tests for built-in code actions, registry, import resolution, and diagnostic fixpoints.                   |
+| `vlie-ide-completion-tests`                      | Public unit tests for code completion, override insertion, postfix templates, and inline suggestions.                 |
+| `vlie-ide-edit-tests`                            | Public unit tests for refactoring transactions, formatting, splicing, on-type indentation, and code-action options.   |
+| `vlie-ide-signature-tests`                       | Public unit tests for signature help, overload selection, argument mapping, and pre-inference call resolution.        |
+| `vlie-ide-source-generation-tests`               | Public unit tests for source type rendering, member stubs, import blocks, and generated edit normalization.           |
 | `vlie-ide-tests`                                 | Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures.      |
 | `vlie-ide-text-search-tests`                     | Public workspace text search, attached source search, and trigram candidate selection tests.                          |
 | `vlie-inference-branch-coverage-tests`           | Public contract tests for vlie-inference-branch-coverage.                                                             |

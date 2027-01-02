@@ -208,3 +208,80 @@ fn override_qualifies_when_a_member_shadows_java_lang_override() {
         Some(text.replace("@Override", "@java.lang.Override\n    @Override"))
     );
 }
+
+/// A Java method is offered `@Override` in every view of its file, and the
+/// edit is the same.
+#[test]
+fn a_shared_java_method_is_offered_override_in_every_view() {
+    use std::collections::BTreeMap;
+    use vlie_core::{Language, TargetPlatform};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+    let cid = |name: &str| CompilationId {
+        module: "app".into(),
+        name: name.into(),
+    };
+    let text =
+        "package p; interface I { void run(); } class A implements I { public void run() {} }";
+    let mut db = TestDb::new();
+    let mut by_file = BTreeMap::new();
+    let mut views = Vec::new();
+    for set in ["common", "threaded", "jvm"] {
+        let (file, id) = db.add_file_at("A.java", text, Language::Java);
+        by_file.insert(id, cid(set));
+        views.push((set, file));
+    }
+    db.seal_workspace();
+    let meta = BTreeMap::from([
+        (
+            cid("common"),
+            Compilation {
+                target_platform: TargetPlatform::Common,
+                ..Compilation::default()
+            },
+        ),
+        (
+            cid("threaded"),
+            Compilation {
+                target_platform: TargetPlatform::Jvm,
+                kmp_depends_on: vec![cid("common")],
+                ..Compilation::default()
+            },
+        ),
+        (
+            cid("jvm"),
+            Compilation {
+                target_platform: TargetPlatform::Jvm,
+                kmp_depends_on: vec![cid("common"), cid("threaded")],
+                ..Compilation::default()
+            },
+        ),
+    ]);
+    let table = FileCompilations::new(db.db(), by_file, meta);
+    db.db_mut().set_file_compilations(table);
+
+    let at = TextSize::try_from(text.rfind("run").unwrap()).unwrap();
+    for (set, file) in views {
+        let rewrites = |kind| kind == CodeActionKind::Rewrite;
+        let actions: Vec<_> = code_actions(
+            db.db(),
+            file,
+            Some(TextRange::empty(at)),
+            &[],
+            &[],
+            &rewrites,
+            &ImportLayout::default,
+        )
+        .into_iter()
+        .filter(|action| action.id == "add-override")
+        .collect();
+        assert_eq!(actions.len(), 1, "{set}");
+        let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default())
+            .unwrap();
+        let fixed = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
+        assert!(
+            fixed.contains("@Override\npublic void run() {}"),
+            "{set}: {fixed}"
+        );
+    }
+}

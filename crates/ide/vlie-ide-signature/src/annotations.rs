@@ -122,25 +122,43 @@ pub(super) fn elements<'db>(access: &Access<'db>, class: TypeId<'db>) -> Option<
 /// Writes the type `ty` of an element as Kotlin has it: no element is null,
 /// and a `Class` is a `KClass`.
 fn to_kotlin(ty: &mut TypeRef) {
-    let ty = ty.unannotated_mut();
-    if let TypeRef::Array { nullable, .. } | TypeRef::Named { nullable, .. } = ty {
-        *nullable = Nullability::NotNull;
-    }
-    match ty {
-        TypeRef::Array { element, .. } => to_kotlin(element),
-        TypeRef::Named {
-            qualifier,
-            name,
-            qualifier_args,
-            ..
-        } if name.as_str() == "Class"
-            && (qualifier.is_empty()
-                || qualifier.iter().map(Name::as_str).eq(["java", "lang"])) =>
-        {
-            *qualifier = Box::default();
-            *qualifier_args = Box::default();
-            *name = Name::new("KClass");
+    let mut worklist = vec![ty];
+    while let Some(current) = worklist.pop() {
+        let current = current.unannotated_mut();
+        if let TypeRef::Array { nullable, .. } | TypeRef::Named { nullable, .. } = current {
+            *nullable = Nullability::NotNull;
         }
-        _ => {}
+        match current {
+            TypeRef::Array { element, .. } => worklist.push(element),
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                ..
+            } => {
+                if name.as_str() == "Class"
+                    && (qualifier.is_empty()
+                        || qualifier.iter().map(Name::as_str).eq(["java", "lang"]))
+                {
+                    *qualifier = Box::default();
+                    *qualifier_args = Box::default();
+                    *name = Name::new("KClass");
+                }
+                for arg in type_args.iter_mut() {
+                    worklist.push(arg);
+                }
+                for args in qualifier_args.iter_mut() {
+                    for arg in args.iter_mut() {
+                        worklist.push(arg);
+                    }
+                }
+            }
+            TypeRef::Wildcard {
+                bound: Some((_, bound)),
+                ..
+            } => worklist.push(bound),
+            _ => {}
+        }
     }
 }

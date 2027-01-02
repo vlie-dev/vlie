@@ -243,7 +243,7 @@ impl Declared {
     }
 
     /// Every type the signature writes.
-    pub fn types(&self) -> impl Iterator<Item = &TypeRef> {
+    pub(super) fn types(&self) -> impl Iterator<Item = &TypeRef> {
         (self.type_params.iter().flat_map(|(_, bounds)| bounds))
             .chain(self.context.iter().map(|(_, ty)| ty))
             .chain(&self.receiver)
@@ -254,7 +254,7 @@ impl Declared {
 
     /// Whether this is a Java class's `equals(Object)`, whose parameter
     /// Kotlin reads as `Any.equals` declares it: `Any?`.
-    pub fn is_java_equals(&self) -> bool {
+    pub(super) fn is_java_equals(&self) -> bool {
         self.language == Language::Java
             && self.name == "equals"
             && matches!(self.params.as_slice(), [only] if !only.vararg)

@@ -104,7 +104,7 @@ pub(super) fn chain_receiver<'db>(
                     None if vlie_declaration_index::package_exists(
                         db,
                         file.language(db),
-                        segment.text(),
+                        vlie_parse_queries::identifier_name(segment.text()),
                     ) =>
                     {
                         Step::Package
@@ -119,10 +119,11 @@ pub(super) fn chain_receiver<'db>(
 
     let imports = vlie_name_resolution::file_import_map(db, file);
     for name in names {
+        let ident = vlie_parse_queries::identifier_name(name.text());
         path.push(name.clone());
         step = match step {
             Step::Value(ty) => {
-                let (declarer, index) = named_field(db, file, class_of(db, ty)?, name.text())?;
+                let (declarer, index) = named_field(db, file, class_of(db, ty)?, ident)?;
                 let receiver = match ty.capture_upper_bound(db).kind(db) {
                     TypeKind::Applied { .. } => ty.capture_upper_bound(db),
                     _ => class_type(db, class_of(db, ty)?),
@@ -134,7 +135,7 @@ pub(super) fn chain_receiver<'db>(
             // An array's own field, `length`, is an `int`, which has no
             // members.
             Step::Array => return None,
-            Step::Type(tid) => match named_field(db, file, tid, name.text()) {
+            Step::Type(tid) => match named_field(db, file, tid, ident) {
                 Some((declarer, index)) => Step::Value(vlie_inference_bodies::member_field_type(
                     db,
                     &imports,
@@ -187,7 +188,7 @@ fn core_range(node: &SyntaxNode) -> TextRange {
 fn dotted(segments: &[SyntaxToken]) -> String {
     segments
         .iter()
-        .map(SyntaxToken::text)
+        .map(|t| vlie_parse_queries::identifier_name(t.text()))
         .collect::<Vec<_>>()
         .join(".")
 }
@@ -275,6 +276,7 @@ fn name_value<'db>(
     };
     let body = vlie_hir_queries::function_body(db, func);
     let imports = vlie_name_resolution::file_import_map(db, file);
+    let ident = vlie_parse_queries::identifier_name(segment.text());
     // The segment is read, not called, so Kotlin takes no function for it.
     let resolved = if kotlin {
         vlie_name_resolution::resolve_kotlin_variable_in_body(
@@ -283,7 +285,7 @@ fn name_value<'db>(
             func,
             &body,
             scope,
-            segment.text(),
+            ident,
             &vlie_inference_bodies::InferredFacts,
         )
     } else {
@@ -293,7 +295,7 @@ fn name_value<'db>(
             func,
             &body,
             scope,
-            segment.text(),
+            ident,
             Namespace::Value,
             &vlie_inference_bodies::InferredFacts,
         )

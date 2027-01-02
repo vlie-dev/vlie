@@ -17,6 +17,7 @@ test-crate = true
 workspace = true
 
 [dependencies]
+rowan = "0.17"
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
@@ -65,7 +66,7 @@ vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-ide-parameter-edits = { path = "../../../crates/ide/vlie-ide-parameter-edits" }
-vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion", features = ["test-utils"] }
+vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion" }
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit", features = ["test-utils"] }
 vlie-ide-extract = { path = "../../../crates/ide/vlie-ide-extract", features = ["test-utils"] }
 vlie-ide-change-signature = { path = "../../../crates/ide/vlie-ide-change-signature" }

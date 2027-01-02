@@ -510,7 +510,7 @@ fn item<'db>(
         deprecated: found
             .is_some_and(|m| m.annotations.iter().any(|a| a.simple_name_is("Deprecated"))),
         target: def_target(db, &symbol),
-        symbol: SymbolId::of(db, &symbol),
+        symbol: SymbolId::of_in(db, site.access.view.declared(), &symbol),
         remove: position.remove,
         stub: Some(Box::new(stub)),
         // What the class must implement comes first.

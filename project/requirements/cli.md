@@ -1633,9 +1633,9 @@ context MUST NOT change the output or performance of the other formats.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch_imports.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
@@ -1655,9 +1655,9 @@ none.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch_imports.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,

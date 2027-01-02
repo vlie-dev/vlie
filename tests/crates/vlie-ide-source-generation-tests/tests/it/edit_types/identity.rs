@@ -8,7 +8,7 @@ use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use vlie_type_model::{IntegerConstant, Nullability, Type, TypeArg, TypeKind};
 
 use super::{Case, java_case, kotlin_case, source, written};
-use vlie_ide_edit::formatting::FormatOptions;
+use vlie_ide_source_generation::formatting::FormatOptions;
 use vlie_ide_source_generation::types::{
     Scope, Slot, TypeWriter, Unrepresentable, import_edit, type_node,
 };

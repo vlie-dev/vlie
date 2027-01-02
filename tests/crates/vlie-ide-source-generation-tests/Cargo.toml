@@ -1,0 +1,36 @@
+[package]
+name = "vlie-ide-source-generation-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public unit tests for source type rendering, member stubs, import blocks, and generated edit normalization."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-ide-source-generation = { path = "../../../crates/ide/vlie-ide-source-generation" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-tests = { path = "../vlie-ide-tests" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

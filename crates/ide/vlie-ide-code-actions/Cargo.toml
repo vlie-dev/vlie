@@ -22,7 +22,6 @@ vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }
 vlie-ide-change-signature = { path = "../vlie-ide-change-signature" }
 vlie-ide-extract = { path = "../vlie-ide-extract" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
-vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
@@ -30,12 +29,9 @@ vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
-vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
-serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
-thiserror = "2"

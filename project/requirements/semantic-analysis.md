@@ -675,9 +675,10 @@ available.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
-  crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
+- tests:
+  [tests/crates/vlie-ide-completion-tests/tests/it/completion_types.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs]
 
 When a completion item for a type that is not imported is committed,
 completion MUST insert the import.
@@ -716,9 +717,9 @@ the changed file.
 - verifier: person
 - tests: [tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
+  tests/crates/vlie-ide-edit-tests/tests/it/splice.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_types.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local.rs,
-  tests/crates/vlie-ide-tests/tests/it/splice.rs,
   tests/crates/vlie-parser-tests/tests/it/java_make.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs]
 
@@ -1111,9 +1112,10 @@ existing name by fuzzy match.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_imports.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
+- tests:
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_imports.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 

@@ -3,15 +3,11 @@
 
 //! Tests of the import block.
 
-use vlie_core::{AliasImports, StaticImports};
-use vlie_salsa::TestDb;
-
 use rowan::{TextRange, TextSize};
-use vlie_core::Language;
-use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
-use vlie_ide_edit::imports::*;
-use vlie_ide_edit::transaction::TransactionError;
-use vlie_salsa::SourceFile;
+use vlie_core::{AliasImports, Language, StaticImports};
+use vlie_ide_source_generation::formatting::ImportLayout;
+use vlie_ide_source_generation::imports::*;
+use vlie_salsa::{SourceFile, TestDb};
 
 fn java(text: &str) -> (TestDb, SourceFile) {
     let mut db = TestDb::new();
@@ -397,74 +393,6 @@ fn an_added_import_keeps_a_trailing_comment_with_its_import() {
     assert_eq!(after, "import a.A; /* keep */\nimport b.B;\nclass X {}");
 }
 
-/// REQ-3313: the add-import transaction completion and the add-import fix
-/// send orders by the layout in the file's options.
-#[test]
-fn the_import_transaction_follows_the_layout_of_the_options() {
-    let text = "import static a.A.a;\nclass X {}";
-    let (db, file) = java(text);
-    let options = vlie_ide_edit::formatting::FormatOptions::default().with_imports(statics_first());
-    let tx = import_transaction(db.db(), file, "b.B", &options).unwrap();
-    assert_eq!(
-        vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
-        "import static a.A.a;\n\nimport b.B;\nclass X {}"
-    );
-    let tx = import_transaction(
-        db.db(),
-        file,
-        "b.B",
-        &vlie_ide_edit::formatting::FormatOptions::default(),
-    )
-    .unwrap();
-    assert_eq!(
-        vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
-        "import b.B;\n\nimport static a.A.a;\nclass X {}"
-    );
-    let text = "import c.C as Cc\n\nclass K";
-    let (db, file) = kotlin(text);
-    let options = vlie_ide_edit::formatting::FormatOptions::default().with_imports(aliases_last());
-    let tx = import_transaction(db.db(), file, "d.D", &options).unwrap();
-    assert_eq!(
-        vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
-        "import d.D\n\nimport c.C as Cc\n\nclass K"
-    );
-}
-
-/// An import whose path has a name the language can't write is refused, in
-/// Kotlin one that backticks don't allow either.
-#[test]
-fn an_import_of_a_name_no_source_can_write_is_refused() {
-    let mut db = TestDb::new();
-    let (java, _) = db.add_java("class A {}\n");
-    let (kotlin, _) = db.add_kotlin("class A\n");
-    db.seal_workspace();
-    let options = FormatOptions::default();
-    let added = |file, path| {
-        import_transaction(db.db(), file, path, &options).map(|tx| {
-            let [edit] = &tx.file_edits[..] else {
-                panic!("one edited file for {path}")
-            };
-            edit.edits[0].new_text.trim_end().to_owned()
-        })
-    };
-    for path in [
-        "p.:", "p.a:b", "p.[", "p.a\\b", "p.<", "p.a`b", "p..B", "p.",
-    ] {
-        for file in [java, kotlin] {
-            assert!(
-                matches!(added(file, path), Err(TransactionError::BreaksSyntax(_))),
-                "{path}: {:?}",
-                added(file, path)
-            );
-        }
-    }
-    for path in ["p.(", "p.a b"] {
-        assert!(added(java, path).is_err(), "{path}");
-        let name = &path[2..];
-        assert_eq!(added(kotlin, path).unwrap(), format!("import p.`{name}`"));
-    }
-}
-
 /// Adds `path` to the block of `text` under the default layout.
 fn added(text: &str, language: Language, path: &str) -> String {
     let block = ImportBlock::from_text("A", text, language);
@@ -651,12 +579,12 @@ fn an_import_edit_keeps_the_files_line_endings() {
     let (range, inserted) = block
         .edit(text, &[], &["c.C".into()], ImportLayout::default())
         .unwrap();
-    let (range, normalized) = vlie_ide_edit::formatting::normalize_generated_edit(
+    let (range, normalized) = vlie_ide_source_generation::formatting::normalize_generated_edit(
         text,
         range,
         inserted,
         Language::Kotlin,
-        &vlie_ide_edit::formatting::FormatOptions::default(),
+        &vlie_ide_source_generation::formatting::FormatOptions::default(),
     );
     assert_eq!(
         applied(text, Some((range, normalized))),

@@ -359,11 +359,11 @@ LSP 3.18 sections:
 - tests:
   [tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs]
 
 The service and LSP layers MUST scope symbol resolution, navigation,
 hover, completion, and references strictly to the enclosing
@@ -1767,7 +1767,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/range.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_on_type.rs,
+  tests/crates/vlie-ide-edit-tests/tests/it/edit_on_type.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the user types `}`, `;` or a newline,
@@ -2464,11 +2464,12 @@ that shows it full of unresolved names looks broken.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-salsa-tests/tests/it/database.rs,
+- tests:
+  [tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-salsa-tests/tests/it/database.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
+  tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs]
 
 During startup the server's availability level MUST only rise,
 progressing strictly through `Lexical`, `OpenFilesParsed`,
@@ -2717,10 +2718,11 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
+- tests:
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
 
 A diagnostic-backed code action MUST be offered only for a diagnostic
 the server actually sent to the client—matching the severity, message,
@@ -2879,15 +2881,16 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_layout.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/imports_rewrite_tests.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_import_comments.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs,
-  tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any
 Java, Kotlin, or Kotlin script file whose import block is not organized,
@@ -2915,13 +2918,13 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch_imports.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_fixpoint.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_layout.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The LSP server MUST offer a `source.fixAll` code action for a Java,

@@ -26,18 +26,10 @@ mod prelude {
 
 #[path = "core/access_tests.rs"]
 mod access_tests;
-#[path = "core/add_override_tests.rs"]
-mod add_override_tests;
 #[path = "core/hierarchy_tests.rs"]
 mod hierarchy_tests;
 #[path = "core/implementation_tests.rs"]
 mod implementation_tests;
-#[path = "core/imports_rewrite_tests.rs"]
-mod imports_rewrite_tests;
-#[path = "core/member_stub_shadowing_tests.rs"]
-mod member_stub_shadowing_tests;
-#[path = "core/member_stub_tests.rs"]
-mod member_stub_tests;
 #[path = "core/navigation_tests.rs"]
 mod navigation_tests;
 #[path = "core/references_index_tests.rs"]

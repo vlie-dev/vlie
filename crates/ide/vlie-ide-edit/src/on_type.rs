@@ -32,6 +32,9 @@ pub fn indent_edit(
     typed: &str,
     options: &FormatOptions,
 ) -> Option<(TextRange, String)> {
+    if matches!(document, SyntaxDocument::Library(_)) {
+        return None;
+    }
     let root = document.root(db);
     let text = document.text(db);
     let offset = usize::from(offset).min(text.len());

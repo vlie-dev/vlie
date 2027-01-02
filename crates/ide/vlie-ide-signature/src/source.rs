@@ -56,25 +56,98 @@ pub(super) fn source_help(
     let kotlin = file.language(db) != Language::Java;
     let own = vlie_item_tree::queries::item_tree(db, file);
     let mut overloads = Vec::new();
-    let mut add = |tree, callee: &Callee, java: bool| {
+    let mut add = |tree, lookup: &str, callee: &Callee, java: bool| {
         let mut found = Vec::new();
-        overloads_in(tree, &name, callee, kotlin, &mut found);
+        overloads_in(tree, lookup, callee, kotlin, &mut found);
         overloads.extend(
             found
                 .into_iter()
-                .map(|params| overload(&name, params, java, kotlin)),
+                .map(|params| overload(lookup, params, java, kotlin)),
         );
         !overloads.is_empty()
     };
-    let found = add(own, &callee, !kotlin);
+    let mut found = add(own, &name, &callee, !kotlin);
+    if !found && kotlin {
+        let own_pkg = own.package.as_ref().map_or(&[][..], |p| &p.0[..]);
+        let same_pkg = |pkg: &[SmolStr]| {
+            pkg.iter()
+                .map(SmolStr::as_str)
+                .eq(own_pkg.iter().map(vlie_item_tree::Name::as_str))
+        };
+        match &callee {
+            Callee::Unqualified(_) => {
+                if let Some((pkg, original)) = resolve_alias(own, &name)
+                    && same_pkg(&pkg)
+                {
+                    found = add(own, &original, &Callee::Unqualified(Vec::new()), false);
+                }
+            }
+            Callee::Member(class) => {
+                if let Some((pkg, original)) = resolve_alias(own, class)
+                    && same_pkg(&pkg)
+                {
+                    found = add(own, &name, &Callee::Member(original), false);
+                }
+            }
+            _ => {}
+        }
+    }
     if !found && level >= AvailabilityLevel::FullyParsed {
         // The workspace files that declare the name the callee is found by.
-        let (declared, callee) = match callee {
-            Callee::Member(class) => (class.clone(), Callee::Member(class)),
-            Callee::Constructor(class) => (class.clone(), Callee::Constructor(class)),
+        let (declared, written_target, lookup, callee) = match callee {
+            Callee::Member(class) => {
+                if let Some((_pkg, original)) = resolve_alias(own, &class) {
+                    (
+                        original.clone(),
+                        class,
+                        name.clone(),
+                        Callee::Member(original),
+                    )
+                } else {
+                    (
+                        class.clone(),
+                        class.clone(),
+                        name.clone(),
+                        Callee::Member(class),
+                    )
+                }
+            }
+            Callee::Constructor(class) => {
+                if let Some((_pkg, original)) = resolve_alias(own, &class) {
+                    (
+                        original.clone(),
+                        class,
+                        original.clone(),
+                        Callee::Constructor(original),
+                    )
+                } else {
+                    (
+                        class.clone(),
+                        class.clone(),
+                        name.clone(),
+                        Callee::Constructor(class),
+                    )
+                }
+            }
             // Another file has no class around the call; it gives top-level
             // functions and constructors alone.
-            Callee::Unqualified(_) => (name.clone(), Callee::Unqualified(Vec::new())),
+            Callee::Unqualified(_) => {
+                if let Some((_pkg, original)) = resolve_alias(own, &name) {
+                    (
+                        original.clone(),
+                        name.clone(),
+                        original,
+                        Callee::Unqualified(Vec::new()),
+                    )
+                } else {
+                    (
+                        name.clone(),
+                        name.clone(),
+                        name.clone(),
+                        Callee::Unqualified(Vec::new()),
+                    )
+                }
+            }
             // The class around the call is in this file.
             Callee::This(_) => return None,
         };
@@ -86,8 +159,13 @@ pub(super) fn source_help(
                 continue;
             };
             let tree = vlie_item_tree::queries::item_tree(db, source);
-            if sees(own, tree, &declared) {
-                add(tree, &callee, source.language(db) == Language::Java);
+            if sees(own, tree, &declared, &written_target) {
+                add(
+                    tree,
+                    &lookup,
+                    &callee,
+                    source.language(db) == Language::Java,
+                );
             }
         }
     }
@@ -171,7 +249,9 @@ fn callee(arguments: &SyntaxNode) -> Option<(SmolStr, Callee)> {
     let qualifier = previous(&separator)?;
     let callee = match (qualifier.kind(), qualifier.text()) {
         (_, "this") => Callee::This(enclosing),
-        (SyntaxKind::IDENT, class) => Callee::Member(class.into()),
+        (SyntaxKind::IDENT, class) => {
+            Callee::Member(SmolStr::new(vlie_parse_queries::identifier_name(class)))
+        }
         // `super.f()`, `a().f()` or `xs[0].f()`: a receiver only
         // inference types.
         _ => return None,
@@ -270,29 +350,53 @@ fn classes(tree: &ItemTree) -> Vec<(Vec<SmolStr>, &ClassItem)> {
     found
 }
 
-/// Whether a file with tree `caller` sees `name` that the file with tree
-/// `other` declares at its top level: the two share a package, or the
-/// caller imports the name or the other file's whole package.
-fn sees(caller: &ItemTree, other: &ItemTree, name: &str) -> bool {
+/// The `(package, original_name)` imported under `alias_name` in `caller`, if
+/// any.
+fn resolve_alias(caller: &ItemTree, alias_name: &str) -> Option<(Vec<SmolStr>, SmolStr)> {
+    caller.imports.iter().find_map(|import| match import {
+        ImportItem::Named {
+            path,
+            alias: Some(alias),
+        } if alias.as_str() == alias_name => {
+            let (last, package) = path.split_last()?;
+            Some((
+                package.iter().map(|s| s.as_str().into()).collect(),
+                SmolStr::new(last.as_str()),
+            ))
+        }
+        _ => None,
+    })
+}
+
+/// Whether a file with tree `caller` sees `declared` (written as `written` in
+/// `caller`) that the file with tree `other` declares at its top level: the two
+/// share a package, or the caller imports the name (optionally under an alias)
+/// or the other file's whole package.
+fn sees(caller: &ItemTree, other: &ItemTree, declared: &str, written: &str) -> bool {
     let package = |tree: &ItemTree| -> Vec<SmolStr> {
         tree.package.as_ref().map_or_else(Vec::new, |p| {
             p.segments().iter().map(|s| s.as_str().into()).collect()
         })
     };
     let declared_in = package(other);
-    if package(caller) == declared_in {
+    if declared == written && package(caller) == declared_in {
         return true;
     }
     let names = |path: &[vlie_item_tree::Name]| -> Vec<SmolStr> {
         path.iter().map(|s| s.as_str().into()).collect()
     };
     caller.imports.iter().any(|import| match import {
-        ImportItem::Named { path, .. } => {
+        ImportItem::Named { path, alias } => {
             let path = names(path);
-            path.split_last()
-                .is_some_and(|(last, package)| last == name && package == declared_in)
+            let visible_as = alias
+                .as_ref()
+                .map(vlie_item_tree::Name::as_str)
+                .or_else(|| path.last().map(SmolStr::as_str));
+            path.split_last().is_some_and(|(last, package)| {
+                last == declared && visible_as == Some(written) && package == declared_in
+            })
         }
-        ImportItem::Star { path, .. } => names(path) == declared_in,
+        ImportItem::Star { path, .. } => declared == written && names(path) == declared_in,
         _ => false,
     })
 }

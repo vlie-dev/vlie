@@ -127,8 +127,19 @@ impl RefactoringTransaction {
                     let (Some(before), Some(after)) = (before, after) else {
                         return Err(TransactionError::StaleContent(file));
                     };
-                    let range =
-                        TextRange::new(change.cut.start() - before, change.cut.end() + after);
+                    let (Some(start), Some(end)) = (
+                        change.cut.start().checked_sub(before),
+                        change.cut.end().checked_add(after),
+                    ) else {
+                        return Err(TransactionError::StaleContent(file));
+                    };
+                    if usize::from(end) > original.len()
+                        || !original.is_char_boundary(usize::from(start))
+                        || !original.is_char_boundary(usize::from(end))
+                    {
+                        return Err(TransactionError::StaleContent(file));
+                    }
+                    let range = TextRange::new(start, end);
                     (range, around(&change.text, &edit.new_text))
                 }
                 None => {

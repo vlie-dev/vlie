@@ -88,9 +88,9 @@ const TEMPLATES: [Template; 7] = [
 /// What the receiver is, as far as the templates need to know.
 pub(super) struct Subject<'a, 'db> {
     /// The class of the receiver's value.
-    pub owner: TypeId<'db>,
+    pub(super) owner: TypeId<'db>,
     /// The value itself, where the receiver stands for one.
-    pub value: Option<&'a Value<'db>>,
+    pub(super) value: Option<&'a Value<'db>>,
 }
 
 impl<'db> Subject<'_, 'db> {

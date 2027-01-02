@@ -372,7 +372,7 @@ impl<'a, 'db> Request<'a, 'db> {
                     && item
                         .detail
                         .as_deref()
-                        .is_some_and(|fqn| !classpath_type_is_annotation(db, fqn)))
+                        .is_some_and(|fqn| !classpath_type_is_annotation(db, file, fqn)))
         };
         let mut kept = Vec::with_capacity(LIMIT + 1);
         let mut dropped = 0;

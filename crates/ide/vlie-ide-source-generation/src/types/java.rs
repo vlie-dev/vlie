@@ -234,14 +234,16 @@ impl<'db> Writer<'_, 'db> {
         }
         let head = levels.last().map_or(0, |(index, _)| *index);
         let segments = self.names.class_segments(base, head)?;
-        // The segments end with the class path from `head`.
+        // The segments end with the class path from `head`; any segments
+        // before the `depth` class names belong to the package.
         let written_classes = depth - head;
         let first_class = segments.len() - written_classes;
+        let first_class_name = segments.len().saturating_sub(depth);
         let mut names = Vec::with_capacity(segments.len());
         let mut arguments = Vec::with_capacity(segments.len());
         for (position, segment) in segments.iter().enumerate() {
             let index = position.checked_sub(first_class).map(|i| i + head);
-            let context = if index.is_some() {
+            let context = if position >= first_class_name {
                 NameContext::Type
             } else {
                 NameContext::Ordinary

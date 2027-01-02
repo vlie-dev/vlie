@@ -14,9 +14,6 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-ide-source-generation = { path = "../vlie-ide-source-generation" }
 vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
@@ -46,12 +43,3 @@ rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 smol_str = { workspace = true }
-
-[dev-dependencies]
-vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
-parking_lot = { workspace = true }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-tempfile = "3"
-vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }

@@ -85,7 +85,12 @@ pub(super) fn position(before: Option<&SyntaxToken>, at: TextSize) -> Position {
         ":" if before.parent().is_some_and(|p| {
             matches!(
                 p.kind(),
-                SyntaxKind::KT_PARAM | SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_FUN_DECL
+                SyntaxKind::KT_PARAM
+                    | SyntaxKind::KT_PROPERTY_DECL
+                    | SyntaxKind::KT_FUN_DECL
+                    | SyntaxKind::KT_CLASS_DECL
+                    | SyntaxKind::KT_OBJECT_DECL
+                    | SyntaxKind::KT_SUPER_TYPE_LIST
             )
         }) =>
         {

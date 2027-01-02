@@ -6,13 +6,12 @@
 
 use std::collections::BTreeMap;
 
-use rowan::{TextRange, TextSize};
+use rowan::TextSize;
 use vlie_core::{Language, TargetPlatform};
 use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFile, TestDb};
 
 use vlie_ide_completion::completion::{CompletionItem, completion};
 use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets};
-use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_navigation_targets::navigation_ext::declaration;
 use vlie_ide_rename::rename::rename;
 use vlie_ide_signature::signature_help;
@@ -20,10 +19,6 @@ use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_ide_symbol_queries::implementation::implementation;
 use vlie_ide_symbol_queries::moniker::{MonikerKind, moniker};
 use vlie_ide_symbol_queries::references::find_references;
-use {
-    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
-    vlie_ide_edit::code_action_api::CodeActionKind,
-};
 use {
     vlie_ide_declaration_rendering::documentation_targets::document_link_destination,
     vlie_ide_navigation_targets::structure_links::document_links,
@@ -368,41 +363,6 @@ fn a_platform_view_finds_a_declaration_in_its_own_file() {
             let edits: usize = renamed.file_edits.iter().map(|f| f.edits.len()).sum();
             assert_eq!(edits, all, "{set}: {name} {renamed:?}");
         }
-    }
-}
-
-/// A Java method is offered `@Override` in every view of its file, and the
-/// edit is the same.
-#[test]
-fn a_shared_java_method_is_offered_override_in_every_view() {
-    let text =
-        "package p; interface I { void run(); } class A implements I { public void run() {} }";
-    let views = Views::new(&[("A.java", text, COMMON)]);
-    let db = views.fixture.db();
-    let at = TextSize::try_from(text.rfind("run").unwrap()).unwrap();
-    for set in [COMMON, THREADED, JVM] {
-        let file = views.view("A.java", set).0;
-        let rewrites = |kind| kind == CodeActionKind::Rewrite;
-        let actions: Vec<_> = code_actions(
-            db,
-            file,
-            Some(TextRange::empty(at)),
-            &[],
-            &[],
-            &rewrites,
-            &vlie_formatter::imports::ImportLayout::default,
-        )
-        .into_iter()
-        .filter(|action| action.id == "add-override")
-        .collect();
-        assert_eq!(actions.len(), 1, "{set}");
-        let fix =
-            compute_code_action(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
-        let fixed = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
-        assert!(
-            fixed.contains("@Override\npublic void run() {}"),
-            "{set}: {fixed}"
-        );
     }
 }
 

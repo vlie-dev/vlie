@@ -14,8 +14,8 @@ use vlie_core::Language;
 use vlie_salsa::Db;
 
 pub use vlie_formatter::imports::ImportLayout;
+pub use vlie_formatter::line_ending;
 pub use vlie_formatter::{FormatError, FormatOptions, IndentStyle, TextEdit};
-pub use vlie_formatter::{line_ending, with_line_ending};
 
 use crate::document::SyntaxDocument;
 

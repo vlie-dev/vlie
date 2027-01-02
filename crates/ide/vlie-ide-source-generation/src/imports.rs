@@ -201,6 +201,9 @@ impl ImportBlock {
 
     /// Whether `path` is the exact dotted or wildcard path of one type import.
     pub fn valid_path(path: &str, language: Language) -> bool {
+        if path.is_empty() || path.split('.').any(str::is_empty) {
+            return false;
+        }
         let text = if language == Language::Java {
             format!("import {path};")
         } else {
@@ -501,7 +504,7 @@ impl ImportBlock {
 
     /// [`ImportBlock::organize`] that also imports `added`. A block that
     /// holds more than its imports takes only the added types, in place.
-    pub fn organize_adding(
+    pub(super) fn organize_adding(
         &self,
         text: &str,
         remove: &[usize],
@@ -520,26 +523,56 @@ impl ImportBlock {
             .imports
             .iter()
             .enumerate()
-            .filter(|(i, import)| !remove.contains(i) && seen.insert(import.key()))
+            .filter(|(i, import)| {
+                !remove.contains(i)
+                    && seen.insert(normalized_import_key(self.language, import.key()))
+            })
             .map(|(_, import)| {
                 let statement = text.get(std::ops::Range::<usize>::from(import.statement))?;
                 Some((import.key(), statement.to_owned()))
             })
             .collect();
         let mut entries = entries?;
-        for decl in added {
+        let spelled: Vec<(ImportGroup, String)> = added
+            .iter()
+            .map(|decl| (decl.group, self.spelled(&decl.path).into_owned()))
+            .collect();
+        for (group, path) in &spelled {
             let key = ImportKey {
-                kind: decl.group,
-                path: decl.path.as_str(),
+                kind: *group,
+                path: path.as_str(),
                 alias: None,
             };
-            if seen.insert(key) {
+            if seen.insert(normalized_import_key(self.language, key)) {
                 entries.push((key, layout.format_statement(self.language, key)));
             }
         }
         self.rewrite(text, entries, layout)
     }
+}
 
+/// Semantic identity of an import for deduplication: strips optional or
+/// mandatory Kotlin backticks around path segments and aliases so
+/// ``import p.`Foo` `` and `import p.Foo` are recognized as the same import
+/// while preserving the kept statement's source spelling.
+fn normalized_import_key(
+    language: Language,
+    key: ImportKey<'_>,
+) -> (ImportGroup, String, Option<String>) {
+    if !language.is_kotlin() {
+        return (key.kind, key.path.to_owned(), key.alias.map(str::to_owned));
+    }
+    fn strip(seg: &str) -> &str {
+        seg.strip_prefix('`')
+            .and_then(|s| s.strip_suffix('`'))
+            .unwrap_or(seg)
+    }
+    let path = key.path.split('.').map(strip).collect::<Vec<_>>().join(".");
+    let alias = key.alias.map(|a| strip(a).to_owned());
+    (key.kind, path, alias)
+}
+
+impl ImportBlock {
     /// The edit that replaces the block with `entries` in the layout's
     /// order, each a key and the statement to print, and the blank line of
     /// each section break between them; `None` when that is the block's

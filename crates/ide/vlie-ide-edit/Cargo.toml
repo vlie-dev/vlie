@@ -20,33 +20,19 @@ vlie-ide-source-generation = { path = "../vlie-ide-source-generation" }
 vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
 vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
-vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
-vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
-vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
-vlie-library-index = { path = "../../frontend/vlie-library-index" }
-vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
-salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
 thiserror = "2"
-tracing = { workspace = true }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-serde_json = { workspace = true }
-tempfile = "3"

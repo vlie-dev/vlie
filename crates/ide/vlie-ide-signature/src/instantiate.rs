@@ -131,35 +131,6 @@ fn class_arguments<'db>(
     }
 }
 
-/// `class` applied to its own type variables, the type its declaration gives
-/// it: the type to read its supertypes' arguments from, because a bare generic
-/// class is a raw type, whose supertypes have none (JLS 4.8).
-pub fn declared_type<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    class: TypeId<'db>,
-) -> Type<'db> {
-    let own = (0..vlie_hir_queries::class_type_params(db, view, class).len())
-        .filter_map(|index| u16::try_from(index).ok())
-        .map(|index| {
-            let kind = TypeKind::TypeParam {
-                owner: class,
-                index,
-            };
-            TypeArg::Invariant(Type::new(db, kind, Nullability::NotNull))
-        })
-        .collect();
-    Type::new(
-        db,
-        TypeKind::Applied {
-            base: class,
-            args: own,
-            outer: None,
-        },
-        Nullability::NotNull,
-    )
-}
-
 /// `ty` as signature help writes a type.
 pub(super) fn type_text<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> String {
     let text = vlie_inference_bodies::TypePrinter::new(db)

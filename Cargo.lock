@@ -6164,12 +6164,8 @@ dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
- "serde",
  "smol_str",
- "thiserror",
  "tracing",
- "vlie-analysis",
- "vlie-binary-archives",
  "vlie-core",
  "vlie-diagnostics",
  "vlie-formatter",
@@ -6191,7 +6187,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vlie-ide-completion"
+name = "vlie-ide-code-actions-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
@@ -6200,6 +6196,37 @@ dependencies = [
  "salsa",
  "smol_str",
  "tempfile",
+ "vlie-analysis",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-formatter",
+ "vlie-gold",
+ "vlie-ide-change-signature",
+ "vlie-ide-code-actions",
+ "vlie-ide-diagnostic-reports",
+ "vlie-ide-edit",
+ "vlie-ide-extract",
+ "vlie-ide-parameter-edits",
+ "vlie-ide-source-generation",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-tests",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-support",
+ "zip",
+]
+
+[[package]]
+name = "vlie-ide-completion"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smol_str",
  "tracing",
  "vlie-analysis",
  "vlie-binary-archives",
@@ -6207,8 +6234,6 @@ dependencies = [
  "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-diagnostics",
- "vlie-extension-starlark",
- "vlie-fixtures",
  "vlie-formatter",
  "vlie-hir-queries",
  "vlie-ide-declaration-rendering",
@@ -6216,6 +6241,39 @@ dependencies = [
  "vlie-ide-source-generation",
  "vlie-ide-symbol-queries",
  "vlie-ide-symbol-search",
+ "vlie-inference-bodies",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-name-completion",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-ide-completion-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smol_str",
+ "tempfile",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-formatter",
+ "vlie-gold",
+ "vlie-hir-queries",
+ "vlie-ide-completion",
+ "vlie-ide-edit",
+ "vlie-ide-source-generation",
+ "vlie-ide-symbol-queries",
  "vlie-ide-tests",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -6228,6 +6286,7 @@ dependencies = [
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-type-model",
+ "zip",
 ]
 
 [[package]]
@@ -6315,21 +6374,13 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
- "salsa",
  "serde",
- "serde_json",
  "smol_str",
- "tempfile",
  "thiserror",
- "tracing",
- "vlie-analysis",
- "vlie-binary-declarations",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
- "vlie-declarations-kotlin",
  "vlie-diagnostics",
- "vlie-fixtures",
  "vlie-formatter",
  "vlie-hir-queries",
  "vlie-ide-declaration-rendering",
@@ -6337,13 +6388,33 @@ dependencies = [
  "vlie-ide-symbol-queries",
  "vlie-inference-bodies",
  "vlie-item-tree",
- "vlie-library-index",
  "vlie-name-resolution",
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+]
+
+[[package]]
+name = "vlie-ide-edit-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "smol_str",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-formatter",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-edit",
+ "vlie-ide-source-generation",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-tests",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
  "vlie-test-support",
- "vlie-type-model",
 ]
 
 [[package]]
@@ -6557,8 +6628,27 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
- "vlie-test-support",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-ide-signature-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "smol_str",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-hir-queries",
+ "vlie-ide-signature",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-tests",
+ "vlie-item-tree",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6587,6 +6677,31 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-ide-source-generation-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smol_str",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-formatter",
+ "vlie-hir-queries",
+ "vlie-ide-source-generation",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-tests",
+ "vlie-inference-bodies",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
