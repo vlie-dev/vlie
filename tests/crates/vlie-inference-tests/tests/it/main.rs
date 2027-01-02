@@ -20,7 +20,6 @@ mod delegate_type_methods;
 mod flow_alias_recovery;
 mod flow_aliases;
 mod flow_fact_recovery;
-mod inference_query_cycles;
 mod inference_table;
 mod inline_argument;
 mod java_callback_captures;

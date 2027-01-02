@@ -6809,6 +6809,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-bodies-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smol_str",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-bodies",
+ "vlie-inference-context",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-type-views",
+]
+
+[[package]]
 name = "vlie-inference-branch-coverage"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7247,6 +7274,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-diagnostics-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-context",
+ "vlie-inference-diagnostics",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-inference-expression-disambiguation"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7363,6 +7408,32 @@ dependencies = [
  "vlie-type-overrides",
  "vlie-type-relations",
  "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-expressions-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "la-arena",
+ "rowan",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-extension-abi",
+ "vlie-hir-queries",
+ "vlie-inference-bodies",
+ "vlie-inference-context",
+ "vlie-inference-contract-attribution-kotlin",
+ "vlie-inference-expressions",
+ "vlie-inference-receiver-constraints",
+ "vlie-inference-receiver-lookup",
+ "vlie-inference-type-attribution",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -7763,8 +7834,6 @@ dependencies = [
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
  "vlie-inference-dataframe-kotlin",
- "vlie-inference-diagnostics",
- "vlie-inference-expressions",
  "vlie-inference-flow-attribution",
  "vlie-inference-flow-facts",
  "vlie-inference-functional",

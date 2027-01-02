@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/switch_labels.rs`.
+//! Public file diagnostic query contracts.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_inference_bodies::type_diagnostics;
+use vlie_test_mocks::TestDb;
 
 fn add_object_stub(db: &mut TestDb) {
     db.add_java("package java.lang; public class Object {}");
@@ -29,7 +30,7 @@ fn object_switch_with_boolean_cases_and_default_does_not_report_boolean_exhausti
     );
     add_object_stub(&mut db);
     db.seal_workspace();
-    let diags = crate::infer_compat::type_diagnostics(db.db(), sf);
+    let diags = type_diagnostics(db.db(), sf);
     assert!(
         !diags
             .iter()
@@ -57,7 +58,7 @@ fn unresolved_case_variable_does_not_cascade_pattern_required() {
     );
     add_object_stub(&mut db);
     db.seal_workspace();
-    let diags = crate::infer_compat::type_diagnostics(db.db(), sf);
+    let diags = type_diagnostics(db.db(), sf);
     assert!(
         !diags
             .iter()

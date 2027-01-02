@@ -12,8 +12,10 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
+- tests: [tests/crates/vlie-inference-bodies-tests/src/expressions.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/java_calls.rs,
+  tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverInferredAnonymousReturn.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
@@ -32,7 +34,8 @@ declaration target.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-inference-bodies-tests/src/query.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST run per function as a Salsa-tracked query that
 produces an `InferenceResult` side table.

@@ -378,30 +378,33 @@ to `1` for idle sweeps.
 
 Cross-file query cache policies:
 
-| Query                      | Crate                    | Cache policy        | Role                                                                                                                                           |
-| :------------------------- | :----------------------- | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file_import_map`          | `vlie-name-resolution`   | LRU 128             | Per-file import map read across files                                                                                                          |
-| `member_closure`           | `vlie-name-resolution`   | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, parameter keying, and field scope (unrestricted vs instance-only) |
-| `inherited_methods`        | `vlie-inference-bodies`  | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                                          |
-| `decl_name_ranges`         | `vlie-hir-queries`       | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                                                    |
-| `file_header`              | `vlie-declaration-index` | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                                                |
-| `import_spans`             | `vlie-declaration-index` | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                                                    |
-| `classpath_facade_members` | `vlie-declaration-index` | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                                        |
-| `file_references`          | `vlie-analysis`          | LRU 128             | Shared per-file semantic reference index                                                                                                       |
-| `doc_reference_targets`    | `vlie-analysis`          | LRU 128             | What each documentation reference of a Java file names                                                                                         |
-| `declaration_hashes`       | the IDE owner crates     | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
-| `doc_comment`              | the IDE owner crates     | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |
-| `source_docs`              | the IDE owner crates     | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
-| `body_hints`               | the IDE owner crates     | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
-| `owner_ranges`             | the IDE owner crates     | LRU 128             | Declaration ranges of one file with the bodies they own, read again when the file changes, for lookups by position                             |
-| `file_usages`              | the IDE owner crates     | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
-| `confirmed_references`     | the IDE owner crates     | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
-| `ranked_symbols`           | the IDE owner crates     | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
+| Query                       | Crate                    | Cache policy        | Role                                                                                                                                           |
+| :-------------------------- | :----------------------- | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file_import_map`           | `vlie-name-resolution`   | LRU 128             | Per-file import map read across files                                                                                                          |
+| `member_closure`            | `vlie-name-resolution`   | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, parameter keying, and field scope (unrestricted vs instance-only) |
+| `inherited_methods_acyclic` | `vlie-type-overrides`    | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                                          |
+| `decl_name_ranges`          | `vlie-hir-queries`       | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                                                    |
+| `file_header`               | `vlie-declaration-index` | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                                                |
+| `import_spans`              | `vlie-declaration-index` | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                                                    |
+| `classpath_facade_members`  | `vlie-declaration-index` | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                                        |
+| `file_references`           | `vlie-analysis`          | LRU 128             | Shared per-file semantic reference index                                                                                                       |
+| `doc_reference_targets`     | `vlie-analysis`          | LRU 128             | What each documentation reference of a Java file names                                                                                         |
+| `declaration_hashes`        | the IDE owner crates     | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
+| `doc_comment`               | the IDE owner crates     | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |
+| `source_docs`               | the IDE owner crates     | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
+| `body_hints`                | the IDE owner crates     | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
+| `owner_ranges`              | the IDE owner crates     | LRU 128             | Declaration ranges of one file with the bodies they own, read again when the file changes, for lookups by position                             |
+| `file_usages`               | the IDE owner crates     | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
+| `confirmed_references`      | the IDE owner crates     | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
+| `ranked_symbols`            | the IDE owner crates     | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
 
-The `inherited_methods` query uses `max(512, 32 * workers) * scale` for
-pool sizing and restoration. Its callers share a result across files in
-the same class view. Changes to source signatures or classpath
-declarations invalidate the affected hierarchy.
+The `inherited_methods_acyclic` query uses
+`max(512, 32 * workers) * scale` for pool sizing and restoration. Its
+callers share a result across files in the same class view. Changes to
+source signatures or classpath declarations invalidate the affected
+hierarchy. The `inherited_methods_cyclic` query handles local and
+anonymous classes and has no LRU, because those closures can depend on
+body inference.
 
 ## Failure paths
 

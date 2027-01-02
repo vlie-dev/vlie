@@ -1,19 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/entry/tests.rs`.
+//! Body entry contracts for written targets and recovery.
 
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
-// SPDX-License-Identifier: Apache-2.0
-
-use crate::prelude::*;
 use vlie_declaration_types::ItemLoc;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::{Expr, FunctionLoc};
-use vlie_salsa::TestDb;
+use vlie_inference_context::context::InferenceContext;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
+use vlie_type_model::TypeKind;
 
-use crate::infer_compat::walk::entry::*;
+use vlie_inference_bodies::entry::java_field_type;
+use vlie_inference_bodies::inference;
 
 #[test]
 fn java_field_initializer_reads_normalized_written_target() {
@@ -43,7 +42,7 @@ fn kotlin_try_catch_with_null_infers_nullable_string() {
     let db = fixture.db();
     let func = FunctionLoc::of_member(db, file_id, ItemLoc::top_level(0), 0);
     let bwsm = vlie_hir_queries::function_body(db, func);
-    let result = crate::infer_compat::inference(db, func);
+    let result = inference(db, func);
     let try_expr = bwsm
         .body
         .exprs
@@ -72,7 +71,7 @@ fn java_missing_return_value_with_unknown_return_type_never_leaks_error() {
     fixture.seal_workspace();
     let db = fixture.db();
     let func = FunctionLoc::of_member(db, sf.file_id(db), ItemLoc::top_level(0), 0);
-    let result = crate::infer_compat::inference(db, func);
+    let result = inference(db, func);
     for diag in &result.diagnostics {
         assert_ne!(
             diag.kind,

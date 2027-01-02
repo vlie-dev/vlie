@@ -227,6 +227,7 @@ only on a mismatch.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-store-tests/tests/it/store_mapping_faults.rs,
   crates/base/vlie-store/src/sys.rs]
 
 When reading the memory-mapped cache faults, the server MUST mark the

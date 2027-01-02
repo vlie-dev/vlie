@@ -50,36 +50,37 @@ reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`,
 `J09021` in `unchecked`, all off by default), matching
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
-| Code     | Variant                               | Level   | Lint        | Fixtures | Emitting crates                           |
-| -------- | ------------------------------------- | ------- | ----------- | -------- | ----------------------------------------- |
-| `J09001` | `CannotSelectFromTypeVariable`        | Error   | —           | 4        | `vlie-analysis`                           |
-| `J09002` | `StaticClassFromParameterizedType`    | Error   | —           | 3        | `vlie-analysis`                           |
-| `J09003` | `TypeArgumentNotWithinBounds`         | Error   | —           | 5        | `vlie-analysis`                           |
-| `J09004` | `WrongNumberOfTypeArguments`          | Error   | —           | 4        | `vlie-analysis`                           |
-| `J09005` | `TypeDoesNotTakeParameters`           | Error   | —           | 5        | `vlie-analysis`                           |
-| `J09006` | `GenericArrayCreation`                | Error   | —           | 4        | `vlie-analysis`                           |
-| `J09007` | `GenericThrowable`                    | Error   | —           | 3        | `vlie-analysis`                           |
-| `J09008` | `ImproperlyFormedType`                | Error   | —           | 3        | `vlie-analysis`                           |
-| `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 4        | `vlie-analysis`                           |
-| `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 20       | `vlie-analysis`, `vlie-inference-bodies`  |
-| `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-inference-bodies`                   |
-| `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-inference-bodies`                   |
-| `J09013` | `UncheckedCallOnRawType`              | Warning | `unchecked` | 12       | `vlie-inference-bodies`                   |
-| `J09014` | `UnsafeVarargsParameterUse`           | Warning | `varargs`   | 6        | `vlie-inference-bodies`                   |
-| `J09015` | `PossibleHeapPollutionVarargs`        | Warning | `unchecked` | 10       | `vlie-syntax-check-java`, `vlie-analysis` |
-| `J09016` | `UncheckedGenericArrayCreation`       | Warning | `unchecked` | 23       | `vlie-inference-bodies`                   |
-| `J09017` | `UncheckedMethodInvocation`           | Warning | `unchecked` | 20       | `vlie-inference-bodies`                   |
-| `J09018` | `AnonymousInterfaceWithTypeArguments` | Error   | —           | 2        | `vlie-analysis`                           |
-| `J09019` | `CannotCreateArrayWithTypeArguments`  | Error   | —           | 1        | `vlie-analysis`                           |
-| `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-inference-bodies`                   |
-| `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-inference-bodies`                   |
+| Code     | Variant                               | Level   | Lint        | Fixtures | Emitting crates                                                                             |
+| -------- | ------------------------------------- | ------- | ----------- | -------- | ------------------------------------------------------------------------------------------- |
+| `J09001` | `CannotSelectFromTypeVariable`        | Error   | —           | 4        | `vlie-analysis`                                                                             |
+| `J09002` | `StaticClassFromParameterizedType`    | Error   | —           | 3        | `vlie-analysis`                                                                             |
+| `J09003` | `TypeArgumentNotWithinBounds`         | Error   | —           | 5        | `vlie-analysis`                                                                             |
+| `J09004` | `WrongNumberOfTypeArguments`          | Error   | —           | 4        | `vlie-analysis`                                                                             |
+| `J09005` | `TypeDoesNotTakeParameters`           | Error   | —           | 5        | `vlie-analysis`                                                                             |
+| `J09006` | `GenericArrayCreation`                | Error   | —           | 4        | `vlie-analysis`                                                                             |
+| `J09007` | `GenericThrowable`                    | Error   | —           | 3        | `vlie-analysis`                                                                             |
+| `J09008` | `ImproperlyFormedType`                | Error   | —           | 3        | `vlie-analysis`                                                                             |
+| `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 4        | `vlie-analysis`                                                                             |
+| `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 20       | `vlie-analysis-types-java`, `vlie-inference-type-attribution`, `vlie-inference-diagnostics` |
+| `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-inference-diagnostics`                                                                |
+| `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-inference-diagnostics`                                                                |
+| `J09013` | `UncheckedCallOnRawType`              | Warning | `unchecked` | 13       | `vlie-inference-diagnostics`                                                                |
+| `J09014` | `UnsafeVarargsParameterUse`           | Warning | `varargs`   | 6        | `vlie-inference-diagnostics`                                                                |
+| `J09015` | `PossibleHeapPollutionVarargs`        | Warning | `unchecked` | 10       | `vlie-syntax-check-java`, `vlie-analysis-hir-java`                                          |
+| `J09016` | `UncheckedGenericArrayCreation`       | Warning | `unchecked` | 23       | `vlie-inference-diagnostics`                                                                |
+| `J09017` | `UncheckedMethodInvocation`           | Warning | `unchecked` | 20       | `vlie-inference-diagnostics`                                                                |
+| `J09018` | `AnonymousInterfaceWithTypeArguments` | Error   | —           | 2        | `vlie-analysis`                                                                             |
+| `J09019` | `CannotCreateArrayWithTypeArguments`  | Error   | —           | 1        | `vlie-analysis`                                                                             |
+| `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-inference-bodies`                                                                     |
+| `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-inference-diagnostics`                                                                |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`varargs.rs`),
   `vlie-analysis-declarations-java` (`generics.rs`),
   `vlie-analysis-annotations-java` (`raw_types.rs`),
   `vlie-analysis-hir-java` (`java/varargs.rs`), and
-  `vlie-inference-bodies` (`expr.rs`), `vlie-inference-expressions`
-  (`flow.rs`), `vlie-inference-diagnostics` (`lint.rs`).
+  `vlie-inference-bodies` (`expr/post.rs`),
+  `vlie-inference-type-attribution` (`operand_attribution.rs`),
+  `vlie-inference-diagnostics` (`lint.rs`).
 
 ## Scope
 
@@ -101,11 +102,12 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
   querying `vlie_inference_bodies::java_class_type_rawness` for
   inner-class enclosing rawness), and `J09015` (`hir/java/varargs.rs`,
   `AnonymousConstructorVarargsCheck`).
-- `vlie-inference-bodies` emits `J09010` (`walk/flow.rs` for uninferable
-  record patterns and `walk/lint.rs` for raw method-reference qualifiers
-  and inferred variable types), `J09011`–`J09014`, `J09016`, `J09017`,
-  and `J09021` (`walk/lint.rs` post-pass), and `J09020`
-  (`walk/expr.rs`).
+- `vlie-inference-type-attribution` (`operand_attribution.rs`) emits
+  `J09010` for uninferable record patterns.
+- `vlie-inference-diagnostics` (`lint.rs`) emits `J09010` for raw
+  method-reference qualifiers and inferred variable types,
+  `J09011`–`J09014`, `J09016`, `J09017`, and `J09021`.
+- `vlie-inference-bodies` (`expr/post.rs`) emits `J09020`.
 - `J09001`–`J09009` run as `vlie-analysis` semantic visitors
   (`crates/analysis/vlie-analysis-declarations-java/src/generics.rs`)
   rather than syntax checks (they require resolved declaration type
@@ -153,9 +155,9 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
   its return type (JLS 15.12.2.6), and reports `J09017` at the
   invocation site. `finish_lambda` maps each lambda argument result
   expression to its enclosing invocation (`invocation_lambda_results`),
-  and `walk/lint.rs` suppresses `J09011` on that result only when the
-  mapped invocation actually recorded an unchecked invocation
-  (`J09017`).
+  and `vlie-inference-diagnostics/src/lint.rs` suppresses `J09011` on
+  that result only when the mapped invocation actually recorded an
+  unchecked invocation (`J09017`).
 - **Reifiability and `@SafeVarargs`**: `Type::is_reifiable` (JLS 4.7,
   treating `? extends Object` as `?`) governs `J09014` and `J09016`.
   `@SafeVarargs` trust is read from `RuntimeVisibleAnnotations` for
@@ -196,8 +198,9 @@ is not private: a method for `T.name(..)`, a field or a member type
 otherwise; the bounds are each bound of an intersection and, for a bound
 that is itself a type variable, that variable's bounds. The static
 methods of an interface are not selected when `T` has more than one
-bound. `vlie_resolve::bound_offers_member` decides this for both
-`vlie-analysis` and `vlie-inference-bodies`.
+bound. `vlie-declaration-resolution` (`receivers/type_var_bounds.rs`,
+`bound_offers_member`) decides this for both `vlie-analysis` and
+`vlie-inference-bodies`.
 
 When a bound has the member, `vlie-inference-bodies` resolves the
 qualifier `T` of `T.name` and `T.name(..)` to the first such bound as a
@@ -325,8 +328,8 @@ and additional bounds follow it (REQ-4558).
   where `{0}` is the raw type name.
 
 Emitted across `vlie-analysis-annotations-java` (`raw_types.rs`) and
-`vlie-inference-expressions` (`flow.rs`), `vlie-inference-diagnostics`
-(`lint.rs`) (REQ-4568, REQ-5727, REQ-4568):
+`vlie-inference-type-attribution` (`operand_attribution.rs`),
+`vlie-inference-diagnostics` (`lint.rs`) (REQ-4568, REQ-5727, REQ-4568):
 
 - `RawTypeUseCheck` (`raw_types.rs`): reports a `CLASS_TYPE` with no
   type arguments naming a generic class or an inner class with a raw
@@ -335,9 +338,9 @@ Emitted across `vlie-analysis-annotations-java` (`raw_types.rs`) and
   outermost `Class<Raw>` arguments, qualifiers of other class types, and
   record patterns (reported at the last `.` of a qualified name or at
   the name).
-- `vlie-inference-expressions` (`flow.rs`): reports a raw generic record
-  pattern alongside `J10008` when its type arguments fail to infer (JLS
-  18.5.5).
+- `vlie-inference-type-attribution` (`operand_attribution.rs`): reports
+  a raw generic record pattern alongside `J10008` when its type
+  arguments fail to infer (JLS 18.5.5).
 - `vlie-inference-diagnostics` (`lint.rs`): reports an unbound method
   reference searching a raw type and any raw type nested inside the
   inferred type of a bare or `var` lambda parameter or `var` enhanced
@@ -352,7 +355,7 @@ Emitted across `vlie-analysis-annotations-java` (`raw_types.rs`) and
 - **Message**:
   `"This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments."`
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). Fires
 when a value in an assignment context (local or field initializer,
 assignment, `return`, lambda result, array-initializer element,
 reference conditional operand, or switch-expression result) or an
@@ -369,7 +372,7 @@ first token).
 - **Message**:
   `"This cast to a parameterized type can't be checked at run time. Check the elements, or cast to a wildcard type."`
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). Fires
 when `vlie_inference_bodies::castability` finds an allowed cast
 unchecked: either a cast to a parameterized type with a non-`?` argument
 where the operand is not a subtype and the implied type arguments
@@ -387,18 +390,20 @@ at javac's operand value position.
 - **Message**:
   `"This calls a generic method through a raw type, so its arguments aren't checked. Give the receiver its type arguments."`
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). Fires at
 `(` when a call through a receiver whose view of the declaring generic
 class is raw (directly or via a raw supertype, `super` included) invokes
 a method whose parameters differ from their erasure — naming a class or
 method type variable or carrying type arguments including `<?>`
-(`Attr.checkMethod`) (REQ-4571, REQ-4571, REQ-4571, REQ-4571, REQ-5792).
-Also fires for constructors with such parameters invoked via
-`super(...)` through a raw superclass (at `(`), via a raw `new` (at
-`new`), or via a raw anonymous class creation (at `{`). A diamond's
-constructor belongs to the parameterized class and reports nothing, but
-an anonymous class whose diamond applies only by an unchecked conversion
-extends the raw class and reports at `{`.
+(`Attr.checkMethod`) (REQ-4571, REQ-5792). An array differs from its
+erasure when its element type differs at any legal array depth (JLS 4.8,
+10.1). Java permits up to 255 dimensions. Also fires for constructors
+with such parameters invoked via `super(...)` through a raw superclass
+(at `(`), via a raw `new` (at `new`), or via a raw anonymous class
+creation (at `{`). A diamond's constructor belongs to the parameterized
+class and reports nothing, but an anonymous class whose diamond applies
+only by an unchecked conversion extends the raw class and reports at
+`{`.
 
 ### J09014 UnsafeVarargsParameterUse
 
@@ -408,7 +413,7 @@ extends the raw class and reports at `{`.
   `"This '@SafeVarargs' method hands on its varargs array '{0}' as another type, which can pollute the heap. Pass a copy of the elements instead."`,
   where `{0}` is the varargs parameter name.
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). In a
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). In a
 validly `@SafeVarargs` method or constructor whose varargs element type
 is non-reifiable, fires at each simple-name use of the varargs parameter
 converted to another type — in a typed local initializer, assignment,
@@ -428,10 +433,10 @@ parameters (`Types.checkUnsafeVarargsConversion`, REQ-5790).
   reported, whereas passing it whole to a same-compilation source
   varargs parameter that does not mention the callee's own type
   parameters is kept.
-- `J09014` runs in `vlie-inference-bodies` rather than the CST validator
-  — and therefore only where inference runs — because deciding whether
-  an invocation argument converts requires overload selection and
-  inspection of the selected member's formal parameter type (for
+- `J09014` runs in `vlie-inference-diagnostics` rather than the CST
+  validator — and therefore only where inference runs — because deciding
+  whether an invocation argument converts requires overload selection
+  and inspection of the selected member's formal parameter type (for
   example, bare type-variable formals such as
   `Objects.requireNonNull(elems)` keep the varargs type while
   `Arrays.asList(elems)` or `sink(T[])` converts it).
@@ -465,7 +470,7 @@ Emitted by two stages (REQ-5794, REQ-5696):
   `"This varargs call creates an array of the non-reifiable type '{0}', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe."`,
   where `{0}` is the non-reifiable array type.
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). Fires at
 `(` or `new` when a call, creation, or explicit constructor invocation
 applies only by variable arity to a member not validly annotated
 `@SafeVarargs` (anonymous class creations and enum constants never
@@ -480,7 +485,7 @@ varargs array element type is non-reifiable (REQ-4565).
   `"This call to '{0}' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments."`,
   where `{0}` is the method or constructor name.
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). Fires at
 `(` or `new` when a call, creation, or explicit constructor invocation
 (not reached through a raw receiver) applies only because a raw argument
 — or one reaching the formal's class through a raw supertype — meets a
@@ -498,10 +503,10 @@ REQ-5796).
   `"An anonymous class of an interface takes no constructor type arguments. Remove them."`
 
 Emitted by `CreationFormCheck`
-(`vlie-analysis/src/semantic/java/generics.rs`). Fires when an anonymous
-class creation naming an interface writes explicit constructor type
-arguments after `new`, such as `new <Integer> Runnable {}` (REQ-5409,
-JLS 15.9.5.1).
+(`vlie-analysis-declarations-java/src/generics.rs`). Fires when an
+anonymous class creation naming an interface writes explicit constructor
+type arguments after `new`, such as `new <Integer> Runnable {}`
+(REQ-5409, JLS 15.9.5.1).
 
 ### J09019 CannotCreateArrayWithTypeArguments
 
@@ -511,7 +516,7 @@ JLS 15.9.5.1).
   `"An array creation takes no type arguments after 'new'. Remove them."`
 
 Emitted by `CreationFormCheck`
-(`vlie-analysis/src/semantic/java/generics.rs`). Fires when an array
+(`vlie-analysis-declarations-java/src/generics.rs`). Fires when an array
 creation writes explicit type arguments after `new`, such as
 `new <Integer> Object[3]` (REQ-5410, JLS 15.10.1).
 
@@ -523,7 +528,7 @@ creation writes explicit type arguments after `new`, such as
   `"A '{0}' can't be safely tested against '{1}', whose type arguments aren't checked at run time. Test against '{1}' with wildcards, or narrow the operand first."`,
   where `{0}` is the operand type and `{1}` is the tested type.
 
-Emitted by `vlie-inference-bodies` (`expr.rs`). Fires when an
+Emitted by `vlie-inference-bodies` (`expr/post.rs`). Fires when an
 `instanceof` expression (with a type pattern or none, excluding record
 patterns) tests a parameterized type containing a non-wildcard argument
 and narrowing the operand type to that type is unchecked according to
@@ -537,7 +542,7 @@ and narrowing the operand type to that type is unchecked according to
   `"This assigns field '{0}' of raw '{1}', whose type names its class's type variable, so the value isn't checked. Give the receiver its type arguments."`,
   where `{0}` is the field name and `{1}` is the raw receiver class.
 
-Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at
+Emitted by `vlie-inference-diagnostics` (`lint.rs` post-pass). Fires at
 `.` and the field name when an assignment targets an instance field
 accessed through a raw receiver whose declared field type mentions a
 type variable of the field's declaring class (REQ-5485, JLS 4.8).
@@ -606,6 +611,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J09013` | `member-through-raw-supertype`                          | with `-Xlint:unchecked`, `super.visit(node, data)` and `base.visit(node, null)` where the receiver's class implements `Visitor` raw through its superclass, `this.put(raw)` and calls through a subclass of a raw `Box` and a raw `ArrayList`, and an inner class's methods reached through a raw enclosing type (`Out.Inn`, `new Inn()` in a subclass of a raw `Out`); near miss: a subclass's own override called through it                                                                                                                                                                      |
 | `J09013` | `member-through-parameterized-supertype`                | near miss: `super.visit(node, data)` through a superclass implementing `Visitor<Object, Object>`, and a method with no generic parameter through a raw supertype                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `J09013` | `source-class-through-raw-receiver`                     | with `-Xlint:unchecked`, source methods taking `Ref<?>`, `List<M>`, the class's `T` and the method's own `M` called through raw receivers, one inherited; near miss: methods taking a `String` and nothing, and a generic method a non-generic superinterface declares, whose view from the raw receiver is no raw type (`Types.asOuterSuper`) (REQ-5718)                                                                                                                                                                                                                                           |
+| `J09013` | `deep-array-parameter-through-raw-receiver`             | A raw receiver calls methods taking arrays of a type variable and of a parameterized type, each with 65 dimensions; near miss: an array of `Object` with the same depth (REQ-4571).                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `J09014` | `safe-varargs-array-stored`                             | with `-Xlint:varargs`, a `T...` array as a local's initializer, an assigned value and a returned value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J09014` | `element-reads-only`                                    | near miss: `xs.length`, a for-each over `xs` and `xs[0]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J09014` | `safe-varargs-array-passed`                             | the array passed to an `Object` and an `Object[]` parameter, whole to a generic source method's `X...`, to `Collections.addAll`, `Arrays.asList` and `String.format` from class files, to a constructor's `Object[]`, and inside a lambda's body                                                                                                                                                                                                                                                                                                                                                    |

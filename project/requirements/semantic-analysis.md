@@ -1190,13 +1190,13 @@ check narrows regardless of unrelated assignments in the loop.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_entry.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
   tests/crates/vlie-inference-tests/tests/it/declared_bounds.rs,
-  tests/crates/vlie-inference-tests/tests/restored/walk_entry.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_annotated-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_j-specify-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
@@ -1232,7 +1232,8 @@ report `Dog` as a subtype of `Animal`.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  [tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,

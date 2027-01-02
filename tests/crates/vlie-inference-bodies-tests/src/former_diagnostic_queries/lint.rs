@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/lint.rs`.
+//! Public file diagnostic query contracts.
 
-use crate::infer_compat::walk::lint::*;
-use crate::prelude::*;
-use vlie_salsa::TestDb;
+use vlie_diagnostics::DiagnosticKind;
+use vlie_inference_bodies::type_diagnostics;
+use vlie_test_mocks::TestDb;
 
 fn enable_kinds(db: &mut TestDb, kinds: &[DiagnosticKind]) {
     let config = vlie_salsa::DiagnosticsConfig::new(
@@ -44,7 +44,7 @@ fn cast_with_unknown_type_argument_does_not_emit_redundant_cast() {
     add_java_lang_stubs(&mut db);
     enable_kinds(&mut db, &[DiagnosticKind::RedundantCast]);
     db.seal_workspace();
-    let diags: Vec<_> = crate::infer_compat::type_diagnostics(db.db(), sf)
+    let diags: Vec<_> = type_diagnostics(db.db(), sf)
         .iter()
         .filter(|d| d.kind == DiagnosticKind::RedundantCast)
         .cloned()
@@ -73,7 +73,7 @@ fn raw_call_with_annotated_type_variable_parameter_emits_unchecked_call() {
     add_java_lang_stubs(&mut db);
     enable_kinds(&mut db, &[DiagnosticKind::UncheckedCallOnRawType]);
     db.seal_workspace();
-    let diags: Vec<_> = crate::infer_compat::type_diagnostics(db.db(), sf)
+    let diags: Vec<_> = type_diagnostics(db.db(), sf)
         .iter()
         .filter(|d| d.kind == DiagnosticKind::UncheckedCallOnRawType)
         .cloned()
@@ -83,23 +83,6 @@ fn raw_call_with_annotated_type_variable_parameter_emits_unchecked_call() {
         1,
         "raw call to void add(@Nullable E e) must emit J09013: {diags:?}"
     );
-    let annotated = vlie_item_tree::TypeRef::Annotated {
-        annotations: Box::new([vlie_item_tree::Annotation {
-            qualifier: None,
-            name: vlie_item_tree::Name::new("Nullable"),
-            arguments: Box::new([]),
-            use_site: None,
-        }]),
-        outward: 0,
-        inner: Box::new(vlie_item_tree::TypeRef::named(
-            [],
-            vlie_item_tree::Name::new("E"),
-        )),
-    };
-    assert!(names_variable(
-        &annotated,
-        &[vlie_item_tree::Name::new("E")]
-    ));
 }
 
 #[test]
@@ -139,7 +122,7 @@ fn deeply_nested_ternary_chain_does_not_overflow_stack() {
         .name("deep-ternary-lint".into())
         .stack_size(4 * 1024 * 1024)
         .spawn(move || {
-            let diags = crate::infer_compat::type_diagnostics(db.db(), sf);
+            let diags = type_diagnostics(db.db(), sf);
             assert!(
                 diags
                     .iter()

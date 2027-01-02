@@ -204,14 +204,16 @@ renumbered. A fixture-driven test uses the fixture's basename.
 
 ## Unit tests per crate
 
-A unit test checks a focused public-API invariant under `REQ-9420`.
-Tests live in the owning companion test crate, use the public API, and
-substitute shared in-memory ports for outside systems. Gold coverage is
-independent of unit coverage. A crate lists the invariants its tests
-guard so a reader sees what they cover and why each exists. The list
-lives in the crate, next to the code it describes, in a `# Testing`
-section of the root module doc: `src/lib.rs`, or `src/main.rs` for a
-binary-only crate.
+A focused unit test checks a public-API invariant or decision of its
+owning crate under `REQ-9420`. Tests live in the owning companion test
+crate, use the public API, and substitute shared in-memory ports for
+outside systems. Gold coverage is independent of unit coverage, and full
+unit coverage includes decisions also exercised by gold fixtures
+(`REQ-9419`, `REQ-9420`). A crate lists the invariants its tests guard
+so a reader sees what they cover and why each exists. The list lives in
+the crate, next to the code it describes, in a `# Testing` section of
+the root module doc: `src/lib.rs`, or `src/main.rs` for a binary-only
+crate.
 
 The section holds one table, with one row per invariant:
 
@@ -220,19 +222,23 @@ The section holds one table, with one row per invariant:
 | Name the property, not the function | The `REQ-9420` category | The governing `REQ-NNNN`, or `—` | The test path |
 
 - **Invariant:** the property the test keeps true, in one sentence.
-- **Category:** a `REQ-9420` category, such as incremental
-  recomputation, concurrency or cancellation, a property over generated
-  input, a pure data structure or algorithm, configuration,
-  project-model or command-line parsing, bytecode decoding, a port
-  contract or isolated crate boundary using `vlie-test-mocks`, or an
-  error path.
+- **Category:** a `REQ-9420` category, such as public API, invariant,
+  incremental recomputation, concurrency or cancellation, a property
+  over generated input, a pure data structure or algorithm,
+  configuration, project-model or command-line parsing, bytecode
+  decoding, a port contract or isolated crate boundary using
+  `vlie-test-mocks`, or an error path. Exercise source-reachable and
+  recovery error paths alike. Supply the real Salsa inputs for query
+  tests, and use the shared `vlie-test-mocks` substitutes for external
+  ports.
 - **Requirement:** the `REQ-NNNN` that governs the invariant, or `—`
   when none does.
 - **Test:** `tests/crates/<crate>-tests/tests/it/file.rs::name` (or
   shorthand `tests/it/file.rs::name`) for a companion test target,
   `tests/crates/<crate>-tests/src/file.rs::name` for a companion library
   unit test, or a gold tree such as `tests/layers/cst/` when a gold
-  fixture guards the invariant.
+  fixture guards the invariant. Gold coverage is recorded separately
+  from focused unit coverage.
 
 A worked row, as it reads in a crate's root module doc:
 

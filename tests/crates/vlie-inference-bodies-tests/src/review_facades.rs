@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/named_arguments.rs`.
+//! Body facade contracts for name completion and call attribution.
 
 use vlie_hir_queries::{Expr, FunctionLoc};
-use vlie_salsa::TestDb;
+use vlie_inference_context::context::InferenceContext;
+use vlie_name_resolution::file_import_map;
+use vlie_test_mocks::TestDb;
 
 fn call_and_placeholder<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -77,7 +79,7 @@ fn kotlin_nameable_parameters_source_vararg_named_and_positional() {
     );
     let (pos_call, pos_typed) = call_and_placeholder(db_ref, pos_fn, "takes");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(
+        vlie_inference_bodies::kotlin_nameable_parameters(
             db_ref,
             pos_fn,
             pos_call,
@@ -96,7 +98,7 @@ fn kotlin_nameable_parameters_source_vararg_named_and_positional() {
     );
     let (named_call, named_typed) = call_and_placeholder(db_ref, named_fn, "takes");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(
+        vlie_inference_bodies::kotlin_nameable_parameters(
             db_ref,
             named_fn,
             named_call,
@@ -115,7 +117,7 @@ fn kotlin_nameable_parameters_source_vararg_named_and_positional() {
     );
     let (bad_call, bad_typed) = call_and_placeholder(db_ref, bad_fn, "takes");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(
+        vlie_inference_bodies::kotlin_nameable_parameters(
             db_ref,
             bad_fn,
             bad_call,
@@ -159,7 +161,7 @@ fn kotlin_nameable_parameters_mixed_named_and_positional() {
     );
     let (c1, t1) = call_and_placeholder(db_ref, f1, "mixed");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(db_ref, f1, c1, &[candidate], t1),
+        vlie_inference_bodies::kotlin_nameable_parameters(db_ref, f1, c1, &[candidate], t1),
         Some(vec![vec![1, 2]])
     );
 
@@ -171,7 +173,7 @@ fn kotlin_nameable_parameters_mixed_named_and_positional() {
     );
     let (c2, t2) = call_and_placeholder(db_ref, f2, "mixed");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(db_ref, f2, c2, &[candidate], t2),
+        vlie_inference_bodies::kotlin_nameable_parameters(db_ref, f2, c2, &[candidate], t2),
         Some(vec![vec![1]])
     );
 
@@ -183,7 +185,7 @@ fn kotlin_nameable_parameters_mixed_named_and_positional() {
     );
     let (c3, t3) = call_and_placeholder(db_ref, f3, "mixed");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(db_ref, f3, c3, &[candidate], t3),
+        vlie_inference_bodies::kotlin_nameable_parameters(db_ref, f3, c3, &[candidate], t3),
         Some(vec![vec![0, 2]])
     );
 
@@ -195,7 +197,68 @@ fn kotlin_nameable_parameters_mixed_named_and_positional() {
     );
     let (c4, t4) = call_and_placeholder(db_ref, f4, "mixed");
     assert_eq!(
-        crate::infer_compat::kotlin_nameable_parameters(db_ref, f4, c4, &[candidate], t4),
+        vlie_inference_bodies::kotlin_nameable_parameters(db_ref, f4, c4, &[candidate], t4),
         Some(vec![vec![]])
+    );
+}
+
+#[test]
+fn bounded_late_t_charges_enclosing_call() {
+    let (mut db, sf) = TestDb::single_java(
+        "class List<E> {}
+         interface Fn<A, B> { B apply(A a); }
+         class C {
+           static <V extends List<String>> V bounded(V v) { return v; }
+           static <A, T> T lateT(Fn<A, T> f) { return null; }
+           void run(List raw) {
+             bounded(lateT(x -> raw));
+           }
+         }",
+    );
+    db.add_java("package java.lang; public class Object {}");
+    db.add_java("package java.lang; public final class String {}");
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_declaration_types::ItemLoc::top_level(2),
+        2,
+    );
+    let bwsm = vlie_hir_queries::function_body(db.db(), func);
+    let fim = file_import_map(db.db(), sf);
+    let mut ctx = InferenceContext::new(db.db(), func, bwsm, fim);
+    vlie_inference_bodies::entry::walk_body(&mut ctx);
+    let summary: Vec<String> = ctx
+        .in_progress
+        .invocations
+        .iter()
+        .map(|(&id, inv)| {
+            let name = match &ctx.bwsm.body.exprs[id] {
+                vlie_hir_queries::Expr::Call { method_name, .. } => method_name.as_str(),
+                _ => "?",
+            };
+            let ty = ctx.in_progress.expr_tys.get(id).map(|t| format!("{t:?}"));
+            format!(
+                "{name}: unchecked={} (bound={}, args={}, red={}, prop={}) ty={ty:?}",
+                inv.is_unchecked(),
+                inv.unchecked_bound,
+                inv.unchecked_args.len(),
+                ctx.unchecked_reduction_invocations.contains(&id),
+                ctx.propagated_invocations.contains(&id),
+            )
+        })
+        .collect();
+    assert!(
+        summary
+            .iter()
+            .any(|s| s.starts_with("bounded: unchecked=true")),
+        "expected bounded to be unchecked, got: {summary:?}, diags={:?}",
+        ctx.in_progress.diagnostics
+    );
+    assert!(
+        summary
+            .iter()
+            .any(|s| s.starts_with("lateT: unchecked=false")),
+        "expected lateT to stay clean, got: {summary:?}"
     );
 }

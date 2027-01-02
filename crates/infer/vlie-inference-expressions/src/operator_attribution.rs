@@ -153,7 +153,7 @@ impl<'db> IndexedWrite<'db> {
 /// K18003 at the comparison `expr_id` whose `compareTo` returns `result`,
 /// a known type other than `Int`. kotlinc reads the sign of the result, so
 /// any other type, `Int?` included, is an error at the comparison.
-pub fn check_comparison_result<'db>(
+fn check_comparison_result<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     result: &InferTy<'db>,
@@ -228,7 +228,7 @@ pub fn infer_when_in<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 }
 
 /// [`infer_operator_call`] with arguments of the types `arg_tys`.
-pub fn infer_with_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn infer_with_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
@@ -351,8 +351,23 @@ pub fn post_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let (receiver, callback, conventions) = match ctx.bwsm.body.exprs[operator] {
         Expr::Index { base, index } => (base, index, [Some(ConventionName::Get.as_str()), None]),
         Expr::BinaryOp { lhs, rhs, op } => {
-            let convention = left_receiver_convention(op).map(ConventionName::as_str);
-            (lhs, rhs, [convention, None])
+            use vlie_inference_context::utils::{Receives, binary_convention};
+            // A contains call receives the right operand, while the callback
+            // on its left is the argument, just as ordinary attribution reads it.
+            match binary_convention(op) {
+                Some((convention, Receives::Right)) => {
+                    (rhs, lhs, [Some(convention.as_str()), None])
+                }
+                Some((convention, Receives::Left)) => (lhs, rhs, [Some(convention.as_str()), None]),
+                None => (
+                    lhs,
+                    rhs,
+                    [
+                        left_receiver_convention(op).map(ConventionName::as_str),
+                        None,
+                    ],
+                ),
+            }
         }
         Expr::CompoundAssign { target, value, op } => {
             let (assign, plain) = crate::assign_operator::operator_names(op).unzip();
@@ -429,7 +444,7 @@ pub fn record<'db>(
 /// its type from it. Nothing is recorded when an operand's type is unknown,
 /// when the operator is one a built-in class declares ([`is_built_in`]), or
 /// when the call selects no one function, which is reported at the operator.
-pub fn record_function<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn record_function<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
@@ -781,7 +796,7 @@ pub fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// `keep_diagnostics` is `false`, any diagnostics emitted during the call are
 /// truncated so write-backs and probes do not repeat reports already emitted
 /// for the read.
-pub fn type_selected_preserving_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn type_selected_preserving_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: &InferTy<'db>,

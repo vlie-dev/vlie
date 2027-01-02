@@ -235,6 +235,7 @@ and runs `Check.checkDeprecated` on it at that name, which for an elided
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/members.rs]
 
 When a type named outside an import, a constructor invoked by a class
 instance creation, or a method or field declared in source or in a class
@@ -253,6 +254,8 @@ by default, because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/members.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/deprecation.rs]
 
 When a type named outside an import, a constructor, a method or a field
 is deprecated but not for removal, and the use is neither inside the

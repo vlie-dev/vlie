@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/identity.rs`.
+//! Public file diagnostic query contracts.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_inference_bodies::type_diagnostics;
+use vlie_test_mocks::TestDb;
 
 fn enable_identity(db: &mut TestDb) {
     let kind = DiagnosticKind::ValueBasedWhereIdentityExpected;
@@ -42,7 +43,7 @@ fn non_varargs_extra_argument_does_not_report_identity_warning() {
     db.add_java("package java.lang; public class Object {}");
     enable_identity(&mut db);
     db.seal_workspace();
-    let diags: Vec<_> = crate::infer_compat::type_diagnostics(db.db(), sf)
+    let diags: Vec<_> = type_diagnostics(db.db(), sf)
         .iter()
         .filter(|d| d.kind == DiagnosticKind::ValueBasedWhereIdentityExpected)
         .cloned()
@@ -73,7 +74,7 @@ fn error_typed_value_based_does_not_leak_error_in_diagnostic() {
     db.add_java("package java.lang; public class Object {}");
     enable_identity(&mut db);
     db.seal_workspace();
-    let diags: Vec<_> = crate::infer_compat::type_diagnostics(db.db(), sf)
+    let diags: Vec<_> = type_diagnostics(db.db(), sf)
         .iter()
         .filter(|d| d.kind == DiagnosticKind::ValueBasedWhereIdentityExpected)
         .cloned()

@@ -46,7 +46,7 @@ use vlie_inference_type_attribution::functional_targets::standalone_result;
 /// Completes expected types for a superclass creation with the class type
 /// arguments `written` in its base type reference. Unknown arguments leave
 /// the corresponding parameter types open.
-pub fn finish_constructor_signature<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn finish_constructor_signature<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     class: TypeId<'db>,

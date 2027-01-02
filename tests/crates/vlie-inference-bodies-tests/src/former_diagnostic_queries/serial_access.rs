@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/serial_access.rs`.
+//! Public file diagnostic query contracts.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_inference_bodies::type_diagnostics;
+use vlie_test_mocks::TestDb;
 
 fn enable_serial_access(db: &mut TestDb) {
     let kinds = [
@@ -52,7 +53,7 @@ fn serializable_method_reference_reports_non_public_member_access() {
     add_serial_stubs(&mut db);
     enable_serial_access(&mut db);
     db.seal_workspace();
-    let diags: Vec<_> = crate::infer_compat::type_diagnostics(db.db(), sf)
+    let diags: Vec<_> = type_diagnostics(db.db(), sf)
         .iter()
         .filter(|d| {
             matches!(
@@ -94,7 +95,7 @@ fn anonymous_and_local_owner_members_do_not_panic() {
     add_serial_stubs(&mut db);
     enable_serial_access(&mut db);
     db.seal_workspace();
-    let diags = crate::infer_compat::type_diagnostics(db.db(), sf);
+    let diags = type_diagnostics(db.db(), sf);
     assert!(
         diags
             .iter()

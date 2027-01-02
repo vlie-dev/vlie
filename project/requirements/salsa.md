@@ -146,6 +146,7 @@ workspace.
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/token_cache.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
   tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java]
 
@@ -275,7 +276,8 @@ type with the same name to bypass `PartialEq` backdating review.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
-  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs]
+  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
+  tests/crates/vlie-inference-bodies-tests/src/query.rs]
 
 An edit confined to a function body MUST NOT invalidate any cross-file
 query, including name resolution, type inference of other functions, and

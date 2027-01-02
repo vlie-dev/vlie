@@ -345,7 +345,8 @@ one declared without `fun` included.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 When a wildcard instantiates a type parameter that declares more than
@@ -358,7 +359,8 @@ bound (JLS 5.1.10).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST yield the bound itself as a plain applied type for a type
@@ -371,7 +373,8 @@ declared bound, and never a one-element intersection.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST apply each declared bound with wildcard arguments of its
@@ -384,7 +387,9 @@ parameter such as `B extends MapperBuilder<M, B>` terminates.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_members-through-multi-bound-type-param-are.kt,
   tests/diagnostics/java/09-generics-and-type-arguments/LambdaParamOfMultiBoundTypeParam_negative.java]
 
@@ -409,7 +414,8 @@ union of its components' closures.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Member lookup on an intersection-typed receiver MUST search each

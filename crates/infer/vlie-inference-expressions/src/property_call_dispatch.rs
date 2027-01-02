@@ -169,7 +169,7 @@ pub fn extension_property_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>
 }
 
 /// Has deferred invoke.
-pub fn has_deferred_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn has_deferred_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
@@ -291,7 +291,7 @@ pub fn member_property_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 }
 
 /// Member property call matching.
-pub fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
@@ -391,7 +391,7 @@ pub fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk
 /// [`implicit_member_value_call`] where the call has other declarations to
 /// choose: only a property whose function value applies, at its level in the
 /// tower ([`member_value_before`]).
-pub fn nearer_member_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn nearer_member_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
@@ -427,7 +427,7 @@ pub fn nearer_member_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>
 }
 
 /// The type of `call` as a call of the value of `property`.
-pub fn property_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn property_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     property: &JavaProperty<'db>,
@@ -443,7 +443,7 @@ pub fn property_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// The type of `call`, `receiver.this(...)`, as a call of the function value
 /// `this`, which takes `receiver`.
-pub fn this_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn this_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,

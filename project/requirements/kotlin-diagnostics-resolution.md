@@ -265,6 +265,8 @@ type inference MUST report K06007 FunctionExpected.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
   tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,

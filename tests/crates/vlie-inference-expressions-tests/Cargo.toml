@@ -1,0 +1,37 @@
+[package]
+name = "vlie-inference-expressions-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Unit tests for expression and statement attribution."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+la-arena = "0.3"
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-inference-contract-attribution-kotlin = { path = "../../../crates/infer/vlie-inference-contract-attribution-kotlin" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-expressions = { path = "../../../crates/infer/vlie-inference-expressions" }
+vlie-inference-receiver-constraints = { path = "../../../crates/infer/vlie-inference-receiver-constraints" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["inference"] }
+vlie-test-support = { path = "../vlie-test-support" }

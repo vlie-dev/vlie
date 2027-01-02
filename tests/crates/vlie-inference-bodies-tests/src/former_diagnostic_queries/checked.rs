@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/checked.rs`.
+//! Public file diagnostic query contracts.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_inference_bodies::type_diagnostics;
+use vlie_test_mocks::TestDb;
 
 fn add_exception_stubs(db: &mut TestDb) {
     db.add_java("package java.lang; public class Object {}");
@@ -36,7 +37,7 @@ fn deeply_nested_try_blocks_stay_linear() {
     let (mut db, sf) = TestDb::single_java(&source);
     add_exception_stubs(&mut db);
     db.seal_workspace();
-    let diags = crate::infer_compat::type_diagnostics(db.db(), sf);
+    let diags = type_diagnostics(db.db(), sf);
     assert!(
         !diags.iter().any(|d| matches!(
             d.kind,

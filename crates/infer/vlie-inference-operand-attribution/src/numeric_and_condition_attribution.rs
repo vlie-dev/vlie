@@ -278,7 +278,7 @@ pub fn check_case_constant<'db>(
             }
             // A widening constant (`case 1` on `long`/`float`/`double`,
             // `case 1L` on `float`/`double`, `case 1.0f` on `double`) is
-            // reported by `switch_labels::check_case_label` as J22013
+            // reported by `switch_check_case_label::check_case_label` as J22013
             // (`constant.label.not.compatible`), not a type/lossy error.
             if value.primitive().is_some_and(|q| {
                 vlie_type_relations::subtype_checker::primitives::can_widen_primitive(q, p)

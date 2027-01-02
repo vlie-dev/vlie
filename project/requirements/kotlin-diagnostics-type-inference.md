@@ -12,8 +12,8 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
-  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_values-are-called-through-their-invoke.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_anonymous-function.kt,
@@ -42,6 +42,8 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_object-mutual-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_self-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_unknown-callee.kt,
+  tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs]
 
 When computing an omitted Kotlin return type depends on that same
@@ -300,6 +302,7 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/ExtensionLambdaReceiverParameter.kt,
   tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
+  tests/diagnostics/kotlin/10-type-inference/ContainsCallbackOperatorReceivesRightOperand.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda

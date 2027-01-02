@@ -32,7 +32,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crate         | `vlie-store` (`lib.rs`, `lease.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `registry.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                                                                                                                                            |
+| Owning crate         | `vlie-store` (`lib.rs`, `lease.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `registry.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `sys/free_tail.rs`, `fault.c`)                                                                                                                                                                                                                                                                                                                                        |
 | Related crates       | `vlie-item-tree` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project-model` (`cache_identity.rs`, `repo_group.rs`), `vlie-ide-workspace-indexes` (`lib.rs`), `vlie-ide-text-search` (`text_search.rs`), `vlie-ide-symbol-search` (`workspace_symbols.rs`), `vlie-ide-invalidation` (`declarations.rs`, `portable.rs`), `vlie-ide-symbol-queries` (`usages.rs`), `vlie-name-resolution` (`word_filter.rs`, `subtype_edges.rs`), `vlie-library-index` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
@@ -548,37 +548,43 @@ pin older retirement markers once pre-retirement leases end.
 - **Unix mapping faults** (REQ-8632). The store checks the latest
   committed extent against the length of `data.mdb` before transactions,
   after opening a read transaction, after read callbacks, before commit
-  and before resizing. A C probe touches each value page before checksum
-  validation, and a C `sigsetjmp` trampoline guards every
-  read-transaction LMDB lookup (`Database::get`), read-only iterator
-  step (`iter` and `prefix_iter`), table-record load before a cursor
-  opens, metadata extent check (`Env::info`), and mapped-slice copy.
-  Within the thread's active mapping, a hardware `SIGBUS` or an address
-  or protection fault (`SIGSEGV`) aborts the guarded read immediately
-  without substituting a zero page. `Store::get_with`,
-  `Store::get_each_with`, `Store::access`, and reclaim claim retirement
-  copy mapped payloads into a heap buffer inside the trampoline and
-  verify their checksums on the copy after the trampoline returns,
-  before invoking caller callbacks, so callbacks never fault on mapped
-  pages or trigger process-wide zero-page substitution over live B-tree
-  pages. A cursor's creation and drop allocate, so they stay outside the
-  jump. A read transaction reads a table's record from the B-tree at its
-  first use of the table, so every read-side cursor opens through a
-  helper that loads the record with `Database::stat` inside the
-  trampoline first, and the opening itself reads nothing from the map.
-  Linux and macOS identify the LMDB mapping by device, inode and size at
-  open and after resizing. For a `SIGBUS` inside that range outside a
-  `sigsetjmp` frame (such as opening a read transaction or a write
-  transaction), the handler substitutes a zero page and records the
-  fault so locks and destructors run to completion; `Store::read`
-  re-checks the file extent immediately after opening a read transaction
-  so a zeroed meta page never reaches a lookup. Write transactions
-  cannot jump across LMDB's writer mutex, so a truncation racing an
-  active write mutation can still abort inside LMDB. Other faults,
-  including `SIGSEGV` outside a jump frame and software-raised signals,
-  pass to the preceding handler for that signal. Without a known mapping
-  range, only the C probe catches faults. Non-Unix builds use extent,
-  checksum and archive checks.
+  and before resizing. LMDB can include unwritten free tail pages in the
+  last committed page number. On a page-aligned short extent, the store
+  verifies through positional reads (`sys/free_tail.rs`) that the latest
+  committed free-page records account for every omitted page. The guard
+  checks the physical file length against its observed high-water mark
+  to detect a shrink. A missing live page, malformed free-page proof, or
+  a short extent ending inside a page invalidates the store. A C probe
+  touches each value page before checksum validation, and a C
+  `sigsetjmp` trampoline guards every read-transaction LMDB lookup
+  (`Database::get`), read-only iterator step (`iter` and `prefix_iter`),
+  table-record load before a cursor opens, metadata extent check
+  (`Env::info`), and mapped-slice copy. Within the thread's active
+  mapping, a hardware `SIGBUS` or an address or protection fault
+  (`SIGSEGV`) aborts the guarded read immediately without substituting a
+  zero page. `Store::get_with`, `Store::get_each_with`, `Store::access`,
+  and reclaim claim retirement copy mapped payloads into a heap buffer
+  inside the trampoline and verify their checksums on the copy after the
+  trampoline returns, before invoking caller callbacks, so callbacks
+  never fault on mapped pages or trigger process-wide zero-page
+  substitution over live B-tree pages. A cursor's creation and drop
+  allocate, so they stay outside the jump. A read transaction reads a
+  table's record from the B-tree at its first use of the table, so every
+  read-side cursor opens through a helper that loads the record with
+  `Database::stat` inside the trampoline first, and the opening itself
+  reads nothing from the map. Linux and macOS identify the LMDB mapping
+  by device, inode and size at open and after resizing. For a `SIGBUS`
+  inside that range outside a `sigsetjmp` frame (such as opening a read
+  transaction or a write transaction), the handler substitutes a zero
+  page and records the fault so locks and destructors run to completion;
+  `Store::read` re-checks the file extent immediately after opening a
+  read transaction so a zeroed meta page never reaches a lookup. Write
+  transactions cannot jump across LMDB's writer mutex, so a truncation
+  racing an active write mutation can still abort inside LMDB. Other
+  faults, including `SIGSEGV` outside a jump frame and software-raised
+  signals, pass to the preceding handler for that signal. Without a
+  known mapping range, only the C probe catches faults. Non-Unix builds
+  use extent, checksum and archive checks.
 - **Map growth**: An `RwLock` (`gate`) coordinates transactions within a
   process (shared lock for `read`/`try_write`, exclusive lock for `grow`
   and `adopt_map_size`). On `MdbError::MapFull`, `Store::write` doubles
