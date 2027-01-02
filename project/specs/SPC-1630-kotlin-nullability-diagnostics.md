@@ -251,8 +251,10 @@ the annotation carried in its class-file signature.
 ### K12006 UnsafeImplicitInvokeCall
 
 - **Trigger:** A receiverless `Call` whose callee resolves to
-  `ResolvedName::Local`, or is the implicit `it` of a lambda, with a
-  flow-narrowed `Nullable` function type. A dotted call of a lexical
+  `ResolvedName::Local` or `ResolvedName::Captured`, or is the implicit
+  `it` of a lambda, with a flow-narrowed `Nullable` function type.
+  Bare local and captured calls also recognize explicit Kotlin
+  function-class types (`vlie-inference-flow-attribution`). A dotted call of a lexical
   receiver-function value also reports this code when the value is
   nullable and no applicable declaration answers the call. An expression
   called as a value, including a resolved function or operator result,
@@ -696,6 +698,7 @@ coverage (`REQ-9433`).
 | `K12005` | `loop-back-edge-null`                              | fires      | A simple nullable reassignment on a loop back edge leaves an increment receiver nullable.                                                                                              |
 | `K12006` | -                                                  | binary     | The rule reads the flow-narrowed type of a local function value, rather than a member declaration.                                                                                     |
 | `K12006` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
+| `K12006` | `nullable-local-falls-back-to-function`             | near-miss  | An applicable outer function is selected when a nearer nullable callable cannot supply its own invoke receiver. |
 | `K12006` | `non-null-function-invoke`                         | near-miss  | Non Null Function Invoke.                                                                                                                                                              |
 | `K12006` | `null-checked-invoke`                              | near-miss  | Null Checked Invoke.                                                                                                                                                                   |
 | `K12006` | `alias-written-by-closure`                         | fires      | An inferred nullable function copy guarded after a closure can write it has no proven non-null value for implicit invocation.                                                          |

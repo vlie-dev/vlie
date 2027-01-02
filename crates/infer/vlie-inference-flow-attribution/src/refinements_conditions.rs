@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_hir_queries::{BinaryOp, Expr, ExprId, UnaryOp};
+use vlie_hir_queries::{BinaryOp, Expr, ExprId, UnaryOp, WhenCase};
 use vlie_type_model::{Nullability, Type};
 
 use crate::equality::Equality;
@@ -69,9 +69,8 @@ impl<'db> ConditionFacts<'db> {
             }
             // A saturating left literal short-circuits without evaluating
             // the right operand (`true || rhs`, `false && rhs`).
-            if matches!(op, BinaryOp::And | BinaryOp::Or)
-                && bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(saturating)
-            {
+            // The eager BitAnd and BitOr forms are produced by Java lowering.
+            if bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(saturating) {
                 self.outcome(!saturating).clear();
                 return self;
             }
@@ -117,7 +116,6 @@ enum Step<'db> {
         subject: ExprId<'db>,
         equal: bool,
         expected: bool,
-        literal: ExprId<'db>,
     },
 }
 
@@ -136,6 +134,9 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> (NarrowingVec<'db>, NarrowingVec<'db>) {
     let body = &ctx.bwsm.body;
     let mut pending = vec![Step::Visit(condition)];
+    // Every Visit leaves exactly one result, including a recovered Missing
+    // expression. A unary completion consumes the top result in place, and
+    // Combine consumes the two results its visits have already produced.
     let mut results: Vec<ConditionFacts<'db>> = Vec::new();
     while let Some(step) = pending.pop() {
         match step {
@@ -161,8 +162,7 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     pending.push(Step::Visit(*expr));
                 }
                 Expr::Elvis { expr, fallback }
-                    if ctx.fim().language != Language::Java
-                        && let Some(fallback) = bool_literal(*fallback, &body.exprs) =>
+                    if let Some(fallback) = bool_literal(*fallback, &body.exprs) =>
                 {
                     pending.push(Step::ElvisBoolean {
                         lhs: *expr,
@@ -176,31 +176,28 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
                 } if let Some((subject, expected)) = boolean_comparison(ctx, *lhs, *rhs) => {
                     let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
-                    let literal = if subject == *lhs { *rhs } else { *lhs };
                     pending.push(Step::CompareBool {
                         subject,
                         equal,
                         expected,
-                        literal,
                     });
                     pending.push(Step::Visit(subject));
                 }
                 _ => results.push(atomic_facts::<Walk>(ctx, id, &checked)),
             },
             Step::Combine { op, lhs, rhs } => {
-                let right = results.pop().unwrap_or_default();
-                let left = results.pop().unwrap_or_default();
+                let right = results.remove(results.len() - 1);
+                let left = results.remove(results.len() - 1);
                 results.push(left.combine(ctx, right, op, lhs, rhs));
             }
             Step::Negate => {
-                if let Some(facts) = results.last_mut() {
-                    facts.negate();
-                }
+                let index = results.len() - 1;
+                results[index].negate();
             }
             Step::ElvisBoolean { lhs, fallback } => {
-                if let Some(facts) = results.last_mut()
-                    && !is_non_null_bool(ctx, lhs)
-                {
+                if !is_non_null_bool(ctx, lhs) {
+                    let index = results.len() - 1;
+                    let facts = &mut results[index];
                     // A value different from the literal fallback must have
                     // come from the non-null left operand.
                     facts.outcome(fallback).clear();
@@ -214,42 +211,40 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 subject,
                 equal,
                 expected,
-                literal,
             } => {
-                if let Some(facts) = results.last_mut() {
-                    if equal != expected {
-                        facts.negate();
-                    }
-                    if !is_non_null_bool(ctx, subject) {
-                        // Equality to the literal proves the subject is not
-                        // null; inequality need not establish the other value.
-                        facts.outcome(!equal).clear();
-                    }
-                    let mut proved = ConditionFacts::default();
-                    proved
-                        .outcome(equal)
-                        .extend(non_null_facts::<Walk>(ctx, subject));
-                    proved.clear_written(&facts.writes);
-                    proved.positive.append(&mut facts.positive);
-                    proved.negative.append(&mut facts.negative);
-                    facts.positive = proved.positive;
-                    facts.negative = proved.negative;
-                    if ctx.fim().language != Language::Java
-                        && let Some(target) =
-                            resolve_fact_target::<Walk>(ctx, place_read(&ctx.bwsm.body, subject))
-                        && !facts.writes.iter().any(|w| target.is_within(w))
-                        && let Some(case) =
-                            vlie_inference_context::when_case::case_in_progress(ctx, literal)
-                    {
-                        facts
-                            .outcome(!equal)
-                            .push((target, Narrowing::NotEqualTo(case)));
-                    }
+                let index = results.len() - 1;
+                let facts = &mut results[index];
+                if equal != expected {
+                    facts.negate();
+                }
+                if !is_non_null_bool(ctx, subject) {
+                    // Equality to the literal proves the subject is not
+                    // null; inequality need not establish the other value.
+                    facts.outcome(!equal).clear();
+                }
+                let mut proved = ConditionFacts::default();
+                proved
+                    .outcome(equal)
+                    .extend(non_null_facts::<Walk>(ctx, subject));
+                proved.clear_written(&facts.writes);
+                proved.positive.append(&mut facts.positive);
+                proved.negative.append(&mut facts.negative);
+                facts.positive = proved.positive;
+                facts.negative = proved.negative;
+                if ctx.fim().language != Language::Java
+                    && let Some(target) =
+                        resolve_fact_target::<Walk>(ctx, place_read(&ctx.bwsm.body, subject))
+                    && !facts.writes.iter().any(|w| target.is_within(w))
+                {
+                    facts.outcome(!equal).push((
+                        target,
+                        Narrowing::NotEqualTo(WhenCase::Boolean(expected)),
+                    ));
                 }
             }
         }
     }
-    let facts = results.pop().unwrap_or_default();
+    let facts = results.remove(0);
     (facts.positive, facts.negative)
 }
 

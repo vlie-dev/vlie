@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                              |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                      |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                            |
-| Gold fixtures     | `257` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                  |
+| Gold fixtures     | `260` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                  |
 | Emitting crate    | `vlie-inference-flow-attribution` (`smart_cast_application.rs`, `smart_cast_invalidation.rs`), `vlie-inference-type-attribution` (`member_type_projection.rs`), `vlie-inference-context` (`context/fixup.rs`), `vlie-inference-call-selection` (`unstable_smartcast.rs`) |
 
 ## Scope
@@ -146,8 +146,9 @@ lint category, and `Counterpart::Kotlinc` in
   checks a bare-call local callee (`g`), reporting `K12006` when the
   narrowed type stays `Nullable` and deferring `K17006` to `fixup` via
   `pending_local_smartcasts` when the base type is nullable or is not
-  a function type, the narrowing reaches a non-null function type,
-  and the binding has candidate closure writes. A local-looking property
+  a function type, the narrowing reaches a non-null function type
+  (including an explicit Kotlin function-class type), and the binding
+  has candidate closure writes. A local-looking property
   invokes with its appropriate property stability diagnostic instead.
 
 - `member_callee_cast`
@@ -543,7 +544,8 @@ kotlinc does, and the first that applies names the code:
 
 - **Trigger**: in `check_unsafe_implicit_invoke`, a bare call
   (`g`) invokes a local binding whose narrowing is needed to reach a
-  non-null function type, at a call that the `K17005` capture scan
+  non-null function type or explicit Kotlin function-class type, at a
+  call that the `K17005` capture scan
   and position rule judge unstable. A member-property callee reports its
   member-property code instead (`member_callee_cast`). (REQ-6406,
   REQ-8517)
@@ -709,6 +711,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17006` | `read-in-earlier-closure`                          | fires     | an implicit invoke in a lambda, local function or member resolved before the capturing write                                                                                                      |
 | `K17006` | `read-before-closure`                              | near-miss | an implicit invoke before the lambda that reassigns the callee local                                                                                                                              |
 | `K17006` | `read-in-in-place-closure`                         | near-miss | an implicit invoke in `run { }` before the lambda that reassigns the callee local                                                                                                                 |
+| `K17006` | `non-function-supertype`                           | fires     | an unstable non-null local declared as a non-function supertype and narrowed by a test to an invokable Kotlin function type or function class |
 | `K17006` | `type-preserving-write`                            | near-miss | every escaping write stores a non-null function of the narrowed type                                                                                                                              |
 | `K17006` | `type-breaking-write`                              | fires     | an escaping write stores a nullable function value                                                                                                                                                |
 | `K17006` | `explicit-null-assertion`                          | near-miss | an explicit non-null assertion on a captured nullable function followed by invocation                                                                                                             |

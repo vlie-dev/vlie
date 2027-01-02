@@ -328,6 +328,7 @@ fn jump_ignores_callable_frames_that_enclose_the_target_loop() {
         target: Expected::Nothing, invocation: None, return_exits: Vec::new(), returns: Vec::new(),
     });
     ctx.refinements.begin_loop(loop_id, 1);
+    assert_eq!(ctx.refinements.loop_target(jump), Some((0, 1)));
     record_jump(&mut ctx, jump, LoopJump::Break);
     ctx.refinements.end_normal_flow();
     ctx.refinements.finish_loop(loop_id, &Default::default());
@@ -362,4 +363,87 @@ fn selected_inline_call_treats_anonymous_function_and_lambda_differently() {
     resolve_lambda_args(&mut ctx, call);
     assert!(!ctx.inline_loop_lambdas.contains(&args[0]));
     assert!(ctx.inline_loop_lambdas.contains(&args[1]));
+}
+
+#[test]
+fn java_switch_break_does_not_exit_its_enclosing_loop() {
+    for (statement, expected) in [("break;", false), ("break outer;", true)] {
+        let source = format!(
+            "class C {{ void f(int n) {{ outer: while (true) {{ \
+             switch (n) {{ default: {statement} }} }} }} }}"
+        );
+        let (mut fixture, sf) = TestDb::single_java(&source);
+        fixture.seal_workspace();
+        let ctx = context(fixture.db(), sf, 0);
+        let outer = expr(&ctx, |node| matches!(node, Expr::Loop { .. }));
+        assert_eq!(can_exit(&ctx, outer), expected, "{source}");
+    }
+}
+
+#[test]
+fn unresolved_loop_label_cannot_record_a_break_or_continue_edge() {
+    for (keyword, jump_kind) in [("break", LoopJump::Break), ("continue", LoopJump::Continue)] {
+        let source = format!("fun f() {{ while(true) {{ {keyword}@unknown }} }}");
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let mut ctx = context(fixture.db(), sf, 0);
+        let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+        let jump = ctx.bwsm.body.exprs.iter().find_map(|(id, e)| {
+            let matches_kind = match jump_kind {
+                LoopJump::Break => matches!(e, Expr::Break { .. }),
+                LoopJump::Continue => matches!(e, Expr::Continue { .. }),
+            };
+            (matches_kind && ctx.bwsm.source_map.unresolved_jump_label(&id).is_some())
+                .then_some(id)
+        }).expect("unresolved jump label");
+        ctx.refinements.begin_loop(loop_id, 0);
+        record_jump(&mut ctx, jump, jump_kind);
+        ctx.refinements.end_normal_flow();
+        ctx.refinements.finish_loop_body(loop_id, &Default::default());
+        assert!(!ctx.refinements.has_normal_flow(), "{source}");
+        ctx.refinements.finish_loop(loop_id, &Default::default());
+        assert!(!ctx.refinements.has_normal_flow(), "{source}");
+        assert!(!can_exit(&ctx, loop_id), "{source}");
+    }
+}
+
+#[test]
+fn resolving_call_does_not_reclassify_unregistered_lambda_arguments() {
+    let source = r#"
+        class C { inline fun run(block: () -> Unit) {} }
+        fun f(c: C) { c.run { }; while(true) { c.run { break } } }
+    "#;
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let mut calls = ctx.bwsm.body.exprs.iter().filter_map(|(id, e)| {
+        matches!(e, Expr::Call { method_name, .. } if method_name == "run").then_some(id)
+    }).collect::<Vec<_>>();
+    calls.sort_by_key(|&id| ctx.expr_range(id).start());
+    let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+    let class = crate::fixture::named(&ctx, "", "C", Nullability::NotNull);
+    let TypeKind::Applied { base: owner, .. } = *class.kind(db) else { panic!("class"); };
+    let member_index = ctx.type_decl(owner).members(db).iter()
+        .find(|m| m.name.as_str() == "run").expect("member").member_index;
+    let mut lambdas = Vec::new();
+    ctx.refinements.begin_loop(loop_id, 0);
+    for &call in &calls {
+        let Expr::Call { args, receiver: Some(receiver), .. } = &ctx.bwsm.body.exprs[call] else {
+            panic!("call");
+        };
+        let receiver = *receiver;
+        let args = args.clone();
+        lambdas.push(args[0]);
+        crate::fixture::record(&mut ctx, receiver, class);
+        ctx.in_progress.call_resolutions.insert(call, Some((owner, member_index)));
+    }
+    register_kotlin_lambda_args(&mut ctx, calls[1], &[lambdas[1]], Some(&InferTy::Resolved(class)));
+    resolve_lambda_args(&mut ctx, loop_id);
+    resolve_lambda_args(&mut ctx, calls[0]);
+    assert!(ctx.inline_loop_lambdas.is_empty());
+    resolve_lambda_args(&mut ctx, calls[1]);
+    assert_eq!(ctx.inline_loop_lambdas.len(), 1);
+    assert!(ctx.inline_loop_lambdas.contains(&lambdas[1]));
+    assert!(can_exit(&ctx, loop_id));
 }

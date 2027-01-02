@@ -19,6 +19,8 @@ use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::fixture::{binding, context, expr, local, named};
 
+mod receiver_stability;
+
 #[test]
 fn local_smartcast_records_the_narrowed_read_and_clears_stale_markers() {
     let (mut fixture, sf) = TestDb::single_kotlin("class C\nfun f(x: C?) = x");

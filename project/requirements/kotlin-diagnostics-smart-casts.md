@@ -49,6 +49,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/17-smart-casts/UnstableBranchValueTakenByDeclaredTypeIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application/receiver_stability.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs]
 
 When a Kotlin read needs a smart cast on a member property declared var,
@@ -71,7 +72,8 @@ MUST be called before a nearer one that doesn't.
   tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_unqualified_read.kt,
   tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_unqualified_read_and_guard.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt]
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application/receiver_stability.rs]
 
 When a Kotlin read needs a smart cast on a val member property with a
 custom getter, the type inference MUST report K17002
@@ -240,7 +242,10 @@ that can occur after the closure is declared.
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write_and_guard.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_local_function_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_read_in_earlier_closure.kt,
-  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs]
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_non_function_supertype.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_star_function_supertype.kt]
 
 When a bare Kotlin call invokes a local var whose smart cast REQ-6405
 judges unstable at the call, and its narrowing is required for the

@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_core::{KotlinVersion, TargetVersions};
 use vlie_hir_queries::{Expr, HirNode, flow::FlowPoint};
+use vlie_inference_context::context::CallContractNarrowings;
 use vlie_inference_flow_attribution::refinements_conditions::extract_narrowings;
 use vlie_inference_flow_facts::{Narrowing, VariableImplications};
 use vlie_test_mocks::{InferenceWalk, TestDb};
 use vlie_type_model::{Nullability, PrimitiveType, Type};
 
 use crate::fixture::{binding, context, expr, local, named, record};
+
+mod equality_cases;
 
 #[test]
 fn null_tests_record_polarity_for_either_operand() {
@@ -111,15 +115,20 @@ fn type_tests_record_both_polarities_and_java_only_records_pattern_variable() {
         fixture.seal_workspace();
         let db = fixture.db();
         let ctx = context(db, sf, 0);
-        let ty = named(&ctx, "kotlin", "String", Nullability::NotNull);
-        let (yes, no) =
-            extract_narrowings::<InferenceWalk>(&ctx, ctx.bwsm.body.body_expr.unwrap(), |_| {
-                Some(ty)
-            });
-        let (included, excluded) = if negated { (no, yes) } else { (yes, no) };
-        let x = local(&ctx, "x");
-        assert_eq!(included, [(x.clone(), Narrowing::IsType(ty))], "{source}");
-        assert_eq!(excluded, [(x, Narrowing::IsNotType(ty))], "{source}");
+        for ty in [
+            named(&ctx, "kotlin", "String", Nullability::NotNull),
+            named(&ctx, "java.lang", "Object", Nullability::Nullable),
+        ] {
+            let (yes, no) = extract_narrowings::<InferenceWalk>(
+                &ctx,
+                ctx.bwsm.body.body_expr.unwrap(),
+                |_| Some(ty),
+            );
+            let (included, excluded) = if negated { (no, yes) } else { (yes, no) };
+            let x = local(&ctx, "x");
+            assert_eq!(included, [(x.clone(), Narrowing::IsType(ty))], "{source}, {ty:?}");
+            assert_eq!(excluded, [(x, Narrowing::IsNotType(ty))], "{source}, {ty:?}");
+        }
     }
     let (mut fixture, sf) =
         TestDb::single_java("class A { boolean f(Object x) { return x instanceof String s; } }");
@@ -235,6 +244,10 @@ fn typealias_nullable_nothing_comparison_narrows_subject() {
         db,
         alias_nullable_nothing
     ));
+    for (nullability, null_only) in [(Nullability::Nullable, true), (Nullability::NotNull, false)] {
+        let nothing = Type::new(db, vlie_type_model::TypeKind::Never, nullability);
+        assert_eq!(vlie_inference_flow_facts::is_null_only_type(db, nothing), null_only);
+    }
     let root = ctx.bwsm.body.body_expr.unwrap();
     let Expr::BinaryOp { rhs, .. } = ctx.bwsm.body.exprs[root] else {
         panic!("comparison");
@@ -332,8 +345,6 @@ fn boolean_non_null_assertion_proves_the_place_on_both_outcomes() {
 
 #[test]
 fn equality_nonnull_fact_from_platform_value_depends_on_kotlin_language_version() {
-    use vlie_core::{KotlinVersion, TargetVersions};
-
     for (version, nonnull) in [(KotlinVersion::V2_4, true), (KotlinVersion::V2_5, false)] {
         let (mut fixture, sf) = TestDb::single_kotlin("open class C\nfun f(x: C?, y: C) = x == y");
         fixture.seal_workspace();
@@ -430,7 +441,7 @@ fn elvis_boolean_drops_non_null_implications_for_places_written_by_lhs() {
     let ty = named(&ctx, "kotlin", "Boolean", Nullability::Nullable);
     record(&mut ctx, lhs, ty);
     ctx.call_contract_narrowings.insert(lhs,
-        vlie_inference_context::context::CallContractNarrowings {
+        CallContractNarrowings {
             on_not_null: vec![(x, Narrowing::NotNull), (y.clone(), Narrowing::NotNull)],
             ..Default::default()
         });
@@ -483,7 +494,7 @@ fn right_operand_write_invalidates_left_condition_facts() {
     let id = expr(&ctx, |e| matches!(e, Expr::BinaryOp { op: vlie_hir_queries::BinaryOp::And, .. }));
     let Expr::BinaryOp { rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("and"); };
     let y = local(&ctx, "y");
-    ctx.call_contract_narrowings.insert(rhs, vlie_inference_context::context::CallContractNarrowings {
+    ctx.call_contract_narrowings.insert(rhs, CallContractNarrowings {
         on_true: vec![(y.clone(), Narrowing::NotNull)],
         ..Default::default()
     });
@@ -495,7 +506,10 @@ fn right_operand_write_invalidates_left_condition_facts() {
 #[test]
 fn boolean_literal_polarity_handles_reversed_equality_and_inequality() {
     for (condition, equal_outcome, literal_value) in [
-        ("false == b", true, false), ("b == false", true, false), ("b != true", false, true),
+        ("false == b", true, false),
+        ("b == false", true, false),
+        ("b != true", false, true),
+        ("true != b", false, true),
     ] {
         let source = format!("fun f(b: Boolean?, x: String?) = {condition}");
         let (mut fixture, sf) = TestDb::single_kotlin(&source);
@@ -523,8 +537,6 @@ fn boolean_literal_polarity_handles_reversed_equality_and_inequality() {
 
 #[test]
 fn getter_and_safe_call_selector_transfer_boolean_contract_outcomes() {
-    use vlie_inference_context::context::CallContractNarrowings;
-
     for safe in [false, true] {
         let condition = if safe { "c?.p == true" } else { "c.p" };
         let source = format!("class C(val p: Boolean)\nfun f(c: C?, x: String?) = {condition}");
@@ -553,8 +565,6 @@ fn getter_and_safe_call_selector_transfer_boolean_contract_outcomes() {
 
 #[test]
 fn kotlin_25_java_constant_proves_non_null_but_platform_field_does_not() {
-    use vlie_core::{KotlinVersion, TargetVersions};
-
     for (field, proves) in [("CONST", true), ("mutable", false)] {
         let source = format!("fun f(x: String?) = x == J.{field}");
         let (mut fixture, sf) = TestDb::single_kotlin(&source);

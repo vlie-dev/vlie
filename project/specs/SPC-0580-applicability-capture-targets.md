@@ -502,7 +502,7 @@ Capture conversion is implemented using
   (`meet_wildcard_bounds`); `? super L` takes the declared bound as
   upper and `L` as lower (collapsing to `upper` when `lower == upper`,
   e.g., `? super Object` -> `Object`); `?` takes the declared bound
-  (`star_capture_bound`, forming an intersection for multi-bound
+  (`star_capture_bound_in_mode`, forming an intersection for multi-bound
   parameters). All fresh captures replace the parameters in every
   declared bound at once, whatever order the parameters are declared in
   and however they bound each other: `Show<?, ?>` for
@@ -588,6 +588,12 @@ Capture conversion is implemented using
     intersection nullability in both helpers (`Nullability::Nullable`
     when every component holds null, `Nullability::NotNull` when at
     least one component is non-null).
+  - Member receiver argument substitution (`type_args_as_solved`,
+    `vlie-inference-member-attribution`) selects Kotlin capture mode for
+    a Kotlin declaration read in Kotlin. A star-projected unbounded
+    result retains `Any?`, and a written non-null bound remains
+    non-null. The same bound computation serves receiver and argument
+    capture.
   - Top-level call arguments receive `CaptureSite::Argument(u16)`, while
     arguments of joined nested calls receive sequential
     `CaptureSite::JoinedArgument(u32)` identities allocated by

@@ -914,8 +914,12 @@ return the property's type with receiver arguments substituted.
   parameter on source file facades), resolves `is`/`!is` target types in
   the callee's own scope (`resolve_kotlin_member_type_ref` /
   `resolve_top_level_contract_type`, preserving Kotlin nullability) with
-  method and owner class type-argument substitution, retaining modeled
-  Kotlin builtin types without a library declaration, and completing bare
+  method and owner class type-argument substitution. A member call
+  substitutes the owner class parameters from its selected dispatch
+  receiver, or an owner-compatible implicit receiver when no dispatch
+  was recorded. A member extension's written receiver supplies its
+  extension parameters. Resolution retains modeled
+  Kotlin builtin types without a library declaration and completes bare
   generic targets from the narrowed argument through
   `vlie-inference-type-lookup`, `bare_type.rs`, and walks `&&`/`||`/`!`
   conclusions with an explicit worklist (`REQ-2257`, `REQ-9889`). Reads

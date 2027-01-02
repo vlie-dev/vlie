@@ -745,12 +745,13 @@ below 10%):
 
 ### Capture of multi-bounded type parameters
 
-Wildcard capture lives in
-`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`
-(`capture_java_type`, `capture_receiver`, `star_capture_bound`,
-`meet_wildcard_bounds`, `upward_projection`):
+Wildcard capture uses `capture_java_type`,
+`star_capture_bound_in_mode`, and `meet_wildcard_bounds` in
+`vlie-inference-context`, receiver capture in
+`vlie-inference-member-attribution`, and `upward_projection` in
+`vlie-inference-type-lookup`:
 
-- `star_capture_bound` resolves every declared upper bound of a type
+- `star_capture_bound_in_mode` resolves every declared upper bound of a type
   parameter, substituting the receiver's arguments, including a capture
   of another type parameter named directly as a bound (REQ-2062).
 - Multiple resolved bounds produce `TypeKind::Intersection`; a single

@@ -15,6 +15,8 @@ mod completion;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod receiver_applicability;
+#[cfg(test)]
 mod setup;
 #[cfg(test)]
 mod suspension;

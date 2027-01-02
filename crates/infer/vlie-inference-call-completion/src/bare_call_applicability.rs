@@ -5,7 +5,7 @@
 
 use vlie_hir_queries::ExprId;
 use vlie_name_resolution::{ConventionName, ResolvedName};
-use vlie_type_model::{InferTy, Type, TypeKind};
+use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
@@ -33,6 +33,7 @@ use vlie_inference_expression_disambiguation::bare_call_priority::mapped_candida
 use vlie_inference_expression_disambiguation::bare_call_priority::nominal_value_can_invoke;
 use vlie_inference_receiver_lookup::bare_call_scope::PropertyCandidates;
 use vlie_inference_receiver_lookup::bare_call_scope::is_local;
+use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
 
 /// Any takes arguments.
 pub fn any_takes_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -228,10 +229,21 @@ pub fn is_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             return receiver_supplied
                 && crate::call_result_completion::local_function_candidate::<Walk>(ctx, *binding, call).is_some();
         }
+        let value = vlie_inference_flow_attribution::smart_cast_application::called_value_type::<Walk>(
+            ctx, call.expr_id, name,
+        );
+        // A nullable value cannot supply the receiver of its own `invoke`.
+        // It leaves farther declarations eligible, while a scoped extension
+        // that accepts a nullable receiver may still invoke it here.
+        if let Some(InferTy::Resolved(value)) = &value
+            && unwrap_callable_type(ctx.db, *value).nullability(ctx.db) == Nullability::Nullable
+        {
+            return crate::function_value_dispatch::invoked_by_scoped_extension::<Walk>(ctx, call, *value);
+        }
         let candidates = candidates_for_bare(ctx, call.expr_id, name);
         if candidates.is_empty() {
             return matches!(
-                vlie_inference_flow_attribution::smart_cast_application::called_value_type::<Walk>(ctx, call.expr_id, name),
+                value,
                 Some(InferTy::Resolved(value))
                     if crate::function_value_dispatch::invokes_itself::<Walk>(ctx, call, value)
                         || crate::function_value_dispatch::invoked_by_scoped_extension::<Walk>(ctx, call, value)
@@ -345,9 +357,13 @@ fn shape_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
         if let Some(InferTy::Resolved(value)) =
             vlie_inference_flow_attribution::smart_cast_application::called_value_type::<Walk>(ctx, expr, name)
-            && crate::function_value_dispatch::scoped_extension_so_far::<Walk>(ctx, expr, value, known_arg_tys)
         {
-            return true;
+            if crate::function_value_dispatch::scoped_extension_so_far::<Walk>(ctx, expr, value, known_arg_tys) {
+                return true;
+            }
+            if unwrap_callable_type(ctx.db, value).nullability(ctx.db) == Nullability::Nullable {
+                return false;
+            }
         }
         mapped_candidates_by_shape::<Walk>(ctx, expr, args, name)
             .iter()

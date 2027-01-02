@@ -6,7 +6,7 @@
 use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
 use vlie_inference_candidate_preparation::candidate_preparation::value_callee_type;
-use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
+use vlie_inference_contract_attribution_kotlin::narrow_places::{CalledOn, ChainStability};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type};
@@ -48,15 +48,7 @@ pub fn apply_local_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 kind,
                 property_name: name,
             };
-        return match apply_member_smartcast::<Walk, _>(
-            ctx,
-            expr_id,
-            InferTy::Resolved(base),
-            |_| stability,
-        ) {
-            InferTy::Resolved(ty) => ty,
-            _ => base,
-        };
+        return apply_member_smartcast::<Walk, _>(ctx, expr_id, base, |_| stability);
     }
     record_local_smartcast(ctx, expr_id, owner, binding, base, narrowed);
     narrowed
@@ -74,19 +66,15 @@ fn apply_member_smartcast<
 >(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    base: InferTy<'db>,
+    base: Type<'db>,
     stability: F,
-) -> InferTy<'db> {
-    use vlie_inference_contract_attribution_kotlin::narrow_places::ChainStability;
+) -> Type<'db> {
     // The target of an assignment is written, not read, so no narrowing
     // applies to it.
     if vlie_inference_context::utils::is_java(ctx) || ctx.is_assignment_target(expr_id) {
         return base;
     }
-    let InferTy::Resolved(t) = base else {
-        return base;
-    };
-    note_smart_cast(ctx, expr_id, t, t);
+    note_smart_cast(ctx, expr_id, base, base);
     ctx.property_receivers.remove(&expr_id);
     ctx.in_progress.unstable_smartcasts.remove(&expr_id);
     ctx.in_progress.unstable_type_tests.remove(&expr_id);
@@ -105,8 +93,8 @@ fn apply_member_smartcast<
     if !ctx.refinements.has_narrowing(&target) {
         return base;
     }
-    let narrowed = ctx.refinements.narrowed_type_target(&target, t, ctx.db);
-    if narrowed == t {
+    let narrowed = ctx.refinements.narrowed_type_target(&target, base, ctx.db);
+    if narrowed == base {
         return base;
     }
     let stability = stability(ctx);
@@ -115,13 +103,13 @@ fn apply_member_smartcast<
     // need it stay silent (`MutablePropertySmartcastImpossible_declared_type_suffices.kt`), and record
     // the narrowed type + report for any consumer that needs it
     // (`OpenPropertySmartcastImpossible_interface_property.kt`, `OpenPropertySmartcastImpossible_override_property.kt`).
-    if t.nullability(ctx.db) == Nullability::NotNull {
+    if base.nullability(ctx.db) == Nullability::NotNull {
         return match stability {
             ChainStability::Stable {
                 is_kotlin_property: true,
             } => {
-                note_smart_cast(ctx, expr_id, t, narrowed);
-                InferTy::Resolved(narrowed)
+                note_smart_cast(ctx, expr_id, base, narrowed);
+                narrowed
             }
             ChainStability::Unstable {
                 kind,
@@ -143,7 +131,7 @@ fn apply_member_smartcast<
                         demands: smallvec::smallvec![
                             vlie_inference_context::context::SmartcastDemand::Member(
                                 vlie_inference_context::context::UnstableSmartcast {
-                                    declared: t,
+                                    declared: base,
                                     report,
                                 },
                             )
@@ -160,7 +148,7 @@ fn apply_member_smartcast<
     }
     match stability {
         ChainStability::Stable { .. } => {
-            note_smart_cast(ctx, expr_id, t, narrowed);
+            note_smart_cast(ctx, expr_id, base, narrowed);
         }
         ChainStability::Unstable {
             kind,
@@ -176,7 +164,7 @@ fn apply_member_smartcast<
                 ctx.in_progress.unstable_smartcasts.insert(
                     expr_id,
                     vlie_inference_context::context::UnstableSmartcast {
-                        declared: t,
+                        declared: base,
                         report,
                     },
                 );
@@ -184,7 +172,7 @@ fn apply_member_smartcast<
         }
         ChainStability::Untrackable => return base,
     }
-    InferTy::Resolved(narrowed)
+    narrowed
 }
 
 /// K17001–K17004: apply the same member-property smart cast as
@@ -202,10 +190,7 @@ pub fn field_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     member_index: u32,
     base: Type<'db>,
 ) -> Type<'db> {
-    if vlie_inference_context::utils::is_java(ctx) || ctx.is_assignment_target(expr_id) {
-        return base;
-    }
-    match apply_member_smartcast::<Walk, _>(ctx, expr_id, InferTy::Resolved(base), |ctx| {
+    apply_member_smartcast::<Walk, _>(ctx, expr_id, base, |ctx| {
         let name = smol_str::SmolStr::new(field_name);
         vlie_inference_contract_attribution_kotlin::narrow_places::receiver_chain_stability::<Walk>(
             ctx,
@@ -214,10 +199,7 @@ pub fn field_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             member_index,
             &name,
         )
-    }) {
-        InferTy::Resolved(t) => t,
-        _ => base,
-    }
+    })
 }
 
 /// Compute the smart-cast type and any deferred stability diagnostic for the
@@ -230,7 +212,6 @@ pub fn member_callee_cast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     (owner, member_index): (TypeId<'db>, u32),
     declared: Type<'db>,
 ) -> CalleeCast<'db> {
-    use vlie_inference_contract_attribution_kotlin::narrow_places::ChainStability;
     let unchanged = CalleeCast {
         declared,
         ty: declared,
@@ -239,24 +220,20 @@ pub fn member_callee_cast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if vlie_inference_context::utils::is_java(ctx) {
         return unchanged;
     }
+    let Expr::Call { method_name, receiver, .. } = &ctx.bwsm.body.exprs[call] else {
+        return unchanged;
+    };
     let narrowed = member_callee_type::<Walk>(ctx, call, on, declared);
     if narrowed == declared {
         return unchanged;
     }
-    let callee_name = match &ctx.bwsm.body.exprs[call] {
-        Expr::Call { method_name, .. } => method_name.clone(),
-        _ => SmolStr::default(),
-    };
-    let stability = match (on, &ctx.bwsm.body.exprs[call]) {
-        (
-            vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn::Written,
-            Expr::Call {
-                receiver: Some(recv),
-                ..
-            },
-        ) => vlie_inference_contract_attribution_kotlin::narrow_places::receiver_chain_stability::<
-            Walk,
-        >(ctx, *recv, owner, member_index, &callee_name),
+    let callee_name = method_name.clone();
+    let stability = match (on, *receiver) {
+        (CalledOn::Written, Some(recv)) => {
+            vlie_inference_contract_attribution_kotlin::narrow_places::receiver_chain_stability::<
+                Walk,
+            >(ctx, recv, owner, member_index, &callee_name)
+        }
         _ => match member_property_stability(
             ctx,
             owner,
@@ -338,7 +315,10 @@ pub fn member_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     member_index: u32,
     base: InferTy<'db>,
 ) -> InferTy<'db> {
-    apply_member_smartcast::<Walk, _>(ctx, expr_id, base, |ctx| {
+    let InferTy::Resolved(base) = base else {
+        return base;
+    };
+    InferTy::Resolved(apply_member_smartcast::<Walk, _>(ctx, expr_id, base, |ctx| {
         match member_property_stability(ctx, owner, member_index, receiver) {
             Some(Ok(())) => {
                 vlie_inference_contract_attribution_kotlin::narrow_places::ChainStability::Stable {
@@ -357,7 +337,7 @@ pub fn member_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 }
             }
         }
-    })
+    }))
 }
 
 /// The type at which `call` calls the value `best`, under the smart casts of

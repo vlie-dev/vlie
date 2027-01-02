@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0aa71ff11781a011",
+"files":["UnsafeImplicitInvokeCall_nullable_local_falls_back_to_function.kt"],
+"records":[
+["4:16-17","e","kotlin.Int!"],
+["4:16-17","x","kotlin.Int!"],
+["6:38-41","e","kotlin.Int!"],
+["6:38-41","s","f(;;kotlin.Int!)"],
+["6:38-41","x","kotlin.Int!"],
+["7:43-46","e","kotlin.Int!"],
+["7:43-46","s","f(;;kotlin.Int!)"],
+["7:43-46","x","kotlin.Int!"]
+]
+}

@@ -122,6 +122,11 @@ pub fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'d
 /// Record a jump only when its label resolved (or it has no written label).
 /// A lambda literal supplied as a call argument can cross its callable
 /// boundary; the resolved call decides that when the target joins its exits.
+///
+/// # Panics
+///
+/// Panics if an active target loop has an enclosing callable depth greater
+/// than the current callable stack, contrary to the walk's nesting invariant.
 pub fn record_jump<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>, jump: LoopJump) {
     if ctx.bwsm.source_map.unresolved_jump_label(&expr).is_some() {
         return;
@@ -129,9 +134,9 @@ pub fn record_jump<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>, jump
     let Some((target, depth)) = ctx.refinements.loop_target(expr) else {
         return;
     };
-    let Some(frames) = ctx.lambda_return_frames.get(depth..) else {
-        return;
-    };
+    // The target loop is active, so its enclosing callable frames are
+    // still on the stack. Only frames entered inside the loop are crossed.
+    let frames = &ctx.lambda_return_frames[depth..];
     let mut crossed = SmallVec::new();
     for frame in frames {
         if !matches!(

@@ -2,21 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_binary_declarations::InvocationKind;
+use vlie_core::{KotlinVersion, TargetVersions};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_hir_queries::Expr;
-use vlie_inference_context::context::Expected;
+use vlie_hir_queries::{Expr, ReturnScope, WhenCase};
+use vlie_inference_context::context::{CallContractNarrowings, Expected};
 use vlie_inference_flow_attribution::smart_cast_invalidation::{
     alias_assigned, begin_lambda_body, check_unsafe_implicit_invoke, clear_assigned_narrowings,
     clear_loop_narrowings, clear_narrowings_for_target, invalidate_callback_writes,
-    record_local_implications, extension_accepts_nullable_receiver,
+    extension_accepts_nullable_receiver, record_local_implications, record_ruled_out,
 };
-use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing, VariableImplications};
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 use vlie_name_resolution::ResolvedName;
 use vlie_test_mocks::{InferenceWalk, TestDb};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use crate::fixture::{binding, context, expr, local};
+
+mod captured_flow;
 
 #[test]
 fn assignment_kills_written_local_and_its_qualified_paths_only() {
@@ -209,9 +212,6 @@ fn repeatedly_invoked_lambda_clears_its_written_facts_before_body_entry() {
 
 #[test]
 fn exclusions_of_stable_when_subjects_are_recorded_only_in_supported_versions() {
-    use vlie_core::{KotlinVersion, TargetVersions};
-    use vlie_hir_queries::WhenCase;
-    use vlie_inference_flow_attribution::smart_cast_invalidation::record_ruled_out;
 
     for (version, enabled) in [(KotlinVersion::V2_2, false), (KotlinVersion::V2_3, true)] {
         let (mut fixture, sf) = TestDb::single_kotlin("fun f(x: Boolean) = when(x) { true -> 1 }");
@@ -434,7 +434,6 @@ fn delegated_local_cannot_alias_an_initializer_or_keep_a_callee_smart_cast() {
 
 #[test]
 fn immutable_copy_inherits_value_implications_without_self_reference() {
-    use vlie_inference_flow_facts::VariableImplications;
 
     let source =
         "fun f(source: String?, other: String?) { val value = source; var mutable = source }";
@@ -493,9 +492,6 @@ fn immutable_copy_inherits_value_implications_without_self_reference() {
 
 #[test]
 fn captured_when_subject_records_one_deferred_identity_check_and_clears_stale_facts() {
-    use vlie_core::{KotlinVersion, TargetVersions};
-    use vlie_hir_queries::WhenCase;
-    use vlie_inference_flow_attribution::smart_cast_invalidation::record_ruled_out;
 
     let (mut fixture, sf) = TestDb::single_kotlin(
         "fun f(input: Boolean) { var x = input; val change = { x = false }; when(x) { true -> 1 }; when { true -> 1 } }",
@@ -654,7 +650,6 @@ fn kotlin_loop_prepass_preserves_operator_and_property_writes() {
 
 #[test]
 fn typed_safe_call_initializer_retains_receiver_and_null_contract_but_not_selector() {
-    use vlie_inference_context::context::CallContractNarrowings;
 
     let source = "class C(val p: String?)\nfun f(x: C?, y: String?) { val value: String? = x?.p }";
     let (mut fixture, sf) = TestDb::single_kotlin(source);
@@ -683,7 +678,6 @@ fn typed_safe_call_initializer_retains_receiver_and_null_contract_but_not_select
 
 #[test]
 fn java_lambda_return_scope_and_implicit_invoke_use_java_rules() {
-    use vlie_hir_queries::ReturnScope;
 
     let source = "class C { void f(Runnable g) { Runnable r = () -> {}; g(); } }";
     let (mut fixture, sf) = TestDb::single_java(source);

@@ -16,8 +16,6 @@ use vlie_inference_context::utils::object_type;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_declaration_types::FieldScope;
-use vlie_inference_context::utils::CaptureMode;
-use vlie_inference_context::utils::star_capture_bound_in_mode;
 use vlie_inference_receiver_lookup::visible_type_closure::push_type_children;
 
 /// Outcome of checking smart-cast stability for a member property invoked as a
@@ -2088,32 +2086,6 @@ pub fn stability_class_shape<'db>(
     }
     let decl = ctx.type_decl(owner);
     (decl.kind(ctx.db), decl.modifiers(ctx.db))
-}
-
-/// The upper bound a wildcard argument in `owner`'s `index`-th type-parameter
-/// position captures to: *every* declared bound, or `Object` when it has
-/// none.
-///
-/// JLS §5.1.10 gives the fresh capture variable the parameter's whole
-/// declared bound, and a variable is a subtype of each member of an
-/// intersection (§4.9) — so `K extends Comparable<K> & Cloneable` captures
-/// to both, and assigning it to either is legal. Keeping only the first
-/// bound rejected the other (mockito's `ReturnsGenericDeepStubsTest`,
-/// J08001). A single bound stays a plain `Applied`: a one-element
-/// intersection would perturb printing and equality everywhere for nothing.
-///
-/// The bound is applied with wildcard arguments of its own rather than being
-/// substituted recursively — an F-bounded parameter names itself
-/// (`B extends MapperBuilder<M, B>`), so recursing would not terminate, and
-/// one level (`MapperBuilder<?, ?>`) is what the following call in a builder
-/// chain actually needs: its own wildcards capture again on the next step.
-pub fn star_capture_bound<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    index: u16,
-    args: &[TypeArg<'db>],
-) -> Type<'db> {
-    star_capture_bound_in_mode(ctx, owner, index, args, CaptureMode::Java)
 }
 
 /// Substitute `TypeKind::TypeParam { owner, index }` placeholders in `ty`

@@ -331,3 +331,59 @@ fn elvis_without_cast_uses_only_recorded_safe_call_result_and_call_contracts() {
     });
     assert_eq!(elvis_non_null_facts::<InferenceWalk>(&ctx, chain), [(y, Narrowing::NotNull)]);
 }
+
+#[test]
+fn non_place_call_proves_contract_facts_only_for_non_null_outcome() {
+    let source = "fun f(x: String?, y: String?) = read()";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let x = local(&ctx, "x");
+    let y = local(&ctx, "y");
+    ctx.call_contract_narrowings.insert(
+        call,
+        CallContractNarrowings {
+            on_not_null: vec![(x.clone(), Narrowing::NotNull)],
+            on_null: vec![(y.clone(), Narrowing::Null)],
+            ..Default::default()
+        },
+    );
+    let nullable = named(&ctx, "kotlin", "String", Nullability::Nullable);
+    let nonnull = nullable.with_top_nullability(ctx.db, Nullability::NotNull);
+    let expected = [(x.clone(), Narrowing::NotNull)];
+    assert_eq!(non_null_facts::<InferenceWalk>(&ctx, call), expected);
+    assert_eq!(type_facts::<InferenceWalk>(&ctx, call, nonnull), expected);
+    assert!(type_facts::<InferenceWalk>(&ctx, call, nullable).is_empty());
+    assert_eq!(elvis_non_null_facts::<InferenceWalk>(&ctx, call), expected);
+    assert!(!ctx.refinements.has_narrowing(&x));
+    assert!(!ctx.refinements.has_narrowing(&y));
+}
+
+#[test]
+fn safe_cast_to_nullable_target_proves_only_non_null_target_on_success() {
+    let source = "class C\nfun f(x: Any?, y: String?) = x as? C?";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 1);
+    let cast = ctx.bwsm.body.body_expr.expect("cast");
+    let x = local(&ctx, "x");
+    let y = local(&ctx, "y");
+    let ty = named(&ctx, "", "C", Nullability::Nullable);
+    let x_binding = binding(&ctx, "x");
+    ctx.refinements.record_implications(
+        x_binding,
+        VariableImplications {
+            on_not_null: vec![(y.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        },
+    );
+    record(&mut ctx, cast, ty);
+    assert_eq!(non_null_facts::<InferenceWalk>(&ctx, cast), [
+        (x.clone(), Narrowing::IsType(ty.with_top_nullability(ctx.db, Nullability::NotNull))),
+        (x.clone(), Narrowing::NotNull),
+        (y.clone(), Narrowing::NotNull),
+    ]);
+    assert!(!ctx.refinements.has_narrowing(&x));
+    assert!(!ctx.refinements.has_narrowing(&y));
+}
