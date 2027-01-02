@@ -199,6 +199,8 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
 - revised: 2026-12-30
 - verification: static
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -348,7 +350,9 @@ unreachable statement as an error.
   [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenBinaryEnumSubject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenStatementOverFiniteSubject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_declared_subject.kt,
-  tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt]
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt,
+  tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs]
 
 When a Kotlin `when` statement over an enum, sealed, or Boolean subject
 has no `else` and does not cover every case, the analyzer MUST report an

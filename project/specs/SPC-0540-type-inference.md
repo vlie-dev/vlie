@@ -36,12 +36,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Owning crates and modules | `vlie-inference-bodies` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `lowering_facts.rs`, `type_records.rs`, `when_case.rs`, `schema_properties.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-hir-queries` (`inference.rs` and `inference/flow.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`; `flow.rs`: `flow_skeleton`) |
-| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                                       |
-| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                                    |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning crates and modules | `vlie-inference-bodies` (tracked inference queries and body worklist), `vlie-inference-context` (per-body context, table, and fixup), `vlie-inference-expressions` (expression and statement attribution), `vlie-inference-flow-facts` (flow graph and facts), `vlie-inference-flow-attribution` (condition, contract, and smart-cast attribution), `vlie-inference-branch-coverage` (match exhaustiveness), `vlie-inference-expression-disambiguation` (candidate and reference matching), `vlie-inference-call-completion` (call and callback completion), `vlie-inference-lowering-facts` (lowering extraction and type records), `vlie-hir-queries` (inference results and flow skeleton) |
+| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Per-function bidirectional type inference, the non-recursive heap
 worklist driver, deferred lambda resolution, eleven body-level
@@ -84,8 +84,8 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   flow diagnostics) sits above `vlie-inference-bodies` and does not feed
   back into inference.
 - Every generic call is solved by the constraint engine in
-  `crates/infer/vlie-inference-constraints/src/` via `walk/solve.rs`
-  (`SPC-0570`).
+  `crates/infer/vlie-inference-constraints/src/` through overload
+  applicability and call completion (`SPC-0570`).
 - Body-level Java name, receiver, value-position, `var`-initializer,
   abstract-instantiation, and return-value diagnostics stay as model
   by-products in `vlie-inference-bodies` rather than separate
@@ -103,7 +103,7 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
 ```mermaid
 flowchart TD
  Body["HIR Body + BodyScopes + FileImportMap"] --> Ctx["InferenceContext (view, table, refinements, in_progress)"]
- Ctx --> Walk["Phase 1: Non-recursive body walk (walk/drive.rs)"]
+ Ctx --> Walk["Phase 1: Non-recursive body walk (worklist_walk.rs)"]
  Walk --> Defer["Phase 2: Deferred lambdas + Java functional checks"]
  Defer --> Post["Phase 3: 11 body-level post-passes"]
  Post --> Fixup["Phase 4: Fixup (InferTy to Type, DefIds, compact packing)"]
@@ -284,14 +284,18 @@ union-find table (`nodes: Vec<Node>` with union-by-rank and path
 splitting, parallel `var_data: Vec<VarData>` holding `equal_to`) used
 for body-local `InferTy::Var` bindings, iterative `shallow_resolve`, and
 `resolve_completely`. `unify` verifies matching numeric families when
-pairing numeric literals with resolved types. Per-body inference needs
-no transactional snapshots because overload candidate checking runs in
-isolated constraint-engine `Problem` instances per `SPC-0570`.
+pairing numeric literals with resolved types. Overload candidate
+checking runs in isolated constraint-engine `Problem` instances per
+`SPC-0570`. Speculative attribution of a postponed Kotlin call also
+mutates per-body state. The transaction in
+`vlie-inference-call-snapshots` (`call_snapshot.rs`) snapshots the call
+subtree, restores a rejected attempt, and retains accepted facts while
+discarding provisional diagnostics.
 
 `InferenceTable::unify` returns a plain `bool` and never panics rather
 than returning a `UnificationResult` enum carrying remaining constraints
-or failure reasons, because existing diagnostics and `walk/solve.rs`
-satisfy recovery needs without retaining failure-path traces.
+or failure reasons, because existing diagnostics and constraint
+completion satisfy recovery needs without retaining failure-path traces.
 
 ### Phase 1: Non-recursive bidirectional body walk
 
@@ -302,7 +306,7 @@ driven by an explicit LIFO heap worklist in
 `crates/infer/vlie-inference-bodies/src/worklist_walk.rs`. Using a heap
 worklist avoids native stack overflow without a depth cap that would
 corrupt deeply nested valid expressions, at the cost of
-continuation-passing complexity in `walk/expr.rs` (where mismatched
+continuation-passing complexity in the body worklist (where mismatched
 `PushExpected`/`PopExpected` steps fail silently).
 
 - `Step` schedules expression and statement evaluation, pushes and pops
@@ -362,15 +366,15 @@ continuation-passing complexity in `walk/expr.rs` (where mismatched
   (`REQ-8468`). Kotlin `Foo::class` types as
   `kotlin.reflect.KClass<Foo>` for a bare, nested, qualified or generic
   type name, and `x::class` as `KClass<out X>` for a value of type `X`
-  (`walk/class_ref.rs`). The `kotlin.jvm` properties `java` and
-  `javaObjectType` on a `KClass<T>` type as `Class<T>`, and
-  `javaPrimitiveType` as `Class<T>?`. No type argument of these is
-  nullable or a platform type (`REQ-6889`).
+  (`vlie-inference-member-attribution`, `class_ref.rs`). The
+  `kotlin.jvm` properties `java` and `javaObjectType` on a `KClass<T>`
+  type as `Class<T>`, and `javaPrimitiveType` as `Class<T>?`. No type
+  argument of these is nullable or a platform type (`REQ-6889`).
 - **Calls and method references**: Collect candidates, run overload
   resolution and constraint solving (`SPC-0550`, `SPC-0570`), resolve
   method references against SAM targets (REQ-8381), and apply required
   boxing/widening conversions (REQ-8384).
-- **Kotlin extension candidates** (`takes_receiver` in `walk/call.rs`):
+- **Kotlin extension candidates** (`takes_receiver` in call completion):
   A call `x.f(...)` that no member answers searches the scopes for the
   nearest `f` that takes `x`. An extension takes a receiver of its own
   receiver type. One on its own type parameter takes a receiver that
@@ -379,7 +383,7 @@ continuation-passing complexity in `walk/expr.rs` (where mismatched
   extensions are filtered alike, before the argument checks read the
   candidates. A bare call `f(...)` keeps, of one scope's candidates, the
   functions without a receiver and the extensions the innermost implicit
-  receiver fits (`choose_receiver`, `walk/bare_call.rs`). When no
+  receiver fits (`choose_receiver` in candidate preparation). When no
   extension in scope takes `x`, the call binds one that takes `x` but
   that its visibility hides and reports `K04002`; otherwise it reports
   `K06011` when one candidate of the name takes another receiver,
@@ -391,7 +395,7 @@ continuation-passing complexity in `walk/expr.rs` (where mismatched
   property read or write that no member or extension answers reports by
   the same rule over the extension properties and functions of the name.
 - **Kotlin members out of reach** (`kotlin_member_hidden`,
-  `kotlin_property_hidden`, `walk/resolve.rs`): An extension in scope
+  `kotlin_property_hidden` in member attribution): An extension in scope
   comes before a member that the body can't access and before a private
   member reached through a subclass of the class that declares it. This
   holds for calls, property reads and property writes. A bare property
@@ -412,9 +416,10 @@ continuation-passing complexity in `walk/expr.rs` (where mismatched
   hidden lexical properties reached by the unfiltered resolver. The type
   of a hidden property can depend on the body and is read only if
   recovery selects it.
-- **Kotlin calls of a value** (`walk/invoke.rs`): A property or local is
-  called through its function type or an `invoke` operator, a member's
-  or an extension's. Only a function type with a receiver is called as
+- **Kotlin calls of a value** (`vlie-inference-call-completion`,
+  `function_value_dispatch.rs`): A property or local is called through
+  its function type or an `invoke` operator, a member's or an
+  extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
   members come first, followed by applicable local extension functions
   and extension-function values, including captured bindings and an
@@ -446,66 +451,68 @@ continuation-passing complexity in `walk/expr.rs` (where mismatched
   type there, under the smart casts of the call site. A value whose own
   `invoke` operators don't take the arguments, or can't be accessed,
   hides no function of its name.
-- **Kotlin extension properties** (`walk/extension_property.rs`): The
-  nearest level of the implicit-receiver tower and then of the lexical
-  scopes with a property that takes the receiver supplies it. Among the
-  properties of one name at that level, the most specific extension
-  receiver wins by the rule that selects among overloaded functions, and
-  an ambiguous level takes the first one. A receiver of a Java platform
-  type `T!` takes a property of `T` or of `T?`, and it takes an
-  extension function, operator or callable reference declared on `T` the
-  same way, whether the value comes from a Java method, a field, a
-  synthetic property or a collection element. A nullable receiver is
-  matched as written, so `T?` and a nullable type parameter take it, and
-  then `K12004` isn't reported. When no property takes it, the access
-  resolves as if it were non-null and reports `K12004`. The built-in
-  Kotlin DataFrame compiler-plugin model supplies expression-derived
-  schema types when the plugin is configured for the compilation. During
-  a resolved call, a schema-producing operation refines its nominal
-  result's type arguments using the supported operation's typed inputs.
-  Column names belong to a synthetic schema declaration (`SPC-0700`),
-  and column element types are its applied type arguments. The inference
-  result records column provenance as body-relative expression handles
-  or originating schema members. The model reads `@Refine` and the
-  interpreter name on the selected DataFrame API declaration, including
-  binary annotations. `DataFrameOfPairs` and `DataFrameOf3` derive
-  ordered value columns from constant string keys paired by the resolved
-  Kotlin `to` with typed columns or lists. `DataFrameGroupBy` derives a
-  key schema from a direct generated-column selector or constant column
-  names, and retains the full source schema as its other argument. An
-  unsupported constructor shape retains its declared result. An unknown
-  grouping key leaves the key schema unknown. The receiver's
-  parameterized supertypes carry that schema through generic calls and
-  into receiver lambdas. A `ColumnsScope<S>` provides a generated
-  `DataColumn<T>` property for each column of `S`, and a `DataRow<S>`
-  provides its scalar `T` property. The selected property's member
-  identity and instantiated type are recorded by property lookup.
-  Lexical values and accessible ordinary members retain precedence;
-  generated schema properties precede ordinary extensions on that
-  receiver.
-- **Kotlin class references** (`walk/class_ref.rs`): A class literal
-  operand naming a lexical type parameter uses its type-namespace
-  binding, including a reified parameter in `T::class`. The result
-  carries that parameter as the argument of `KClass`, so reflective
-  extensions and subsequent receiver lambdas retain their signature
-  types. A nearer value binding keeps value-reference semantics.
-- **Kotlin constructor calls** (`walk/call.rs`): A class's constructors
-  are candidates beside the functions of its name, so `f(x)` creates the
-  class `f` when no function `f` takes `x`. `Outer.Nested(x)` creates a
-  nested class before it calls a function of `Outer`'s companion, and
-  calls the `invoke` of a nested object after it. `outer.Inner(x)`
-  creates an inner class (REQ-6912). The constructor's parameters give
-  the arguments of a call, of a supertype call and of an object
-  expression their expected types, except a parameter that names one of
-  the class's type parameters (REQ-6939). A uniquely selected
-  constructor of an ordinary call is recorded in
-  `constructor_resolutions` by its owning type and member index
-  (SPC-0550). A call of an implicit default constructor records a class
-  target in `path_resolutions`.
-- **Java getters and member properties by bare name**
-  (`walk/resolve.rs`, `walk/receivers.rs`,
-  `extension_property::before`): In Kotlin, member-property selection
-  (`select_field`, `select_field_on_receiver`, `kotlin_property_hidden`,
+- **Kotlin extension properties**
+  (`vlie-inference-expression-disambiguation` and candidate
+  preparation): The nearest level of the implicit-receiver tower and
+  then of the lexical scopes with a property that takes the receiver
+  supplies it. Among the properties of one name at that level, the most
+  specific extension receiver wins by the rule that selects among
+  overloaded functions, and an ambiguous level takes the first one. A
+  receiver of a Java platform type `T!` takes a property of `T` or of
+  `T?`, and it takes an extension function, operator or callable
+  reference declared on `T` the same way, whether the value comes from a
+  Java method, a field, a synthetic property or a collection element. A
+  nullable receiver is matched as written, so `T?` and a nullable type
+  parameter take it, and then `K12004` isn't reported. When no property
+  takes it, the access resolves as if it were non-null and reports
+  `K12004`. The built-in Kotlin DataFrame compiler-plugin model supplies
+  expression-derived schema types when the plugin is configured for the
+  compilation. During a resolved call, a schema-producing operation
+  refines its nominal result's type arguments using the supported
+  operation's typed inputs. Column names belong to a synthetic schema
+  declaration (`SPC-0700`), and column element types are its applied
+  type arguments. The inference result records column provenance as
+  body-relative expression handles or originating schema members. The
+  model reads `@Refine` and the interpreter name on the selected
+  DataFrame API declaration, including binary annotations.
+  `DataFrameOfPairs` and `DataFrameOf3` derive ordered value columns
+  from constant string keys paired by the resolved Kotlin `to` with
+  typed columns or lists. `DataFrameGroupBy` derives a key schema from a
+  direct generated-column selector or constant column names, and retains
+  the full source schema as its other argument. An unsupported
+  constructor shape retains its declared result. An unknown grouping key
+  leaves the key schema unknown. The receiver's parameterized supertypes
+  carry that schema through generic calls and into receiver lambdas. A
+  `ColumnsScope<S>` provides a generated `DataColumn<T>` property for
+  each column of `S`, and a `DataRow<S>` provides its scalar `T`
+  property. The selected property's member identity and instantiated
+  type are recorded by property lookup. Lexical values and accessible
+  ordinary members retain precedence; generated schema properties
+  precede ordinary extensions on that receiver.
+- **Kotlin class references** (`vlie-inference-member-attribution`,
+  `class_ref.rs`): A class literal operand naming a lexical type
+  parameter uses its type-namespace binding, including a reified
+  parameter in `T::class`. The result carries that parameter as the
+  argument of `KClass`, so reflective extensions and subsequent receiver
+  lambdas retain their signature types. A nearer value binding keeps
+  value-reference semantics.
+- **Kotlin constructor calls** (`vlie-inference-expressions`,
+  `invocation_attribution.rs`): A class's constructors are candidates
+  beside the functions of its name, so `f(x)` creates the class `f` when
+  no function `f` takes `x`. `Outer.Nested(x)` creates a nested class
+  before it calls a function of `Outer`'s companion, and calls the
+  `invoke` of a nested object after it. `outer.Inner(x)` creates an
+  inner class (REQ-6912). The constructor's parameters give the
+  arguments of a call, of a supertype call and of an object expression
+  their expected types, except a parameter that names one of the class's
+  type parameters (REQ-6939). A uniquely selected constructor of an
+  ordinary call is recorded in `constructor_resolutions` by its owning
+  type and member index (SPC-0550). A call of an implicit default
+  constructor records a class target in `path_resolutions`.
+- **Java getters and member properties by bare name** (expression
+  disambiguation, receiver lookup, and extension property attribution):
+  In Kotlin, member-property selection (`select_field`,
+  `select_field_on_receiver`, `kotlin_property_hidden`,
   `member_property`) prefers the first accessible member across the
   receiver's member classes and supertypes and falls back to an
   inaccessible member only when no accessible member exists across any
@@ -564,10 +571,10 @@ continuation-passing complexity in `walk/expr.rs` (where mismatched
   `UInt.MAX_VALUE`, nullability, and visibility) rather than the outer
   class's erased JVM backing field (`REQ-9716`).
 - **Members of classes declared in a Kotlin body**
-  (`walk/receivers.rs`): A member of an object expression or a local
-  class has its class as receiver, then the receivers of the function
-  literals and of the extension its declaration stands in. An extension
-  declared as such a member has its own receiver first.
+  (`vlie-inference-receiver-lookup`): A member of an object expression
+  or a local class has its class as receiver, then the receivers of the
+  function literals and of the extension its declaration stands in. An
+  extension declared as such a member has its own receiver first.
 - **Kotlin `throw`**: The operand is expected to be a `Throwable`.
 - **Lambdas**: Type immediately when expected parameter types are known;
   otherwise defer to Phase 2 (REQ-8382).
@@ -611,8 +618,11 @@ deferred-lambda pass.
 emits `K10006 KCannotInferParameterType` and types any remaining wholly
 unconstrained Kotlin deferred lambda parameter as `Error` rather than
 falling back to `Object` or `Any`, avoiding spurious member and type
-cascades inside the lambda body. For Java bodies, it then runs
-`check_java_lambda_congruence` and `check_java_functional_exprs`.
+cascades inside the lambda body. For Java, call completion verifies the
+lambda's written arity against the functional descriptor before
+recording its functional and result targets, including in recovery. The
+deferred pass then runs `check_java_lambda_congruence` and
+`check_java_functional_exprs`.
 
 ### Phase 3: Body-level post-passes
 
@@ -622,7 +632,7 @@ eleven post-passes over the completed `InferenceContext`:
 1. `check_exceptions`: Checked-exception flow (`J23001`, `J23003`,
    `J23005`–`J23008`, `J23010`, `UnreachableCatch`, `SPC-0650`),
    `anonymous_creation_throws` collection, and `callback_thrown` for
-   `walk/solve.rs`.
+   constraint completion.
 2. `check_unexpected_type`: Type-name-as-value misuse (`J08006`, and
    `J01105` in switch case-constant position).
 3. `check_deprecated_uses`: Deprecated member and type references
@@ -657,10 +667,11 @@ eleven post-passes over the completed `InferenceContext`:
     resolution and records the referenced function bodies in
     `implicit_returns_read`.
 
-Annotation-processor plugin facts (`walk/processor_facts.rs`) hook into
-body inference for inferred locals (`REQ-1471`), sneaky-throws clauses
-(`REQ-1472`), extension-method calls (`REQ-1473`, `REQ-1499`), delegated
-calls (`REQ-1474`, `REQ-1495`), and helper calls (`REQ-1494`).
+Annotation-processor plugin facts (`vlie-inference-expressions`,
+`processor_facts.rs`) hook into body inference for inferred locals
+(`REQ-1471`), sneaky-throws clauses (`REQ-1472`), extension-method calls
+(`REQ-1473`, `REQ-1499`), delegated calls (`REQ-1474`, `REQ-1495`), and
+helper calls (`REQ-1494`).
 
 ### Phase 4: Fixup and compact `InferenceResult`
 
@@ -778,9 +789,9 @@ During fixup:
   records the setter in `call_resolutions`.
 - **`java_property_calls` contract (`SparseSet<ExprId>`)**: The Kotlin
   calls of the value of a Java getter's property, `r.callback(1)`
-  (`walk/invoke.rs`). `call_resolutions` holds the getter, so this set
-  tells the call from a call of the getter itself, which an `is` getter
-  spells alike.
+  (`vlie-inference-call-completion`, `function_value_dispatch.rs`).
+  `call_resolutions` holds the getter, so this set tells the call from a
+  call of the getter itself, which an `is` getter spells alike.
 - **`discarded_lambda_values` contract (`SparseSet<ExprId>`)**: the
   Kotlin lambdas whose value nothing uses, because their function type
   or the method of their functional interface returns `Unit` or `void`.

@@ -128,19 +128,9 @@ pub fn call_names_with_applicability<'db, Walk: vlie_inference_context::ExprWalk
     (names, applicable)
 }
 
-/// Whether an extension in scope with ordinary priority takes the arguments
-/// of `call` on a value of type `receiver`.
-pub fn has_ordinary_extension<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
-    ctx: &InferenceContext<'db>,
-    call: &ReceiverCall<'_, 'db>,
-    receiver: Type<'db>,
-) -> bool {
-    !call_names::<Walk>(ctx, call, receiver, ArityFallback::OrdinaryOnly).is_empty()
-}
-
 /// Check the argument applicability of an extension candidate whose receiver
 /// has already been checked by the lexical lookup.
-pub fn name_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn name_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,

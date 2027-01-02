@@ -36,6 +36,22 @@ package = "vlie-inference-tests"
 modules = ["kotlin_*", "body_*", "companion_*", "dataframe_*", "flow_*", "inline_argument", "refinements", "delegate_type_methods", "postponed_receiver_constraints", "captured_write_scan"]
 
 [[group]]
+name = "Inference: Flow attribution and branch coverage"
+packages = ["vlie-inference-flow-attribution-tests", "vlie-inference-branch-coverage-tests"]
+
+[[group]]
+name = "Inference: Expression disambiguation"
+packages = ["vlie-inference-expression-disambiguation-tests"]
+
+[[group]]
+name = "Inference: Lowering facts and type records"
+packages = ["vlie-inference-lowering-facts-tests"]
+
+[[group]]
+name = "Inference: Call completion"
+packages = ["vlie-inference-call-completion-tests"]
+
+[[group]]
 name = "Types"
 packages = ["vlie-type-tests"]
 

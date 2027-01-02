@@ -159,7 +159,7 @@ pub fn contextual_lambda_type<'db>(
 /// Publish the selected numeric callback's result and literal contexts,
 /// including the enclosing block type. Candidate probes never mutate these
 /// facts; the selected invocation alone supplies the final result target.
-pub fn finish_contextual_lambda<'db>(
+pub(crate) fn finish_contextual_lambda<'db>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
     formal: Type<'db>,
@@ -277,7 +277,7 @@ pub fn operand_type<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Opti
 /// with the suffix `u`, a branching expression that gives only those, or an
 /// operator on them, whose result has no value. `None` where `expr` reads
 /// anything that has a type of its own.
-pub fn unsigned_constant<'db>(
+pub(crate) fn unsigned_constant<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Option<IntegerConstant> {

@@ -141,7 +141,9 @@ MUST be unknown.
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_compound_statement_at_language_version_2_0.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_narrowed_class_statement_in_compiler_2_1_10.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_expression_in_compiler_2_1_10.kt,
-  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_statement_before_compiler_2_1_20.kt]
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_statement_before_compiler_2_1_20.kt,
+  tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs]
 
 A diagnostic that kotlinc reports from one of its releases on, at an
 unchanged language version, MUST be withheld from a compilation with an

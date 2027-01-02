@@ -499,19 +499,21 @@ kotlinc does, and the first that applies names the code:
   closure runs in place when it is a lambda argument whose every callee
   candidate declares `callsInPlace` of any kind for its parameter, or
   inlines it (an `inline` function whose parameter is neither `noinline`
-  nor `crossinline`); `walk/contracts.rs` records these in
-  `in_place_closures`. Any other narrowed read keeps its smart cast,
-  including a read before the first capturing closure and a read in an
-  in-place lambda such as `run { }` or `forEach { }`. A `var` declared
-  and reassigned within the same lambda, or only read by a closure, is
-  not captured. Position is resolution order: the body's ordinary call
-  arguments precede its delayed lambdas, and the written order
-  distinguishes two lambda arguments of one call. A class transfers its
-  declaration facts and the enclosing capture relation to its members; a
-  member read tests the same ordered writes, including those unresolved
-  at its read. The read's consumer settles stability through the same
-  demand mechanism as a local read. Facts about properties through a
-  reassignable local still require stable receiver identity.
+  nor `crossinline`);
+  `vlie-inference-contract-attribution-kotlin/src/contracts.rs` records
+  these in `in_place_closures`. Any other narrowed read keeps its smart
+  cast, including a read before the first capturing closure and a read
+  in an in-place lambda such as `run { }` or `forEach { }`. A `var`
+  declared and reassigned within the same lambda, or only read by a
+  closure, is not captured. Position is resolution order: the body's
+  ordinary call arguments precede its delayed lambdas, and the written
+  order distinguishes two lambda arguments of one call. A class
+  transfers its declaration facts and the enclosing capture relation to
+  its members; a member read tests the same ordered writes, including
+  those unresolved at its read. The read's consumer settles stability
+  through the same demand mechanism as a local read. Facts about
+  properties through a reassignable local still require stable receiver
+  identity.
 - **In-place lambdas**: a write in a lambda that runs in place, through
   a `callsInPlace` contract (from `@kotlin.Metadata` or a source
   `contract { ... }` block, including `InvocationKind.UNKNOWN`) or an

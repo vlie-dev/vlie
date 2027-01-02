@@ -52,6 +52,11 @@ const REQUIRED: &[&str] = &[
     "vlie-syntax-check-kotlin",
     "vlie-gold",
     "vlie-inference-bodies",
+    "vlie-inference-branch-coverage",
+    "vlie-inference-call-completion",
+    "vlie-inference-expression-disambiguation",
+    "vlie-inference-flow-attribution",
+    "vlie-inference-lowering-facts",
     "vlie-ipc",
     "vlie-lsp",
     "vlie-mcp",
@@ -397,8 +402,8 @@ fn every_testing_row_names_an_existing_test() {
                 .parse()
                 .ok()?;
             let name = manifest["package"]["name"].as_str()?.to_owned();
-            // Integration-test-only crates under tests/crates/*-tests have no
-            // `src/lib.rs` or `# Testing` table of their own.
+            // Companion crates under tests/crates/*-tests document the tests
+            // in the production owner's inventory, including src/ unit modules.
             if name.ends_with("-tests") {
                 return None;
             }

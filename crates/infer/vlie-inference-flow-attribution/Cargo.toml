@@ -24,12 +24,10 @@ vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-hir-model = { path = "../../frontend/vlie-hir-model" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
-vlie-type-views = { path = "../vlie-type-views" }
 vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
 vlie-inference-constraints = { path = "../vlie-inference-constraints" }
 vlie-inference-context = { path = "../vlie-inference-context" }
-la-arena = "0.3"
 rustc-hash = { workspace = true }
 smallvec = "1"
 smol_str = { workspace = true }

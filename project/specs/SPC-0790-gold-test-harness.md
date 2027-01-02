@@ -832,48 +832,49 @@ conditions and guards, and integer array indices and dimensions. It also
 includes javac's compatibility check of a throw operand against
 `Throwable`.
 
-`vlie_inference_bodies::type_records` visits the file's declared and
-nested bodies, including Java field initializers, using opt-in inference
-facts. Each observation has a logical source file name, one-based UTF-16
-start and exclusive end, and a role (expression, inferred declaration,
-inferred invocation arguments, substituted signature, or expected type).
-Source maps translate local expression and binding sites into file
-positions. Leading and trailing trivia are removed from Vlie's syntax
-ranges using its lexed token boundaries. The Kotlin compiler recorder
-trims trailing trivia from real block source ranges using its light-tree
-tokens. HIR nodes with no source pointer, synthetic class initialization
-bodies, and statement nodes that do not produce expressions are
-excluded, as are type and package qualifiers. Kotlin singleton object
-names remain value expressions. Raw FIR flattens a plus tree whose
-leaves are all string templates into one concatenation. Its top-level
-expression, template leaves, interpolation expressions and contextual
-expected type remain observations. The intermediate plus expressions,
-selected plus signatures, and intrinsic operand targets have no
-corresponding compiler observations. FIR folds signs on an unsuffixed
-integer literal into the outer literal, and types delegated constructor
-calls on an object under construction as `Unit`. These observations
-preserve the remaining written operand values and actual constructor
-metadata where available. Kotlin named local classes use the `<local>.`
-qualification of their local declaration path. The record includes the
-converted `Unit` result of a lambda body and the natural reflective type
-of an unadapted callable reference, using the corresponding inference
-facts. Invocation signatures include the retained declaration formals
-before call-argument projection, the selected arithmetic member's
-numeric promotion signature, the selected Kotlin function value's
-`invoke` signature, and `String.plus(Any?): String` when inference uses
-that intrinsic. Java reference nullability is unknown because javac's
-attributed trees do not encode the Kotlin distinction, and Java's null
-expression is nullable bottom. In a Kotlin view, a nominal Java platform
-type with unknown nullability is written as the flexible pair of its
-non-null and nullable bounds. A flexible type with different
-constructors or projections retains those differences. Error types,
-flexible bounds, use-site projections, capture bounds, and intersections
-are represented structurally, rather than read from the type printer.
-Intersections and union alternatives are sorted and deduplicated.
-Nominal names retain their qualification and Kotlin names are used in
-Kotlin source. The same range and role may have several observations.
-Duplicate observations are deduplicated; differing sets or an
-observation on only one side are disagreements.
+`vlie_inference_lowering_facts::type_records` visits the file's declared
+and nested bodies, including Java field initializers, using opt-in
+inference facts. Each observation has a logical source file name,
+one-based UTF-16 start and exclusive end, and a role (expression,
+inferred declaration, inferred invocation arguments, substituted
+signature, or expected type). Source maps translate local expression and
+binding sites into file positions. Leading and trailing trivia are
+removed from Vlie's syntax ranges using its lexed token boundaries. The
+Kotlin compiler recorder trims trailing trivia from real block source
+ranges using its light-tree tokens. HIR nodes with no source pointer,
+synthetic class initialization bodies, and statement nodes that do not
+produce expressions are excluded, as are type and package qualifiers.
+Kotlin singleton object names remain value expressions. Raw FIR flattens
+a plus tree whose leaves are all string templates into one
+concatenation. Its top-level expression, template leaves, interpolation
+expressions and contextual expected type remain observations. The
+intermediate plus expressions, selected plus signatures, and intrinsic
+operand targets have no corresponding compiler observations. FIR folds
+signs on an unsuffixed integer literal into the outer literal, and types
+delegated constructor calls on an object under construction as `Unit`.
+These observations preserve the remaining written operand values and
+actual constructor metadata where available. Kotlin named local classes
+use the `<local>.` qualification of their local declaration path. The
+record includes the converted `Unit` result of a lambda body and the
+natural reflective type of an unadapted callable reference, using the
+corresponding inference facts. Invocation signatures include the
+retained declaration formals before call-argument projection, the
+selected arithmetic member's numeric promotion signature, the selected
+Kotlin function value's `invoke` signature, and
+`String.plus(Any?): String` when inference uses that intrinsic. Java
+reference nullability is unknown because javac's attributed trees do not
+encode the Kotlin distinction, and Java's null expression is nullable
+bottom. In a Kotlin view, a nominal Java platform type with unknown
+nullability is written as the flexible pair of its non-null and nullable
+bounds. A flexible type with different constructors or projections
+retains those differences. Error types, flexible bounds, use-site
+projections, capture bounds, and intersections are represented
+structurally, rather than read from the type printer. Intersections and
+union alternatives are sorted and deduplicated. Nominal names retain
+their qualification and Kotlin names are used in Kotlin source. The same
+range and role may have several observations. Duplicate observations are
+deduplicated; differing sets or an observation on only one side are
+disagreements.
 
 `vlie_core::inferred_types` compares the union of the observed source
 sites. Each disagreement reports the position and both type sets. A

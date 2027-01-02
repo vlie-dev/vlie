@@ -285,10 +285,10 @@ fn restore_set<'db>(
 type KotlinReferenceSite<'db> = (Option<Type<'db>>, bool, SmolStr);
 
 /// Subtree-scoped snapshot of every inference table and flow checkpoint that a
-/// speculative `suspend_kotlin_call` attempt can mutate, so a dropped attempt
+/// speculative call attribution can mutate, so a dropped attempt
 /// restores the context with zero leaked state in time proportional to the
 /// call's subtree rather than the whole body.
-pub struct SavedCallState<'db> {
+struct SavedCallState<'db> {
     scope: Vec<ExprId<'db>>,
     reported: bool,
     reported_extra: Vec<(ExprId<'db>, bool)>,
@@ -349,12 +349,7 @@ pub struct SavedCallState<'db> {
 }
 
 impl<'db> SavedCallState<'db> {
-    /// Whether this call had reported diagnostics before the trial.
-    pub fn was_reported(&self) -> bool {
-        self.reported
-    }
-
-    pub fn snapshot(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) -> Self {
+    fn snapshot(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) -> Self {
         let (scope, scope_set) = call_scope_exprs(ctx, call);
         let mut counter = RollbackCounter::default();
         let mut reported_extra = Vec::new();
@@ -528,7 +523,7 @@ impl<'db> SavedCallState<'db> {
         saved
     }
 
-    pub fn restore(self, ctx: &mut InferenceContext<'db>) {
+    fn restore(self, ctx: &mut InferenceContext<'db>) {
         let mut counter = RollbackCounter::default();
         let scope = &self.scope;
         ctx.refinements.restore(self.refinements);
@@ -846,6 +841,39 @@ impl<'db> SavedCallState<'db> {
         );
         counter.commit(ctx);
     }
+}
+
+/// Run a speculative call attribution. An accepted attempt retains the
+/// attributed facts and dependencies while discarding its provisional
+/// diagnostics. A rejected one restores the call's previous state, including
+/// postponed constraints, flow facts, and implicit-return dependencies.
+/// The caller supplies the semantic condition for retaining the attempt.
+pub fn try_call_attribution<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: ExprId<'db>,
+    attempt: impl FnOnce(&mut InferenceContext<'db>) -> bool,
+) -> bool {
+    let before = ctx.in_progress.diagnostics.len();
+    let saved = SavedCallState::snapshot(ctx, call);
+    clear_call_state(ctx, call);
+    ctx.pcla.begin_trial();
+    let accepted = ctx
+        .typed_if_chosen(|ctx| attempt(ctx).then_some(()))
+        .is_some();
+    ctx.in_progress.diagnostics.truncate(before);
+    vlie_inference_context::pcla::finish_trial(ctx, accepted);
+    if accepted {
+        // A discarded speculative diagnostic cannot suppress the diagnostic
+        // that is emitted during the eventual non-speculative attribution.
+        if saved.reported {
+            ctx.in_progress.reported_calls.insert(call);
+        } else {
+            ctx.in_progress.reported_calls.remove(&call);
+        }
+    } else {
+        saved.restore(ctx);
+    }
+    accepted
 }
 
 pub fn clear_call_state<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) {

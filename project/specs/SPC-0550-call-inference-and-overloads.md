@@ -292,7 +292,11 @@ Java calls follow JLS §15.12.2 and §18.5:
    Explicit method type arguments substitute into the formal parameters
    before lambda attribution. For ordinary arguments, the check phase
    records unchecked conversion against the instantiated formal
-   parameter, including when the invocation is nested.
+   parameter, including when the invocation is nested. A standalone
+   lambda already attributed before selection retains the selected SAM
+   descriptor and its expected body result in opt-in type records even
+   when mismatched arity rejects conversion. Rejected arity does not
+   install semantic lambda targets or SAM conversions.
 
 For Java and Kotlin method and constructor calls with no applicable or
 uniquely most specific overload, selection retains the same-name

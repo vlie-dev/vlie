@@ -29,7 +29,7 @@ states:
   fixtures under `tests/diagnostics/kotlin/11-call-application/`.
 - **Emitting crates:**
 - `vlie-inference-member-attribution` (`call.rs`),
-  `vlie-inference-call-completion` (`kotlin_call_diagnostics.rs`):
+  `vlie-inference-call-selection` (`kotlin_call_diagnostics.rs`):
   `K11001`–`K11009`, `K11011`.
 - `vlie-cfg-queries` (`kotlin_flow.rs`): `K11010`.
 

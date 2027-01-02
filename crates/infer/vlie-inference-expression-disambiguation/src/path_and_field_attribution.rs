@@ -829,7 +829,7 @@ pub fn resolve_field_on_narrowed<'db, Walk: vlie_inference_context::ExprWalk<'db
 /// Resolve a bare Kotlin `when` arm against its subject's sealed hierarchy,
 /// checking K06016 when an ordinary value competes with the shorthand.
 /// Enum constants use the same ambiguity check.
-pub fn resolve_when_shorthand<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn resolve_when_shorthand<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     scrutinee_ty: &InferTy<'db>,

@@ -37,7 +37,9 @@ state for platform types, distinct from `NotNull` and `Nullable`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
 A `Nullable(T)` value MUST NOT be assignable to a `NotNull(T)` position.
 
@@ -130,7 +132,9 @@ that expected type.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_literals-beside-a-reference-take-its-parameter-type.kt,
-  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/constants.rs,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
 A numeric literal with no suffix MUST resolve to its expected type when
 that type is numeric, and otherwise to its default type, `Int` for an
@@ -257,7 +261,9 @@ the return type covariantly.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs]
 
 Assignability MUST accept, beyond subtyping, primitive widening, boxing,
 unboxing, SAM conversion, platform coercion, literal narrowing, and raw

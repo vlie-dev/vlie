@@ -218,9 +218,7 @@ fn subject_components<'db>(
             TypeKind::Intersection(parts) => {
                 let nonnull = nonnull
                     || parts.iter().any(|&part| {
-                        vlie_inference_flow_attribution::refinements_facts::type_excludes_null(
-                            db, view, part,
-                        )
+                        vlie_inference_flow_facts::facts::type_excludes_null(db, view, part)
                     });
                 let implied = implied_parts(db, view, parts, nonnull);
                 let own = implied.iter().filter(|&&implied| !implied).count() == 1;
@@ -283,14 +281,14 @@ fn implied_parts<'db>(
 }
 
 #[derive(Clone, Copy)]
-pub enum WhenCondition<'db> {
+enum WhenCondition<'db> {
     Value(WhenCase<'db>),
     Type { ty: Type<'db>, negated: bool },
 }
 
 /// The finite domain of a subject's component, or why it has none.
-pub enum WhenDomain<'db> {
-    Cases(Vec<WhenCase<'db>>),
+enum WhenDomain<'db> {
+    Cases(rustc_hash::FxHashSet<WhenCase<'db>>),
     /// An open type, which only a test of the type or a supertype covers.
     Open,
     /// An enum or sealed hierarchy that can't be read whole.
@@ -382,7 +380,7 @@ fn when_coverage<'db>(
     }
 }
 
-pub fn covers<'db>(
+fn covers<'db>(
     db: &'db dyn Db,
     checker: &mut SubtypeChecker<'db>,
     case: WhenCase<'db>,
@@ -410,15 +408,15 @@ pub fn covers<'db>(
     }
 }
 
-pub fn when_cases<'db>(
-    db: &'db dyn Db,
-    from: vlie_salsa::FileId,
-    ty: Type<'db>,
-) -> WhenDomain<'db> {
+fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> WhenDomain<'db> {
     if matches!(ty.kind(db), TypeKind::Primitive(PrimitiveType::Boolean))
         || base_type_id(db, ty).is_some_and(|id| id.fqn(db).is(WellKnownType::KotlinBoolean))
     {
-        return WhenDomain::Cases(vec![WhenCase::Boolean(false), WhenCase::Boolean(true)]);
+        return WhenDomain::Cases(
+            [WhenCase::Boolean(false), WhenCase::Boolean(true)]
+                .into_iter()
+                .collect(),
+        );
     }
     let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
     let Some(base) = base_type_id(db, ty) else {
@@ -426,7 +424,7 @@ pub fn when_cases<'db>(
     };
     let root = vlie_declaration_index::canonical_in_view(db, view, base);
     let decl = vlie_declaration_index::type_decl_from(db, from, root);
-    let mut cases = Vec::new();
+    let mut cases = rustc_hash::FxHashSet::default();
     let mut seen = rustc_hash::FxHashSet::default();
     let mut pending = if decl.kind(db) == vlie_declaration_types::DeclKind::Enum {
         vec![root]
@@ -444,7 +442,7 @@ pub fn when_cases<'db>(
         }
         seen.insert(root);
         if subclasses.includes_self {
-            cases.push(WhenCase::Class(root));
+            cases.insert(WhenCase::Class(root));
         }
         subclasses.types
     };
@@ -469,11 +467,13 @@ pub fn when_cases<'db>(
                 Some(children) if !children.complete => return WhenDomain::Unreadable,
                 Some(children) => {
                     if children.includes_self {
-                        cases.push(WhenCase::Class(id));
+                        cases.insert(WhenCase::Class(id));
                     }
                     pending.extend(children.types);
                 }
-                None => cases.push(WhenCase::Class(id)),
+                None => {
+                    cases.insert(WhenCase::Class(id));
+                }
             },
         }
     }
@@ -492,9 +492,11 @@ fn when_literal_case<'db>(
     expr: ExprId<'db>,
 ) -> Option<WhenCase<'db>> {
     // Any expression of the type `Nothing?` names `null`.
-    if infer.expr_types.get(expr).is_some_and(|ty| {
-        vlie_inference_flow_attribution::refinements_conditions::is_null_only_type(db, ty)
-    }) {
+    if infer
+        .expr_types
+        .get(expr)
+        .is_some_and(|ty| vlie_inference_flow_facts::is_null_only_type(db, ty))
+    {
         return Some(WhenCase::Null);
     }
     let resolution = infer

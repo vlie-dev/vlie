@@ -176,7 +176,8 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentRejectsWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateRejectsWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsReject.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
 
 When a Kotlin callee, bare name, qualifier segment, member access, or
 callable reference resolves to no candidate in a complete resolution
@@ -249,7 +250,8 @@ NestedClassViaInstance.
   tests/diagnostics/kotlin/06-resolution/FunctionExpected_values_with_no_invoke_hide_no_function.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionExpected_values_with_no_invoke_hide_no_receiver_function.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_local_extension_functions_take_their_receiver.kt,
-  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_qualified_call_beside_same_named_value.kt]
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_qualified_call_beside_same_named_value.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When a Kotlin call's callee is a value whose fully known type is neither
 a function type nor reachable by any invoke member or extension, the
@@ -322,7 +324,8 @@ type inference MUST report K06007 FunctionExpected.
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
   tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
-  tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]
+  tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs]
 
 When two or more Kotlin overload candidates are applicable to a call's
 inferred argument types and Kotlin's specificity rules yield no unique
@@ -401,6 +404,8 @@ UnresolvedReference.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs]
 
 When an unqualified Kotlin callable reference names an annotation class
 constructor, the type inference MUST report K06012
@@ -470,7 +475,8 @@ ConventionCallAmbiguity.
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_imported_same_leaf.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_top_level_value_ambiguity.kt,
   tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceEnumImports.kt,
-  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_transitive_ambiguity.kt]
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_transitive_ambiguity.kt,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
 
 When `ContextSensitiveResolutionUsingExpectedType` is enabled and a bare
 Kotlin `when` arm names an enum constant of the subject's type or a

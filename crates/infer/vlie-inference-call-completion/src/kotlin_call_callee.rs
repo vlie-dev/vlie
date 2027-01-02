@@ -44,8 +44,8 @@ impl<'db> Callee<'_, 'db> {
                 args,
                 known_arg_tys,
             )
-            .unwrap_or_else(|| Targets::recovery::<Walk>(ctx, args, Vec::new())),
-            Self::Value(params) => Targets::recovery::<Walk>(
+            .unwrap_or_else(|| Targets::recovery(ctx, args, Vec::new())),
+            Self::Value(params) => Targets::recovery(
                 ctx,
                 args,
                 params

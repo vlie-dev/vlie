@@ -769,14 +769,14 @@ materialized after all call arguments have evaluated, in `call_lambdas`
 order. Optional invocation edges bypass the nested graph. A typed back
 edge permits repeated execution of the nested graph after its normal
 return. `kotlin_when_coverage` in
-`vlie-inference-bodies/src/flow_match.rs` answers, for each `when` with
-a subject and no `else`, whether it is exhaustive, has a value without a
-branch, or is unknown: a type involved didn't resolve or a hierarchy
-can't be read whole. It compares unguarded conditions, and what
-inference ruled out for the subject (`InferenceResult::ruled_out`), with
-each resolved subject component, expanding intersection types, captured
-upper bounds, and declared type- parameter bounds with a cycle guard.
-Flexible subjects use their lower bound, and unknown platform
+`vlie-inference-branch-coverage/src/flow_match.rs` answers, for each
+`when` with a subject and no `else`, whether it is exhaustive, has a
+value without a branch, or is unknown: a type involved didn't resolve or
+a hierarchy can't be read whole. It compares unguarded conditions, and
+what inference ruled out for the subject (`InferenceResult::ruled_out`),
+with each resolved subject component, expanding intersection types,
+captured upper bounds, and declared type- parameter bounds with a cycle
+guard. Flexible subjects use their lower bound, and unknown platform
 nullability needs no null case. Coverage checks each component's own
 nullability. A type parameter's bounds retain their declared
 nullability, independently of the parameter's nullable marker or its

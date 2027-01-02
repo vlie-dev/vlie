@@ -23,7 +23,7 @@ use crate::callable_ref_candidates::{
 /// Build a candidate for a declared Kotlin local or captured function
 /// (including generic local functions), returning `None` for local extension
 /// functions or unreadable bindings.
-pub fn local_function_candidate<'db>(
+pub(crate) fn local_function_candidate<'db>(
     ctx: &InferenceContext<'db>,
     resolved: &ResolvedName<'db>,
 ) -> Option<RefCandidate<'db>> {
@@ -270,7 +270,7 @@ pub enum ConstructorFailure<'db> {
 /// for inner classes and preserving constructor-owned and class type
 /// parameters via `vlie_inference_candidate_preparation::candidate_preparation::kotlin_constructor_candidates`.
 /// Return the reason a known constructor was rejected for diagnostics.
-pub fn collect_class_constructors_with_outer<'db>(
+pub(crate) fn collect_class_constructors_with_outer<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     receiver_param: Option<Type<'db>>,

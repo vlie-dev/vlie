@@ -1,13 +1,41 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/lowering_facts.rs`.
+//! SAM and suspend conversion compatibility.
 
-use crate::prelude::*;
 use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_hir_queries::{Body, Expr};
+use vlie_inference_context::context::ValidConversion;
+use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
+use vlie_test_mocks::TestDb;
+use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
+use vlie_type_relations::{functional::SamRule, subtype_checker::SamDescriptorAdaptation};
 
-use crate::infer_compat::lowering_facts::*;
+use crate::lowering_facts::extract;
+use vlie_inference_context::state::CoercionKind;
+
+fn has_conversion<'db>(
+    db: &'db dyn Db,
+    source: SourceFile,
+    from: Type<'db>,
+    to: Type<'db>,
+    kind: CoercionKind,
+) -> bool {
+    let mut body = Body::default();
+    let expr = body.exprs.alloc(Expr::Missing);
+    let facts = extract(db, source, SamRule::Kotlin, &body, &[Some(from)], |input| {
+        input.valid_conversions.insert(
+            expr,
+            ValidConversion {
+                target: to,
+                constant_narrowing: false,
+            },
+        );
+    });
+    facts
+        .coercions_of(expr)
+        .any(|coercion| coercion.kind == kind && coercion.from == from && coercion.to == to)
+}
 
 #[test]
 fn kotlin_invalid_sam_and_suspend_mismatches_record_no_coercion() {
@@ -28,7 +56,7 @@ fn kotlin_invalid_sam_and_suspend_mismatches_record_no_coercion() {
         },
         Nullability::NotNull,
     );
-    let int_ty = crate::infer_compat::kotlin_view::value_type(db, view, PrimitiveType::Int);
+    let int_ty = vlie_type_views::kotlin_view::value_type(db, view, PrimitiveType::Int);
     let string_ty = Type::new(
         db,
         TypeKind::Applied {
@@ -42,7 +70,7 @@ fn kotlin_invalid_sam_and_suspend_mismatches_record_no_coercion() {
         },
         Nullability::NotNull,
     );
-    let unit_ty = crate::infer_compat::kotlin_view::unit_type(db, view);
+    let unit_ty = vlie_type_views::kotlin_view::unit_type(db, view);
     let fn_ty = |params: &[_], suspend: bool| {
         Type::new(
             db,
@@ -56,119 +84,50 @@ fn kotlin_invalid_sam_and_suspend_mismatches_record_no_coercion() {
         )
     };
 
-    let mut out = Vec::new();
-    // Arity mismatch: () -> Unit to Consumer(Int)
-    classify_value_coercions(
-        db,
-        view,
-        SamRule::Kotlin,
-        fn_ty(&[], false),
-        consumer,
-        false,
-        &mut out,
-    );
-    assert!(
-        out.iter().all(|c| c.kind != CoercionKind::SamConversion),
-        "arity mismatch must not record SamConversion: {out:?}"
-    );
-
-    // Parameter type mismatch: (String) -> Unit to Consumer(Int)
-    out.clear();
-    classify_value_coercions(
-        db,
-        view,
-        SamRule::Kotlin,
-        fn_ty(&[string_ty], false),
-        consumer,
-        false,
-        &mut out,
-    );
-    assert!(
-        out.iter().all(|c| c.kind != CoercionKind::SamConversion),
-        "param type mismatch must not record SamConversion: {out:?}"
-    );
-
-    // Valid SAM conversion: (Int) -> Unit to Consumer(Int)
-    out.clear();
-    classify_value_coercions(
-        db,
-        view,
-        SamRule::Kotlin,
-        fn_ty(&[int_ty], false),
-        consumer,
-        false,
-        &mut out,
-    );
-    assert!(out.iter().any(|c| c.kind == CoercionKind::SamConversion));
-
-    // Invalid suspend conversions (arity and parameter type mismatches)
-    for bad_from in [fn_ty(&[], false), fn_ty(&[string_ty], false)] {
-        out.clear();
-        classify_value_coercions(
-            db,
-            view,
-            SamRule::Kotlin,
-            bad_from,
-            fn_ty(&[int_ty], true),
+    for (from, to, kind, expected) in [
+        (
+            fn_ty(&[], false),
+            consumer,
+            CoercionKind::SamConversion,
             false,
-            &mut out,
-        );
-        assert!(
-            out.iter()
-                .all(|c| c.kind != CoercionKind::SuspendConversion),
-            "invalid suspend mismatch must not record SuspendConversion: {out:?}"
+        ),
+        (
+            fn_ty(&[string_ty], false),
+            consumer,
+            CoercionKind::SamConversion,
+            false,
+        ),
+        (
+            fn_ty(&[int_ty], false),
+            consumer,
+            CoercionKind::SamConversion,
+            true,
+        ),
+        (
+            fn_ty(&[], false),
+            fn_ty(&[int_ty], true),
+            CoercionKind::SuspendConversion,
+            false,
+        ),
+        (
+            fn_ty(&[string_ty], false),
+            fn_ty(&[int_ty], true),
+            CoercionKind::SuspendConversion,
+            false,
+        ),
+        (
+            fn_ty(&[int_ty], false),
+            fn_ty(&[int_ty], true),
+            CoercionKind::SuspendConversion,
+            true,
+        ),
+    ] {
+        assert_eq!(
+            has_conversion(db, sf, from, to, kind),
+            expected,
+            "{from:?} -> {to:?}"
         );
     }
-
-    // Valid suspend conversion: (Int) -> Unit to suspend (Int) -> Unit
-    out.clear();
-    classify_value_coercions(
-        db,
-        view,
-        SamRule::Kotlin,
-        fn_ty(&[int_ty], false),
-        fn_ty(&[int_ty], true),
-        false,
-        &mut out,
-    );
-    assert!(
-        out.iter()
-            .any(|c| c.kind == CoercionKind::SuspendConversion)
-    );
-}
-
-#[test]
-fn argument_targets_and_coercions_dedup_deterministically() {
-    let db = TestDb::default();
-    let db = db.db();
-    let e0: ExprId<'_> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0));
-    let int_ty = Type::new_primitive(db, PrimitiveType::Int);
-    let long_ty = Type::new_primitive(db, PrimitiveType::Long);
-    let double_ty = Type::new_primitive(db, PrimitiveType::Double);
-
-    let mut t1 = vec![(e0, long_ty), (e0, int_ty), (e0, long_ty)];
-    let mut t2 = vec![(e0, int_ty), (e0, long_ty), (e0, int_ty)];
-    sort_and_dedup_argument_targets(db, &mut t1);
-    sort_and_dedup_argument_targets(db, &mut t2);
-    assert_eq!(t1, t2);
-    assert_eq!(t1.len(), 2);
-
-    let c_a = Coercion {
-        kind: CoercionKind::PrimitiveWidening,
-        from: int_ty,
-        to: long_ty,
-    };
-    let c_b = Coercion {
-        kind: CoercionKind::PrimitiveWidening,
-        from: int_ty,
-        to: double_ty,
-    };
-    let mut e1 = vec![(e0, c_b), (e0, c_a), (e0, c_b)];
-    let mut e2 = vec![(e0, c_a), (e0, c_b), (e0, c_a)];
-    sort_and_dedup_coercions(db, &mut e1);
-    sort_and_dedup_coercions(db, &mut e2);
-    assert_eq!(e1, e2);
-    assert_eq!(e1.len(), 2);
 }
 
 #[test]
@@ -177,7 +136,7 @@ fn sam_conversion_compatible_handles_contravariant_and_star_wildcards() {
     db.add_java("package java.lang; public class Object {}");
     db.add_java("package java.lang; public class String {}");
     db.add_java("package java.lang; public class Integer {}");
-    let (_, java_file) = db.add_java("interface Consumer<T> { void accept(T t); }\n");
+    let (source, java_file) = db.add_java("interface Consumer<T> { void accept(T t); }\n");
     db.seal_workspace();
     let db = db.db();
     let view = ClassViewKey::of_file(db, java_file);
@@ -228,59 +187,53 @@ fn sam_conversion_compatible_handles_contravariant_and_star_wildcards() {
         Nullability::NotNull,
     );
 
-    let mut checker = SubtypeChecker::new(db, view).with_sam_rule(SamRule::Java);
     assert!(
-        sam_conversion_compatible(
+        has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(string_ty),
             consumer_super_string,
+            CoercionKind::SamConversion
         ),
         "(String) -> void must convert to Consumer<? super String>"
     );
     assert!(
-        sam_conversion_compatible(
+        has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(object_ty),
             consumer_super_string,
+            CoercionKind::SamConversion
         ),
         "(Object) -> void must convert to Consumer<? super String>"
     );
     assert!(
-        !sam_conversion_compatible(
+        !has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(integer_ty),
             consumer_super_string,
+            CoercionKind::SamConversion
         ),
         "(Integer) -> void must not convert to Consumer<? super String>"
     );
     assert!(
-        sam_conversion_compatible(
+        has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(object_ty),
             consumer_star,
+            CoercionKind::SamConversion
         ),
         "(Object) -> void must convert to Consumer<?>"
     );
     assert!(
-        !sam_conversion_compatible(
+        !has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(integer_ty),
             consumer_star,
+            CoercionKind::SamConversion
         ),
         "(Integer) -> void must not convert to Consumer<?>"
     );
@@ -291,7 +244,7 @@ fn sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_b
     let mut db = TestDb::new();
     db.add_java("package java.lang; public class Object {}");
     db.add_java("package java.lang; public class String {}");
-    let (_, java_file) = db.add_java(
+    let (source, java_file) = db.add_java(
         "class Box<T> {}\n\
              interface RawConsumer<T> { void accept(Box<T> b); }\n\
              interface Bounded<M extends Box<Missing>> { void on(M m); }\n",
@@ -384,37 +337,33 @@ fn sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_b
         },
         Nullability::NotNull,
     );
-    let mut checker = SubtypeChecker::new(db, view).with_sam_rule(SamRule::Java);
     assert!(
-        sam_conversion_compatible(
+        has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(raw_box),
             raw_consumer,
+            CoercionKind::SamConversion
         ),
         "(Box) -> void must convert to raw RawConsumer"
     );
     assert!(
-        sam_conversion_compatible(
+        has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(box_of_string),
             raw_consumer,
+            CoercionKind::SamConversion
         ),
         "(Box<String>) -> void must convert to raw RawConsumer via erased Box"
     );
     assert!(
-        !sam_conversion_compatible(
+        !has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(string_ty),
             raw_consumer,
+            CoercionKind::SamConversion
         ),
         "(String) -> void must not convert to raw RawConsumer"
     );
@@ -458,24 +407,22 @@ fn sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_b
         Nullability::NotNull,
     );
     assert!(
-        sam_conversion_compatible(
+        has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(box_of_string),
             bounded_star,
+            CoercionKind::SamConversion
         ),
         "(Box<String>) -> void must convert to Bounded<?>"
     );
     assert!(
-        !sam_conversion_compatible(
+        !has_conversion(
             db,
-            view,
-            SamRule::Java,
-            &mut checker,
+            source,
             fn_of(string_ty),
             bounded_star,
+            CoercionKind::SamConversion
         ),
         "(String) -> void must not convert to Bounded<?>"
     );

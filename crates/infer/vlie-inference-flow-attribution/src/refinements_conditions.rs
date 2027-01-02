@@ -6,11 +6,12 @@
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
 use vlie_hir_queries::{BinaryOp, Expr, ExprId, UnaryOp};
-use vlie_type_model::{Nullability, Type, TypeKind};
+use vlie_type_model::{Nullability, Type};
 
 use crate::equality::Equality;
 use crate::refinements_facts::{non_null_facts, type_facts};
 use vlie_inference_context::context::{InferenceContext, resolve_type_ref_impl};
+use vlie_inference_context::refinements::is_null_value;
 use vlie_inference_context::refinements::{
     collect_assigned_targets, common_facts, is_non_null_bool,
 };
@@ -269,7 +270,7 @@ fn boolean_comparison<'db>(
 
 /// The operand that a comparison tests for `null`: the other one is the
 /// literal or, in Kotlin, has the type `Nothing?`.
-pub fn null_comparison_subject<'db>(
+pub(crate) fn null_comparison_subject<'db>(
     ctx: &InferenceContext<'db>,
     lhs: ExprId<'db>,
     rhs: ExprId<'db>,
@@ -291,7 +292,7 @@ pub fn null_comparison_subject<'db>(
 /// The operand proved non-null on the equal outcome of a comparison.
 /// A non-null literal proves the other operand independently of its type.
 /// For two non-literals, Kotlin requires exactly one non-null typed operand.
-pub fn equality_non_null_subject<'db>(
+pub(crate) fn equality_non_null_subject<'db>(
     ctx: &InferenceContext<'db>,
     lhs: &ExprId<'db>,
     rhs: &ExprId<'db>,
@@ -319,7 +320,7 @@ pub fn equality_non_null_subject<'db>(
 /// Kotlin lowers both strings and templates as concatenations. Only the
 /// synthetic string parts are literal text; interpolated expressions have
 /// their own source ranges, even when they are literals themselves.
-pub fn is_non_null_equality_literal<'db>(
+pub(crate) fn is_non_null_equality_literal<'db>(
     ctx: &InferenceContext<'db>,
     operand: ExprId<'db>,
 ) -> bool {
@@ -377,56 +378,6 @@ fn compares_as_non_null<'db>(
         .is_some(),
         Nullability::Nullable => false,
     }
-}
-
-/// A literal or a Kotlin value whose attributed type proves it is null.
-/// The null component of a smart-cast intersection carries that proof even
-/// when the intersection retains the original member scope.
-pub fn is_null_value<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
-    if is_null_expr(operand, &ctx.bwsm.body.exprs) {
-        return true;
-    }
-    if ctx.fim().language == Language::Java {
-        return false;
-    }
-    let read = place_read(&ctx.bwsm.body, operand);
-    if ctx
-        .in_progress
-        .pending_local_smartcasts
-        .get(&read)
-        .is_some_and(|local| {
-            ctx.local_read_unstable(local.owner, local.binding, &local.read, |lambda| {
-                ctx.in_place_closures.contains(&lambda)
-            })
-        })
-    {
-        return false;
-    }
-    let Some(ty) = ctx.table.peek_resolved(&ctx.expr_ty(operand), ctx.db) else {
-        return false;
-    };
-    is_null_only_type(ctx.db, ty)
-}
-
-/// The null component of a nullable intersection is still a null-only type.
-pub fn is_null_only_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
-    if ty.nullability(db) != Nullability::Nullable {
-        return false;
-    }
-    let mut pending = vec![ty];
-    let mut seen = FxHashSet::default();
-    while let Some(ty) = pending.pop() {
-        if !seen.insert(ty) {
-            continue;
-        }
-        if ty.is_nullable_nothing(db) {
-            return true;
-        }
-        if let TypeKind::Intersection(parts) = ty.kind(db) {
-            pending.extend(parts.iter().copied());
-        }
-    }
-    false
 }
 
 fn assigned_targets_of<'db>(

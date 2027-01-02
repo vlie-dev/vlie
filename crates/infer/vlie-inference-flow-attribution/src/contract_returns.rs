@@ -280,7 +280,7 @@ fn eval_contract_cond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         if let Some(target) =
                             vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target::<Walk>(
                                 ctx,
-                                crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
+                                vlie_inference_flow_facts::place_read(&ctx.bwsm.body, arg_expr),
                             )
                         {
                             out.push((target, Narrowing::Null));
@@ -343,7 +343,7 @@ fn eval_contract_cond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                             Walk,
                         >(
                             ctx,
-                            crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
+                            vlie_inference_flow_facts::place_read(&ctx.bwsm.body, arg_expr),
                         )
                     {
                         out.push((target, Narrowing::IsNotType(ty)));

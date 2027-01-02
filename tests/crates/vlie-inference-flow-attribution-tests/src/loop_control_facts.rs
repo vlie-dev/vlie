@@ -1,0 +1,199 @@
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_hir_queries::{Body, Expr, Literal, LiteralKind, UnaryOp};
+use vlie_inference_flow_attribution::loop_control_facts::{
+    can_exit, constant_true_test, record_jump, register_kotlin_lambda_args,
+};
+use vlie_inference_flow_facts::LoopJump;
+use vlie_test_mocks::TestDb;
+
+use crate::fixture::{context, expr};
+
+#[test]
+fn only_the_lowered_negation_of_literal_true_disables_synthetic_break() {
+    let mut body = Body::default();
+    for value in [true, false] {
+        let literal = body.exprs.alloc(Expr::Literal(Literal {
+            kind: LiteralKind::Bool(value),
+        }));
+        let negated = body.exprs.alloc(Expr::UnaryOp {
+            op: UnaryOp::Not,
+            expr: literal,
+        });
+        assert!(!constant_true_test(&body, literal));
+        assert_eq!(constant_true_test(&body, negated), value);
+    }
+    let missing = body.exprs.alloc(Expr::Missing);
+    let negated = body.exprs.alloc(Expr::UnaryOp {
+        op: UnaryOp::Not,
+        expr: missing,
+    });
+    assert!(!constant_true_test(&body, negated));
+}
+
+#[test]
+fn conditional_loops_and_explicit_breaks_exit_but_infinite_loops_do_not() {
+    for (source, exits) in [
+        ("fun f(b: Boolean) { while(b) {} }", true),
+        ("fun f() { while(true) {} }", false),
+        ("fun f() { while(true) { break } }", true),
+        ("fun f() { while(true) { while(true) { break } } }", false),
+        (
+            "fun f() { outer@ while(true) { while(true) { break@outer } } }",
+            true,
+        ),
+    ] {
+        let (mut fixture, sf) = TestDb::single_kotlin(source);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let ctx = context(db, sf, 0);
+        // The outermost loop starts before every nested loop.
+        let id = ctx
+            .bwsm
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(id, e)| matches!(e, Expr::Loop { .. }).then_some(id))
+            .min_by_key(|&id| ctx.expr_range(id).start())
+            .expect("loop");
+        assert_eq!(can_exit(&ctx, id), exits, "{source}");
+    }
+}
+
+#[test]
+fn loop_arguments_register_only_during_an_active_loop() {
+    let (mut fixture, sf) = TestDb::single_kotlin(
+        "inline fun run(block: () -> Unit) {}\nfun f() { while(true) { run { } } }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let lambda = expr(&ctx, |e| matches!(e, Expr::Lambda { .. }));
+    let call = expr(&ctx, |e| matches!(e, Expr::Call { .. }));
+    let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+    register_kotlin_lambda_args(&mut ctx, call, &[lambda, call], None);
+    assert!(ctx.loop_lambda_args.is_empty());
+    ctx.refinements.begin_loop(loop_id, 0);
+    register_kotlin_lambda_args(&mut ctx, call, &[lambda, call], None);
+    assert!(ctx.loop_lambda_args.contains(&lambda));
+    assert!(!ctx.loop_lambda_args.contains(&call));
+    assert_eq!(ctx.loop_lambda_args.len(), 1);
+}
+
+#[test]
+fn loop_jump_without_an_active_target_leaves_flow_reachable() {
+    let (mut fixture, sf) = TestDb::single_kotlin("fun f() { while(true) { break } }");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 0);
+    let jump = expr(&ctx, |e| matches!(e, Expr::Break { .. }));
+    let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+    record_jump(&mut ctx, jump, LoopJump::Break);
+    assert!(ctx.refinements.has_normal_flow());
+    ctx.refinements.begin_loop(loop_id, 0);
+    record_jump(&mut ctx, jump, LoopJump::Break);
+    ctx.refinements.end_normal_flow();
+    ctx.refinements.finish_loop(loop_id, &Default::default());
+    assert!(ctx.refinements.has_normal_flow());
+}
+
+#[test]
+fn selected_inline_parameter_controls_whether_lambda_break_can_exit_the_loop() {
+    use vlie_core::{KotlinVersion, TargetVersions};
+    use vlie_inference_flow_attribution::loop_control_facts::resolve_lambda_args;
+    use vlie_type_model::{InferTy, Nullability, TypeKind};
+
+    for (version, declaration, transparent) in [
+        (
+            KotlinVersion::V2_2,
+            "inline fun run(block: () -> Unit) { block() }",
+            true,
+        ),
+        (
+            KotlinVersion::V2_2,
+            "inline fun run(crossinline block: () -> Unit) { block() }",
+            false,
+        ),
+        (
+            KotlinVersion::V2_2,
+            "fun run(block: () -> Unit) { block() }",
+            false,
+        ),
+        (
+            KotlinVersion::V2_1,
+            "inline fun run(block: () -> Unit) { block() }",
+            false,
+        ),
+    ] {
+        let source = format!(
+            "class C {{ {declaration} }}\nfun f(c: C) {{ outer@ while(true) {{ c.run({{ break@outer }}) }} }}"
+        );
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let versions = vlie_salsa::LanguageVersions::new(
+            fixture.db(),
+            Default::default(),
+            TargetVersions {
+                kotlin: version,
+                ..TargetVersions::default()
+            },
+        );
+        fixture.db_mut().set_language_versions(versions);
+        let db = fixture.db();
+        let mut ctx = context(db, sf, 1);
+        let call = expr(
+            &ctx,
+            |e| matches!(e, Expr::Call { method_name, .. } if method_name == "run"),
+        );
+        let lambda = expr(&ctx, |e| matches!(e, Expr::Lambda { .. }));
+        let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+        let Expr::Call {
+            receiver: Some(receiver),
+            args,
+            ..
+        } = &ctx.bwsm.body.exprs[call]
+        else {
+            panic!("member call");
+        };
+        let receiver = *receiver;
+        let args = args.clone();
+        let receiver_type = crate::fixture::named(&ctx, "", "C", Nullability::NotNull);
+        let TypeKind::Applied { base: owner, .. } = receiver_type.kind(db) else {
+            panic!("class");
+        };
+        let owner = *owner;
+        let member = ctx
+            .type_decl(owner)
+            .members(db)
+            .iter()
+            .find(|member| member.name.as_str() == "run")
+            .expect("member")
+            .member_index;
+        ctx.in_progress
+            .record_expr(receiver, InferTy::Resolved(receiver_type));
+        ctx.refinements.begin_loop(loop_id, 0);
+        register_kotlin_lambda_args(
+            &mut ctx,
+            call,
+            &args,
+            Some(&InferTy::Resolved(receiver_type)),
+        );
+        assert!(ctx.loop_lambda_args.contains(&lambda));
+        assert!(!ctx.inline_loop_lambdas.contains(&lambda));
+        ctx.in_progress
+            .call_resolutions
+            .insert(call, Some((owner, member)));
+        resolve_lambda_args(&mut ctx, call);
+        assert_eq!(
+            ctx.inline_loop_lambdas.contains(&lambda),
+            transparent,
+            "{source}, {version:?}"
+        );
+        assert_eq!(
+            can_exit(&ctx, loop_id),
+            transparent,
+            "{source}, {version:?}"
+        );
+    }
+}

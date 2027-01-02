@@ -13,27 +13,24 @@ mod prelude {
     pub use vlie_core::{JavaNullness, JavaQualifier, JavaScopeDefault};
     pub use vlie_declaration_index::ClassViewKey;
     pub use vlie_diagnostics::DiagnosticKind;
-    pub use vlie_hir_queries::{BindingId, Body, Expr, ExprId, InnerClass, Pat, WhenCase};
-    pub use vlie_inference_callback_attribution::callable_ref_target::{
-        BaseReflectionKind, TargetKind,
-    };
+    pub use vlie_hir_queries::{BindingId, Expr, ExprId, InnerClass};
+    pub use vlie_inference_callback_attribution::callable_ref_target::TargetKind;
     pub use vlie_inference_constraints::InferenceSession;
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
-    pub use vlie_inference_expression_disambiguation::callable_ref_candidates::CallableKind;
     pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
     pub use vlie_type_hierarchy::supertypes;
     pub use vlie_type_model::{
-        CaptureSite, InferTy, IntegerConstant, Nullability, PrimitiveType, Type, TypeArg, TypeKind,
+        CaptureSite, InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind,
     };
     pub use vlie_type_nullability_java::{Flexibility, VariableBounds};
     pub use vlie_type_relations::functional::{
         self, FunctionalShape, SamRule, functional_shape, is_functional_interface,
     };
-    pub use vlie_type_relations::subtype_checker::{SamDescriptorAdaptation, SubtypeChecker};
+    pub use vlie_type_relations::subtype_checker::SubtypeChecker;
 }
 
 mod infer_compat {
@@ -42,11 +39,9 @@ mod infer_compat {
         pub use vlie_inference_context::context::*;
         pub use vlie_type_hierarchy::type_resolve::enclosing_class_type_param;
     }
-    pub use vlie_inference_branch_coverage::flow_match;
     pub use vlie_inference_interface::body_inference_hooks::{
         first_stage_inference, inference_cyclic,
     };
-    pub use vlie_inference_lowering_facts::lowering_facts;
     pub use vlie_type_hierarchy::declared_bounds;
     pub use vlie_type_relations::subtype_checker;
     pub use vlie_type_views::capture_fixtures;
@@ -91,8 +86,6 @@ mod infer_compat {
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
         pub use vlie_inference_diagnostics::lint;
-        pub use vlie_inference_expression_disambiguation::branches;
-        pub use vlie_inference_expression_disambiguation::integer_literal;
         pub use vlie_inference_flow_attribution::when_facts;
         pub use vlie_inference_member_attribution::class_ref;
         pub use vlie_inference_receiver_lookup::implicit_parameter_types as implicit_it;
@@ -106,7 +99,6 @@ mod infer_compat {
 
         pub mod call {
             pub use vlie_inference_bodies::call_entry::post_call_args;
-            pub use vlie_inference_call_completion::call_result_completion::record_lambda_return_postponed_bindings;
             pub use vlie_inference_candidate_preparation::candidate_preparation::*;
             pub use vlie_inference_receiver_constraints::receiver_call_constraints::extract_postponed_bindings;
             pub use vlie_inference_receiver_lookup::call_site::type_arg_inner;
@@ -157,7 +149,6 @@ mod infer_compat {
 
         pub mod callable_ref {
             pub use vlie_inference_callback_attribution::callable_ref_target as target;
-            pub use vlie_inference_expression_disambiguation::callable_ref_matching as matching;
         }
 
         pub mod kotlin_call {
@@ -168,16 +159,12 @@ mod infer_compat {
 
 #[path = "restored/context.rs"]
 mod context;
-#[path = "restored/flow_match.rs"]
-mod flow_match;
 #[path = "restored/java_nullability.rs"]
 mod java_nullability;
 #[path = "restored/java_nullability_checks.rs"]
 mod java_nullability_checks;
 #[path = "restored/kotlin_view.rs"]
 mod kotlin_view;
-#[path = "restored/lowering_facts.rs"]
-mod lowering_facts;
 #[path = "restored/refinements.rs"]
 mod refinements;
 #[path = "restored/refinements_join.rs"]
@@ -192,8 +179,6 @@ mod walk;
 mod walk_assign_operator;
 #[path = "restored/walk_assign_plugin.rs"]
 mod walk_assign_plugin;
-#[path = "restored/walk_branches.rs"]
-mod walk_branches;
 #[path = "restored/walk_call.rs"]
 mod walk_call;
 #[path = "restored/walk_callable_ref_matching.rs"]
@@ -232,8 +217,6 @@ mod walk_functional;
 mod walk_identity;
 #[path = "restored/walk_implicit_it.rs"]
 mod walk_implicit_it;
-#[path = "restored/walk_integer_literal.rs"]
-mod walk_integer_literal;
 #[path = "restored/walk_invoke.rs"]
 mod walk_invoke;
 #[path = "restored/walk_java_call.rs"]

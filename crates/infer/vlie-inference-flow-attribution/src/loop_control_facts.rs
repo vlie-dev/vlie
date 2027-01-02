@@ -48,7 +48,7 @@ pub fn constant_true_test<'db>(body: &Body<'db>, test: ExprId<'db>) -> bool {
 
 /// Register direct lambda arguments before typing their bodies. Do not decide
 /// transparency from a candidate that may lose overload selection.
-pub fn register_lambda_args<'db>(ctx: &mut InferenceContext<'db>, args: &[ExprId<'db>]) {
+fn register_lambda_args<'db>(ctx: &mut InferenceContext<'db>, args: &[ExprId<'db>]) {
     if ctx.refinements.has_active_loop() {
         for &arg in args {
             if let Some(lambda) = vlie_hir_model::unwrap_annotated_lambda(&ctx.bwsm.body, arg) {

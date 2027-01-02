@@ -136,10 +136,8 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
             Step::ForkElvis(expr) => {
                 let entry = ctx.refinements.freeze_point();
-                let null_only =
-                    vlie_inference_flow_attribution::refinements_conditions::is_null_value(
-                        ctx, expr,
-                    ) && !vlie_inference_context::context::branch_result_is_postponed(
+                let null_only = vlie_inference_context::refinements::is_null_value(ctx, expr)
+                    && !vlie_inference_context::context::branch_result_is_postponed(
                         &ctx.bwsm.body,
                         &ctx.postponed_branch_results,
                         expr,

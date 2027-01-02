@@ -21,7 +21,7 @@ use crate::callable_ref_candidates::{
 /// Put the overloads that a change adds among `candidates`, the declarations
 /// that the reference at `site` can mean, and leave out the methods they
 /// replace.
-pub fn add_new_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn add_new_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     site: &RefSite<'_, 'db>,
     candidates: &mut Vec<RefCandidate<'db>>,

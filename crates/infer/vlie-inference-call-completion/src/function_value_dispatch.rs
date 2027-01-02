@@ -33,7 +33,7 @@ use vlie_inference_type_attribution::function_value_shapes::function_value_param
 
 /// [`invoke_applicable`] for the call `expr_id` while it is scheduled, with
 /// the types its arguments have so far. One not yet typed fits any parameter.
-pub fn applicable_so_far<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn applicable_so_far<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     value: Type<'db>,
@@ -81,7 +81,7 @@ pub fn diagnose_function_value_arity<'db, Walk: vlie_inference_context::ExprWalk
 }
 
 /// Whether a lexical function value is applicable at this extension level.
-pub fn extension_value_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn extension_value_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     callee: &InferTy<'db>,
@@ -263,7 +263,7 @@ pub fn extension_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// The argument selection for a receiver-function value. Its written
 /// receiver fits the receiver slot before arguments are mapped.
-pub fn extension_value_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn extension_value_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     callee: Type<'db>,
@@ -356,7 +356,7 @@ pub fn implicit_it_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// The `invoke` of the class of `value` that takes the arguments of `call` and
 /// that the body can't access.
-pub fn inaccessible_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn inaccessible_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
@@ -531,7 +531,7 @@ pub fn invokes_itself<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// The type of the Kotlin call `call` on a value of type `receiver`, which
 /// it is resolved to: the member that takes the arguments, or else the
 /// extension in scope that does. `None` when no function takes them.
-pub fn operator_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn operator_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
@@ -555,7 +555,7 @@ pub fn operator_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// The type of `call`, `it(..)`, which neither the implicit lambda parameter
 /// `it` nor a function of the name takes. A function still gives its result.
-pub fn refused_implicit_it_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn refused_implicit_it_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     it: ImplicitIt<'db>,
@@ -594,7 +594,7 @@ pub fn refused_implicit_it_call<'db, Walk: vlie_inference_context::ExprWalk<'db>
 /// [`invoked_by_scoped_extension`] for the call `expr_id` while it is
 /// scheduled, with the argument types `known_arg_tys` that a scope-tower
 /// search offers, and for the others the types they have so far.
-pub fn scoped_extension_so_far<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn scoped_extension_so_far<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     value: Type<'db>,

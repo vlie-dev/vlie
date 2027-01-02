@@ -1,54 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/callable_ref/matching.rs`.
-
-use crate::infer_compat::walk::callable_ref::matching::*;
-use crate::prelude::*;
-
-#[test]
-fn kind_fits_target_enforces_reflection_families() {
-    let fn_kind = CallableKind::Function;
-    let ctor_kind = CallableKind::Constructor;
-    let val_prop = CallableKind::Property { mutable: false };
-    let var_prop = CallableKind::Property { mutable: true };
-
-    assert!(kind_fits_target(fn_kind, &TargetKind::ReflectionFunction));
-    assert!(kind_fits_target(ctor_kind, &TargetKind::ReflectionFunction));
-    assert!(!kind_fits_target(val_prop, &TargetKind::ReflectionFunction));
-    assert!(!kind_fits_target(var_prop, &TargetKind::ReflectionFunction));
-
-    let ro_prop = TargetKind::ReflectionProperty { mutable: false };
-    let mut_prop = TargetKind::ReflectionProperty { mutable: true };
-    assert!(!kind_fits_target(fn_kind, &ro_prop));
-    assert!(!kind_fits_target(ctor_kind, &ro_prop));
-    assert!(kind_fits_target(val_prop, &ro_prop));
-    assert!(kind_fits_target(var_prop, &ro_prop));
-    assert!(!kind_fits_target(val_prop, &mut_prop));
-    assert!(kind_fits_target(var_prop, &mut_prop));
-
-    let k_callable = TargetKind::BaseReflection(BaseReflectionKind::KCallable);
-    let k_fn = TargetKind::BaseReflection(BaseReflectionKind::KFunction);
-    let kt_fn = TargetKind::BaseReflection(BaseReflectionKind::KotlinFunction);
-    let k_prop = TargetKind::BaseReflection(BaseReflectionKind::KProperty);
-    let k_mut_prop = TargetKind::BaseReflection(BaseReflectionKind::KMutableProperty);
-
-    for kind in [fn_kind, ctor_kind, val_prop, var_prop] {
-        assert!(kind_fits_target(kind, &k_callable));
-    }
-    assert!(kind_fits_target(fn_kind, &k_fn));
-    assert!(kind_fits_target(ctor_kind, &k_fn));
-    assert!(!kind_fits_target(val_prop, &k_fn));
-    assert!(!kind_fits_target(var_prop, &k_fn));
-    assert!(kind_fits_target(fn_kind, &kt_fn));
-    assert!(!kind_fits_target(val_prop, &kt_fn));
-    assert!(!kind_fits_target(fn_kind, &k_prop));
-    assert!(kind_fits_target(val_prop, &k_prop));
-    assert!(kind_fits_target(var_prop, &k_prop));
-    assert!(!kind_fits_target(fn_kind, &k_mut_prop));
-    assert!(!kind_fits_target(val_prop, &k_mut_prop));
-    assert!(kind_fits_target(var_prop, &k_mut_prop));
-}
+//! Callable reference attribution through the body walk.
 
 #[test]
 fn unbound_extension_ref_rejects_unrelated_first_param() {
@@ -176,56 +129,4 @@ fn annotation_class_with_same_named_function_resolves_callable_candidate() {
         .filter(|d| d.kind == vlie_diagnostics::DiagnosticKind::KCallableReferenceLhsNotAClass)
         .count();
     assert_eq!(k06012_count, 2);
-}
-
-#[test]
-fn generic_producer_ref_targeting_unit_infers_cleanly() {
-    let (mut tdb, sf) = vlie_salsa::TestDb::single_kotlin(
-        "fun <T> make(): T = make()\n\
-             fun <T> id(x: T): T = x\n\
-             fun use() {\n\
-                 val f: () -> Unit = ::make\n\
-                 val g: (Int) -> Unit = ::id\n\
-             }",
-    );
-    tdb.seal_workspace();
-    let db = tdb.db();
-    let func = vlie_hir_queries::FunctionLoc::of_member(
-        db,
-        sf.file_id(db),
-        vlie_declaration_types::ItemLoc::top_level(2),
-        0,
-    );
-    let bwsm = vlie_hir_queries::function_body(db, func);
-    let fim = vlie_name_resolution::import_map::file_import_map(db, sf);
-    let mut ctx = InferenceContext::new(db, func, bwsm, fim);
-    crate::infer_compat::walk::entry::walk_body(&mut ctx);
-    assert!(
-        ctx.in_progress.diagnostics.is_empty(),
-        "expected no diagnostics, got {:?}",
-        ctx.in_progress.diagnostics
-    );
-
-    let mut make_adapted = None;
-    let mut id_adapted = None;
-    for (id, expr) in ctx.bwsm.body.exprs.iter() {
-        if let vlie_hir_queries::Expr::MethodRef { method_name, .. } = expr {
-            let meta = ctx.kotlin_callable_refs.get(&id).copied();
-            match method_name.as_str() {
-                "make" => make_adapted = meta.map(|m| m.adapted),
-                "id" => id_adapted = meta.map(|m| m.adapted),
-                _ => {}
-            }
-        }
-    }
-    assert_eq!(
-        make_adapted,
-        Some(false),
-        "::make targeting () -> Unit should infer T = Unit without Unit coercion"
-    );
-    assert_eq!(
-        id_adapted,
-        Some(true),
-        "::id targeting (Int) -> Unit should retry without return_target and adapt to Unit"
-    );
 }

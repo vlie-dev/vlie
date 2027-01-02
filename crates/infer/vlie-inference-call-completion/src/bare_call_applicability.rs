@@ -129,7 +129,7 @@ pub fn callees<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// (and that accepts already-typed plain arguments in `known_arg_tys` when any
 /// layer does). A value hides nothing further out when its type has no
 /// `invoke` that takes them.
-pub fn candidates_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn candidates_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
@@ -243,7 +243,7 @@ pub fn is_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 }
 
 /// [`literal_receivers`] for a call with `args` whose types aren't known.
-pub fn literal_receivers_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn literal_receivers_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
@@ -256,7 +256,7 @@ pub fn literal_receivers_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'d
 
 /// The ways the call `expr` with `args` can call the value of the property
 /// `name` that the implicit receiver `receiver` has as a `class`.
-pub fn property_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn property_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     receiver: &ScopedReceiver<'db>,
@@ -330,7 +330,7 @@ pub fn property_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// Whether the bare call `expr` can mean `name` by the shape of `args`, and
 /// where `require_known`, by the types `known_arg_tys` of those typed so far.
-pub fn shape_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn shape_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     args: &[ExprId<'db>],
@@ -388,7 +388,7 @@ pub fn takes_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// Like [`takes_arguments`], reusing pre-resolved explicit type arguments
 /// across a candidate loop.
-pub fn takes_arguments_with_witnesses<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn takes_arguments_with_witnesses<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     candidate: Candidate<'db>,

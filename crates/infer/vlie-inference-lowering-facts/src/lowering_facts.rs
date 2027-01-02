@@ -7,16 +7,16 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_hir_queries::{DefKind, Expr, ExprId, SparseMap};
 use vlie_inference_context::context::{ground, member_def_id, substitute_owner_type_params};
+use vlie_inference_context::state::is_coercion_error;
 use vlie_inference_context::utils::substitute_solved_infer_vars;
 use vlie_salsa::Db;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 use vlie_type_relations::functional::{FunctionalShape, SamRule, functional_shape};
 use vlie_type_relations::subtype_checker::{SamDescriptorAdaptation, SubtypeChecker};
 
-pub use vlie_inference_context::state::{
-    BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
-    CoercionKind, LoweringFactsInput, LoweringInvocation, LoweringLambdaReceiver,
-    LoweringReferenceSite,
+use vlie_inference_context::state::{
+    BodyLoweringFacts, Coercion, CoercionKind, LoweringFactsInput, LoweringInvocation,
+    LoweringLambdaReceiver, LoweringReferenceSite,
 };
 
 /// Extract grounded [`BodyLoweringFacts`] and validated coercions from the
@@ -529,7 +529,7 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
     }
 }
 
-pub fn sort_and_dedup_argument_targets<'db>(
+fn sort_and_dedup_argument_targets<'db>(
     db: &'db dyn Db,
     targets: &mut Vec<(ExprId<'db>, Type<'db>)>,
 ) {
@@ -542,10 +542,7 @@ pub fn sort_and_dedup_argument_targets<'db>(
     targets.dedup();
 }
 
-pub fn sort_and_dedup_coercions<'db>(
-    db: &'db dyn Db,
-    entries: &mut Vec<(ExprId<'db>, Coercion<'db>)>,
-) {
+fn sort_and_dedup_coercions<'db>(db: &'db dyn Db, entries: &mut Vec<(ExprId<'db>, Coercion<'db>)>) {
     entries.sort_by_cached_key(|&(expr, c)| {
         (
             expr.into_raw().into_u32(),
@@ -558,7 +555,7 @@ pub fn sort_and_dedup_coercions<'db>(
 }
 
 /// Whether `ty` is a valid functional (SAM) interface target under `rule`.
-pub fn is_valid_sam_target<'db>(
+fn is_valid_sam_target<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     ty: Type<'db>,
@@ -573,65 +570,9 @@ pub fn is_valid_sam_target<'db>(
     }
 }
 
-/// Whether `ty` is or contains a genuine unresolved error type rather than a
-/// modeled Kotlin builtin class in a compilation without the standard library.
-pub fn is_coercion_error<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
-    if !ty.has_error(db) {
-        return false;
-    }
-    let mut stack = vec![ty];
-    let mut seen = FxHashSet::default();
-    while let Some(cur) = stack.pop() {
-        if !cur.has_error(db) || !seen.insert(cur) {
-            continue;
-        }
-        match cur.kind(db) {
-            TypeKind::Error => return true,
-            TypeKind::Applied { base, args, outer } => {
-                if matches!(base.origin_ref(db), vlie_salsa::DeclOrigin::Error)
-                    && !vlie_declaration_index::is_kotlin_builtin(base.fqn_ref(db))
-                {
-                    return true;
-                }
-                if let Some(o) = outer {
-                    stack.push(*o);
-                }
-                for arg in args.iter() {
-                    if let Some(t) = arg.inner() {
-                        stack.push(t);
-                    }
-                }
-            }
-            TypeKind::Array(elem) => stack.push(*elem),
-            TypeKind::Flexible { lower, upper } => {
-                stack.push(*lower);
-                stack.push(*upper);
-            }
-            TypeKind::Intersection(parts) => stack.extend(parts.iter().copied()),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                if let Some(r) = receiver {
-                    stack.push(*r);
-                }
-                stack.extend(params.iter().copied());
-                stack.push(*ret);
-            }
-            captured @ TypeKind::Captured { .. } => {
-                stack.extend(captured.capture_bounds());
-            }
-            _ => return true,
-        }
-    }
-    false
-}
-
 /// Classify value-level coercions converting `from` to `to` for Java or Kotlin
 /// and append each applied [`Coercion`] to `out`.
-pub fn classify_value_coercions<'db>(
+fn classify_value_coercions<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     sam_rule: SamRule,
@@ -844,7 +785,7 @@ fn classify_kotlin_coercions<'db>(
     // Platform type (`T!`) checked against a non-null Kotlin target (`T`).
     if from_platform
         && to.nullability(db) == Nullability::NotNull
-        && vlie_inference_flow_attribution::refinements_facts::type_excludes_null(db, view, to)
+        && vlie_inference_flow_facts::facts::type_excludes_null(db, view, to)
     {
         out.push(Coercion {
             kind: CoercionKind::NullCheck,
@@ -891,7 +832,7 @@ fn classify_kotlin_coercions<'db>(
     }
 }
 
-pub fn sam_conversion_compatible<'db>(
+fn sam_conversion_compatible<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     sam_rule: SamRule,

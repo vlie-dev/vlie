@@ -18,7 +18,9 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
   tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
-  tests/crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
 body and resolve every call, field access, and method reference to its
@@ -171,7 +173,9 @@ the anonymous class, not the top-level enclosing class.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  [tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_else_stays_nullable.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
@@ -200,7 +204,11 @@ MUST supply type arguments for sibling subtypes when it determines them.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
+  [tests/crates/vlie-inference-flow-attribution-tests/src/equality.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/refinements_facts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
+  tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
@@ -265,7 +273,8 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
   tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition.kt,
   tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt]
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -305,7 +314,9 @@ receiver MUST preserve the identity of the receiver's place.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  [tests/crates/vlie-inference-flow-attribution-tests/src/loop_control_facts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
@@ -332,7 +343,9 @@ recorded for that binding and for every property read through it.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  [tests/crates/vlie-inference-flow-attribution-tests/src/loop_control_facts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
@@ -445,6 +458,7 @@ normally.
 - tests:
   [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
@@ -465,7 +479,8 @@ normally.
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_postponed_lambda.kt,
   tests/layers/flow/kotlin/StagedJumps.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
-  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs,
+  tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
 `callsInPlace` contracts from decoded `@kotlin.Metadata` and source
@@ -484,7 +499,9 @@ complete bare generic target arguments from the argument type.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/refinements.rs,
+- tests:
+  [tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
@@ -827,7 +844,8 @@ at least its fixed parameter count of arguments.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-testsuite/tests/it/projects.rs]
+  tests/crates/vlie-testsuite/tests/it/projects.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/targets.rs]
 
 When a call passes more arguments than a variable-arity callee declares
 parameters, each argument in the vararg position MUST receive the
@@ -1000,7 +1018,10 @@ no `CharSequence`.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
-  tests/layers/types/kotlin/PostponedAtomReview.kt]
+  tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/targets.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/suspension.rs]
 
 A type parameter solvable from a plain argument MUST inform the expected
 type of a later lambda or method-reference argument of the same call,
@@ -1023,7 +1044,8 @@ whatever their lexical order.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
-  tests/layers/types/kotlin/PostponedAtomReview.kt]
+  tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 A type parameter that appears only in a callback argument's return
 position MUST be solved from that callback body's inferred return type,
@@ -1085,7 +1107,10 @@ stale report.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Bound sets and fixation order MUST NOT depend on hash iteration order.
 
@@ -1739,7 +1764,8 @@ declared bound MUST satisfy that bound.
 - tests:
   [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
-  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 When a call's target contradicts its arguments and the arguments alone
 are consistent, the analyzer MUST report the mismatch once. A return
@@ -2565,7 +2591,9 @@ cleanly with javac and kotlinc.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_nearest-invoked-value.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_receiver-invoked-value.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_zero-argument-invoked-value.kt,
-  tests/layers/types/kotlin/ImplicitIt.kt]
+  tests/layers/types/kotlin/ImplicitIt.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/targets.rs]
 
 A call to a Kotlin local function, from its own body too, and a call
 through a value of a function type MUST have the declared or inferred
@@ -2612,7 +2640,8 @@ parameter types and no receiver.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-type-arguments-type-a-lambda.kt]
+  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-type-arguments-type-a-lambda.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 When a Kotlin call writes as many type arguments as the callee declares
 type parameters, the type inference MUST use them as the type
@@ -2632,7 +2661,8 @@ arguments.
   tests/diagnostics/kotlin/10-type-inference/BranchSelfTypeIntersectionTarget.kt,
   tests/diagnostics/kotlin/10-type-inference/TypeMismatch_complementary-branches.kt,
   tests/layers/types/kotlin/BranchOfUnknownType.kt,
-  tests/layers/types/kotlin/BranchOpenTypeArguments.kt]
+  tests/layers/types/kotlin/BranchOpenTypeArguments.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/branches.rs]
 
 When one branch of a Kotlin `if`, `when`, `try` or `?:` leaves a type
 argument of its value unknown, the type of the whole expression MUST

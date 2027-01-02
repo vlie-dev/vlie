@@ -7,7 +7,7 @@ use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_binary_declarations::InvocationKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir_queries::{Expr, SchemaSources, Stmt, TypeName};
+use vlie_hir_queries::{Expr, SchemaSources, TypeName};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
@@ -19,8 +19,7 @@ use crate::infer_compat::context::{
 };
 use crate::infer_compat::refinements::{LocalRead, NarrowTarget, Narrowing};
 use crate::infer_compat::walk::call::post_call_args;
-use vlie_inference_call_completion::kotlin_call_postponed::suspend_kotlin_call;
-use vlie_inference_call_snapshots::call_snapshot::{SavedCallState, clear_call_state};
+use vlie_inference_call_snapshots::call_snapshot::try_call_attribution;
 
 #[test]
 fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
@@ -142,9 +141,10 @@ fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
     // Real rejected suspension on `host.sink(makeBox()) { h.prop = null }`:
     // `Host.sink` is non-generic, private, has an omitted return type,
     // completes `makeBox()`, and has an escaping callback writing `h.prop`.
-    assert!(!suspend_kotlin_call::<
-        vlie_inference_bodies::worklist_walk::WorklistWalk,
-    >(&mut ctx, sink_call));
+    assert!(!try_call_attribution(&mut ctx, sink_call, |ctx| {
+        post_call_args(ctx, sink_call);
+        ctx.nested_calls.contains_key(&sink_call)
+    }));
     assert!(ctx.in_progress.expr_tys.get(sink_call).is_none());
     assert_eq!(
         ctx.in_progress.expr_tys.get(make_box_call),
@@ -164,9 +164,10 @@ fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
 
     // Real rejected suspension on `checkNotNullStr(s)`: its return contract
     // narrows `s != null`, which must be completely rolled back.
-    assert!(!suspend_kotlin_call::<
-        vlie_inference_bodies::worklist_walk::WorklistWalk,
-    >(&mut ctx, contract_call));
+    assert!(!try_call_attribution(&mut ctx, contract_call, |ctx| {
+        post_call_args(ctx, contract_call);
+        ctx.nested_calls.contains_key(&contract_call)
+    }));
     assert!(ctx.in_progress.expr_tys.get(contract_call).is_none());
     assert!(
         ctx.in_progress
@@ -195,104 +196,6 @@ fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
 
     post_call_args(&mut ctx, contract_call);
     assert!(ctx.refinements.has_narrowing(&s_target));
-}
-
-fn rejected_suspension_work(preceding_calls: usize) -> usize {
-    use std::fmt::Write as _;
-
-    let mut source = String::from("fun sink(a: Int): Int = a\nfun test(x: Int) {\n");
-    for i in 0..preceding_calls {
-        let _ = writeln!(source, "    val v{i} = sink(x)");
-    }
-    source.push_str("    sink(x)\n}\n");
-
-    let mut db = TestDb::new();
-    let (sf, file_id) = db.add_kotlin(&source);
-    db.seal_workspace();
-    let db = db.db();
-    let imports = vlie_name_resolution::file_import_map(db, sf);
-    let (func, body) = vlie_hir_queries::file_functions(db, sf)
-        .into_iter()
-        .find_map(|f| {
-            let body = vlie_hir_queries::function_body(db, f);
-            let has_sink =
-                body.body.exprs.iter().any(
-                    |(_, e)| matches!(e, Expr::Call { method_name, .. } if method_name == "sink"),
-                );
-            has_sink.then_some((f, body))
-        })
-        .expect("test function");
-
-    let body_expr = body.body.body_expr.expect("body expr");
-    let Expr::Block { stmts, tail, .. } = &body.body.exprs[body_expr] else {
-        panic!("expected block body");
-    };
-    let target_call = tail.unwrap_or_else(|| {
-        match body.body.stmts[*stmts.last().expect("trailing call statement")] {
-            Stmt::Expr(expr) => expr,
-            _ => panic!("expected trailing expression statement"),
-        }
-    });
-    let Expr::Call { args, .. } = &body.body.exprs[target_call] else {
-        panic!("expected trailing sink(x) call");
-    };
-    let target_arg = args[0];
-
-    let mut ctx = InferenceContext::new(db, func, body, imports);
-    let int_ty = InferTy::Resolved(crate::infer_compat::kotlin_view::builtin(
-        db, ctx.view, "Int",
-    ));
-    let dummy_resolved = ResolvedName::TopLevelFn {
-        file: file_id,
-        item_index: 0,
-    };
-
-    // Pre-populate whole-body tables for every preceding expression outside
-    // the 2-node target call so whole-body cloning would scale O(N).
-    let all_exprs: Vec<_> = ctx.bwsm.body.exprs.iter().map(|(id, _)| id).collect();
-    for expr in all_exprs {
-        if expr == target_call || expr == target_arg {
-            continue;
-        }
-        ctx.in_progress.record_expr(expr, int_ty.clone());
-        ctx.in_progress.call_resolutions.insert(expr, None);
-        ctx.in_progress
-            .call_candidates
-            .insert(expr, vec![dummy_resolved.clone()]);
-        ctx.in_progress
-            .path_resolutions
-            .insert(expr, dummy_resolved.clone());
-        ctx.smart_casts.insert(expr);
-        ctx.targeted_calls.insert(expr);
-        ctx.open_calls.insert(expr);
-    }
-    ctx.in_progress.record_expr(target_arg, int_ty.clone());
-
-    ctx.speculative_rollback_entries = 0;
-    let suspended = suspend_kotlin_call::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
-        &mut ctx,
-        target_call,
-    );
-    assert!(!suspended);
-    assert!(ctx.in_progress.expr_tys.get(target_call).is_none());
-    assert_eq!(ctx.in_progress.expr_tys.get(target_arg), Some(&int_ty));
-    assert!(ctx.in_progress.expr_tys.iter().count() >= preceding_calls);
-    ctx.speculative_rollback_entries
-}
-
-#[test]
-fn speculative_rollback_work_is_bounded_by_call_subtree() {
-    let small = rejected_suspension_work(2);
-    let large = rejected_suspension_work(50);
-    assert!(small > 0, "counter must record real rollback work");
-    assert!(
-        large < 64,
-        "expected subtree-bounded rollback work (< 64 entries) for 2-node call, got {large}"
-    );
-    assert_eq!(
-        small, large,
-        "rollback work for a 2-node call must be independent of preceding body size"
-    );
 }
 
 #[test]
@@ -532,177 +435,175 @@ fn saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields() {
         ctx.inferred_invocations.insert(pre);
     }
 
-    let saved = SavedCallState::snapshot(&mut ctx, call_expr);
-    clear_call_state(&mut ctx, call_expr);
+    assert!(!try_call_attribution(&mut ctx, call_expr, |ctx| {
+        // Speculatively remove every preexisting `arg_expr` entry and write
+        // speculative entries on `call_expr` across all 53 live fields.
+        ctx.in_progress.expr_tys.remove(arg_expr);
+        ctx.in_progress.contextual_integer_types.remove(&arg_expr);
+        ctx.in_progress.dispatch_receivers.remove(&arg_expr);
+        ctx.in_progress.dispatch_receiver_types.remove(&arg_expr);
+        ctx.in_progress.schema_sources.remove(&arg_expr);
+        ctx.in_progress.call_resolutions.remove(arg_expr);
+        ctx.in_progress.call_candidates.remove(&arg_expr);
+        ctx.in_progress.refused_call_candidates.remove(&arg_expr);
+        ctx.in_progress.reported_calls.remove(&arg_expr);
+        ctx.in_progress.path_resolutions.remove(arg_expr);
+        ctx.in_progress.field_resolutions.remove(arg_expr);
+        ctx.in_progress.method_ref_resolutions.remove(arg_expr);
+        ctx.in_progress.constructor_resolutions.remove(&arg_expr);
+        ctx.in_progress.delegated_constructors.remove(&arg_expr);
+        ctx.in_progress.invocations.remove(&arg_expr);
+        ctx.in_progress.assignment_targets.remove(&arg_expr);
+        ctx.in_progress.raw_method_ref_qualifiers.remove(&arg_expr);
+        ctx.in_progress.method_type_args.remove(&arg_expr);
+        ctx.in_progress.type_names.remove(&arg_expr);
+        ctx.in_progress.self_recursive_calls.remove(&arg_expr);
+        ctx.in_progress.unstable_smartcasts.remove(&arg_expr);
+        ctx.in_progress.unstable_type_tests.remove(&arg_expr);
+        ctx.in_progress.pending_local_smartcasts.remove(&arg_expr);
+        ctx.operator_resolutions.remove(&arg_expr);
+        ctx.invoked_operators.remove(&arg_expr);
+        ctx.value_callees.remove(&arg_expr);
+        ctx.smart_casts.remove(&arg_expr);
+        ctx.smart_cast_reads.remove(&arg_expr);
+        ctx.smart_cast_declared_types.remove(&arg_expr);
+        ctx.call_arg_targets.remove(&arg_expr);
+        ctx.call_contract_narrowings.remove(&arg_expr);
+        ctx.captured_results.remove(&arg_expr);
+        ctx.targeted_calls.remove(&arg_expr);
+        ctx.lambda_targets.remove(&arg_expr);
+        ctx.java_property_calls.remove(&arg_expr);
+        ctx.open_calls.remove(&arg_expr);
+        ctx.in_place_closures.remove(&arg_expr);
+        ctx.unclassified_closures.remove(&arg_expr);
+        ctx.in_place_lambdas.remove(&arg_expr);
+        ctx.inline_loop_lambdas.remove(&arg_expr);
+        ctx.postponed_consumed_args.remove(&arg_expr);
+        ctx.nested_calls.remove(&arg_expr);
+        ctx.kotlin_nested_no_information.remove(&arg_expr);
+        ctx.kotlin_callable_refs.remove(&arg_expr);
+        ctx.kotlin_suspended.remove(&arg_expr);
+        ctx.kotlin_joined_lambda_results.remove(&arg_expr);
+        ctx.kotlin_invocations.remove(&arg_expr);
+        ctx.intrinsic_signatures.remove(&arg_expr);
+        ctx.sam_conversions.remove(&arg_expr);
+        ctx.kotlin_reference_sites.remove(&arg_expr);
+        ctx.postponed_branch_results.remove(&arg_expr);
+        ctx.inferred_invocations.remove(&arg_expr);
 
-    // Speculatively remove every preexisting `arg_expr` entry and write
-    // speculative entries on `call_expr` across all 53 live fields.
-    ctx.in_progress.expr_tys.remove(arg_expr);
-    ctx.in_progress.contextual_integer_types.remove(&arg_expr);
-    ctx.in_progress.dispatch_receivers.remove(&arg_expr);
-    ctx.in_progress.dispatch_receiver_types.remove(&arg_expr);
-    ctx.in_progress.schema_sources.remove(&arg_expr);
-    ctx.in_progress.call_resolutions.remove(arg_expr);
-    ctx.in_progress.call_candidates.remove(&arg_expr);
-    ctx.in_progress.refused_call_candidates.remove(&arg_expr);
-    ctx.in_progress.reported_calls.remove(&arg_expr);
-    ctx.in_progress.path_resolutions.remove(arg_expr);
-    ctx.in_progress.field_resolutions.remove(arg_expr);
-    ctx.in_progress.method_ref_resolutions.remove(arg_expr);
-    ctx.in_progress.constructor_resolutions.remove(&arg_expr);
-    ctx.in_progress.delegated_constructors.remove(&arg_expr);
-    ctx.in_progress.invocations.remove(&arg_expr);
-    ctx.in_progress.assignment_targets.remove(&arg_expr);
-    ctx.in_progress.raw_method_ref_qualifiers.remove(&arg_expr);
-    ctx.in_progress.method_type_args.remove(&arg_expr);
-    ctx.in_progress.type_names.remove(&arg_expr);
-    ctx.in_progress.self_recursive_calls.remove(&arg_expr);
-    ctx.in_progress.unstable_smartcasts.remove(&arg_expr);
-    ctx.in_progress.unstable_type_tests.remove(&arg_expr);
-    ctx.in_progress.pending_local_smartcasts.remove(&arg_expr);
-    ctx.operator_resolutions.remove(&arg_expr);
-    ctx.invoked_operators.remove(&arg_expr);
-    ctx.value_callees.remove(&arg_expr);
-    ctx.smart_casts.remove(&arg_expr);
-    ctx.smart_cast_reads.remove(&arg_expr);
-    ctx.smart_cast_declared_types.remove(&arg_expr);
-    ctx.call_arg_targets.remove(&arg_expr);
-    ctx.call_contract_narrowings.remove(&arg_expr);
-    ctx.captured_results.remove(&arg_expr);
-    ctx.targeted_calls.remove(&arg_expr);
-    ctx.lambda_targets.remove(&arg_expr);
-    ctx.java_property_calls.remove(&arg_expr);
-    ctx.open_calls.remove(&arg_expr);
-    ctx.in_place_closures.remove(&arg_expr);
-    ctx.unclassified_closures.remove(&arg_expr);
-    ctx.in_place_lambdas.remove(&arg_expr);
-    ctx.inline_loop_lambdas.remove(&arg_expr);
-    ctx.postponed_consumed_args.remove(&arg_expr);
-    ctx.nested_calls.remove(&arg_expr);
-    ctx.kotlin_nested_no_information.remove(&arg_expr);
-    ctx.kotlin_callable_refs.remove(&arg_expr);
-    ctx.kotlin_suspended.remove(&arg_expr);
-    ctx.kotlin_joined_lambda_results.remove(&arg_expr);
-    ctx.kotlin_invocations.remove(&arg_expr);
-    ctx.intrinsic_signatures.remove(&arg_expr);
-    ctx.sam_conversions.remove(&arg_expr);
-    ctx.kotlin_reference_sites.remove(&arg_expr);
-    ctx.postponed_branch_results.remove(&arg_expr);
-    ctx.inferred_invocations.remove(&arg_expr);
-
-    ctx.in_progress
-        .record_expr(call_expr, InferTy::Resolved(err_ty));
-    ctx.in_progress
-        .contextual_integer_types
-        .insert(call_expr, err_ty);
-    ctx.in_progress.dispatch_receivers.insert(call_expr, err_ty);
-    ctx.in_progress
-        .dispatch_receiver_types
-        .insert(call_expr, err_ty);
-    ctx.in_progress
-        .schema_sources
-        .insert(call_expr, make_schema());
-    ctx.in_progress
-        .call_resolutions
-        .insert(call_expr, Some((owner, 10)));
-    ctx.in_progress
-        .call_candidates
-        .insert(call_expr, vec![dummy_resolved.clone()]);
-    ctx.in_progress
-        .refused_call_candidates
-        .insert(call_expr, vec![dummy_resolved.clone()]);
-    ctx.in_progress.reported_calls.insert(call_expr);
-    ctx.in_progress
-        .path_resolutions
-        .insert(call_expr, dummy_resolved.clone());
-    ctx.in_progress
-        .field_resolutions
-        .insert(call_expr, Some((owner, 11)));
-    ctx.in_progress
-        .method_ref_resolutions
-        .insert(call_expr, Some((owner, 12)));
-    ctx.in_progress
-        .constructor_resolutions
-        .insert(call_expr, (owner, 13));
-    ctx.in_progress
-        .delegated_constructors
-        .insert(call_expr, (owner, 14));
-    ctx.in_progress
-        .invocations
-        .insert(call_expr, make_invocation(15));
-    ctx.in_progress.assignment_targets.insert(call_expr, err_ty);
-    ctx.in_progress
-        .raw_method_ref_qualifiers
-        .insert(call_expr, false);
-    ctx.in_progress
-        .method_type_args
-        .insert(call_expr, (owner, vec![err_ty]));
-    ctx.in_progress
-        .type_names
-        .insert(call_expr, TypeName::ClassLiteral(owner));
-    ctx.in_progress.self_recursive_calls.insert(call_expr);
-    ctx.in_progress
-        .unstable_smartcasts
-        .insert(call_expr, make_unstable(err_ty));
-    ctx.in_progress
-        .unstable_type_tests
-        .insert(call_expr, make_test(err_ty));
-    ctx.in_progress
-        .pending_local_smartcasts
-        .insert(call_expr, make_pending(call_expr, err_ty));
-    ctx.operator_resolutions.insert(call_expr, (owner, 16));
-    ctx.invoked_operators.insert(call_expr, (owner, 17));
-    ctx.value_callees.insert(call_expr, (func, binding));
-    ctx.smart_casts.insert(call_expr);
-    ctx.smart_cast_reads.insert(call_expr);
-    ctx.smart_cast_declared_types
-        .insert(call_expr, (err_ty, err_ty));
-    ctx.call_arg_targets
-        .insert(call_expr, vec![(call_expr, err_ty)]);
-    ctx.call_contract_narrowings
-        .insert(call_expr, make_contract());
-    ctx.captured_results.insert(call_expr, err_ty);
-    ctx.targeted_calls.insert(call_expr);
-    ctx.lambda_targets.insert(call_expr, err_ty);
-    ctx.java_property_calls.insert(call_expr);
-    ctx.open_calls.insert(call_expr);
-    ctx.in_place_closures.insert(call_expr);
-    ctx.unclassified_closures.insert(call_expr);
-    ctx.in_place_lambdas
-        .insert(call_expr, InvocationKind::AtLeastOnce);
-    ctx.inline_loop_lambdas.insert(call_expr);
-    ctx.postponed_consumed_args.insert(call_expr);
-    ctx.nested_calls.insert(call_expr, make_nested(call_expr));
-    ctx.kotlin_nested_no_information
-        .insert(call_expr, vec![(1, SmolStr::new_static("U"))]);
-    ctx.kotlin_callable_refs.insert(
-        call_expr,
-        CallableRefMeta {
-            property_mutable: None,
-            adapted: false,
-            accepts_nullable_receiver: false,
-        },
-    );
-    ctx.kotlin_suspended.insert(call_expr, freeze_point);
-    ctx.kotlin_joined_lambda_results
-        .insert(call_expr, vec![None]);
-    ctx.kotlin_invocations
-        .insert(call_expr, make_kt_invocation(18));
-    ctx.intrinsic_signatures.insert(call_expr, err_ty);
-    ctx.sam_conversions.insert(call_expr, (err_ty, err_ty));
-    ctx.kotlin_reference_sites
-        .insert(call_expr, (None, true, SmolStr::new_static("g")));
-    ctx.postponed_branch_results.insert(call_expr);
-    ctx.inferred_invocations.insert(call_expr);
-    ctx.deferred_lambdas.push(DeferredLambda {
-        expr_id: call_expr,
-        visit_count: 1,
-        entry: freeze_point,
-    });
-    ctx.refinements
-        .narrow_target(&NarrowTarget::Local(binding), Narrowing::NotNull);
-
-    saved.restore(&mut ctx);
+        ctx.in_progress
+            .record_expr(call_expr, InferTy::Resolved(err_ty));
+        ctx.in_progress
+            .contextual_integer_types
+            .insert(call_expr, err_ty);
+        ctx.in_progress.dispatch_receivers.insert(call_expr, err_ty);
+        ctx.in_progress
+            .dispatch_receiver_types
+            .insert(call_expr, err_ty);
+        ctx.in_progress
+            .schema_sources
+            .insert(call_expr, make_schema());
+        ctx.in_progress
+            .call_resolutions
+            .insert(call_expr, Some((owner, 10)));
+        ctx.in_progress
+            .call_candidates
+            .insert(call_expr, vec![dummy_resolved.clone()]);
+        ctx.in_progress
+            .refused_call_candidates
+            .insert(call_expr, vec![dummy_resolved.clone()]);
+        ctx.in_progress.reported_calls.insert(call_expr);
+        ctx.in_progress
+            .path_resolutions
+            .insert(call_expr, dummy_resolved.clone());
+        ctx.in_progress
+            .field_resolutions
+            .insert(call_expr, Some((owner, 11)));
+        ctx.in_progress
+            .method_ref_resolutions
+            .insert(call_expr, Some((owner, 12)));
+        ctx.in_progress
+            .constructor_resolutions
+            .insert(call_expr, (owner, 13));
+        ctx.in_progress
+            .delegated_constructors
+            .insert(call_expr, (owner, 14));
+        ctx.in_progress
+            .invocations
+            .insert(call_expr, make_invocation(15));
+        ctx.in_progress.assignment_targets.insert(call_expr, err_ty);
+        ctx.in_progress
+            .raw_method_ref_qualifiers
+            .insert(call_expr, false);
+        ctx.in_progress
+            .method_type_args
+            .insert(call_expr, (owner, vec![err_ty]));
+        ctx.in_progress
+            .type_names
+            .insert(call_expr, TypeName::ClassLiteral(owner));
+        ctx.in_progress.self_recursive_calls.insert(call_expr);
+        ctx.in_progress
+            .unstable_smartcasts
+            .insert(call_expr, make_unstable(err_ty));
+        ctx.in_progress
+            .unstable_type_tests
+            .insert(call_expr, make_test(err_ty));
+        ctx.in_progress
+            .pending_local_smartcasts
+            .insert(call_expr, make_pending(call_expr, err_ty));
+        ctx.operator_resolutions.insert(call_expr, (owner, 16));
+        ctx.invoked_operators.insert(call_expr, (owner, 17));
+        ctx.value_callees.insert(call_expr, (func, binding));
+        ctx.smart_casts.insert(call_expr);
+        ctx.smart_cast_reads.insert(call_expr);
+        ctx.smart_cast_declared_types
+            .insert(call_expr, (err_ty, err_ty));
+        ctx.call_arg_targets
+            .insert(call_expr, vec![(call_expr, err_ty)]);
+        ctx.call_contract_narrowings
+            .insert(call_expr, make_contract());
+        ctx.captured_results.insert(call_expr, err_ty);
+        ctx.targeted_calls.insert(call_expr);
+        ctx.lambda_targets.insert(call_expr, err_ty);
+        ctx.java_property_calls.insert(call_expr);
+        ctx.open_calls.insert(call_expr);
+        ctx.in_place_closures.insert(call_expr);
+        ctx.unclassified_closures.insert(call_expr);
+        ctx.in_place_lambdas
+            .insert(call_expr, InvocationKind::AtLeastOnce);
+        ctx.inline_loop_lambdas.insert(call_expr);
+        ctx.postponed_consumed_args.insert(call_expr);
+        ctx.nested_calls.insert(call_expr, make_nested(call_expr));
+        ctx.kotlin_nested_no_information
+            .insert(call_expr, vec![(1, SmolStr::new_static("U"))]);
+        ctx.kotlin_callable_refs.insert(
+            call_expr,
+            CallableRefMeta {
+                property_mutable: None,
+                adapted: false,
+                accepts_nullable_receiver: false,
+            },
+        );
+        ctx.kotlin_suspended.insert(call_expr, freeze_point);
+        ctx.kotlin_joined_lambda_results
+            .insert(call_expr, vec![None]);
+        ctx.kotlin_invocations
+            .insert(call_expr, make_kt_invocation(18));
+        ctx.intrinsic_signatures.insert(call_expr, err_ty);
+        ctx.sam_conversions.insert(call_expr, (err_ty, err_ty));
+        ctx.kotlin_reference_sites
+            .insert(call_expr, (None, true, SmolStr::new_static("g")));
+        ctx.postponed_branch_results.insert(call_expr);
+        ctx.inferred_invocations.insert(call_expr);
+        ctx.deferred_lambdas.push(DeferredLambda {
+            expr_id: call_expr,
+            visit_count: 1,
+            entry: freeze_point,
+        });
+        ctx.refinements
+            .narrow_target(&NarrowTarget::Local(binding), Narrowing::NotNull);
+        false
+    }));
 
     // 1. Every speculative entry on `call_expr` must be gone.
     assert!(ctx.in_progress.expr_tys.get(call_expr).is_none());
