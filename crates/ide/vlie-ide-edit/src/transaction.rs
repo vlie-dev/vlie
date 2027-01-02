@@ -22,7 +22,6 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId};
-use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::Db;
 
 use crate::library::{
@@ -300,27 +299,6 @@ impl RefactoringTransaction {
         text: impl Into<SmolStr>,
     ) -> Result<(), TransactionError> {
         self.edit(db, file, TextRange::empty(offset), text)
-    }
-
-    /// Replace `node` of `file` with `new_text`.
-    pub fn replace_node(
-        &mut self,
-        db: &dyn Db,
-        file: FileId,
-        node: &SyntaxNode,
-        new_text: impl Into<SmolStr>,
-    ) -> Result<(), TransactionError> {
-        self.edit(db, file, node.text_range(), new_text)
-    }
-
-    /// Delete `node` of `file`.
-    pub fn delete_node(
-        &mut self,
-        db: &dyn Db,
-        file: FileId,
-        node: &SyntaxNode,
-    ) -> Result<(), TransactionError> {
-        self.edit(db, file, node.text_range(), "")
     }
 
     /// Move `file` to `new_name` in its directory.

@@ -157,7 +157,9 @@ fn a_job_installs_only_what_its_crates_name() {
     };
     for name in [
         "IDE: Code actions and edits",
-        "IDE: Completion and symbols",
+        "IDE: Refactorings",
+        "IDE: Completion and signatures",
+        "IDE: Symbols",
         "IDE: Navigation, rendering and diagnostics",
     ] {
         assert_eq!(of(name).tools, BTreeSet::from([TestTool::Jdk]), "{name}");

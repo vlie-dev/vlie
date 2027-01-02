@@ -82,9 +82,10 @@ pub(super) fn syntax_candidates(
 /// declares a name.
 fn name_kind(node: &SyntaxNode) -> Option<CompletionKind> {
     let kind = match node.kind() {
-        SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM => {
-            CompletionKind::Parameter
-        }
+        SyntaxKind::PARAM
+        | SyntaxKind::KT_PARAM
+        | SyntaxKind::KT_LAMBDA_PARAM
+        | SyntaxKind::CATCH_CLAUSE => CompletionKind::Parameter,
         SyntaxKind::DECLARATOR
             if node
                 .parent()
@@ -92,7 +93,7 @@ fn name_kind(node: &SyntaxNode) -> Option<CompletionKind> {
         {
             CompletionKind::Field
         }
-        SyntaxKind::DECLARATOR => CompletionKind::Variable,
+        SyntaxKind::DECLARATOR | SyntaxKind::FOR_EACH_STMT => CompletionKind::Variable,
         SyntaxKind::KT_PROPERTY_DECL
             if node
                 .parent()
@@ -158,6 +159,12 @@ fn is_annotation(node: &SyntaxNode) -> bool {
 }
 
 fn in_scope(node: &SyntaxNode, at: TextSize) -> bool {
+    if matches!(
+        node.kind(),
+        SyntaxKind::CATCH_CLAUSE | SyntaxKind::FOR_EACH_STMT
+    ) {
+        return node.text_range().contains(at);
+    }
     let scope = node.ancestors().skip(1).find(|n| {
         matches!(
             n.kind(),

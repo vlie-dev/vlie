@@ -408,7 +408,7 @@ text in another is the result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/edit_on_type.rs]
+- tests: [tests/crates/vlie-ide-edit-tests/tests/it/edit_on_type.rs]
 
 When the user types a newline inside a `/** */` comment,
 `textDocument/onTypeFormatting` MUST start the new line with the

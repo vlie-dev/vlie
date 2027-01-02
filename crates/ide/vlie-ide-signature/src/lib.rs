@@ -6,6 +6,28 @@
 //!
 //! Signature help (SPC-0310): the overloads of the call around the cursor
 //! and the parameter the cursor is at.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | `argument_type_ref` maps positional, named, and vararg positions to the expected parameter or element `TypeRef`. | a pure data structure or algorithm | REQ-8777 | `tests/it/api_and_rendering.rs::argument_type_ref_handles_kotlin_vararg_positional_and_named` |
+//! | A Kotlin class without an explicit constructor offers its default constructor with class KDoc. | a pure data structure or algorithm | REQ-1369 | `tests/it/api_and_rendering.rs::kotlin_default_constructor_shows_empty_signature_and_kdoc` |
+//! | Trailing-lambda acceptance classifies function types, type parameters, `Any`/`Object`, and `fun` interfaces as accepting, and primitives, arrays, and plain interfaces as refusing. | a pure data structure or algorithm | REQ-1369 | `tests/it/api_and_rendering.rs::lambda_for_distinguishes_fun_interface_from_plain_interface` |
+//! | Leading whitespace before a call after a closed class never leaks that class's private members. | a pure data structure or algorithm | REQ-1369 | `tests/it/api_and_rendering.rs::leading_whitespace_after_closed_class_does_not_leak_private_members_in_java` |
+//! | Local `operator fun invoke` values shadowing top-level functions preserve the `chosen` overload index offset. | a pure data structure or algorithm | REQ-1369 | `tests/it/api_and_rendering.rs::local_invoke_value_shadowing_top_level_function_keeps_chosen_offset` |
+//! | Cross-language Java-to-Kotlin and Kotlin-to-Java calls render full member signatures. | a pure data structure or algorithm | REQ-1369 | `tests/it/api_and_rendering.rs::cross_language_java_calling_kotlin_class_method_and_constructor` |
+//! | Java annotation elements called from Kotlin preserve Javadoc, sort `value` first, and rewrite `Class` (but not non-`java.lang` `Class`) to non-null `KClass`. | a pure data structure or algorithm | REQ-1369 | `tests/it/java_annotations.rs::bounded_wildcard_class_element_has_non_null_inner_bound` |
+//! | `Arguments::around` respects parenthesis boundaries, nested unclosed calls, and consecutive empty argument slots. | a pure data structure or algorithm | REQ-1370 | `tests/it/argument_mapping.rs::nested_unclosed_calls_select_innermost_open_call` |
+//! | `call_of` maps plain calls, constructors, enum constants, delegations, and stacked labeled/annotated trailing lambdas without absorbing non-lambda siblings. | a pure data structure or algorithm | REQ-1370 | `tests/it/argument_mapping.rs::call_of_absorbs_trailing_lambda_and_stacked_label_annotation` |
+//! | `active_overload` rejects an inference-chosen overload when a trailing lambda is present and the overload refuses lambdas. | a pure data structure or algorithm | REQ-1369 | `tests/it/argument_mapping.rs::active_overload_rejects_chosen_when_trailing_lambda_is_refused` |
+//! | `call_resolution` resolves member calls, default constructors, anonymous classes, `super(...)` skipping interfaces, inner-class shadowing, and multi-level override deduplication. | a pure data structure or algorithm | REQ-1369 | `tests/it/call_candidates.rs::java_super_delegation_skips_interfaces_and_lists_superclass_constructors` |
+//! | Type instantiation substitutes enclosing outer class type parameters, respects method-level shadowing, and keeps declared names for projections, wildcards, and `Nothing`. | a pure data structure or algorithm | REQ-8778 | `tests/it/type_instantiation.rs::kotlin_enclosing_outer_class_type_parameters_are_instantiated` |
+//! | Body-local classes expose their methods, constructors, and extension methods with aligned indices when mixed with fields or properties. | a pure data structure or algorithm | REQ-1369 | `tests/it/local_members_and_top_level.rs::local_kotlin_class_mixing_properties_methods_and_constructors_keeps_indices` |
+//! | Top-level Kotlin lookup resolves import aliases, filters out non-function targets, and deduplicates own-package and explicit imports. | a pure data structure or algorithm | REQ-1369 | `tests/it/local_members_and_top_level.rs::top_level_kotlin_function_via_import_alias_lists_all_overloads` |
+//! | Pre-inference signature help isolates `this.f()`, resolves companion and backtick-escaped receivers, handles cross-package named/star/alias imports, and rejects unsupported receivers. | a pure data structure or algorithm | REQ-1369 | `tests/it/pre_inference_source.rs::cross_package_named_star_and_alias_imports_work_at_fully_parsed` |
+//! | Callable values omit implicit receivers when complete in scope, reject named arguments on function types, support context parameters, and bound cyclic `typealias` chains. | a pure data structure or algorithm | REQ-1369 | `tests/it/callable_values.rs::cyclic_typealias_terminates_cleanly_at_alias_depth_limit` |
+//! | Editing a call site recomputes instantiated method type arguments incrementally. | incremental recomputation | REQ-8778 | `tests/it/signature_help.rs::an_edit_solves_the_type_arguments_again` |
 
 use rowan::TextSize;
 use smol_str::SmolStr;
@@ -22,7 +44,8 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
 use vlie_ide_declaration_rendering::render::{
-    TypeArguments, array_element, kotlin_identifier, parameter_text,
+    TypeArguments, array_element, call_parameters, kotlin_identifier, parameter_text,
+    take_kotlin_names,
 };
 use vlie_ide_symbol_queries::access::Access;
 
@@ -32,8 +55,6 @@ use instantiate::Instantiation;
 
 pub use arguments::call_of;
 pub use candidates::{Call, call_resolution};
-pub use vlie_ide_declaration_rendering::render::{call_parameters, take_kotlin_names};
-pub use vlie_ide_symbol_queries::callables::call_member;
 
 mod annotations;
 mod arguments;
@@ -44,7 +65,7 @@ mod source;
 mod top_level;
 mod values;
 
-pub use vlie_ide_symbol_queries::type_text::{Signature, declared_type};
+pub use vlie_ide_symbol_queries::type_text::Signature;
 
 /// The signatures of the call around the cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]

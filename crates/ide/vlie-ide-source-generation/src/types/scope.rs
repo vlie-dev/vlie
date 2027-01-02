@@ -9,6 +9,7 @@ use std::sync::Arc;
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_analysis::body_classes::is_class_body;
+use vlie_core::Language;
 use vlie_declaration_index::ClassViewKey;
 use vlie_item_tree::{MemberItem, Name, TypeRef, Visibility};
 use vlie_name_resolution::FileImportMap;
@@ -83,24 +84,20 @@ impl<'db> NameScope<'db> {
         self.heads.truncate(heads);
     }
 
-    /// Whether the simple name `name` means the class `fqn` here, or nothing
-    /// at all.
-    pub fn leaves_name_to(&self, name: &str, fqn: &FqName) -> bool {
-        match self.binding(name) {
-            Binding::Free => true,
-            Binding::Class(class) => class.fqn_ref(self.db) == fqn,
-            Binding::Local(_) | Binding::TypeParam(_) | Binding::Other => false,
-        }
-    }
-
     /// How the class `fqn` is written here without a new import: by its
     /// simple name, else by its qualified name, else not at all.
     pub fn spelling(&self, fqn: &FqName) -> Option<SmolStr> {
         let name = fqn.class_path.last()?;
-        if self.leaves_name_to(name, fqn) {
-            Some(name.clone())
-        } else {
-            self.package_is_reachable(fqn).then(|| dotted(fqn))
+        let implicit = fqn.class_path.len() == 1
+            && match self.file.language(self.db) {
+                Language::Java => fqn.package.as_str() == "java.lang",
+                Language::Kotlin | Language::KotlinScript => fqn.package.as_str() == "kotlin",
+                _ => false,
+            };
+        match self.binding(name) {
+            Binding::Class(class) if class.fqn_ref(self.db) == fqn => Some(name.clone()),
+            Binding::Free if implicit => Some(name.clone()),
+            _ => self.package_is_reachable(fqn).then(|| dotted(fqn)),
         }
     }
 
@@ -497,7 +494,9 @@ impl<'db> NameScope<'db> {
         }
         let companion = body
             .children()
-            .filter(|child| child.kind() == SyntaxKind::KT_OBJECT_DECL)
+            .filter(|child| {
+                child.kind() == SyntaxKind::KT_OBJECT_DECL && has_modifier(child, "companion")
+            })
             .filter_map(|child| navigation::source_type(db, self.file, &child))
             .find_map(|object| {
                 vlie_declaration_index::declared_nested_type_id_in(db, view, object, name)
@@ -642,11 +641,13 @@ fn declared_type_params(node: &SyntaxNode) -> impl Iterator<Item = String> + use
         })
 }
 
-/// Whether an outer class's type parameters are out of reach inside `node`:
-/// a static member, or a class that isn't an inner class (JLS 8.1.3).
-fn is_static_context(node: &SyntaxNode) -> bool {
-    let has = |word: &str| {
-        node.children()
+/// Whether `node` carries the modifier token `word` directly or in a modifier
+/// list.
+fn has_modifier(node: &SyntaxNode, word: &str) -> bool {
+    node.children_with_tokens()
+        .any(|e| e.as_token().is_some_and(|t| t.text() == word))
+        || node
+            .children()
             .filter(|c| {
                 matches!(
                     c.kind(),
@@ -655,16 +656,22 @@ fn is_static_context(node: &SyntaxNode) -> bool {
             })
             .flat_map(|list| list.children_with_tokens())
             .any(|e| e.as_token().is_some_and(|t| t.text() == word))
-    };
+}
+
+/// Whether an outer class's type parameters are out of reach inside `node`:
+/// a static member, or a class that isn't an inner class (JLS 8.1.3).
+fn is_static_context(node: &SyntaxNode) -> bool {
     let member = node.parent().is_some_and(|p| is_class_body(p.kind()));
     match node.kind() {
         SyntaxKind::INTERFACE_DECL
         | SyntaxKind::ENUM_DECL
         | SyntaxKind::RECORD_DECL
         | SyntaxKind::ANNOTATION_DECL => true,
-        SyntaxKind::CLASS_DECL => has("static"),
-        SyntaxKind::METHOD_DECL | SyntaxKind::FIELD_DECL => has("static"),
-        SyntaxKind::KT_CLASS_DECL => member && !has("inner"),
+        SyntaxKind::CLASS_DECL
+        | SyntaxKind::METHOD_DECL
+        | SyntaxKind::FIELD_DECL
+        | SyntaxKind::INITIALIZER_BLOCK => has_modifier(node, "static"),
+        SyntaxKind::KT_CLASS_DECL => member && !has_modifier(node, "inner"),
         SyntaxKind::KT_OBJECT_DECL => true,
         _ => false,
     }

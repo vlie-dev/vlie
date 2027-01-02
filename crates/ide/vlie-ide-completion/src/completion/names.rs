@@ -378,6 +378,15 @@ pub(super) fn still_declaring(node: &SyntaxNode, last: &SyntaxToken, at: TextSiz
                 && line_ends(last, at);
             holds_last(node) && !ended
         }
+        SyntaxKind::CATCH_CLAUSE => node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::BLOCK)
+            .is_none_or(|block| last.text_range().end() <= block.text_range().start()),
+        SyntaxKind::FOR_EACH_STMT => node
+            .children_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .find(|t| t.kind() == SyntaxKind::R_PAREN)
+            .is_none_or(|rparen| last.text_range().start() < rparen.text_range().start()),
         _ => node.ancestors().take(2).any(|n| holds_last(&n)),
     }
 }

@@ -216,9 +216,11 @@ fn matched(
     let mut originals = Originals::default();
     // The first finding is the last of its list, where it is taken first.
     for (index, old) in before.iter().enumerate().rev() {
+        let Some(file_edits) = edits.get(old.file) else {
+            continue;
+        };
         let key = (old.file, old.code, old.args.as_slice());
-        let edits = &edits[old.file];
-        let indices = match edits.replacing(old.range) {
+        let indices = match file_edits.replacing(old.range) {
             Some(edit) => originals
                 .within
                 .entry((key, line_of(changes[old.file].before, old.range)))
@@ -227,7 +229,7 @@ fn matched(
                 .or_default(),
             None => originals
                 .at
-                .entry((key, edits.moved(old.range)))
+                .entry((key, file_edits.moved(old.range)))
                 .or_default(),
         };
         indices.push(index);
@@ -236,8 +238,11 @@ fn matched(
     let known = after
         .iter()
         .map(|new| {
+            let Some(file_edits) = edits.get(new.file) else {
+                return false;
+            };
             let key = (new.file, new.code, new.args.as_slice());
-            let inside = edits[new.file].writing(new.range);
+            let inside = file_edits.writing(new.range);
             let lines = if inside.is_empty() {
                 None
             } else {

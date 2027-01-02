@@ -19,12 +19,10 @@ use vlie_ide_symbol_queries::{access::Access, implementation::class_of};
 #[test]
 fn a_panicking_provider_makes_completion_answer_an_empty_list() {
     let mut db = TestDb::new();
-    let (file, _) = db.add_file_at("src/A.java", "class A {}", Language::Java);
+    let (_file, _) = db.add_file_at("src/A.java", "class A {}", Language::Java);
     db.seal_workspace();
     let offset = TextSize::from(3);
-    PANIC_IN_GATHER.with(|flag| flag.set(true));
-    let found = completion(db.db(), file, offset);
-    PANIC_IN_GATHER.with(|flag| flag.set(false));
+    let found = guarded(db.db(), offset, || panic!("provider panic"));
     assert!(found.items.is_empty());
     assert!(found.incomplete);
     assert_eq!(found.replace, TextRange::empty(offset));

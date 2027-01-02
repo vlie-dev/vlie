@@ -150,11 +150,17 @@ pub fn header_end(root: &SyntaxNode, text: &str) -> Option<TextSize> {
             SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT => {
                 let after = usize::from(current.text_range().end());
                 let rest = text.get(after..).unwrap_or_default();
-                let gap = &rest[..rest.len() - rest.trim_start().len()];
-                if gap.matches('\n').count() < 2 && !rest.trim_start().is_empty() {
+                let trimmed = rest.trim_start();
+                let gap = &rest[..rest.len() - trimmed.len()];
+                if gap.matches('\n').count() >= 2 || trimmed.is_empty() {
+                    end = Some(current.text_range().end());
+                } else if trimmed.starts_with("//")
+                    || (trimmed.starts_with("/*") && !trimmed.starts_with("/**"))
+                {
+                    // Another non-doc comment immediately follows in the same block.
+                } else {
                     break;
                 }
-                end = Some(current.text_range().end());
             }
             SyntaxKind::AT => {
                 let Some(annotation) = file_annotation(&current) else {

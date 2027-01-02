@@ -16,6 +16,7 @@ use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type};
 
+use super::lowered_expr_in_file;
 use crate::callables::{CallableLookup, CallableTarget, KotlinCallable, kotlin_callables};
 use crate::importable;
 use crate::navigation::file_package;
@@ -56,55 +57,44 @@ pub(super) fn import_candidates(
     let mut found: Vec<ImportCandidate> = Vec::new();
 
     if kotlin && kind == DiagnosticKind::KUnresolvedReference {
-        if let Some(root) = root {
-            let site = classify_site(db, file, root, range, name);
-            match site.receiver {
-                ReceiverSite::Explicit(Some((func, ty))) => {
-                    collect_explicit_extensions(
-                        db,
-                        file,
-                        &own_package,
-                        func,
-                        ty,
-                        site.shape,
-                        name,
-                        &mut found,
-                    );
-                    return dedup_candidates(found);
-                }
-                ReceiverSite::Explicit(None) => {
-                    // An explicit receiver whose type is unknown or a type name
-                    // cannot be fixed by importing a top-level declaration.
-                    return Vec::new();
-                }
-                ReceiverSite::Bare => {
-                    collect_types(db, file, &own_package, name, &mut found);
-                    collect_bare_callables(
-                        db,
-                        file,
-                        Some(root),
-                        &own_package,
-                        range,
-                        site.shape,
-                        name,
-                        &mut found,
-                    );
-                    return dedup_candidates(found);
-                }
+        let Some(root) = root else {
+            return Vec::new();
+        };
+        let site = classify_site(db, file, root, range, name);
+        match site.receiver {
+            ReceiverSite::Explicit(Some((func, ty))) => {
+                collect_explicit_extensions(
+                    db,
+                    file,
+                    &own_package,
+                    func,
+                    ty,
+                    site.shape,
+                    name,
+                    &mut found,
+                );
+                return dedup_candidates(found);
+            }
+            ReceiverSite::Explicit(None) => {
+                // An explicit receiver whose type is unknown or a type name
+                // cannot be fixed by importing a top-level declaration.
+                return Vec::new();
+            }
+            ReceiverSite::Bare => {
+                collect_types(db, file, &own_package, name, &mut found);
+                collect_bare_callables(
+                    db,
+                    file,
+                    root,
+                    &own_package,
+                    range,
+                    site.shape,
+                    name,
+                    &mut found,
+                );
+                return dedup_candidates(found);
             }
         }
-        collect_types(db, file, &own_package, name, &mut found);
-        collect_bare_callables(
-            db,
-            file,
-            None,
-            &own_package,
-            range,
-            UseShape::Value,
-            name,
-            &mut found,
-        );
-        return dedup_candidates(found);
     }
 
     collect_types(db, file, &own_package, name, &mut found);
@@ -197,7 +187,7 @@ fn collect_typealiases(
 fn collect_bare_callables<'db>(
     db: &'db dyn Db,
     file: SourceFile,
-    root: Option<&SyntaxNode>,
+    root: &SyntaxNode,
     own_package: &str,
     range: TextRange,
     shape: UseShape<'db>,
@@ -251,9 +241,6 @@ fn collect_bare_callables<'db>(
     if extensions.is_empty() {
         return;
     }
-    let Some(root) = root else {
-        return;
-    };
     let Some((func, receivers)) = implicit_receivers_at(db, file, root, range) else {
         return;
     };
@@ -561,46 +548,4 @@ fn implicit_receivers_at<'db>(
     let receivers =
         vlie_inference_bodies::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred);
     (!receivers.is_empty()).then_some((cursor.func, receivers))
-}
-
-pub(crate) fn lowered_expr_in_file<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    node: &SyntaxNode,
-) -> Option<(FunctionLoc<'db>, ExprId<'db>)> {
-    let core = core_range(node);
-    for func in crate::cursor_scope::bodies_at(db, file, node) {
-        if let Some(expr) = lowered_expr(db, func, core) {
-            return Some((func, expr));
-        }
-    }
-    None
-}
-
-/// The source range of `node` without leading trivia.
-fn core_range(node: &SyntaxNode) -> TextRange {
-    let start = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())
-        .map_or(node.text_range().start(), |t| t.text_range().start());
-    TextRange::new(start, node.text_range().end())
-}
-
-/// The lowered expression of `func` matching `core`.
-fn lowered_expr<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    core: TextRange,
-) -> Option<ExprId<'db>> {
-    let body = vlie_hir_queries::function_body(db, func);
-    let body_base = vlie_hir_queries::body_base_offset(db, func);
-    body.source_map
-        .expr_sources()
-        .filter(|(ptr, _)| {
-            ptr.file_range(body_base).end() == core.end()
-                && ptr.file_range(body_base).contains_range(core)
-        })
-        .min_by_key(|(ptr, _)| ptr.file_range(body_base).len())
-        .map(|(_, &expr)| expr)
 }

@@ -84,6 +84,8 @@ const REQUIRED: &[&str] = &[
     "vlie-ide-code-actions",
     "vlie-ide-rename",
     "vlie-ide-semantic-tokens",
+    "vlie-ide-signature",
+    "vlie-ide-source-generation",
     "vlie-ide-symbol-queries",
     "vlie-ide-workspace-indexes",
     "vlie-store",

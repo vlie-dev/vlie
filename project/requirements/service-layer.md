@@ -23,9 +23,10 @@ such as `Uri`, `Position`, or LSP `TextEdit`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
+- tests:
+  [tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -40,9 +41,10 @@ level; it degrades to what the current level supports.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
+- tests:
+  [tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -146,7 +148,7 @@ panic frequency.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
+- tests: [tests/crates/vlie-ide-edit-tests/tests/it/edit_formatting.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 The service layer MUST expose completion, navigation, hover, symbols,
@@ -198,8 +200,8 @@ applying them.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs]
 
 Code actions SHOULD be returned lightweight, with their edits computed
 on `codeAction/resolve`, each reporting its code action kind.
@@ -211,9 +213,9 @@ on `codeAction/resolve`, each reporting its code action kind.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
   crates/ide/vlie-ide-completion/src/completion/cursor.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_unclosed.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_unclosed.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs]
 
@@ -304,9 +306,9 @@ MUST still show its signature.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
@@ -322,9 +324,9 @@ or qualifies the use when the import conflicts (REQ-1466).
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a shown J50001 UnusedImport diagnostic, the server MUST offer
@@ -338,9 +340,9 @@ deleting other text on the same line.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
@@ -357,10 +359,10 @@ type binds `Override`.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_members.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_member_signatures.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_postfix_libraries.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_members.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_member_signatures.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_postfix_libraries.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs]
 
@@ -375,10 +377,10 @@ of the inferred type of `expr`, so `str.` on a `String` offers
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_overrides.rs,
-  tests/crates/vlie-ide-tests/tests/core/member_stub_shadowing_tests.rs,
-  tests/crates/vlie-ide-tests/tests/core/member_stub_tests.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_overrides.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/member_stub_shadowing_tests.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/member_stub_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -396,11 +398,11 @@ named arguments.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_inference_work_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_expected.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_top_level.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_inference_work_contract.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_expected.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_top_level.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_types.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
 
 Completion SHOULD rank candidates by locality, compatibility with the
@@ -422,7 +424,7 @@ the candidates within a group.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs]
 
 A method completion SHOULD insert a snippet with a tab stop per
 parameter, which shows the parameter's name where one is known and its
@@ -436,9 +438,9 @@ type where none is.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/handler_assist.rs,
   tests/crates/vlie-lsp-tests/tests/it/signature_help.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature_calls.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature_arguments.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature_calls.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs]
 
 Inside a Java or Kotlin call, signature help MUST show every overload,
 mark the best arity match as the active signature, and highlight the
@@ -450,8 +452,9 @@ parameter at the cursor's argument index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
-  tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
+- tests:
+  [tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/signature_help.rs]
 
 When a generic method's type arguments can be inferred, signature help
 SHOULD show the instantiated signature.
@@ -480,9 +483,9 @@ arguments may be left out.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
   tests/crates/vlie-ide-tests/tests/it/library_rendering_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
@@ -499,8 +502,9 @@ names a parameter it MUST show the parameter's type, never a synthesized
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/completion_postfix.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_postfix_libraries.rs,
+- tests:
+  [tests/crates/vlie-ide-completion-tests/tests/it/completion_postfix.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_postfix_libraries.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs]
 
 After `.` on a Kotlin expression, completion MUST offer the postfix

@@ -7,8 +7,8 @@
 use Language::{Java, Kotlin};
 use rowan::TextRange;
 use vlie_core::Language;
-use vlie_ide_edit::formatting::ImportLayout;
-use vlie_ide_edit::imports::ImportBlock;
+use vlie_ide_source_generation::formatting::ImportLayout;
+use vlie_ide_source_generation::imports::ImportBlock;
 
 fn applied(text: &str, edit: Option<(TextRange, String)>) -> String {
     let Some((range, insert)) = edit else {

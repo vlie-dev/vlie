@@ -55,40 +55,46 @@ impl<'db> Site<'db> {
             index,
         )
         .map(|read| read.types);
-        let (params, mut variables): (Vec<TypeRef>, Vec<Name>) = if is_body_class(self.db, declarer)
-        {
-            match vlie_hir_queries::local_or_anon_members(self.db, declarer)
-                .as_deref()
-                .and_then(|items| items.get(index as usize))
-            {
-                Some(MemberItem::Method(f)) => (
-                    f.params.iter().map(|p| p.type_ref.clone()).collect(),
-                    f.type_params.iter().map(|p| p.name.clone()).collect(),
-                ),
-                _ => (Vec::new(), Vec::new()),
-            }
-        } else {
-            let view = crate::navigation::view_of(self.db, self.file);
-            let params = parameters(self.db, view, MemberId::new(declarer, index))
-                .into_iter()
-                .map(|(_, ty)| ty)
-                .collect();
-            (params, Vec::new())
-        };
+        let (params, mut method_variables): (Vec<TypeRef>, Vec<Name>) =
+            if is_body_class(self.db, declarer) {
+                match vlie_hir_queries::local_or_anon_members(self.db, declarer)
+                    .as_deref()
+                    .and_then(|items| items.get(index as usize))
+                {
+                    Some(MemberItem::Method(f)) => (
+                        f.params.iter().map(|p| p.type_ref.clone()).collect(),
+                        f.type_params.iter().map(|p| p.name.clone()).collect(),
+                    ),
+                    _ => (Vec::new(), Vec::new()),
+                }
+            } else {
+                let view = crate::navigation::view_of(self.db, self.file);
+                let params = parameters(self.db, view, MemberId::new(declarer, index))
+                    .into_iter()
+                    .map(|(_, ty)| ty)
+                    .collect();
+                (params, Vec::new())
+            };
+        let mut class_variables = Vec::new();
         if !is_body_class(self.db, declarer) {
             let view = crate::navigation::view_of(self.db, self.file);
-            variables.extend(
+            class_variables.extend(
                 type_decl(self.db, view, declarer)
                     .type_params(self.db)
                     .iter()
                     .map(|p| p.name.clone()),
             );
+            if let Some(method_params) =
+                vlie_inference_bodies::method_type_param_names(self.db, view, declarer, index)
+            {
+                method_variables.extend(method_params.into_iter().map(Name::new));
+            }
         }
         Signature {
             resolved,
             written: params
                 .iter()
-                .map(|ty| WrittenParam::of(ty, &variables, self.kotlin))
+                .map(|ty| WrittenParam::of(ty, &class_variables, &method_variables, self.kotlin))
                 .collect(),
         }
     }

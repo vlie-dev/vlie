@@ -308,7 +308,7 @@ When completion fails, it MUST return an empty list without crashing the
 server.
 
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs]
 
 ## REQ-1347
 
@@ -317,8 +317,8 @@ server.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_library_ranking_contract.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_library_ranking_contract.rs]
 
 Completion MUST return at most 100 candidates, chosen by score from at
 most 1,000 gathered candidates. The gathered candidates are the best
@@ -342,9 +342,10 @@ Accepting a completion MUST NOT invalidate any Salsa query.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
+- tests:
+  [tests/crates/vlie-ide-completion-tests/tests/it/completion_types.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs]
 
 When accepting a candidate would import a simple name that an existing
 import already binds to a different FQN, completion MUST insert the
@@ -356,8 +357,9 @@ fully qualified name at the call site instead of adding an import.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_imports.rs]
+- tests:
+  [tests/crates/vlie-ide-source-generation-tests/tests/it/edit_import_comments.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_imports.rs]
 
 In a Kotlin file, an import added by completion MUST be inserted into
 the import block in alphabetical order, respecting the formatter's
@@ -370,7 +372,7 @@ grouping rules.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_callables.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_callables.rs]
 
 After a Kotlin `?.` safe-call operator, completion MUST check extension
 applicability against the receiver's non-null type. After an ordinary
@@ -384,8 +386,8 @@ receiver accepts null.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_types.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Inside an import directive, completion MUST offer only types and
@@ -398,7 +400,7 @@ packages.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Completion MUST restrict members to those visible from the current
@@ -428,7 +430,7 @@ for other documents or other request methods for the same document.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-completion-tests/tests/it/completion_public.rs]
 
 Completion context detection MUST take the syntax after the cursor into
 account, such as a `)` that closes a parameter list.
@@ -483,8 +485,8 @@ keystroke inside an argument list.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
-  tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/signature_help.rs]
 
 When a Java symbol is hovered from a Kotlin file, hover MUST render it
 in Kotlin style with platform-type nullability shown as `T!`.
@@ -507,9 +509,9 @@ qualified expression.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature_calls.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
+  [tests/crates/vlie-ide-signature-tests/tests/it/view_signature_arguments.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature_calls.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs]
 
 Signature help MUST return accessible overloads of the callee, including
 inherited methods and applicable Kotlin extensions, with
@@ -522,8 +524,8 @@ inherited methods and applicable Kotlin extensions, with
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
+  [tests/crates/vlie-ide-signature-tests/tests/it/view_signature_arguments.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs]
 
 Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 
@@ -548,8 +550,8 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
-  tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
+  tests/crates/vlie-ide-signature-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-ide-signature-tests/tests/it/signature_help.rs]
 
 Hover MUST render a signature in the language of the file being hovered,
 Kotlin style in a `.kt` file and Java style in a `.java` file.
@@ -789,8 +791,9 @@ file for it.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
+- tests:
+  [tests/crates/vlie-ide-source-generation-tests/tests/it/edit_imports.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 In a Java file, an import added by completion or a code action MUST be

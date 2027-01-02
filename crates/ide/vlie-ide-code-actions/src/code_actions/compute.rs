@@ -3,13 +3,9 @@
 
 //! Resolve code actions against the current compilation and file.
 
-use std::borrow::Cow;
-
 use smol_str::SmolStr;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
-use super::options::checked;
-use super::registry::declared_options;
 use super::{CodeActionData, CodeActionProvider, LanguageLevel, PROVIDERS, diagnostic, supports};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
@@ -81,21 +77,14 @@ fn compute_with_options(
         }
         return diagnostic::compute(db, file, data, options);
     }
-    let mut data = Cow::Borrowed(data);
-    let declared = declared_options(providers, db, file, &data);
-    if !declared.is_empty()
-        && let Some(answers) = data.answers()
-    {
-        let answers = checked(db, file, &declared, answers)?;
-        data.to_mut().set_answers(answers);
-    }
-    providers
-        .iter()
-        .filter(|provider| supports(**provider, file.language(db), level))
-        .find_map(|provider| {
-            provider.compute_with_options(providers, db, file, &data, options, refactor_options)
-        })
-        .unwrap_or_else(|| Err(stale()))
+    vlie_ide_edit::code_action_api::compute_refactoring_with_options(
+        providers,
+        db,
+        file,
+        data,
+        options,
+        refactor_options,
+    )
 }
 
 /// The sole registered owner of `quickfix` code action data, regardless of eligibility.

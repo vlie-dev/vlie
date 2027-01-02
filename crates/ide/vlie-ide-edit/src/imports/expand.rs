@@ -64,11 +64,17 @@ fn expansion(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Expansio
         .collect();
     supplied.sort_unstable();
     let owner = wildcard.path.strip_suffix(".*")?;
+    let group = wildcard.group;
     let singles: Vec<SmolStr> = supplied
         .iter()
         .map(|name| format_smolstr!("{owner}.{name}"))
+        .filter(|path| {
+            !decls
+                .iter()
+                .enumerate()
+                .any(|(i, decl)| i != index && decl.group == group && decl.path == *path)
+        })
         .collect();
-    let group = wildcard.group;
     let mut after: Vec<Decl> = decls.clone();
     after.remove(index);
     after.extend(singles.iter().map(|path| Decl::new(group, path.clone())));
@@ -544,10 +550,7 @@ fn qualification(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Qual
                 }
                 // A use the analysis can't read may need the import.
                 None if !source.decl.is_on_demand()
-                    || !source
-                        .supplier
-                        .candidates(db, name, Namespace::Value)
-                        .is_empty() =>
+                    || source.supplier.supplies(db, &naming.map, name) =>
                 {
                     kept.insert(source.index);
                 }

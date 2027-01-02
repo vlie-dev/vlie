@@ -150,7 +150,8 @@ pub(super) fn annotation_types(
         let in_scope = item.target.is_none() && item.import.is_none() && item.insert.is_none();
         !in_scope
             || item.detail.as_deref().is_some_and(|fqn| {
-                classpath_type_is_annotation(db, fqn) && classpath_type_is_nameable(db, file, fqn)
+                classpath_type_is_annotation(db, file, fqn)
+                    && classpath_type_is_nameable(db, file, fqn)
             })
     });
     found
@@ -194,14 +195,49 @@ pub(super) fn is_library_type(item: &CompletionItem) -> bool {
     is_type(item.kind) && item.target.is_none()
 }
 
-/// Whether the classpath class `fqn` is an annotation interface. It decodes
-/// the class's stub, so it is asked only of the candidates a list keeps.
-pub(super) fn classpath_type_is_annotation(db: &dyn Db, fqn: &str) -> bool {
-    let (package, name) = fqn.rsplit_once('.').unwrap_or(("", fqn));
-    vlie_declaration_index::classpath_type_id(db, package, name).is_some_and(|tid| {
-        vlie_declaration_index::type_decl(db, tid).kind(db)
+/// Whether the classpath class `fqn` is an annotation interface in `file`'s
+/// compilation view. It decodes the class's stub, so it is asked only of the
+/// candidates a list keeps.
+pub(super) fn classpath_type_is_annotation(db: &dyn Db, file: SourceFile, fqn: &str) -> bool {
+    let tid = resolve_classpath_type_from(db, file.file_id(db), fqn);
+    let view = crate::navigation::view_of(db, file);
+    tid.is_some_and(|tid| {
+        crate::navigation::type_decl(db, view, tid).kind(db)
             == vlie_declaration_types::DeclKind::AnnotationDecl
     })
+}
+
+/// Resolves a dotted classpath FQN (top-level or nested, e.g. `p.Outer.Inner`)
+/// to its bytecode [`TypeId`] visible from `from`.
+fn resolve_classpath_type_from<'db>(
+    db: &'db dyn Db,
+    from: vlie_core::FileId,
+    fqn: &str,
+) -> Option<TypeId<'db>> {
+    let (package, name) = fqn.rsplit_once('.').unwrap_or(("", fqn));
+    if let Some(tid) = vlie_declaration_index::classpath_type_id_from(db, from, package, name) {
+        return Some(tid);
+    }
+    let mut split = package.len();
+    while split > 0 {
+        let next_pkg = match fqn[..split].rsplit_once('.') {
+            Some((prefix, _)) => prefix,
+            None => "",
+        };
+        let tail_start = if next_pkg.is_empty() {
+            0
+        } else {
+            next_pkg.len() + 1
+        };
+        let binary_name = fqn[tail_start..].replace('.', "$");
+        if let Some(tid) =
+            vlie_declaration_index::classpath_type_id_from(db, from, next_pkg, &binary_name)
+        {
+            return Some(tid);
+        }
+        split = next_pkg.len();
+    }
+    None
 }
 
 /// Enclosing and inherited member types need no import: the member types of

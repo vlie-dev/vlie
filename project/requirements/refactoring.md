@@ -221,8 +221,8 @@ the sole safeguard.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/fix_cli.rs,
-  crates/ide/vlie-ide-edit/src/transaction.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs]
+  tests/crates/vlie-ide-edit-tests/tests/it/edit_transactions.rs,
+  crates/ide/vlie-ide-edit/src/transaction.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library,
 decompiled, or generated file, regardless of which operation produced
@@ -238,7 +238,7 @@ and changes to generated source files are overwritten on the next build.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-edit/src/transaction.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs,
+  tests/crates/vlie-ide-edit-tests/tests/it/edit_transactions.rs,
   tests/crates/vlie-script-execution-tests/tests/it/semantic.rs]
 
 Vlie MUST refuse any file created by a Starlark script if the created
@@ -399,7 +399,7 @@ reject the whole transaction with `ValidationError::OverlappingEdits`.
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/edit_file_edits.rs,
+- tests: [tests/crates/vlie-ide-edit-tests/tests/it/edit_file_edits.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-script-execution-tests/tests/it/edit_merge.rs,
   tests/crates/vlie-script-execution-tests/tests/it/semantic.rs]
@@ -417,7 +417,7 @@ the incompatible edits.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-edit/src/transaction.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs,
+  tests/crates/vlie-ide-edit-tests/tests/it/edit_transactions.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 When applying a transaction's edits would leave a file with syntax
@@ -441,14 +441,15 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests:
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_options.rs,
+  tests/crates/vlie-ide-edit-tests/tests/it/edit_placeholders.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_types.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_options.rs,
   tests/crates/vlie-ide-tests/tests/it/parameter_edits/default_values.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_placeholders.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local/constants.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local/constants.rs,
@@ -484,8 +485,8 @@ A refactoring MUST produce the same edits given the same semantic state.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
-  tests/crates/vlie-ide-tests/tests/it/splice.rs,
+- tests: [tests/crates/vlie-ide-edit-tests/tests/it/splice.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-ide-tests/tests/it/extract_local.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/callers.rs,
   tests/crates/vlie-ide-tests/tests/it/parameter_edits/layout.rs,
@@ -574,8 +575,8 @@ references in the declaring callable’s documentation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs]
 
 When one action provider fails or panics, the engine MUST still return
 the other providers' actions without crashing.
@@ -633,8 +634,8 @@ MUST skip providers whose category does not match.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When several public types match an unresolved simple name,
@@ -648,10 +649,10 @@ includes lowercase names from both source files and the classpath.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-source-generation-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
@@ -691,9 +692,9 @@ missing `@Override`, MUST carry that edit as a fix.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlied-output/src/output.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
@@ -706,8 +707,8 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
-  tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_batch_imports.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract.rs,
@@ -737,10 +738,10 @@ read the warm workspace, and later passes MUST reuse the draft.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs,
-  tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs]
+  [tests/crates/vlie-ide-code-actions-tests/tests/it/add_override_tests.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-code-actions-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs]
 
 A CodeAction, of kind `quickfix` or any other, whose result uses a
 language feature MUST be offered only when the file's project has that

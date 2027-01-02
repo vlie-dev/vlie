@@ -25,19 +25,24 @@ pub(super) struct Signature<'db> {
 }
 
 /// One parameter type as written: its text with its type arguments erased,
-/// or a type variable of the method or of the class declaring it, whose
-/// argument in the receiver's class written types can't tell.
+/// a type variable of the class declaring it (whose argument in the receiver's
+/// class written types can't tell), or a type variable of the method itself
+/// identified by its declaration position (JLS 8.4.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum WrittenParam {
     Type(String),
-    Variable,
+    ClassVariable,
+    MethodVariable(usize),
 }
 
 impl<'db> Signature<'db> {
     /// Whether a method with this signature and one with `other`, both
     /// members of one class, are one member: an override of the other. The
     /// resolved types decide when both methods have them; otherwise the
-    /// written ones do, a type variable standing for any type.
+    /// written ones do: a class type variable stands for any substituted type,
+    /// while a method type variable matches only a method type variable at the
+    /// same declaration position so unresolved overloads like
+    /// `<T> void f(T, Missing)` and `void f(String, Missing)` stay distinct.
     pub(super) fn redeclares(&self, other: &Self, db: &'db dyn Db) -> bool {
         if let (Some(mine), Some(theirs)) = (&self.resolved, &other.resolved) {
             return mine.len() == theirs.len()
@@ -52,25 +57,38 @@ impl<'db> Signature<'db> {
                 .iter()
                 .zip(other.written.iter())
                 .all(|(a, b)| match (a, b) {
-                    (WrittenParam::Variable, _) | (_, WrittenParam::Variable) => true,
+                    (WrittenParam::ClassVariable, _) | (_, WrittenParam::ClassVariable) => true,
+                    (WrittenParam::MethodVariable(a), WrittenParam::MethodVariable(b)) => a == b,
                     (WrittenParam::Type(a), WrittenParam::Type(b)) => a == b,
+                    _ => false,
                 })
     }
 }
 
 impl WrittenParam {
-    /// `ty` as written, a type variable when it is one of `variables` or
-    /// written as one.
-    pub(super) fn of(ty: &TypeRef, variables: &[Name], kotlin: bool) -> Self {
+    /// `ty` as written, distinguishing method type variables (by index) from
+    /// class type variables and concrete written types.
+    pub(super) fn of(
+        ty: &TypeRef,
+        class_variables: &[Name],
+        method_variables: &[Name],
+        kotlin: bool,
+    ) -> Self {
         match ty.unannotated() {
-            TypeRef::TypeVariable { .. } => Self::Variable,
+            TypeRef::TypeVariable { .. } => Self::ClassVariable,
             TypeRef::Named {
                 qualifier,
                 name,
                 type_args,
                 ..
-            } if qualifier.is_empty() && type_args.is_empty() && variables.contains(name) => {
-                Self::Variable
+            } if qualifier.is_empty() && type_args.is_empty() => {
+                if let Some(index) = method_variables.iter().position(|v| v == name) {
+                    Self::MethodVariable(index)
+                } else if class_variables.contains(name) {
+                    Self::ClassVariable
+                } else {
+                    Self::Type(erased(&type_ref_text(ty, kotlin)).replace(['!', '?'], ""))
+                }
             }
             _ => Self::Type(erased(&type_ref_text(ty, kotlin)).replace(['!', '?'], "")),
         }

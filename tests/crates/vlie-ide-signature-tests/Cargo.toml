@@ -1,0 +1,31 @@
+[package]
+name = "vlie-ide-signature-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public unit tests for signature help, overload selection, argument mapping, and pre-inference call resolution."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+rowan = "0.17"
+smol_str = { workspace = true }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-ide-signature = { path = "../../../crates/ide/vlie-ide-signature" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-tests = { path = "../vlie-ide-tests" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
