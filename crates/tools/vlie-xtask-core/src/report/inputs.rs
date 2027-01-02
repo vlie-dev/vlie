@@ -163,7 +163,7 @@ pub(super) struct BuildInfoFile {
 
 /// What a job says about its compiler cache: the output of
 /// `sccache --show-stats --stats-format json`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub(super) struct CacheFile {
     pub(super) name: Option<String>,
     pub(super) stats: Option<SccacheStats>,

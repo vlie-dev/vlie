@@ -1,0 +1,24 @@
+[package]
+name = "vlie-xtask-guide-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Verified guide parsing, shell-block execution decisions, and support-page consistency."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+tempfile = "3"
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
+vlie-xtask-guide = { path = "../../../crates/tools/vlie-xtask-guide" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }

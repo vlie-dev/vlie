@@ -11,6 +11,7 @@
 
 pub mod accessors;
 pub mod emit;
+mod formatter;
 pub mod naming;
 mod table;
 pub mod tokens;
@@ -22,15 +23,15 @@ use anyhow::{Context, Result};
 use ungrammar::Grammar;
 
 use emit::Ast;
+pub use formatter::{FormatterOutput, reformat, reformat_with};
 use tokens::{Kinds, Language};
 
+use vlie_xtask_core::filesystem::{OsFiles, effects::FileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 /// The hand-maintained `SyntaxKind` enum.
 const SYNTAX_KINDS: &str = "crates/syntax/vlie-syntax-kind/src/syntax_kind/mod.rs";
 
-/// Whether codegen writes its output or only compares it with the committed
-/// files.
 /// Whether code generation writes output files or verifies they are up to date.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -67,27 +68,48 @@ const TARGETS: [Target; 2] = [
     },
 ];
 
-/// The core codegen entry point.
 /// Generates typed AST node wrappers from `.ungram` files or checks them.
+///
+/// # Errors
+/// Reports a missing workspace, invalid grammar, failed formatter or stale output.
 pub fn run(mode: Mode) -> Result<()> {
-    let workspace_root = workspace_root()?;
-    let path = workspace_root.join(SYNTAX_KINDS);
-    let kinds =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let root = workspace_root()?;
+    generate(&root, &mut OsFiles, mode, |source| reformat(&root, source))
+}
+
+/// Generates the typed AST and its accessor table using a filesystem and a
+/// formatting boundary. All sources are rendered and formatted before updating
+/// any generated file, so an invalid grammar or formatter refusal leaves them
+/// intact.
+///
+/// # Errors
+/// Refuses unreadable or invalid grammar data, formatting or filesystem
+/// failures, and stale generated files in check mode.
+pub fn generate(
+    root: &Path,
+    fs: &mut impl FileSystem,
+    mode: Mode,
+    mut format: impl FnMut(&str) -> Result<String>,
+) -> Result<()> {
+    let path = root.join(SYNTAX_KINDS);
+    let kinds = fs
+        .read_text(&path)
+        .with_context(|| format!("reading {}", path.display()))?;
     let kinds = Kinds::parse(&kinds);
-    let mut stale = Vec::new();
+    let mut generated = Vec::new();
     for target in &TARGETS {
-        let grammar = read_grammar(&workspace_root, target.module, target.grammar)?;
+        let grammar = read_grammar(root, target.module, target.grammar, fs)?;
         let ast = Ast::plan(&grammar, &kinds, target.language)
             .with_context(|| format!("planning the typed AST of {}", target.grammar))?;
-        for (output_rel, output) in [
-            (target.ast, ast.module(target.grammar)),
-            (target.table, ast.table(target.grammar, target.module)),
-        ] {
-            let output = reformat(&workspace_root, &output)?;
-            if !write_or_compare(&workspace_root.join(output_rel), &output, mode)? {
-                stale.push(output_rel);
-            }
+        let sources = ast.sources(target.grammar, target.module);
+        for (output_rel, output) in [(target.ast, sources.ast), (target.table, sources.table)] {
+            generated.push((output_rel, format(&output)?));
+        }
+    }
+    let mut stale = Vec::new();
+    for (output_rel, output) in generated {
+        if !write_or_compare(&root.join(output_rel), &output, mode, fs)? {
+            stale.push(output_rel);
         }
     }
     if !stale.is_empty() {
@@ -110,9 +132,14 @@ pub(crate) fn depends_on(path: &str) -> bool {
             .any(|target| path == target.ast || path == target.table)
 }
 
-fn read_grammar(workspace_root: &Path, language: &str, ungram_rel: &str) -> Result<Grammar> {
+fn read_grammar(
+    workspace_root: &Path,
+    language: &str,
+    ungram_rel: &str,
+    fs: &impl FileSystem,
+) -> Result<Grammar> {
     let path = workspace_root.join(ungram_rel);
-    std::fs::read_to_string(&path)
+    fs.read_text(&path)
         .with_context(|| format!("reading {}", path.display()))?
         .parse()
         .map_err(|e| anyhow::anyhow!("parsing {language}.ungram: {e}"))
@@ -120,15 +147,20 @@ fn read_grammar(workspace_root: &Path, language: &str, ungram_rel: &str) -> Resu
 
 /// Returns whether the committed file `output_path` already held `output`; in
 /// [`Mode::Write`] a mismatch is written and counts as a match.
-fn write_or_compare(output_path: &Path, output: &str, mode: Mode) -> Result<bool> {
-    let existing = match std::fs::read_to_string(output_path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+fn write_or_compare(
+    output_path: &Path,
+    output: &str,
+    mode: Mode,
+    fs: &mut impl FileSystem,
+) -> Result<bool> {
+    let existing = match fs.read_text(output_path) {
+        Ok(existing) => Some(existing),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => {
             return Err(error).with_context(|| format!("reading {}", output_path.display()));
         }
     };
-    if existing == output {
+    if existing.as_deref() == Some(output) {
         let _ = writeln!(std::io::stdout(), "  Up to date: {}", output_path.display());
         return Ok(true);
     }
@@ -143,50 +175,12 @@ fn write_or_compare(output_path: &Path, output: &str, mode: Mode) -> Result<bool
         }
         Mode::Write => {
             if let Some(parent) = output_path.parent() {
-                std::fs::create_dir_all(parent)?;
+                fs.create_dir_all(parent)?;
             }
-            std::fs::write(output_path, output)
+            fs.write(output_path, output.as_bytes())
                 .with_context(|| format!("writing {}", output_path.display()))?;
             let _ = writeln!(std::io::stdout(), "  Updated: {}", output_path.display());
             Ok(true)
         }
     }
-}
-
-/// Format generated Rust source through `rustfmt` so the checked-in output is
-/// fmt-clean and the change-detection above stays meaningful (an unformatted
-/// template would otherwise always differ from the fmt-clean file on disk).
-pub fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
-    use std::io::Write as _;
-    use std::process::{Command, Stdio};
-
-    let mut child = Command::new("rustfmt")
-        .args(["--edition", "2024", "--emit", "stdout"])
-        // Its toolchain and its configuration are those of this directory.
-        .current_dir(workspace_root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("spawning rustfmt to format generated source")?;
-
-    let written = child
-        .stdin
-        .take()
-        .context("rustfmt stdin is not piped")?
-        .write_all(source.as_bytes());
-
-    // A rustfmt that fails before it reads the source breaks the pipe, and its
-    // own message says why.
-    let out = child
-        .wait_with_output()
-        .context("waiting for rustfmt to finish")?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "rustfmt failed to format generated source: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    written.context("writing generated source to rustfmt stdin")?;
-    String::from_utf8(out.stdout).context("rustfmt produced non-UTF-8 output")
 }

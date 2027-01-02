@@ -12,7 +12,8 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::Value;
 
-use super::{canonical_path, capture};
+use super::canonical_path;
+use super::commands::{Commands, SystemCommands, capture};
 
 #[derive(Args)]
 pub(crate) struct VerifyPairArgs {
@@ -38,10 +39,28 @@ pub(super) fn run(args: &VerifyPairArgs) -> Result<()> {
 /// Checks the version lines that the editors read, and that both executables
 /// come from the same build (REQ-9962).
 pub(super) fn verify(client: &Path, engine: &Path, version: &str) -> Result<()> {
-    let client = canonical_path(client)?;
-    let engine = canonical_path(engine)?;
+    verify_with(
+        &mut SystemCommands,
+        &canonical_path(client)?,
+        &canonical_path(engine)?,
+        version,
+    )
+}
+
+/// Validates the version and matching nonempty build IDs of two executables.
+/// The executable paths have already been resolved by the caller.
+///
+/// # Errors
+///
+/// An invocation fails, produces invalid output, or reports the wrong identity.
+pub fn verify_with(
+    io: &mut impl Commands,
+    client: &Path,
+    engine: &Path,
+    version: &str,
+) -> Result<()> {
     for argument in ["version", "--version"] {
-        let actual = capture(Command::new(&client).arg(argument))
+        let actual = capture(io, Command::new(client).arg(argument))
             .with_context(|| format!("vlie {argument} failed"))?;
         ensure!(
             actual == format!("vlie {version}"),
@@ -49,12 +68,12 @@ pub(super) fn verify(client: &Path, engine: &Path, version: &str) -> Result<()> 
             client.display()
         );
     }
-    let json = capture(Command::new(&client).args(["version", "--json"]))
+    let json = capture(io, Command::new(client).args(["version", "--json"]))
         .context("vlie version --json failed")?;
     let client_id =
         build_id(&json).with_context(|| format!("{} reported no build ID", client.display()))?;
     let engine_id =
-        capture(Command::new(&engine).arg("--build-id")).context("vlied --build-id failed")?;
+        capture(io, Command::new(engine).arg("--build-id")).context("vlied --build-id failed")?;
     ensure!(
         client_id == engine_id,
         "{} reported build '{engine_id}', expected '{client_id}'",
@@ -76,9 +95,18 @@ pub fn build_id(json: &str) -> Option<String> {
 /// Fails for an executable that needs a program interpreter or a shared
 /// library, which a system without glibc doesn't have.
 pub(super) fn run_static(args: &CheckStaticArgs) -> Result<()> {
-    for binary in &args.binaries {
-        let headers = capture(Command::new("readelf").arg("-lW").arg(binary))?;
-        let dynamic = capture(Command::new("readelf").arg("-dW").arg(binary))?;
+    check_static_with(&mut SystemCommands, &args.binaries)
+}
+
+/// Checks that every executable lacks an interpreter and a shared library.
+///
+/// # Errors
+///
+/// `readelf` fails or reports a dynamic dependency.
+pub fn check_static_with(io: &mut impl Commands, binaries: &[PathBuf]) -> Result<()> {
+    for binary in binaries {
+        let headers = capture(io, Command::new("readelf").arg("-lW").arg(binary))?;
+        let dynamic = capture(io, Command::new("readelf").arg("-dW").arg(binary))?;
         if let Some(entry) = dynamic_dependency(&headers, &dynamic) {
             bail!(
                 "{} contains a dynamic dependency: {entry}",

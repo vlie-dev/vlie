@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use super::plan::Step;
 use super::scope::Tier;
 use vlie_xtask_core::slots::AgentBudget;
 
@@ -37,7 +38,6 @@ pub(super) struct Runner<'a> {
     root: &'a Path,
     budget: &'a AgentBudget,
     dry_run: bool,
-    pub(super) has_nextest: bool,
     pub(super) records: Vec<StepRecord>,
 }
 
@@ -47,12 +47,27 @@ impl<'a> Runner<'a> {
             root,
             budget,
             dry_run,
-            has_nextest: tool_on_path("cargo-nextest"),
             records: Vec::new(),
         }
     }
 
-    pub(super) fn skip(&mut self, name: impl Into<String>, reason: impl Into<String>) {
+    pub(super) fn execute(&mut self, step: &Step) -> Result<bool> {
+        match step {
+            Step::Skip { name, reason } => {
+                self.skip(name, *reason);
+                Ok(true)
+            }
+            Step::Command {
+                name,
+                program,
+                args,
+                env,
+                needs_build_slot,
+            } => self.run_cmd(name, program, args, env, *needs_build_slot),
+        }
+    }
+
+    fn skip(&mut self, name: impl Into<String>, reason: impl Into<String>) {
         self.records.push(StepRecord {
             name: name.into(),
             outcome: StepOutcome::Skip,
@@ -61,7 +76,7 @@ impl<'a> Runner<'a> {
         });
     }
 
-    pub(super) fn run_cmd(
+    fn run_cmd(
         &mut self,
         name: impl Into<String>,
         program: &str,
@@ -181,14 +196,5 @@ pub fn step_command(
 }
 
 pub(super) fn tool_on_path(binary: &str) -> bool {
-    let Some(path_var) = std::env::var_os("PATH") else {
-        return false;
-    };
-    for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(binary);
-        if candidate.is_file() {
-            return true;
-        }
-    }
-    false
+    vlie_xtask_core::process::find_on_path(binary).is_some()
 }

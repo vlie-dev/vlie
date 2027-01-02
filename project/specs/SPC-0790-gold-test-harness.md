@@ -177,8 +177,9 @@ all of `tests/pipeline/`. Paths in `VLIE_VERIFY_GOLD_EXTRA`, one on each
 line, run too, so a fixture that failed in CI is checked before the next
 attempt. A name in the file that is no fixture fails the run, which
 names it, and so does a file that lists none. `cargo xtask` lists only
-fixtures that exist, so a deleted one is never named. The merge queue
-runs every trial.
+regular fixture sources that exist. The automatic sample is capped at
+1,800 cases, while the pipeline trials and explicit fixture selections
+are included in full. The merge queue runs every trial.
 
 `tests/crates/vlie-testsuite/tests/diagnostics.rs` is a custom
 `libtest_mimic` harness (`harness = false`) that walks
@@ -231,7 +232,15 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   CI prepares one read-only Gradle store (`xtask gradle-test-store`,
   exported as `VLIE_TEST_GRADLE_STORE`) holding unpacked native
   libraries and compiled init-script caches that each test copies into
-  its isolated home. The Maven compile capture tests in
+  its isolated home. Before starting the Gradle compiler, preparation
+  refuses an unrelated destination. Replacement requires a real marked
+  store directory; linked roots and markers are refused and permissions
+  are not changed through nested symbolic links. The new store is sealed
+  before publication. Its reserved staging directory and the backup are
+  siblings of the output, so publication, replacement, and restoration
+  use same-parent renames without changing the sealed roots' modes. A
+  failed extraction leaves the old store in place, and a failed
+  restoration retains the backup. The Maven compile capture tests in
   `vlie-sync-dispatch` sync offline, once.
   `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
   downloads the plugins their fixture POM pins, falling back to
@@ -287,6 +296,23 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   environment it is given. The `config_isolation` meta test fails for a
   test target or a documentation example that doesn't link the crate.
 
+### Milestone mutation reporting
+
+The manually dispatched `mutation.yml` workflow runs pinned
+cargo-mutants against named production crates and their specified
+companion test crates with nextest and Cargo's locked resolution. The
+mutation planner validates the selected packages and their test
+dependency closure, prepares their declared tools, and constructs
+individual package arguments. It refuses fixture executables that
+nextest cannot build for each mutation. Tests run with exact-build
+enforcement, so they cannot silently rebuild or execute a stale external
+program. It publishes the outcomes, surviving mutants, and logs in
+`mutation-report`, retained for 14 days. The workflow runs in a
+disposable checkout and is independent of CI and the merge queue. The
+milestone report procedure in `TESTING_GUIDELINES.md` records mutation
+results and the exact commit's CI unit-test coverage findings (REQ-9443,
+REQ-9969).
+
 ### Test jobs of a CI run
 
 `cargo xtask ci coverage plan` plans the required tests without building
@@ -298,14 +324,20 @@ the tests again.
   subject. Whole test packages share related jobs, and a large package
   is divided by its top-level test modules and integration targets. The
   manifest and subject inventory is validated before compilation. Each
-  job checks its own nextest inventory against all subjects of the
-  packages it builds, so every runnable test belongs to one subject and
-  every companion crate has a subject. The dependencies and executable
-  inputs of those tests, together with the gold runners, reach every
-  workspace crate. Gold jobs group fixtures by language and diagnostic
-  subject, with pipeline and layer jobs by language. The names begin
-  with `Gold diagnostics / Java:`, `Gold layers / Java`, or
+  subject has exactly one ownership form, with no globally overlapping
+  whole-package and split-package declarations. Each job checks its own
+  nextest inventory against all subjects of the packages it builds, so
+  every runnable test belongs to one subject and every companion crate
+  has a subject. The dependencies and executable inputs of those tests,
+  together with the gold runners, reach every workspace crate. Gold jobs
+  group fixtures by language and diagnostic subject, with pipeline and
+  layer jobs by language. The names begin with
+  `Gold diagnostics / Java:`, `Gold layers / Java`, or
   `Gold pipeline / Java`, with Kotlin jobs following the same scheme.
+  `cargo xtask test-jobs` validates its listing, subject ownership, and
+  gold job names before creating the gold fixture lists. It rejects
+  selected fixtures that do not belong to a supported language or gold
+  subject, and job names that cannot be used as single file names.
 - **Selection** — the merge queue and nightly run select every test and
   every gold fixture. A pull request selects changed crates, all their
   transitive dependents (including dev, build, platform and executable
@@ -333,13 +365,18 @@ the tests again.
   the relevant tools of a split package.
 - **Verdict** — each unit subject runs nextest once, checks that the
   JUnit test IDs match its planned IDs, and writes the required verdict
-  before exporting coverage. Gold subjects run their selected gold
-  fixtures once. `cargo xtask ci verify-gate` reads the required
-  workflow results and fails if a selected check fails, is cancelled or
-  is skipped. Coverage comparison is informational. Ten minutes is a job
+  before exporting coverage. All parts are validated before the unit job
+  publishes any of them. Negative, nonfinite, and malformed JUnit
+  durations fail measurement. Gold subjects run their selected gold
+  fixtures once. The measurement validates shard bounds and the exact
+  planned fixture identities. Layer harnesses run the full selected
+  language. `cargo xtask ci verify-gate` reads the required workflow
+  results and fails if a selected check fails, is cancelled or is
+  skipped. Coverage comparison is informational. Ten minutes is a job
   duration target, with the main build exempt. The final CI report names
-  longer jobs and their longest step. Hang guards are set generously and
-  measure no speed requirement.
+  longer jobs and their longest step. It refuses reversed completed-job
+  or step timestamps. Hang guards are set generously and measure no
+  speed requirement.
 
 ### Coverage reports
 
@@ -349,15 +386,18 @@ tests produce the required test verdict and the coverage figures.
 
 - **What is counted** — product code from the instrumented measurements
   and uncovered functions from the sources, excluding test-only items
-  and files named with a reason in `.config/coverage.toml`. Test-tool
-  crates have their own presentation. A companion's tests contribute to
-  the production dependencies they exercise, including external
-  instrumented executables. A subject exports the shared instrumented
-  run once. Each package's part contains the job's figures for its own
-  code and eligible production dependencies, including dependencies
-  shared with other packages in the subject. Combining parts takes the
-  union of covered lines, regions, and functions, so the shared figures
-  are counted once. Each unit part records its exact executed test
+  and files named with a reason in `.config/coverage.toml`. The source
+  inventory includes directory binary targets and shared production
+  modules, and refuses module cycles and paths outside the checkout.
+  LCOV counts and LLVM region positions must be valid. Test-tool crates
+  have their own presentation. A companion's tests contribute to the
+  production dependencies they exercise, including external instrumented
+  executables. A subject exports the shared instrumented run once. Each
+  package's part contains the job's figures for its own code and
+  eligible production dependencies, including dependencies shared with
+  other packages in the subject. Combining parts takes the union of
+  covered lines, regions, and functions, so the shared figures are
+  counted once. Each unit part records its exact executed test
   identities. If a package ran tests of counted production code, a part
   without a covered product file is a failed measurement. A test-only
   package such as `vlie-test-support` with no counted product dependency
@@ -366,22 +406,24 @@ tests produce the required test verdict and the coverage figures.
   `tests/layers/` and `tests/pipeline/`, in total, by kind and by
   language.
 - **Reports** — `combine` validates the commit, planned parts and source
-  figures, rejecting missing or inconsistent data. Cleanup and both
-  exports use the instrumented build environment. LLVM merges readable
-  raw profiles even if some are damaged, and warns with each rejected
-  file's name. Each part records the job's damaged profile count, and
-  the report lists these jobs once while retaining their figures for
-  totals and comparisons. A job with no readable raw profile fails its
-  measurement. A job whose coverage export fails warns; an incomplete
-  report names the subjects without figures and publishes no comparable
-  totals. CI shows one informational coverage check with the figure and
-  signed difference from main (fell, rose, the same, or not comparable).
-  Comparison uses matching crates and exact test sets. New and unmatched
-  crates are named, and a fall never fails CI. The nightly comparison
-  uses the preceding nightly baseline. A push to main takes its merge
-  group's full report by tree, and release preparation also reuses a
-  complete report when available. A missing report can be measured by a
-  standalone run.
+  figures, rejecting missing or inconsistent data and linked artifact
+  entries. Cleanup and both exports use the instrumented build
+  environment. LLVM merges readable raw profiles even if some are
+  damaged, and warns with each rejected file's name. Each part records
+  the job's damaged profile count, and the report lists these jobs once
+  while retaining their figures for totals and comparisons. A job with
+  no nonempty regular raw profile from the run fails its measurement. A
+  job whose coverage export fails warns; an incomplete report names the
+  subjects without figures and publishes no comparable totals. CI shows
+  one informational coverage check with the figure and signed difference
+  from main (fell, rose, the same, or not comparable). Comparison uses
+  matching crates and exact test sets. New and unmatched crates are
+  named, and a fall never fails CI. The nightly comparison uses the
+  preceding nightly baseline. A push to main takes its merge group's
+  full report by tree, and release preparation also reuses a complete
+  report when available. Reuse requires every planned report file,
+  including empty LCOV files, and matching gold divisions. A missing
+  report can be measured by a standalone run.
 - **Form** — `coverage-report` contains `report.json`, Markdown,
   `unit.lcov`, `tools.lcov`, `gold.lcov` and browsable module pages. The
   CI and nightly run reports include the figures. Nothing is sent to

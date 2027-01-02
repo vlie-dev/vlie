@@ -14,6 +14,7 @@ pub mod fuzz;
 pub mod gate;
 pub mod hikaricp;
 pub mod job_durations;
+pub mod mutation;
 pub mod oracle;
 pub mod prepare_env;
 pub mod select;
@@ -54,6 +55,8 @@ enum CiCommand {
     OracleMatrix(oracle::OracleMatrixArgs),
     /// Measure and report what the tests cover.
     Coverage(coverage::CoverageArgs),
+    /// Prepare or run a manual milestone mutation report.
+    Mutation(mutation::MutationArgs),
     /// Write the report of a CI run.
     Report(report::CiReportArgs),
     /// Report completed jobs that exceeded the ten-minute target.
@@ -72,6 +75,7 @@ pub fn run(args: CiArgs) -> Result<ExitCode> {
         CiCommand::Fuzz(args) => fuzz::run(&args)?,
         CiCommand::OracleMatrix(args) => oracle::run(&args)?,
         CiCommand::Coverage(args) => coverage::run(&args)?,
+        CiCommand::Mutation(args) => return mutation::run(&args),
         CiCommand::Report(args) => report::ci(&args)?,
         CiCommand::JobDurations(args) => job_durations::run(&args)?,
     }

@@ -6,10 +6,10 @@ mod cases {
     use vlie_xtask::ci::coverage::model::Files;
     use vlie_xtask::ci::coverage::source::*;
 
-    fn write(root: &Path, path: &str, text: &str) {
-        let path = root.join(path);
-        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
-        std::fs::write(path, text).expect("a file");
+    use vlie_test_mocks::xtask_effects::MemoryFileSystem;
+
+    fn write(source: &mut MemoryFileSystem, root: &Path, path: &str, text: &str) {
+        source.put_file(root.join(path), text);
     }
 
     fn files(paths: &[&str], lines: &[u32]) -> Files {
@@ -27,14 +27,16 @@ mod cases {
 
     #[test]
     fn test_code_and_listed_files_are_not_counted() {
-        let checkout = tempfile::tempdir().expect("a folder");
-        let root = checkout.path();
+        let mut source = MemoryFileSystem::default();
+        let root = Path::new("repo");
         write(
+            &mut source,
             root,
             EXCLUSIONS,
             "[[exclude]]\npath = '/generated\\.rs$'\nreason = \"generated\"\n",
         );
         write(
+            &mut source,
             root,
             "crates/a/src/lib.rs",
             "mod generated;\nmod model;\nfn product() {}\n\
@@ -42,15 +44,31 @@ mod cases {
              #[cfg(all(test, unix))]\n#[path = \"elsewhere.rs\"]\nmod more;\n\
              #[cfg(any(test, windows))]\nfn both() {}\n",
         );
-        write(root, "crates/a/src/generated.rs", "fn table() {}\n");
         write(
+            &mut source,
+            root,
+            "crates/a/src/generated.rs",
+            "fn table() {}\n",
+        );
+        write(
+            &mut source,
             root,
             "crates/a/src/model.rs",
             "#[cfg(test)]\nmod tests;\n#[test]\nfn check() {}\n",
         );
-        write(root, "crates/a/src/model/tests.rs", "fn helper() {}\n");
-        write(root, "crates/a/src/elsewhere.rs", "fn helper() {}\n");
-        let counted = Counted::read(root, &["crates/a"]).expect("the sources");
+        write(
+            &mut source,
+            root,
+            "crates/a/src/model/tests.rs",
+            "fn helper() {}\n",
+        );
+        write(
+            &mut source,
+            root,
+            "crates/a/src/elsewhere.rs",
+            "fn helper() {}\n",
+        );
+        let counted = Counted::read_with(&source, root, &["crates/a"]).expect("the sources");
         let paths = [
             "crates/a/src/elsewhere.rs",
             "crates/a/src/generated.rs",
@@ -67,10 +85,15 @@ mod cases {
 
     #[test]
     fn an_entry_without_a_reason_is_refused() {
-        let checkout = tempfile::tempdir().expect("a folder");
-        let root = checkout.path();
-        write(root, EXCLUSIONS, "[[exclude]]\npath = 'a'\nreason = ' '\n");
-        assert!(Counted::read(root, &[]).is_err());
+        let mut source = MemoryFileSystem::default();
+        let root = Path::new("repo");
+        write(
+            &mut source,
+            root,
+            EXCLUSIONS,
+            "[[exclude]]\npath = 'a'\nreason = ' '\n",
+        );
+        assert!(Counted::read_with(&source, root, &[]).is_err());
     }
 
     /// Every entry of the repository's list leaves something out.
@@ -107,10 +130,11 @@ mod cases {
     /// directory, and every form of item can be for tests alone.
     #[test]
     fn modules_and_test_items_of_every_form_are_found() {
-        let checkout = tempfile::tempdir().expect("a folder");
-        let root = checkout.path();
-        write(root, EXCLUSIONS, "exclude = []\n");
+        let mut source = MemoryFileSystem::default();
+        let root = Path::new("repo");
+        write(&mut source, root, EXCLUSIONS, "exclude = []\n");
         write(
+            &mut source,
             root,
             "crates/a/src/lib.rs",
             "mod flat;\nmod nested;\n\
@@ -119,14 +143,25 @@ mod cases {
              fn product() {\n    #[cfg(test)]\n    probe();\n    work();\n}\n\
              trait T {\n    fn provided(&self) {}\n}\n",
         );
-        write(root, "crates/a/src/flat.rs", "#[test]\nfn t() {}\n");
-        write(root, "crates/a/src/nested/mod.rs", "mod inner;\n");
         write(
+            &mut source,
+            root,
+            "crates/a/src/flat.rs",
+            "#[test]\nfn t() {}\n",
+        );
+        write(
+            &mut source,
+            root,
+            "crates/a/src/nested/mod.rs",
+            "mod inner;\n",
+        );
+        write(
+            &mut source,
             root,
             "crates/a/src/nested/inner.rs",
             "pub fn f() {\n    g();\n}\n",
         );
-        let counted = Counted::read(root, &["crates/a"]).expect("the sources");
+        let counted = Counted::read_with(&source, root, &["crates/a"]).expect("the sources");
         let mut found = files(&["crates/a/src/lib.rs"], &[4, 8, 12, 13]);
         counted.filter(&mut found);
         let lines: Vec<_> = found["crates/a/src/lib.rs"].lines.all.iter().collect();
@@ -152,5 +187,108 @@ mod cases {
         let inner = &inventory["crates/a/src/nested/inner.rs"];
         assert_eq!(inner.figures().lines.show(), "0.0% (0/3)");
         assert_eq!(inner.figures().functions.total, 1);
+    }
+
+    #[test]
+    fn shared_source_and_directory_binary_targets_are_counted_as_product() {
+        let mut source = MemoryFileSystem::default();
+        let root = Path::new("repo");
+        write(&mut source, root, EXCLUSIONS, "exclude = []");
+        write(
+            &mut source,
+            root,
+            "crates/a/src/lib.rs",
+            "#[path = \"shared.rs\"]\nmod product;\n#[cfg(test)]\n#[path = \"shared.rs\"]\nmod test_only;",
+        );
+        write(
+            &mut source,
+            root,
+            "crates/a/src/shared.rs",
+            "fn shared() {}",
+        );
+        write(
+            &mut source,
+            root,
+            "crates/a/src/bin/program/main.rs",
+            "fn main() {}",
+        );
+        let counted = Counted::read_with(&source, root, &["crates/a"]).unwrap();
+        assert!(!counted.excluded("crates/a/src/shared.rs"));
+        let mut inventory = Files::new();
+        counted.add_uninstrumented(&mut inventory, |_| true);
+        assert_eq!(
+            inventory.keys().collect::<Vec<_>>(),
+            ["crates/a/src/bin/program/main.rs", "crates/a/src/shared.rs"]
+        );
+        assert_eq!(
+            inventory["crates/a/src/shared.rs"]
+                .figures()
+                .functions
+                .total,
+            1
+        );
+    }
+
+    #[test]
+    fn module_inventory_refuses_cycles_and_paths_outside_the_checkout() {
+        let root = Path::new("repo");
+        let mut source = MemoryFileSystem::default();
+        write(&mut source, root, EXCLUSIONS, "exclude = []");
+        write(
+            &mut source,
+            root,
+            "crates/a/src/lib.rs",
+            "#[path = \"lib.rs\"]\nmod cycle;",
+        );
+        assert!(
+            Counted::read_with(&source, root, &["crates/a"])
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("cyclic module declaration")
+        );
+        source.put_file("outside.rs", "fn external() {}");
+        write(
+            &mut source,
+            root,
+            "crates/a/src/lib.rs",
+            "#[path = \"../../../../outside.rs\"]\nmod outside;",
+        );
+        assert!(
+            Counted::read_with(&source, root, &["crates/a"])
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("outside the workspace")
+        );
+    }
+
+    #[test]
+    fn module_inventory_handles_a_long_chain_without_recursive_file_traversal() {
+        let root = Path::new("repo");
+        let mut source = MemoryFileSystem::default();
+        write(&mut source, root, EXCLUSIONS, "exclude = []");
+        write(
+            &mut source,
+            root,
+            "crates/a/src/lib.rs",
+            "#[path = \"m0.rs\"]\nmod child;",
+        );
+        for index in 0..256 {
+            write(
+                &mut source,
+                root,
+                &format!("crates/a/src/m{index}.rs"),
+                &format!("#[path = \"m{}.rs\"]\nmod child;", index + 1),
+            );
+        }
+        write(&mut source, root, "crates/a/src/m256.rs", "pub fn end() {}");
+        let counted = Counted::read_with(&source, root, &["crates/a"]).unwrap();
+        let mut coverage = Files::new();
+        counted.add_uninstrumented(&mut coverage, |_| true);
+        assert_eq!(
+            coverage.keys().collect::<Vec<_>>(),
+            ["crates/a/src/m256.rs"]
+        );
     }
 }

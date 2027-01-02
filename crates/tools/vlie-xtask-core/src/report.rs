@@ -25,9 +25,12 @@ use clap::{Args, ValueEnum};
 use serde::Serialize;
 
 use crate::actions;
+use crate::filesystem::{OsFiles, ReadFileSystem};
 use inputs::NeededJob;
 use performance::Snapshot;
-use schema::{Cause, Finding, Pipeline, Report, Run, SCHEMA_VERSION, Section, Status};
+use schema::{Cause, Finding, Report, SCHEMA_VERSION, Section, Status};
+
+pub use schema::{Pipeline, Run};
 
 /// The job of every pipeline that writes the report, and the name that a report
 /// gives a failure of its own.
@@ -103,16 +106,25 @@ enum Stage {
 }
 
 /// Generates the CI pipeline report and summary.
+///
+/// # Errors
+/// Reading inputs or publishing the report fails, or the report has findings with failed severity.
 pub fn ci(args: &CiReportArgs) -> Result<()> {
     run(Pipeline::Ci, &args.report)
 }
 
 /// Generates the nightly pipeline report and summary.
+///
+/// # Errors
+/// Reading inputs or publishing the report fails, or the report has findings with failed severity.
 pub fn nightly(args: &NightlyReportArgs) -> Result<()> {
     run(Pipeline::Nightly, &args.report)
 }
 
 /// Generates the release pipeline report and summary.
+///
+/// # Errors
+/// Reading inputs or publishing the report fails, or the report has findings with failed severity.
 pub fn release(args: &ReleaseReportArgs) -> Result<()> {
     let pipeline = match args.stage {
         Stage::Prepare => Pipeline::Prepare,
@@ -124,50 +136,164 @@ pub fn release(args: &ReleaseReportArgs) -> Result<()> {
 /// Writes the files and the summary page, and fails when the report does. What
 /// failed in the run is in the report, so the files are there after every run.
 fn run(pipeline: Pipeline, args: &ReportArgs) -> Result<()> {
-    let (report, snapshot) = build(
-        pipeline,
-        args.run.describe(),
-        &args.artifacts,
-        &args.needs,
-        args.previous.as_deref(),
-    );
-    let summary = markdown::render(&report);
+    let output = render(
+        &OsFiles,
+        ReportInput {
+            pipeline,
+            run: args.run.describe(),
+            artifacts: &args.artifacts,
+            needs: &args.needs,
+            previous: args.previous.as_deref(),
+        },
+    )?;
     fs::create_dir_all(&args.out).with_context(|| format!("creating {}", args.out.display()))?;
-    write_json(&args.out.join("report.json"), &report)?;
-    write(&args.out.join("summary.md"), &summary)?;
-    write_json(&args.out.join("perf-snapshot.json"), &snapshot)?;
-    actions::summary(&summary)?;
-    // It comes last, so a report that isn't written names nothing.
-    if pipeline == Pipeline::Nightly {
-        let failed: Vec<_> = report.failed.iter().map(String::as_str).collect();
-        actions::output(FAILED, &failed.join(" "))?;
+    output.publish(&DirectoryReportSink(&args.out))
+}
+
+/// Inputs describing one pipeline run. Paths are resolved through the
+/// supplied read-only filesystem, including the optional previous snapshot.
+pub struct ReportInput<'a> {
+    /// Pipeline that produced the artifacts.
+    pub pipeline: Pipeline,
+    /// Identity of the run being reported.
+    pub run: Run,
+    /// Directory containing the downloaded artifacts.
+    pub artifacts: &'a Path,
+    /// JSON representation of the workflow's `needs` context.
+    pub needs: &'a str,
+    /// Snapshot of the earlier run to compare with.
+    pub previous: Option<&'a Path>,
+}
+
+/// Serialized report files and the verdict to publish after writing them.
+pub struct RenderedReport {
+    /// Complete machine-readable report.
+    pub report_json: String,
+    /// Markdown summary rendered from the report.
+    pub summary: String,
+    /// Snapshot of measured figures for comparison with the next run.
+    pub snapshot_json: String,
+    /// Names of jobs that failed, including the report job if applicable.
+    pub failed_jobs: BTreeSet<String>,
+    pipeline: Pipeline,
+    failures: usize,
+}
+
+/// Destination of a completed report. Each call writes one complete file
+/// or publishes one workflow message.
+pub trait ReportSink {
+    /// Writes a named report file.
+    ///
+    /// # Errors
+    /// The destination cannot be written.
+    fn file(&self, name: &str, content: &str) -> Result<()>;
+
+    /// Adds the Markdown report to the workflow summary.
+    ///
+    /// # Errors
+    /// The workflow summary cannot be written.
+    fn summary(&self, markdown: &str) -> Result<()>;
+
+    /// Sets the failed-job output for the nightly pipeline.
+    ///
+    /// # Errors
+    /// The workflow output cannot be written.
+    fn failed_jobs(&self, names: &str) -> Result<()>;
+}
+
+struct DirectoryReportSink<'a>(&'a Path);
+
+impl ReportSink for DirectoryReportSink<'_> {
+    fn file(&self, name: &str, content: &str) -> Result<()> {
+        write(&self.0.join(name), content)
     }
+
+    fn summary(&self, markdown: &str) -> Result<()> {
+        actions::summary(markdown)
+    }
+
+    fn failed_jobs(&self, names: &str) -> Result<()> {
+        actions::output(FAILED, names)
+    }
+}
+
+impl RenderedReport {
+    /// Publishes all report files and the workflow summary before returning
+    /// the verdict. Nightly runs also publish their failed job names.
+    ///
+    /// # Errors
+    ///
+    /// Stops on the first sink error, or returns the report's failed verdict
+    /// after every output has been written successfully.
+    pub fn publish(&self, sink: &dyn ReportSink) -> Result<()> {
+        sink.file("report.json", &self.report_json)?;
+        sink.file("summary.md", &self.summary)?;
+        sink.file("perf-snapshot.json", &self.snapshot_json)?;
+        sink.summary(&self.summary)?;
+        if self.pipeline == Pipeline::Nightly {
+            let failed: Vec<_> = self.failed_jobs.iter().map(String::as_str).collect();
+            sink.failed_jobs(&failed.join(" "))?;
+        }
+        self.verdict()
+    }
+
+    /// Returns the workflow verdict, independently of writing the files.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the report records a failed finding.
+    pub fn verdict(&self) -> Result<()> {
+        ensure!(
+            self.failures == 0,
+            "failures in the report: {}",
+            self.failures
+        );
+        Ok(())
+    }
+}
+
+/// Builds all three report files from the run's inputs without publishing
+/// output or reading a clock. Malformed or absent artifacts become findings.
+///
+/// # Errors
+///
+/// Returns an error if a report file cannot be serialized.
+pub fn render(source: &dyn ReadFileSystem, input: ReportInput<'_>) -> Result<RenderedReport> {
+    let (report, snapshot) = build(source, input);
     let failures = report
         .findings
         .iter()
         .filter(|finding| finding.severity == Status::Fail)
         .count();
-    ensure!(failures == 0, "failures in the report: {failures}");
-    Ok(())
+    let summary = markdown::render(&report);
+    Ok(RenderedReport {
+        report_json: json(&report)?,
+        summary,
+        snapshot_json: json(&snapshot)?,
+        failed_jobs: report.failed,
+        pipeline: report.pipeline,
+        failures,
+    })
 }
 
 /// The report of a run whose jobs are `needs`, and the snapshot of its figures.
-fn build(
-    pipeline: Pipeline,
-    run: Run,
-    artifacts: &Path,
-    needs: &str,
-    previous: Option<&Path>,
-) -> (Report, Snapshot) {
+fn build(source: &dyn ReadFileSystem, input: ReportInput<'_>) -> (Report, Snapshot) {
+    let ReportInput {
+        pipeline,
+        run,
+        artifacts,
+        needs,
+        previous,
+    } = input;
     let mut findings = Vec::new();
     let jobs: BTreeMap<String, NeededJob> = serde_json::from_str(needs).unwrap_or_else(|error| {
         let message = format!("the results of the needed jobs are malformed: {error}");
         findings.push(Finding::fail(Section::Jobs, message));
         BTreeMap::new()
     });
-    let gathered = gather::gather(pipeline, artifacts, &jobs);
+    let gathered = gather::gather(source, pipeline, artifacts, &jobs);
     findings.extend(gathered.findings);
-    let previous = match previous.map(read_snapshot) {
+    let previous = match previous.map(|path| read_snapshot(source, path)) {
         Some(Ok(snapshot)) => snapshot,
         Some(Err(finding)) => {
             findings.push(finding);
@@ -227,12 +353,12 @@ fn failed(
 /// The snapshot in `path`, or `None` when there is no such file. A snapshot of
 /// another version is only a warning, so that a new version can follow an old
 /// one.
-fn read_snapshot(path: &Path) -> Result<Option<Snapshot>, Finding> {
+fn read_snapshot(source: &dyn ReadFileSystem, path: &Path) -> Result<Option<Snapshot>, Finding> {
     let malformed = |error: &dyn std::fmt::Display| {
         let message = format!("the previous snapshot is malformed: {error}");
         Finding::fail(Section::Performance, message)
     };
-    let text = match fs::read_to_string(path) {
+    let text = match source.read_text(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(malformed(&error)),
@@ -269,8 +395,8 @@ impl RunArgs {
     }
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    write(path, &(serde_json::to_string_pretty(value)? + "\n"))
+fn json(value: &impl Serialize) -> Result<String> {
+    Ok(serde_json::to_string_pretty(value)? + "\n")
 }
 
 fn write(path: &Path, text: &str) -> Result<()> {

@@ -1,0 +1,26 @@
+[package]
+name = "vlie-xtask-core-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Shared filesystem, process, report, workspace and resource coordination contracts."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+jiff = "1"
+serde_json = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }

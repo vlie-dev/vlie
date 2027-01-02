@@ -77,7 +77,8 @@ accessors and traits are public API for user customizations.
 - **Wrapper shape**: each concrete CST node kind becomes a newtype
   struct over `SyntaxNode` implementing `AstNode`; each pure grouping
   alternation becomes an enum whose `AstNode::cast` tries variants in
-  order (returning `None` on mismatch):
+  order (returning `None` on mismatch). The generator rejects cycles
+  through grouping alternations and permits shared groups with no cycle:
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -138,9 +139,12 @@ pub enum Item {
   root, so its toolchain and configuration never depend on the directory
   codegen starts in.
 - **Drift check (`REQ-9462`)**: `cargo xtask codegen --check` and the
-  `vlie-xtask` test `generated_ast_is_up_to_date` compare fresh codegen
-  output against the committed files without writing and fail, naming
-  each stale file, whenever a grammar edit lands without regeneration.
+  `vlie-xtask-verify-tests` test `generated_ast_is_up_to_date` in
+  `tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/codegen.rs`
+  compare fresh codegen output against the committed ASTs and accessor
+  tables without writing. The test compares two independent generations
+  against the committed files, checking determinism. A stale file is
+  named whenever a grammar edit lands without regeneration.
 - **Kind and token resolution**: codegen reads
   `crates/syntax/vlie-syntax-kind/src/syntax_kind/mod.rs`. A node name
   with a declared `SyntaxKind` becomes a struct, and any other must be

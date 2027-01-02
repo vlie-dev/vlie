@@ -645,6 +645,7 @@ LSP 3.18 sections:
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   tests/crates/vlie-tests/tests/it/editor_bridge.rs,
+  tests/crates/vlie-xtask-core-tests/tests/it/rpc_api.rs,
   tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]

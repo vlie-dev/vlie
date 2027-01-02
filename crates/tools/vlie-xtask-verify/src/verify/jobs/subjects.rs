@@ -8,13 +8,14 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 
 use super::split::CrateJob;
 use super::{TestList, TestTool};
 use crate::verify::graph::WorkspaceGraph;
 
 #[derive(Deserialize)]
-struct Config {
+pub struct Subjects {
     group: Vec<Group>,
     gold: Vec<GoldTopic>,
 }
@@ -38,12 +39,18 @@ struct GoldTopic {
     diagnostics: Vec<u32>,
 }
 
-fn configuration(root: &Path) -> Result<Config> {
-    let path = root.join(".config/test-jobs.toml");
-    toml::from_str(
-        &std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?,
-    )
-    .context("reading the test subject groups")
+impl Subjects {
+    /// Reads the stable subject definitions from the checkout.
+    ///
+    /// # Errors
+    /// Reports an unreadable or malformed subject configuration.
+    pub fn read(root: &Path, fs: &impl ReadFileSystem) -> Result<Self> {
+        let path = root.join(".config/test-jobs.toml");
+        let source = fs
+            .read_text(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        toml::from_str(&source).context("reading the test subject groups")
+    }
 }
 
 impl Group {
@@ -90,9 +97,9 @@ impl Group {
                     if module == "@root" {
                         "test(/^[^:]+$/)".to_owned()
                     } else if let Some(prefix) = module.strip_suffix('*') {
-                        format!("test(/^{prefix}[^:]*::/)")
+                        format!("test(/^{}[^:]*::/)", regex::escape(prefix))
                     } else {
-                        format!("test(/^{module}::/)")
+                        format!("test(/^{}::/)", regex::escape(module))
                     }
                 })
                 .collect();
@@ -102,47 +109,72 @@ impl Group {
     }
 }
 
-fn validated_configuration(root: &Path, graph: &WorkspaceGraph) -> Result<Config> {
-    let config = configuration(root)?;
-    let mut names = BTreeSet::new();
-    for group in &config.group {
-        ensure!(
-            names.insert(group.name.as_str()),
-            "duplicate job name {}",
-            group.name
-        );
-        ensure!(
-            group.package.is_some() != !group.packages.is_empty(),
-            "{} must name whole packages or one split package",
-            group.name
-        );
-        for package in group.packages.iter().chain(group.package.iter()) {
+impl Subjects {
+    fn validate(&self, graph: &WorkspaceGraph) -> Result<()> {
+        let mut names = BTreeSet::new();
+        let mut whole = BTreeSet::new();
+        let mut split = BTreeSet::new();
+        for group in &self.group {
             ensure!(
-                graph.all_packages.contains(package),
-                "{} names a missing crate {package}",
+                names.insert(group.name.as_str()),
+                "duplicate job name {}",
                 group.name
             );
-        }
-    }
-    for (dir, package) in graph.crate_dirs() {
-        if dir.starts_with("tests/crates/") || graph.integration_targets.contains_key(package) {
             ensure!(
-                config.group.iter().any(|group| group.owns_package(package)),
-                "{package} has no test subject"
+                group.package.is_some() != !group.packages.is_empty(),
+                "{} must name whole packages or one split package",
+                group.name
             );
+            ensure!(
+                group.package.is_none() == (group.modules.is_empty() && group.targets.is_empty()),
+                "{} has invalid split selectors",
+                group.name
+            );
+            if let Some(package) = &group.package {
+                split.insert(package);
+            }
+            for package in &group.packages {
+                ensure!(
+                    whole.insert(package),
+                    "{package} has several whole-package subjects"
+                );
+            }
+            for package in group.packages.iter().chain(group.package.iter()) {
+                ensure!(
+                    graph.all_packages.contains(package),
+                    "{} names a missing crate {package}",
+                    group.name
+                );
+            }
         }
+        ensure!(
+            whole.is_disjoint(&split),
+            "a package has both whole and split subjects"
+        );
+        for (dir, package) in graph.crate_dirs() {
+            if dir.starts_with("tests/crates/") || graph.integration_targets.contains_key(package) {
+                ensure!(
+                    self.group.iter().any(|group| group.owns_package(package)),
+                    "{package} has no test subject"
+                );
+            }
+        }
+        Ok(())
     }
-    Ok(config)
-}
 
-/// The statically named packages that have a unit-test subject.
-pub fn configured_packages(root: &Path, graph: &WorkspaceGraph) -> Result<BTreeSet<String>> {
-    let config = validated_configuration(root, graph)?;
-    Ok(config
-        .group
-        .into_iter()
-        .flat_map(|group| group.packages.into_iter().chain(group.package))
-        .collect())
+    /// The statically named packages that have a unit-test subject.
+    ///
+    /// # Errors
+    /// Reports invalid subjects or workspace package ownership.
+    pub fn configured_packages(&self, graph: &WorkspaceGraph) -> Result<BTreeSet<String>> {
+        self.validate(graph)?;
+        Ok(self
+            .group
+            .iter()
+            .flat_map(|group| group.packages.iter().chain(group.package.iter()))
+            .cloned()
+            .collect())
+    }
 }
 
 fn job(
@@ -175,91 +207,135 @@ fn job(
     }
 }
 
-/// Plan subject jobs from the manifest and subject configuration alone.
-/// Each job checks its actual test inventory when it builds its packages.
-pub fn planned_jobs(
-    root: &Path,
-    graph: &WorkspaceGraph,
-    selected: &BTreeSet<String>,
-) -> Result<Vec<CrateJob>> {
-    let config = validated_configuration(root, graph)?;
-    Ok(config
-        .group
-        .iter()
-        .filter_map(|group| {
-            let packages: BTreeMap<_, _> = selected
-                .iter()
-                .filter(|package| group.owns_package(package))
-                .cloned()
-                .map(|package| (package, BTreeSet::new()))
-                .collect();
-            (!packages.is_empty()).then(|| job(group, graph, packages))
-        })
-        .collect())
+impl Subjects {
+    /// Plans configured subjects before tests are built.
+    ///
+    /// # Errors
+    /// Reports invalid subjects or workspace package ownership.
+    pub fn planned_jobs(
+        &self,
+        graph: &WorkspaceGraph,
+        selected: &BTreeSet<String>,
+    ) -> Result<Vec<CrateJob>> {
+        self.validate(graph)?;
+        Ok(self
+            .group
+            .iter()
+            .filter_map(|group| {
+                let packages: BTreeMap<_, _> = selected
+                    .iter()
+                    .filter(|package| group.owns_package(package))
+                    .cloned()
+                    .map(|package| (package, BTreeSet::new()))
+                    .collect();
+                (!packages.is_empty()).then(|| job(group, graph, packages))
+            })
+            .collect())
+    }
 }
 
 /// Check every runnable test against the configured subject groups, returning
 /// exact test IDs for the selected packages. The inventory can be local to
 /// one job; every subject of each listed package still participates.
+///
+/// # Errors
+/// Reports invalid subjects or runnable tests without exactly one
+/// owner.
 pub fn jobs(
     root: &Path,
     list: &TestList,
     graph: &WorkspaceGraph,
     selected: &BTreeSet<String>,
 ) -> Result<Vec<CrateJob>> {
-    let config = validated_configuration(root, graph)?;
-    let mut packages: BTreeMap<&str, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
-    for (package, id, test) in list.runnable_tests() {
-        let target = id.split_once("::").map_or(id, |(_, target)| target);
-        let owners: Vec<_> = config
-            .group
-            .iter()
-            .filter(|group| group.includes(package, target, test))
-            .collect();
-        ensure!(
-            owners.len() == 1,
-            "{id} {test} is in {} subject groups: {:?}",
-            owners.len(),
-            owners.iter().map(|group| &group.name).collect::<Vec<_>>()
-        );
-        if selected.contains(package) {
-            packages
-                .entry(&owners[0].name)
-                .or_default()
-                .entry(package.to_owned())
-                .or_default()
-                .insert(format!("{id}::{test}"));
+    Subjects::read(root, &OsFiles)?.jobs(list, graph, selected)
+}
+
+impl Subjects {
+    /// Checks exact test ownership in the supplied test inventory.
+    ///
+    /// # Errors
+    /// Reports invalid subjects or runnable tests without exactly one
+    /// owner.
+    pub fn jobs(
+        &self,
+        list: &TestList,
+        graph: &WorkspaceGraph,
+        selected: &BTreeSet<String>,
+    ) -> Result<Vec<CrateJob>> {
+        self.validate(graph)?;
+        let mut packages: BTreeMap<&str, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
+        for (package, id, test) in list.runnable_tests() {
+            let target = id.split_once("::").map_or(id, |(_, target)| target);
+            let owners: Vec<_> = self
+                .group
+                .iter()
+                .filter(|group| group.includes(package, target, test))
+                .collect();
+            ensure!(
+                owners.len() == 1,
+                "{id} {test} is in {} subject groups: {:?}",
+                owners.len(),
+                owners.iter().map(|group| &group.name).collect::<Vec<_>>()
+            );
+            if selected.contains(package) {
+                packages
+                    .entry(&owners[0].name)
+                    .or_default()
+                    .entry(package.to_owned())
+                    .or_default()
+                    .insert(format!("{id}::{test}"));
+            }
         }
+        let mut jobs = Vec::new();
+        for group in &self.group {
+            let Some(packages) = packages.remove(group.name.as_str()) else {
+                continue;
+            };
+            jobs.push(job(group, graph, packages));
+        }
+        Ok(jobs)
     }
-    let mut jobs = Vec::new();
-    for group in &config.group {
-        let Some(packages) = packages.remove(group.name.as_str()) else {
-            continue;
-        };
-        jobs.push(job(group, graph, packages));
-    }
-    Ok(jobs)
 }
 
 /// The named subjects of all diagnostic topics.
+///
+/// # Errors
+/// Reports invalid or overlapping diagnostic subject definitions.
 pub fn gold_topics(root: &Path) -> Result<BTreeMap<u32, String>> {
-    let mut topics = BTreeMap::new();
-    for topic in configuration(root)?.gold {
-        for number in topic.diagnostics {
-            ensure!(
-                topics.insert(number, topic.name.clone()).is_none(),
-                "diagnostic topic {number} has several subjects"
-            );
+    Subjects::read(root, &OsFiles)?.gold_topics()
+}
+
+impl Subjects {
+    /// The named subjects of all diagnostic topics.
+    ///
+    /// # Errors
+    /// Reports invalid or overlapping diagnostic subject definitions.
+    pub fn gold_topics(&self) -> Result<BTreeMap<u32, String>> {
+        let mut topics = BTreeMap::new();
+        for topic in &self.gold {
+            for &number in &topic.diagnostics {
+                ensure!(
+                    topics.insert(number, topic.name.clone()).is_none(),
+                    "diagnostic topic {number} has several subjects"
+                );
+            }
         }
+        Ok(topics)
     }
-    Ok(topics)
 }
 
 /// Which named diagnostic subject a fixture directory belongs to.
+///
+/// # Errors
+/// Reports an invalid fixture path or missing diagnostic subject.
 pub fn topic_for<'a>(topics: &'a BTreeMap<u32, String>, path: &str) -> Result<&'a str> {
-    let number: u32 = path
+    let path_topic = path
+        .strip_prefix("tests/diagnostics/java/")
+        .or_else(|| path.strip_prefix("tests/diagnostics/kotlin/"))
+        .context("fixture has no diagnostic topic")?;
+    let number: u32 = path_topic
         .split('/')
-        .nth(3)
+        .next()
         .and_then(|topic| topic.split('-').next())
         .context("fixture has no diagnostic topic")?
         .parse()?;
@@ -269,6 +345,10 @@ pub fn topic_for<'a>(topics: &'a BTreeMap<u32, String>, path: &str) -> Result<&'
         .with_context(|| format!("{path} has no gold subject"))
 }
 
+///
+/// # Errors
+/// Reports invalid configuration or a fixture without a diagnostic
+/// subject.
 pub fn gold_topic(root: &Path, path: &str) -> Result<String> {
     Ok(topic_for(&gold_topics(root)?, path)?.to_owned())
 }

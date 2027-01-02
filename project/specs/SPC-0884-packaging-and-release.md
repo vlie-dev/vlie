@@ -138,9 +138,11 @@ A release runs in two stages with the signed tag between them:
 `release:check-tools` reads each `setup-mise` and `setup-editor` step of
 the release workflows and of `first-use.yml`, with the runner of each
 matrix row, and requires that `mise.lock` has a download with a checksum
-for that platform. It leaves out the steps of an optimization pass that
-is off, so the JDKs, Maven and Gradle of the training count only in a
-manual run with `pgo` or `bolt`. So a tool that its publisher doesn't
+for that platform. It finds the nearest configuration that pins the tool
+within the workspace and refuses absolute or parent-relative
+configuration paths. It leaves out the steps of an optimization pass
+that is off, so the JDKs, Maven and Gradle of the training count only in
+a manual run with `pgo` or `bolt`. So a tool that its publisher doesn't
 build for one of the platforms stops the preparation and not the release
 build after the tag.
 
@@ -313,6 +315,9 @@ up to five total attempts per pull within the existing LSP session
 deadline. Other error responses fail the probe. It requires each
 expected error, a successful `shutdown` response, and an `exit` that
 terminates the process with status 0. Either phase fails on timeout.
+Timed command capture waits for process exit and both output streams
+under one deadline. A completed process or a queued output result is
+recognized even at deadline; an inherited pipe cannot extend the wait.
 Both go through the daemon (`SPC-0755`): the probe clears inherited
 opt-outs, gives the daemon a private directory of its own and an idle
 time of 0, and requires from the daemon's log that it started, ran the
@@ -349,11 +354,14 @@ checks each project for exactly that diagnostic. The same fixtures run
 in the packaged Linux VSIX and in Neovim using the installed CLI, with
 the shared editor harness. The MCP tool list and a read-only `vlie_eval`
 caller query must identify the Java caller of the Kotlin function in
-each project. The scenario refuses to run while `VLIE_DAEMON_ADDRESS`,
-`VLIE_DAEMON_ADDR`, `VLIE_DAEMON_ENABLED` or `VLIE_NO_DAEMON` is set. It
-gives the candidate's daemon a private directory and an idle time of 0,
-so the user's daemon never answers for the candidate and none outlives
-the scenario.
+each project. The MCP response must match its request ID and contain
+exactly one of result and error. The response deadline also bounds
+capture when a descendant inherits an output pipe. The scenario refuses
+to run while `VLIE_DAEMON_ADDRESS`, `VLIE_DAEMON_ADDR`,
+`VLIE_DAEMON_ENABLED` or `VLIE_NO_DAEMON` is set. It gives the
+candidate's daemon a private directory and an idle time of 0, so the
+user's daemon never answers for the candidate and none outlives the
+scenario.
 
 Also in `release-prepare.yml`, the `verify-local-installers` matrix runs
 `xtask installer-smoke --assets dist <version>` on all six native
@@ -370,7 +378,9 @@ dependencies, with `--checks-only`. It uploads `first-use-checks`,
 writes the functional verdicts and each error to the summary page, and
 enforces syntax before completed sync and the expected semantic
 diagnostic after sync on the final optimized binary (`REQ-2043`). The
-manual first-use benchmark retains the cached 60-second goal.
+manual first-use benchmark retains the cached 60-second goal. The first
+successful sync notification for the trial project defines the event
+boundary.
 
 `release.yml` requires a passing preparation run before any optimized
 build starts, and passes its run ID to `release-publish.yml` so the
@@ -407,12 +417,17 @@ entry below Unreleased, and updates the versions in workspace, editor,
 and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`,
 `vlie-skill-version` in every `skills/*/SKILL.md`, and their release
 lockfiles. It fails before it writes anything when the changelog already
-has a section for the version, or when one of these files holds no
-version where the command updates it.
+has a section for the version, has duplicate Unreleased headings, or
+when one of these files holds no version where the command updates it.
+An existing Cargo lockfile must be a regular file. If a manifest write
+or the offline Cargo lockfile update fails, the command restores the
+original contents of all attempted writes and the lockfile, and reports
+any restoration failure. If the lockfile was absent, Cargo can create it
+during an update and rollback restores its original absence.
 
 The release publishes the body of its version's changelog section, and
-fails if the section is absent or empty. The release commands run in
-`vlie-xtask`, which links no analysis crate.
+fails if the section is absent, empty, or duplicated. The release
+commands run in `vlie-xtask`, which links no analysis crate.
 
 ### Nightly builds
 
@@ -463,20 +478,28 @@ commits publishes nothing.
   creates the pre-release, which is never marked as the latest release.
   Its text names the parts that failed, were cancelled or were skipped,
   and links the run. A published date is never replaced: a second run is
-  a no-op for the same commit and an error for another one.
+  a no-op for the same commit and an error for another one. Packaging
+  rejects duplicate or reserved attachment names and nonregular files.
+  The checksum manifest excludes itself.
 - `prune-nightly` runs `mise run nightly:prune --keep 7` after it, which
   deletes all but the newest seven builds with their tags. It runs
   whether or not the night publishes a build, so the next night deletes
-  what a failed run left, the draft of a stopped upload too. It counts
-  and deletes only tags that are `nightly-` and eight digits, so it
-  can't delete a release.
+  what a failed run left, including the draft and existing tag of a
+  stopped upload regardless of the number of completed builds. It counts
+  and deletes only tags that are `nightly-` followed by a valid
+  eight-digit calendar date. It rejects duplicate release identities
+  before deletion. It deletes releases before tags, with completed
+  releases and tags each ordered from newest to oldest regardless of
+  inventory order.
 
 The job `track`, the one with `issues: write`, runs
 `mise run nightly:track` after every run on `main`. A run with a failed
 part stays failed, whether or not its build is published. It opens an
 issue with the label `nightly-failure`, or comments on the open one, and
-a run that passed closes it. The text names each part that didn't pass,
-says which of them don't stop the publication, and links the run.
+a run that passed comments on and closes every matching open issue.
+Creation requests are sent once. A failed operation stops subsequent
+updates. The text names each part that didn't pass, says which of them
+don't stop the publication, and links the run.
 
 ### Release job hosts
 
@@ -585,14 +608,21 @@ archive. Packaging that fails leaves no part of one. The command writes
 `<platform>.signing` and the server SBOM beside the archive. The Alpine
 musl smoke checks run in an `alpine:3.22` image pinned by its digest.
 The `checksums` job runs `mise run release:checksums`, which requires
-exactly the eight archives, and writes their `.sha256` files and
-`SHA256SUMS`. The `bundle` job runs `mise run release:bundle`, which
-counts every kind of file, checks the archives again, adds the packages
-to `SHA256SUMS`, and moves the signing records into `build-info.json`.
-The SBOM lists both workspace packages and the normal dependency closure
-of the engine, which includes the client library. The native
-verification jobs check the extracted macOS and Windows pairs before
-publication.
+exactly the eight regular archive files, validates every digest and
+output entry, and then writes their `.sha256` files and `SHA256SUMS`. It
+rejects linked or non-file checksum outputs. The `bundle` job runs
+`mise run release:bundle`, which counts every kind of file, checks the
+archives again, and validates the signing records and package digests
+before changing the bundle. The required archives, packages,
+inventories, signing records, checksum manifest, and source installers
+must be regular files. It adds the packages to `SHA256SUMS`, inserting a
+terminating newline after the archive records when needed, and moves the
+signing records into `build-info.json`. Archive entries and checksum
+records name ordinary files directly at the archive or distribution root
+and reject absolute, parent-relative and drive-relative paths. The SBOM
+lists both workspace packages and the normal dependency closure of the
+engine, which includes the client library. The native verification jobs
+check the extracted macOS and Windows pairs before publication.
 
 `cargo xtask server-notices` runs the pinned cargo-about generator
 against the locked dependency graph of `vlied`, which includes the
@@ -759,13 +789,15 @@ each crate's license expression and `pkg:cargo` identifier from
 `cargo metadata --locked --filter-platform <target>` and its checksum
 from `Cargo.lock`. It decodes both tools' output as UTF-8. It fails when
 the two list different crates, or when a crate outside the workspace has
-no checksum. `cargo xtask release-sbom vsix` combines that server
-inventory with the packages in `editors/vscode/package-lock.json` that
-are neither dev, `devOptional`, nor optional, each with its `integrity`
-digest. It fails when a package has no SHA-512 digest, or when the
-server inventory describes another version. Each inventory has a
-`serialNumber` derived from its content, which the attest action
-requires; equal content gets an equal number.
+no valid 64-digit SHA-256 checksum. The roots must be the distinct
+workspace packages; conflicting component identities fail.
+`cargo xtask release-sbom vsix` combines that server inventory with the
+packages in `editors/vscode/package-lock.json` that are neither dev,
+`devOptional`, nor optional, each with its `integrity` digest. It fails
+when a package has no valid 64-byte SHA-512 digest, or when the server
+inventory describes another version. Each inventory has a `serialNumber`
+derived from its content, which the attest action requires; equal
+content gets an equal number.
 
 Each `package` job writes `vlie-<version>-<archive-platform>.cdx.json`
 beside its archive (no archive extension) from the locked dependency
@@ -884,9 +916,9 @@ project that does not build fails the run.
 - A line that starts with `$ ` is a command for `sh`, continued while it
   ends with `\`. The lines after it are its marked output, which must
   match everything the command writes to stdout and stderr, apart from
-  trailing whitespace. `...` matches any text, and a line of only `...`
-  any number of lines. A command with no marked output may print
-  anything.
+  trailing whitespace in both the marked and actual output. `...`
+  matches any text, and a line of only `...` any number of lines. A
+  command with no marked output may print anything.
 - Every command exits 0, except that `exit=N` in the fence states the
   status of the block's last command. A command has ten minutes.
 - The home of a page's run holds an existing `~/.vimrc`, Emacs
@@ -902,8 +934,9 @@ project that does not build fails the run.
   `mise run guide-pages` runs it.
 - A verified block in a language other than `console`, a word other than
   `verified`, `exit=N` and `needs=PROGRAM` after a `console`, `sh`,
-  `bash` or `shell` language, an empty `needs=`, a block with no
-  command, and a guide with no verified block are errors.
+  `bash` or `shell` language, duplicate `verified` or `exit` markers, an
+  empty `needs=`, a block with no command or an empty command, and a
+  guide with no verified block are errors.
 
 Each directory under `editors/` has the setup page
 `guide/src/editors/<name>.md`, listed in `SUMMARY.md` and linked from
@@ -914,21 +947,27 @@ in `SUMMARY.md`. A page covers installing the client, pointing it at
 troubleshooting; the README holds the client's details.
 `cargo xtask guide-test` fails when a page, its `SUMMARY.md` entry or
 its link is missing (both are Markdown link destinations, so text in a
-comment or in code does not count), and a unit test of `vlie-xtask` runs
-the same check. The pages run their setup in the editor where it runs
-headless: the Neovim client attaching to the server, Helix's health
-report with the repository's `languages.toml`, Eglot connecting through
-`vlie.el` and shutting down the attached server before batch Emacs exits
-(with a 60-second shutdown request deadline to allow indexing and store
-persistence), Vim loading the ALE linters, coc.nvim running the server
-through `coc-vlie` and the copy of the Sublime Text package. Installing
-the VS Code and Zed extensions runs inside those editors and is not run.
+comment or in code does not count), and unit tests in
+`vlie-xtask-guide-tests` check the support page against the actual
+checkout. They use the shared in-memory filesystem and scripted command
+operations for invalid sources and command decisions, and the native
+shell adapter for output, status and launch failures. The `guide-pages`
+task also checks the actual checkout. The pages run their setup in the
+editor where it runs headless: the Neovim client attaching to the
+server, Helix's health report with the repository's `languages.toml`,
+Eglot connecting through `vlie.el` and shutting down the attached server
+before batch Emacs exits (with a 60-second shutdown request deadline to
+allow indexing and store persistence), Vim loading the ALE linters,
+coc.nvim running the server through `coc-vlie` and the copy of the
+Sublime Text package. Installing the VS Code and Zed extensions runs
+inside those editors and is not run.
 
 The page `supported-platforms.md` states the platforms, language
 versions, tested JDK, Gradle and Maven versions, editor minimums and
 support window. Before it builds a project, `cargo xtask guide-test`
 compares each table of the page with its sources, and fails on a
-difference; a unit test of `vlie-xtask` runs the same comparison.
+difference; a unit test of `vlie-xtask-guide-tests` runs the same
+comparison. Release platforms must match a supported spelling exactly.
 
 | Table                               | Sources                                                                                                                                                               |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

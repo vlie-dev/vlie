@@ -368,6 +368,34 @@ fn apply_updates_full_and_registry_versions() {
     let dir = release_repo(true).unwrap();
     let root = dir.path();
     let full = "0.0.2-pre-alpha";
+
+    // A failed Cargo update can create a lockfile before reporting failure.
+    // It must leave the release repository eligible for a subsequent retry.
+    let tools = tempfile::tempdir().unwrap();
+    vlie_test_support::write_executable(
+        tools.path().join("cargo"),
+        "#!/bin/sh\nset -e\nprintf '%s\\n' partial > Cargo.lock\necho 'partial lockfile written' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let failed = Command::new(xtask())
+        .args(["release-notes", "prepare", "--apply", "--version", full])
+        .current_dir(root)
+        .env("PATH", crate::support::prepend_path(tools.path()).unwrap())
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(stderr.contains("partial lockfile written"));
+    assert!(stderr.contains("cargo update failed"));
+    assert!(!root.join("Cargo.lock").exists());
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert!(status.stdout.is_empty());
+
     let result = prepare(root, &["--apply", "--version", full]).unwrap();
     assert!(
         result.status.success(),

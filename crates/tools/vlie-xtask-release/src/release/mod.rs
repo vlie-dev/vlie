@@ -5,8 +5,9 @@
 
 pub mod acceptance;
 pub mod archive;
-mod bundle;
+pub mod bundle;
 pub mod checksums;
+pub mod commands;
 #[cfg(target_os = "linux")]
 pub mod first_use;
 pub mod installer_smoke;
@@ -30,7 +31,7 @@ pub mod zip_archive;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, Subcommand};
@@ -121,31 +122,36 @@ pub(crate) fn report_errors(result: Result<()>) -> ExitCode {
 /// Runs a command whose output goes to the log. `name` stands for it in an
 /// error, because its arguments can hold a password.
 pub(crate) fn run_command(name: &str, command: &mut Command) -> Result<()> {
-    let status = command
-        .status()
-        .with_context(|| format!("running {name}"))?;
-    ensure!(status.success(), "{name} failed: {status}");
-    Ok(())
+    commands::run(&mut commands::SystemCommands, name, command)
 }
 
 /// The standard output of a command, without the line end.
 pub(crate) fn capture(command: &mut Command) -> Result<String> {
-    let name = command.get_program().to_string_lossy().into_owned();
-    let output = command
-        .stderr(Stdio::inherit())
-        .output()
-        .with_context(|| format!("running {name}"))?;
-    ensure!(output.status.success(), "{name} failed: {}", output.status);
-    let text = String::from_utf8(output.stdout)
-        .with_context(|| format!("{name} printed no UTF-8 text"))?;
-    Ok(text.trim_end().to_owned())
+    commands::capture(&mut commands::SystemCommands, command)
 }
 
+/// Captures a command's stdout without discarding line endings.
+///
+/// # Errors
+///
+/// The program cannot run, fails, or produces invalid UTF-8 output.
 pub fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
-    let output = Command::new(program)
-        .args(args)
-        .current_dir(root)
-        .output()
+    output_with(&mut commands::SystemCommands, root, program, args)
+}
+
+/// The same untrimmed UTF-8 stdout capture through the command port.
+///
+/// # Errors
+///
+/// The program cannot run, fails, or produces invalid UTF-8 output.
+pub fn output_with(
+    io: &mut impl commands::Commands,
+    root: &Path,
+    program: &str,
+    args: &[&str],
+) -> Result<String> {
+    let output = io
+        .output(Command::new(program).args(args).current_dir(root), None)
         .with_context(|| format!("starting {program}"))?;
     ensure!(
         output.status.success(),
@@ -157,8 +163,17 @@ pub fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
 
 /// Resolve `path` to an absolute canonical path without Windows `\\?\` prefix.
 pub fn canonical_path(path: &Path) -> Result<PathBuf> {
-    let canonical =
-        std::fs::canonicalize(path).with_context(|| format!("resolving {}", path.display()))?;
+    canonical_path_with(&vlie_xtask_core::filesystem::OsFiles, path)
+}
+
+/// Canonicalizes a path through the supplied filesystem, preserving paths suitable for external tools.
+pub(crate) fn canonical_path_with(
+    files: &dyn vlie_xtask_core::filesystem::effects::FileSystem,
+    path: &Path,
+) -> Result<PathBuf> {
+    let canonical = files
+        .canonicalize(path)
+        .with_context(|| format!("resolving {}", path.display()))?;
     #[cfg(windows)]
     {
         if let Some(text) = canonical.to_str()
@@ -188,6 +203,13 @@ fn private_directory(prefix: &str) -> tempfile::Builder<'_, 'static> {
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
     builder
+}
+
+/// Whether `name` identifies one file directly under an asset directory.
+fn is_root_name(name: &str) -> bool {
+    !name.is_empty()
+        && !matches!(name, "." | "..")
+        && !name.contains(['/', '\\', ':', '\0', '\r', '\n'])
 }
 
 /// The `file:` URI of an absolute path.

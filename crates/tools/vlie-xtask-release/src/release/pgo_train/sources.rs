@@ -3,20 +3,18 @@
 
 //! Deterministic source file and identifier selection for PGO/BOLT training.
 
-use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
-use std::thread;
-use std::time::Instant;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde_json::{Value, json};
 
 use super::TIMEOUT;
-use crate::release::{universal_newlines, wait_until};
+use crate::release::commands::{Commands, SystemCommands};
+use crate::release::universal_newlines;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 
 const IGNORED_KEYWORDS: &[&str] = &["return", "while", "switch", "catch", "super"];
 
@@ -69,6 +67,9 @@ impl Source {
 
     /// Positions of up to `count` identifiers, spread through the file.
     pub fn words(&self, count: usize) -> Vec<(Position, String)> {
+        if count == 0 {
+            return Vec::new();
+        }
         let ident_re = ident_regex();
         let mut found = Vec::new();
         let mut comment = false;
@@ -126,51 +127,67 @@ fn skip_source_regex() -> &'static Regex {
 
 /// For each language, the production file nearest 400 lines and the next one,
 /// which a tracked file list and a tie on the name make repeatable.
-pub fn sources(root: &Path) -> Result<Vec<Source>> {
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["ls-files", "-z", "*.java", "*.kt"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("spawning git ls-files")?;
+pub(super) fn tracked_sources(root: &Path) -> Result<Vec<Source>> {
+    tracked_sources_with(&OsFiles, &mut SystemCommands, root)
+}
 
-    let mut stdout = child.stdout.take().context("missing git ls-files stdout")?;
-    let mut stderr = child.stderr.take().context("missing git ls-files stderr")?;
-    let out_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let err_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr.read_to_end(&mut buf);
-        buf
-    });
+/// Discovers the tracked files through Git and ranks the readable sources.
+///
+/// # Errors
+/// Git fails, its output is invalid, or the project has no usable source.
+pub fn tracked_sources_with(
+    files: &dyn ReadFileSystem,
+    commands: &mut impl Commands,
+    root: &Path,
+) -> Result<Vec<Source>> {
+    let output = commands
+        .output(
+            Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["ls-files", "-z", "*.java", "*.kt"]),
+            Some(TIMEOUT),
+        )
+        .context("running git ls-files")?;
+    ensure!(
+        output.status.success(),
+        "git ls-files failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).context("decoding git ls-files output")?;
+    ensure!(
+        text.is_empty() || text.ends_with('\0'),
+        "git ls-files produced a truncated file list"
+    );
+    sources(root, text.split('\0'), |path| files.read_text(path))
+}
 
-    let status = wait_until(&mut child, Instant::now() + TIMEOUT)?;
-    let stdout_bytes = out_handle
-        .join()
-        .map_err(|_| anyhow!("git ls-files stdout reader panicked"))?;
-    let stderr_bytes = err_handle
-        .join()
-        .map_err(|_| anyhow!("git ls-files stderr reader panicked"))?;
-    if !status.success() {
-        bail!(
-            "git ls-files failed: {}",
-            String::from_utf8_lossy(&stderr_bytes)
-        );
-    }
-
-    let stdout_text = String::from_utf8(stdout_bytes).context("decoding git ls-files output")?;
-    let mut names: Vec<&str> = stdout_text.split('\0').filter(|n| !n.is_empty()).collect();
+/// Ranks tracked source names and reads the two closest to 400 lines per
+/// language. The reader supplies the source text independently of discovery.
+/// Missing and undecodable files are skipped.
+///
+/// # Errors
+///
+/// No eligible source file can be read.
+pub fn sources<'a>(
+    root: &Path,
+    names: impl IntoIterator<Item = &'a str>,
+    mut read: impl FnMut(&Path) -> std::io::Result<String>,
+) -> Result<Vec<Source>> {
+    let mut names: Vec<&str> = names.into_iter().filter(|n| !n.is_empty()).collect();
     names.sort_unstable();
+    names.dedup();
 
     let skip_re = skip_source_regex();
     let main_files: Vec<&str> = names
         .into_iter()
-        .filter(|name| !skip_re.is_match(name))
+        .filter(|name| {
+            !skip_re.is_match(name)
+                && !name.contains(['\\', ':'])
+                && name
+                    .split('/')
+                    .all(|segment| !matches!(segment, "" | "." | ".."))
+        })
         .collect();
 
     let mut chosen = Vec::new();
@@ -180,7 +197,7 @@ pub fn sources(root: &Path) -> Result<Vec<Source>> {
             if !name.ends_with(suffix) {
                 continue;
             }
-            let Ok(raw) = fs::read_to_string(root.join(name)) else {
+            let Ok(raw) = read(&root.join(name)) else {
                 continue;
             };
             let text = universal_newlines(&raw);

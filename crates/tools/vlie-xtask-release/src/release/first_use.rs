@@ -22,10 +22,15 @@ use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open};
 use serde_json::{Value, json};
 
 use super::server::{Framing, JsonRpcServer};
-use super::{canonical_path, file_uri, private_directory, signal_group};
+use super::{canonical_path, private_directory, signal_group};
 use vlie_xtask_core::actions;
-use vlie_xtask_core::filesystem::copy_tree;
+use vlie_xtask_core::filesystem::effects::FileSystem;
+use vlie_xtask_core::filesystem::{OsFiles, copy_tree};
 use vlie_xtask_core::workspace::workspace_root;
+
+mod conversation;
+
+pub use conversation::{SessionIo, SessionOptions, observe_session, session};
 
 const PROJECTS: [&str; 3] = ["maven", "gradle", "android"];
 const LIMIT: f64 = 60.0;
@@ -146,326 +151,95 @@ pub fn diagnostic_matches(diagnostics: &Value, code: &str, line: u64) -> bool {
     })
 }
 
+/// Verifies the cumulative phase timings of a measured first-use trial.
+///
+/// # Errors
+///
+/// A measurement is absent, invalid, out of order, or above the cached
+/// diagnostic budget.
 pub fn validate(report: &Value) -> Result<()> {
     let time = |key: &str| {
         report[key]
             .as_f64()
-            .with_context(|| format!("missing {key}"))
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .with_context(|| format!("missing or invalid {key}"))
     };
+    let installed = time("install_s")?;
+    let trusted = time("trust_s")?;
+    let accepted = time("sync_accept_s")?;
+    let started = time("sync_start_s")?;
+    let ended = time("sync_end_s")?;
+    let syntax = time("first_syntax_s")?;
+    let semantic = time("first_correct_semantic_s")?;
     ensure!(
-        time("first_syntax_s")? < time("sync_end_s")?,
-        "syntax diagnostic arrived after sync ended"
+        installed <= trusted && trusted <= accepted && accepted <= started && started <= ended,
+        "installation, trust, and sync timings are out of order"
     );
+    ensure!(syntax < ended, "syntax diagnostic arrived after sync ended");
     ensure!(
-        report["cache"] != "cached" || time("first_correct_semantic_s")? <= LIMIT,
+        ended < semantic,
+        "semantic diagnostic arrived before sync ended"
+    );
+    let cache = report["cache"]
+        .as_str()
+        .filter(|name| matches!(*name, "cold" | "cached"))
+        .context("missing or invalid cache mode")?;
+    ensure!(
+        cache != "cached" || semantic <= LIMIT,
         "cached first correct diagnostic exceeded 60 seconds"
     );
     Ok(())
 }
 
-/// Validate functional first-use results using message arrival order, rather
-/// than elapsed seconds. The session returns only when every required event
-/// and the exact expected semantic diagnostic arrived.
+/// Validates functional first-use results using message arrival order, rather
+/// than elapsed seconds. All events must be distinct and the sync acceptance,
+/// start, and completion must be ordered.
+///
+/// # Errors
+///
+/// An installation, trust, or observation event is absent or out of order.
 pub fn validate_checks(report: &Value) -> Result<()> {
     let event = |name: &str| {
         report[name]
             .as_u64()
-            .with_context(|| format!("missing {name}"))
+            .filter(|ordinal| *ordinal > 0)
+            .with_context(|| format!("missing or invalid {name}"))
     };
     ensure!(
         report["installed"] == true,
         "the installed binary wasn't verified"
     );
     ensure!(report["trusted"] == true, "the project wasn't trusted");
-    for name in [
-        "sync_accept_event",
-        "sync_start_event",
-        "sync_end_event",
-        "first_syntax_event",
-        "first_correct_semantic_event",
-    ] {
-        event(name)?;
-    }
+    let accepted = event("sync_accept_event")?;
+    let started = event("sync_start_event")?;
+    let ended = event("sync_end_event")?;
+    let syntax = event("first_syntax_event")?;
+    let semantic = event("first_correct_semantic_event")?;
+    let distinct = std::collections::BTreeSet::from([accepted, started, ended, syntax, semantic]);
+    ensure!(distinct.len() == 5, "first-use events are not distinct");
     ensure!(
-        event("first_syntax_event")? < event("sync_end_event")?,
-        "syntax diagnostic arrived after sync ended"
+        accepted < started && started < ended,
+        "sync acceptance, start, and completion are out of order"
     );
+    ensure!(syntax < ended, "syntax diagnostic arrived after sync ended");
     ensure!(
-        event("sync_end_event")? < event("first_correct_semantic_event")?,
+        ended < semantic,
         "semantic diagnostic arrived before sync ended"
     );
     Ok(())
 }
 
-fn sync_reason(project: &Path, status: Option<&str>, report: &Value) -> Option<String> {
-    let non_empty = |key: &str| {
-        report[key]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    if status == Some("failed") {
-        return non_empty("server_error");
-    }
-    let from_model = fs::read_to_string(project.join(".vlie/project.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|model| {
-            let items = model["failed_builds"].as_array()?;
-            let lines: Vec<String> = items
-                .iter()
-                .filter_map(|entry| {
-                    let path = entry["path"].as_str()?;
-                    let error = entry["error"].as_str()?.trim();
-                    (!error.is_empty()).then(|| format!("{path}: {error}"))
-                })
-                .collect();
-            (!lines.is_empty()).then(|| lines.join("\n"))
-        });
-    from_model.or_else(|| non_empty("sync_warning"))
-}
-
-fn drain_failed_reason(server: &mut JsonRpcServer, report: &mut Value) {
-    if report
-        .get("server_error")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.trim().is_empty())
-    {
-        return;
-    }
-    let deadline = Instant::now() + Duration::from_millis(250);
-    while let Ok((_, message)) = server.receive_until(deadline) {
-        let method = message["method"].as_str();
-        let params = &message["params"];
-        match method {
-            Some("window/showMessageRequest") => {
-                if params["type"] == 1 {
-                    report["server_error"] = params["message"].clone();
-                }
-                if let Some(id) = message.get("id") {
-                    let _ = send(server, json!({"id": id, "result": Value::Null}));
-                }
-                if params["type"] == 1 {
-                    return;
-                }
-            }
-            Some("window/logMessage" | "window/showMessage") if params["type"] == 1 => {
-                report["server_error"] = params["message"].clone();
-                return;
-            }
-            _ => {}
-        }
-    }
-}
-
-fn send(server: &mut JsonRpcServer, message: Value) -> Result<()> {
-    let Value::Object(fields) = message else {
-        bail!("expected a JSON-RPC object");
-    };
-    server.send(fields)
-}
-
-pub fn session(
-    server: &mut JsonRpcServer,
-    project: &Path,
-    started: Instant,
-    report: &mut Value,
-    timeout: Duration,
-) -> Result<()> {
-    session_mode(server, project, Some(started), report, timeout)
-}
-
-/// The same first-use session without reading elapsed time for measurements.
-pub fn session_checks(
-    server: &mut JsonRpcServer,
-    project: &Path,
-    report: &mut Value,
-    timeout: Duration,
-) -> Result<()> {
-    session_mode(server, project, None, report, timeout)
-}
-
-fn session_mode(
-    server: &mut JsonRpcServer,
-    project: &Path,
-    started: Option<Instant>,
-    report: &mut Value,
-    timeout: Duration,
-) -> Result<()> {
-    let app = project.join("src/main/java/example/App.java");
-    let probe = project.join("src/main/java/example/Syntax.java");
-    let app_uri = file_uri(&app)?;
-    let probe_uri = file_uri(&probe)?;
-    let root = file_uri(project)?;
-    send(
-        server,
-        json!({"id": 1, "method": "initialize", "params": {
-            "processId": std::process::id(), "rootUri": root,
-            "workspaceFolders": [{
-                "uri": root, "name": project.file_name().unwrap_or_default().to_string_lossy()
-            }],
-            "capabilities": {
-                "workspace": {"configuration": true}, "window": {"workDoneProgress": true}
-            }
-        }}),
-    )?;
-    let deadline = Instant::now() + timeout;
-    let phase = |name: &str| format!("{name}_{}", if started.is_some() { "s" } else { "event" });
-    let mut event = 0u64;
-    loop {
-        let (stamp, message) = server.receive_until(deadline)?;
-        event += 1;
-        let observed = started.map_or_else(
-            || json!(event),
-            |started| json!(stamp.duration_since(started).as_secs_f64()),
-        );
-        let method = message["method"].as_str();
-        let params = &message["params"];
-        match method {
-            None if message["id"] == 1 => {
-                ensure!(
-                    message.get("error").is_none(),
-                    "LSP initialization failed: {}",
-                    message["error"]
-                );
-                ensure!(
-                    message.get("result").is_some(),
-                    "missing LSP initialize result"
-                );
-                server.notify("initialized", json!({}))?;
-                for (uri, text) in [
-                    (&app_uri, fs::read_to_string(&app)?),
-                    (
-                        &probe_uri,
-                        "class Syntax {\n    <T> int foo ;\n}\n".to_owned(),
-                    ),
-                ] {
-                    server.notify(
-                        "textDocument/didOpen",
-                        json!({"textDocument": {
-                            "uri": uri, "languageId": "java", "version": 1, "text": text
-                        }}),
-                    )?;
-                }
-            }
-            Some(method) if message.get("id").is_some() => {
-                let result = match method {
-                    "workspace/configuration" => {
-                        json!(vec![
-                            json!({"sync":"ask", "captureBuildDiagnostics":false});
-                            params["items"].as_array().map_or(0, Vec::len)
-                        ])
-                    }
-                    "window/showMessageRequest" => {
-                        if params["type"] == 1 {
-                            report["server_error"] = params["message"].clone();
-                        }
-                        let action = params["actions"].as_array().and_then(|actions| {
-                            actions.iter().find(|action| action["title"] == "Sync")
-                        });
-                        if action.is_some() && report.get(phase("sync_accept")).is_none() {
-                            report[phase("sync_accept")] = observed;
-                        }
-                        action.cloned().unwrap_or(Value::Null)
-                    }
-                    _ => Value::Null,
-                };
-                send(server, json!({"id": message["id"], "result": result}))?;
-            }
-            Some("window/logMessage" | "window/showMessage") if params["type"] == 1 => {
-                report["server_error"] = params["message"].clone();
-            }
-            Some("window/logMessage" | "window/showMessage")
-                if params["type"] == 2
-                    && params["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("incomplete model")) =>
-            {
-                report["sync_warning"] = params["message"].clone();
-            }
-            Some("$/progress")
-                if params["value"]["kind"] == "begin"
-                    && params["value"]["title"] == format!("Syncing {}", project.display()) =>
-            {
-                if report.get(phase("sync_start")).is_none() {
-                    report[phase("sync_start")] = observed;
-                }
-            }
-            Some("vlie/syncStatus") if params["folderUri"] == root => {
-                report[phase("sync_end")] = observed;
-                let status = params["status"].as_str();
-                if status != Some("succeeded") {
-                    if status == Some("failed") {
-                        drain_failed_reason(server, report);
-                    }
-                    if let Some(reason) = sync_reason(project, status, report) {
-                        report["sync_reason"] = json!(reason);
-                        bail!("sync failed: {params} ({reason})");
-                    }
-                    bail!("sync failed: {params}");
-                }
-                ensure!(
-                    project.join(".vlie/project.json").is_file(),
-                    "sync did not create its project model"
-                );
-            }
-            Some("textDocument/publishDiagnostics") => {
-                let diagnostics = &params["diagnostics"];
-                if params["uri"] == probe_uri && report.get(phase("first_syntax")).is_none() {
-                    if diagnostics.as_array().is_some_and(|items| {
-                        items.iter().any(|d| {
-                            d["code"] == "J01022"
-                                && d["severity"] == 1
-                                && d["range"]["start"]["line"] == 1
-                        })
-                    }) {
-                        report[phase("first_syntax")] = observed.clone();
-                        report
-                            .as_object_mut()
-                            .context("report object")?
-                            .remove("last_syntax_diagnostics");
-                        server.notify(
-                            "textDocument/didClose",
-                            json!({"textDocument": {"uri": probe_uri}}),
-                        )?;
-                    } else {
-                        report["last_syntax_diagnostics"] = diagnostics.clone();
-                    }
-                }
-                if params["uri"] == app_uri
-                    && report.get(phase("sync_end")).is_some()
-                    && report.get(phase("first_correct_semantic")).is_none()
-                {
-                    if diagnostic_matches(diagnostics, "J08001", 9) {
-                        report[phase("first_correct_semantic")] = observed;
-                        report
-                            .as_object_mut()
-                            .context("report object")?
-                            .remove("last_semantic_diagnostics");
-                    } else {
-                        report["last_semantic_diagnostics"] = diagnostics.clone();
-                    }
-                }
-            }
-            _ => {}
-        }
-        if [
-            "sync_accept",
-            "sync_start",
-            "sync_end",
-            "first_syntax",
-            "first_correct_semantic",
-        ]
-        .iter()
-        .all(|&key| report.get(phase(key)).is_some())
-        {
-            return Ok(());
-        }
-    }
-}
-
-fn trial_environment(home: &Path, daemon: &Path, caches: &Path) -> Result<Environment> {
+/// Builds the trial's isolated environment from the caller's environment.
+///
+/// # Errors
+///
+/// The home has no parent or the executable search path cannot be joined.
+pub fn trial_environment(
+    home: &Path,
+    daemon: &Path,
+    caches: &Path,
+    inherited: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Result<Environment> {
     let excluded = [
         "GRADLE_RO_DEP_CACHE",
         "GRADLE_OPTS",
@@ -475,7 +249,8 @@ fn trial_environment(home: &Path, daemon: &Path, caches: &Path) -> Result<Enviro
         "_JAVA_OPTIONS",
         "JAVA_OPTS",
     ];
-    let mut environment: Environment = env::vars_os()
+    let mut environment: Environment = inherited
+        .into_iter()
         .filter(|(key, _)| {
             let key = key.to_string_lossy();
             !key.starts_with("VLIE_")
@@ -484,8 +259,12 @@ fn trial_environment(home: &Path, daemon: &Path, caches: &Path) -> Result<Enviro
         })
         .collect();
     let path = env::join_paths(
-        std::iter::once(home.join(".local/bin"))
-            .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
+        std::iter::once(home.join(".local/bin")).chain(env::split_paths(
+            environment
+                .get(OsStr::new("PATH"))
+                .map(OsString::as_os_str)
+                .unwrap_or_default(),
+        )),
     )?;
     environment.extend(
         [
@@ -528,15 +307,17 @@ pub struct Trial<'a> {
     pub fixtures: &'a Path,
 }
 
-fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()> {
-    let home = input.base.join("home");
-    fs::create_dir(&home)?;
-    fs::create_dir(input.base.join("tmp"))?;
-    let daemon = input.base.join("daemon");
-    fs::DirBuilder::new().mode(0o700).create(&daemon)?;
-    let project = input.base.join(input.name);
-    copy_tree(&input.fixtures.join(input.name), &project)?;
-    let mut environment = trial_environment(&home, &daemon, input.caches)?;
+/// Sets cached trials offline using Maven's arguments or Gradle's init file.
+/// Cold trials do not change the cache.
+///
+/// # Errors
+///
+/// Required Maven arguments or the Gradle init directory cannot be configured.
+pub fn configure_cache(
+    files: &mut impl FileSystem,
+    environment: &mut Environment,
+    input: &Trial<'_>,
+) -> Result<()> {
     if input.mode == "cached" {
         if input.name == "maven" {
             environment
@@ -545,10 +326,23 @@ fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()>
                 .push(" -o");
         } else {
             let offline = input.caches.join("gradle/init.d/first-use-offline.gradle");
-            fs::create_dir_all(offline.parent().context("Gradle init directory")?)?;
-            fs::write(offline, "gradle.startParameter.offline = true\n")?;
+            files.create_dir_all(offline.parent().context("Gradle init directory")?)?;
+            files.write(&offline, b"gradle.startParameter.offline = true\n")?;
         }
     }
+    Ok(())
+}
+
+fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()> {
+    let home = input.base.join("home");
+    fs::create_dir(&home)?;
+    fs::create_dir(input.base.join("tmp"))?;
+    let daemon = input.base.join("daemon");
+    fs::DirBuilder::new().mode(0o700).create(&daemon)?;
+    let project = input.base.join(input.name);
+    copy_tree(&input.fixtures.join(input.name), &project)?;
+    let mut environment = trial_environment(&home, &daemon, input.caches, env::vars_os())?;
+    configure_cache(&mut OsFiles, &mut environment, input)?;
     let binary = home.join(".local/bin/vlie");
     let started = (!checks_only).then(Instant::now);
     wait(
@@ -588,7 +382,7 @@ fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()>
         let mut cmd = command(&binary, &environment, &project);
         cmd.arg("lsp");
         let mut server = JsonRpcServer::spawn_command(&mut cmd, Framing::ContentLength, TIMEOUT)?;
-        let result = session_mode(&mut server, &project, started, report, TIMEOUT);
+        let result = session(&mut server, &project, started, report, TIMEOUT);
         server.stop_group();
         result
     })();

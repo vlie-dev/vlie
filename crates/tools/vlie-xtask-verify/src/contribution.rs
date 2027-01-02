@@ -6,6 +6,8 @@
 
 mod dependabot;
 
+pub use dependabot::{DependencyPolicy, Update};
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -15,7 +17,9 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::Value;
 
-use vlie_xtask_core::github::{GitHub, pipe};
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
+use vlie_xtask_core::github::{GitHub, Transport, pipe};
+use vlie_xtask_core::workspace::workspace_root;
 
 static SUBJECT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^(?:feat|fix|perf|docs|refactor|test|chore|build|ci)\([a-z0-9][a-z0-9-]*\)!?: \S.+$")
@@ -23,7 +27,7 @@ static SUBJECT: LazyLock<Regex> = LazyLock::new(|| {
 static REFS: LazyLock<Regex> = LazyLock::new(|| pattern(r"^Refs: (#\d+(?:, #\d+)*)$"));
 static CLOSES: LazyLock<Regex> = LazyLock::new(|| pattern(r"^Closes (#\d+)$"));
 static SIGNOFF: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^Signed-off-by: .+ <([^<>]+)>$"));
-static COMMIT_ID: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[a-f0-9]{40,64}$"));
+static COMMIT_ID: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$"));
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a constant pattern compiles")
@@ -37,26 +41,82 @@ pub struct CheckContributionArgs {
     normalize_dependabot: bool,
 }
 
+/// Result of a contribution check, with the exact command messages.
+pub struct Report {
+    /// Informational messages from Dependabot normalization.
+    pub messages: Vec<String>,
+    /// Escaped GitHub workflow error annotations.
+    pub annotations: Vec<String>,
+}
+
 /// Checks pull request squash text, DCO sign-offs, and Dependabot updates.
+///
+/// # Errors
+/// Returns an error when the workflow event path is unavailable or unreadable.
 pub fn run(args: &CheckContributionArgs) -> Result<ExitCode> {
     let path = variable("GITHUB_EVENT_PATH")?;
-    let event = std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?;
-    let event: Value = serde_json::from_str(&event).with_context(|| format!("parsing {path}"))?;
-    let problems =
-        event_problems(&event, args.normalize_dependabot).unwrap_or_else(|e| vec![described(&e)]);
-    for problem in &problems {
-        let _ = writeln!(std::io::stderr(), "{}", annotation(problem));
+    let report = check_event_file_with(
+        Path::new(&path),
+        &OsFiles,
+        args.normalize_dependabot,
+        GitHub::from_env,
+        || DependencyPolicy::load_with(&workspace_root()?, &OsFiles),
+        |args, input| {
+            let cwd = std::env::current_dir().context("reading the current directory")?;
+            git(&cwd, args, input)
+        },
+    )?;
+    for message in &report.messages {
+        let _ = writeln!(std::io::stdout(), "{message}");
     }
-    Ok(if problems.is_empty() {
+    for problem in &report.annotations {
+        let _ = writeln!(std::io::stderr(), "{problem}");
+    }
+    Ok(if report.annotations.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
 }
 
-/// What failed and why.
-fn described(error: &anyhow::Error) -> String {
-    format!("{error:#}")
+/// Reads and checks the workflow event with explicit effects.
+///
+/// # Errors
+/// Refuses an unreadable or malformed event file. Invalid contributions are
+/// returned as workflow annotations in the report.
+pub fn check_event_file_with<T: Transport>(
+    path: &Path,
+    fs: &impl ReadFileSystem,
+    normalize: bool,
+    github: impl FnOnce() -> Result<GitHub<T>>,
+    policy: impl FnOnce() -> Result<DependencyPolicy>,
+    git: impl FnMut(&[&str], Option<&str>) -> Result<String>,
+) -> Result<Report> {
+    let source = fs
+        .read_text(path)
+        .with_context(|| format!("reading {}", path.display()))?;
+    let event: Value =
+        serde_json::from_str(&source).with_context(|| format!("parsing {}", path.display()))?;
+    Ok(check_event_with(&event, normalize, github, policy, git))
+}
+
+/// Checks one workflow event with explicit Git, GitHub, and policy effects.
+/// The client and dependency configuration are acquired only for Dependabot.
+pub fn check_event_with<T: Transport>(
+    event: &Value,
+    normalize: bool,
+    github: impl FnOnce() -> Result<GitHub<T>>,
+    policy: impl FnOnce() -> Result<DependencyPolicy>,
+    git: impl FnMut(&[&str], Option<&str>) -> Result<String>,
+) -> Report {
+    let outcome = check_event(event, normalize, github, policy, git);
+    match outcome {
+        Ok(report) => report,
+        Err(error) => Report {
+            messages: Vec::new(),
+            annotations: vec![annotation(&format!("{error:#}"))],
+        },
+    }
 }
 
 /// The workflow command that shows `problem` on the pull request.
@@ -72,24 +132,37 @@ fn variable(name: &str) -> Result<String> {
     std::env::var(name).with_context(|| format!("reading {name}"))
 }
 
-fn event_problems(event: &Value, normalize: bool) -> Result<Vec<String>> {
+fn check_event<T: Transport>(
+    event: &Value,
+    normalize: bool,
+    github: impl FnOnce() -> Result<GitHub<T>>,
+    policy: impl FnOnce() -> Result<DependencyPolicy>,
+    git: impl FnMut(&[&str], Option<&str>) -> Result<String>,
+) -> Result<Report> {
     if normalize {
-        dependabot::normalize(event, &GitHub::from_env()?)?;
-        return Ok(Vec::new());
+        let message = dependabot::normalize(event, &github()?, policy)?;
+        return Ok(Report {
+            messages: vec![message],
+            annotations: Vec::new(),
+        });
     }
     let pr = field(event, "pull_request")?;
-    if dependabot::is_dependabot(pr) {
+    let problems = if dependabot::is_dependabot(pr) {
         let number = integer(pr, "number")?;
         let head = text(field(pr, "head")?, "sha")?;
-        let (pr, _paths) = dependabot::read(&GitHub::from_env()?, number, Some(head))?;
-        return message_problems(&pr);
-    }
-    let mut problems = message_problems(pr)?;
-    let base = text(field(pr, "base")?, "sha")?;
-    let head = text(field(pr, "head")?, "sha")?;
-    let cwd = std::env::current_dir().context("reading the current directory")?;
-    problems.extend(check_signoffs(base, head, &cwd)?);
-    Ok(problems)
+        let (pr, _) = dependabot::read(&github()?, number, Some(head), policy)?;
+        message_problems(&pr)?
+    } else {
+        let mut problems = message_problems(pr)?;
+        let base = text(field(pr, "base")?, "sha")?;
+        let head = text(field(pr, "head")?, "sha")?;
+        problems.extend(check_signoffs(base, head, git)?);
+        problems
+    };
+    Ok(Report {
+        messages: Vec::new(),
+        annotations: problems.iter().map(|problem| annotation(problem)).collect(),
+    })
 }
 
 fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
@@ -119,7 +192,8 @@ fn message_problems(pr: &Value) -> Result<Vec<String>> {
     ))
 }
 
-fn check_message(title: &str, body: &str, number: u64) -> Vec<String> {
+/// Reports defects in the title and body of a proposed squash commit.
+pub fn check_message(title: &str, body: &str, number: u64) -> Vec<String> {
     let mut problems = Vec::new();
     if !SUBJECT.is_match(title) || title.ends_with('.') {
         problems.push("Use a Conventional Commit PR title with a scope and no final period.");
@@ -133,20 +207,27 @@ fn check_message(title: &str, body: &str, number: u64) -> Vec<String> {
     let mut closed = Vec::new();
     let mut prose = Vec::new();
     let mut footer = "";
+    let mut saw_signoff = false;
+    let mut after_signoff = false;
     for line in body.split(['\n', '\r']).map(str::trim) {
         if line.is_empty() {
             continue;
         }
+        if SIGNOFF.is_match(line) {
+            saw_signoff = true;
+            continue;
+        }
+        after_signoff |= saw_signoff;
         if let Some(found) = REFS.captures(line).and_then(|c| c.get(1)) {
             refs.extend(found.as_str().split(", "));
         } else if let Some(found) = CLOSES.captures(line).and_then(|c| c.get(1)) {
             closed.push(found.as_str());
-        } else if !SIGNOFF.is_match(line) {
+        } else {
             prose.push(line);
         }
         footer = line;
     }
-    if refs.is_empty() || !(REFS.is_match(footer) || SIGNOFF.is_match(footer)) {
+    if refs.is_empty() || !REFS.is_match(footer) || after_signoff {
         problems.push("End the PR description with a Refs: #N trailer before any DCO sign-off.");
     }
     if !closed.iter().all(|issue| refs.contains(issue)) {
@@ -161,13 +242,16 @@ fn check_message(title: &str, body: &str, number: u64) -> Vec<String> {
 }
 
 /// Each commit in `base..head` without a sign-off by its author.
-fn check_signoffs(base: &str, head: &str, cwd: &Path) -> Result<Vec<String>> {
+fn check_signoffs(
+    base: &str,
+    head: &str,
+    mut git: impl FnMut(&[&str], Option<&str>) -> Result<String>,
+) -> Result<Vec<String>> {
     if [base, head].iter().any(|sha| !COMMIT_ID.is_match(sha)) {
         bail!("Invalid pull request commit ID");
     }
     let range = format!("{base}..{head}");
     let output = git(
-        cwd,
         &["log", "-z", "--format=%H%x00%ae%x00%B", &range, "--"],
         None,
     )?;
@@ -181,7 +265,11 @@ fn check_signoffs(base: &str, head: &str, cwd: &Path) -> Result<Vec<String>> {
     }
     let mut problems = Vec::new();
     for &[sha, email, message] in fields.as_chunks::<3>().0 {
-        let trailers = git(cwd, &["interpret-trailers", "--parse"], Some(message))?;
+        anyhow::ensure!(
+            COMMIT_ID.is_match(sha) && !email.is_empty(),
+            "Could not read the pull request commits"
+        );
+        let trailers = git(&["interpret-trailers", "--parse"], Some(message))?;
         let signed = trailers.lines().any(|line| {
             SIGNOFF
                 .captures(line)

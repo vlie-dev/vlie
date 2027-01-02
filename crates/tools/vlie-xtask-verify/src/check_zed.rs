@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use toml::{Table, Value};
 
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 /// Arguments for `cargo xtask check-zed`.
@@ -23,12 +24,16 @@ pub struct CheckZedArgs {
 }
 
 /// Checks the Zed extension manifest against grammar pins and server version.
+///
+/// # Errors
+/// Reports an unavailable workspace or unreadable or malformed source
+/// document.
 pub fn run(args: CheckZedArgs) -> Result<ExitCode> {
     let root = match args.root {
         Some(root) => root,
         None => workspace_root()?,
     };
-    let found = problems(&root)?;
+    let found = inspect(&root, &OsFiles)?;
     for message in &found {
         let _ = writeln!(std::io::stderr(), "error: {message}");
     }
@@ -37,12 +42,6 @@ pub fn run(args: CheckZedArgs) -> Result<ExitCode> {
     } else {
         ExitCode::FAILURE
     })
-}
-
-fn load(path: &Path) -> Result<Table> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
 }
 
 fn quoted(value: Option<&str>) -> String {
@@ -58,11 +57,22 @@ fn string<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a str> {
 }
 
 /// Every way the extension disagrees with the pins and the server version.
-fn problems(root: &Path) -> Result<Vec<String>> {
+/// The reader supplies the text of each repository-relative document.
+///
+/// # Errors
+/// Returns an error when a required document cannot be read or parsed, or
+/// when the authoritative pin or workspace version is missing.
+pub fn inspect(root: &Path, fs: &impl ReadFileSystem) -> Result<Vec<String>> {
+    let load = |path: &str| -> Result<Table> {
+        let path = root.join(path);
+        let text = fs
+            .read_text(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    };
     let mut found = Vec::new();
-    let zed = root.join("editors/zed");
-    let extension = load(&zed.join("extension.toml"))?;
-    let pins_file = load(&root.join("grammars/tree-sitter/pins.toml"))?;
+    let extension = load("editors/zed/extension.toml")?;
+    let pins_file = load("grammars/tree-sitter/pins.toml")?;
     let pins = pins_file
         .get("grammars")
         .and_then(Value::as_table)
@@ -99,7 +109,7 @@ fn problems(root: &Path) -> Result<Vec<String>> {
         }
     }
 
-    let lock = load(&zed.join("Cargo.lock"))?;
+    let lock = load("editors/zed/Cargo.lock")?;
     let locked = lock
         .get("package")
         .and_then(Value::as_array)
@@ -107,10 +117,10 @@ fn problems(root: &Path) -> Result<Vec<String>> {
         .iter()
         .find(|package| string(Some(package), "name") == Some("vlie-zed"));
 
-    let workspace = load(&root.join("Cargo.toml"))?;
+    let workspace = load("Cargo.toml")?;
     let package = workspace.get("workspace").and_then(|w| w.get("package"));
     let server = string(package, "version").context("Cargo.toml has no workspace version")?;
-    let manifest = load(&zed.join("Cargo.toml"))?;
+    let manifest = load("editors/zed/Cargo.toml")?;
     let versions = [
         (
             "editors/zed/extension.toml",

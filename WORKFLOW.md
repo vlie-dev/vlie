@@ -47,7 +47,10 @@ Pull requests get formatting, codegen, workflow lint, Markdown, SPDX
 header, Python-file policy, and contribution checks.
 `cargo xtask check-python` refuses any tracked `.py` file outside the
 short allowlist for `editors/sublime/` (corpus and test data excluded),
-and any call of Python in a workflow, a local action or `tools/`. So
+and any call of Python in a workflow, a local action or `tools/`, except
+the Sublime Text workflow. This includes explicit Windows interpreter
+executables such as `python.exe` and `py.exe`. An invalid tracked-file
+inventory or unreadable command source fails the policy check. So
 building, checking, and releasing Vlie requires only the Rust,
 JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
 (and no Python toolchain). Unless no Rust check reads what changed, they
@@ -67,7 +70,8 @@ whole test packages or the modules and integration targets of one larger
 package. The planner checks the manifests against these subjects,
 requiring one owner for every companion crate. Each subject checks its
 own nextest inventory so every runnable test has one owner.
-`cargo xtask test-jobs` lists the jobs. Each subject builds its own
+`cargo xtask test-jobs` validates subject ownership and fixture job
+names before it creates the gold lists. Each subject builds its own
 instrumented tests and runs each once, generating both its verdict and
 its coverage. A crate names the tools its tests start under
 `[package.metadata.vlie]` in its manifest. Each subject installs only
@@ -236,7 +240,10 @@ rules][spdx-rules].
 
 Use `Refs: #N` for the tracked issue. Add `Closes #N` in the PR
 description and final commit when the PR meets the issue's acceptance
-criteria. Use `Refs: #N` by itself for partial work.
+criteria. Use `Refs: #N` by itself for partial work. The `Refs:` line is
+the final non-sign-off trailer, followed by any DCO sign-offs. The
+contribution check verifies every human commit has its author's
+sign-off, using the full SHA-1 or SHA-256 commit IDs.
 
 ```text
 fix(frontend): accept qualified interface defaults
@@ -273,8 +280,11 @@ CI accepts GitHub-verified Dependabot commits that modify supported
 dependency manifests, lockfiles, workflows, or local actions, as
 `.github/dependabot.yml` lists them. The metadata workflow runs from
 `main` and prepares the squash title, short body, and `Refs` link to the
-PR itself. The bot's verified identity supplies provenance for these
-generated updates. Human contributions require author DCO sign-off.
+PR itself. It verifies the fetched PR number, reviewed head, and
+complete commit and changed-file listings without duplicate entries. The
+metadata job leaves valid squash text untouched. The bot's verified
+identity supplies provenance for these generated updates. Human
+contributions require author DCO sign-off.
 
 ## Review
 

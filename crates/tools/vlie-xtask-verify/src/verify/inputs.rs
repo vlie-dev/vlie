@@ -12,8 +12,10 @@
 //! repository runs a crate's tests once too often.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
 use std::sync::LazyLock;
+use vlie_xtask_core::filesystem::effects::{EntryKind, FileSystem};
 
 use anyhow::{Context, Result};
 use regex::Regex;
@@ -21,7 +23,9 @@ use regex::Regex;
 /// The crates whose tests check the repository itself. A name without a `/`,
 /// such as `install.sh`, means the file of the repository only in these:
 /// elsewhere, `README.md` is a file of the project a test writes.
-const REPOSITORY_CHECKS: [&str; 3] = ["vlie-testsuite", "vlie-xtask", "vlie-xtask-tests"];
+fn checks_repository(krate: &str) -> bool {
+    krate == "vlie-testsuite" || krate == "vlie-xtask" || krate.starts_with("vlie-xtask-")
+}
 
 /// A string literal without spaces or escapes.
 static LITERAL: LazyLock<Regex> =
@@ -35,28 +39,32 @@ pub(super) struct Inputs(BTreeMap<String, BTreeMap<String, bool>>);
 impl Inputs {
     /// Reads the sources of `crates`, given as `(directory, name)`, where the
     /// root package has an empty directory.
-    pub(super) fn scan(root: &Path, crates: &[(String, String)]) -> Result<Self> {
+    pub(super) fn scan(
+        root: &Path,
+        crates: &[(String, String)],
+        fs: &impl FileSystem,
+    ) -> Result<Self> {
         let mut named: BTreeMap<String, BTreeMap<String, bool>> = BTreeMap::new();
         for (dir, krate) in crates {
             let mut sources = Vec::new();
             if dir.is_empty() {
                 for start in ["build.rs", "src", "tests/it"] {
-                    collect(root, start, &mut sources)?;
+                    collect(root, start, &mut sources, fs)?;
                 }
             } else {
-                collect(root, dir, &mut sources)?;
+                collect(root, dir, &mut sources, fs)?;
             }
             let own = format!("{dir}/");
             for source in sources {
                 let within = source.strip_prefix(&own).unwrap_or(&source);
-                let text = std::fs::read(root.join(&source))
+                let text = fs
+                    .read_bytes(&root.join(&source))
                     .with_context(|| format!("reading {source}"))?;
                 let text = String::from_utf8_lossy(&text);
                 let parent = source.rsplit_once('/').map_or("", |(parent, _)| parent);
                 for literal in LITERAL.captures_iter(&text) {
                     for path in paths(&literal[1], parent, dir).into_iter().flatten() {
-                        let means_root =
-                            path.contains('/') || REPOSITORY_CHECKS.contains(&krate.as_str());
+                        let means_root = path.contains('/') || checks_repository(krate);
                         if means_root && !path.starts_with(&own) {
                             // A bare word in the code is seldom a directory
                             // of the repository; in a build script it is.
@@ -128,22 +136,36 @@ fn join(base: &str, relative: &str) -> Option<String> {
 }
 
 /// Adds the Rust files at or below `path` to `out`, all from `root`.
-fn collect(root: &Path, path: &str, out: &mut Vec<String>) -> Result<()> {
-    let full = root.join(path);
-    if full.is_file() {
-        out.push(path.to_owned());
-    }
-    if !full.is_dir() {
-        return Ok(());
-    }
-    for entry in std::fs::read_dir(&full).with_context(|| format!("reading {path}"))? {
-        let entry = entry.with_context(|| format!("reading {path}"))?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        // Not `is_file` and `is_dir`, which follow a symbolic link.
-        let kind = entry.file_type()?;
-        if (kind.is_dir() && name != "target") || (kind.is_file() && name.ends_with(".rs")) {
-            collect(root, &format!("{path}/{name}"), out)?;
+fn collect(root: &Path, path: &str, out: &mut Vec<String>, fs: &impl FileSystem) -> Result<()> {
+    let mut pending: Vec<PathBuf> = vec![root.join(path)];
+    while let Some(path) = pending.pop() {
+        let kind = match fs.entry_kind(&path) {
+            Ok(kind) => kind,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
+        };
+        match kind {
+            EntryKind::Directory => {
+                let children = fs
+                    .children(&path)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                pending.extend(
+                    children
+                        .into_iter()
+                        .filter(|child| child.file_name() != Some(std::ffi::OsStr::new("target"))),
+                );
+            }
+            EntryKind::File if path.extension().is_some_and(|ext| ext == "rs") => {
+                let relative = path.strip_prefix(root)?;
+                out.push(
+                    relative
+                        .iter()
+                        .map(|part| part.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
+            }
+            _ => {}
         }
     }
     Ok(())

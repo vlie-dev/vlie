@@ -3,12 +3,11 @@
 
 //! Opportunistic exchange of compiler cache entries between jobs and main.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::collections::BTreeMap;
+use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand, ValueEnum};
@@ -16,9 +15,12 @@ use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::github::{GitHub, Transport};
 use vlie_xtask_core::workspace::{git, workspace_root};
-use zip::ZipArchive;
+mod storage;
+
+pub use storage::{CacheIo, collect_delta_with, inventory_with, merge_archive_with, trim_with};
+use storage::{collect_delta, inventory, merge_archive, trim};
 
 /// A ceiling for the local working set, further bounded by runner disk.
 pub const LOCAL_LIMIT: u64 = 20 * 1024 * 1024 * 1024;
@@ -146,260 +148,6 @@ pub(crate) fn run(args: &CompilerCacheArgs) -> Result<()> {
         CacheCommand::Delta(args) => delta(args),
         CacheCommand::Adopt(args) => adopt(args),
     }
-}
-
-/// A sccache key is stored under the first two hexadecimal digits, one
-/// directory for each. Ignore tags, statistics, and incidental files.
-fn entry_key(name: &str) -> Option<&str> {
-    let mut parts = name.split('/');
-    let (a, b, key) = (parts.next()?, parts.next()?, parts.next()?);
-    (parts.next().is_none()
-        && key.len() == 64
-        && key
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        && a == &key[..1]
-        && b == &key[1..2])
-        .then_some(key)
-}
-
-fn entry_path(cache: &Path, key: &str) -> PathBuf {
-    cache.join(&key[..1]).join(&key[1..2]).join(key)
-}
-
-struct Entry {
-    bytes: u64,
-    modified: SystemTime,
-}
-
-fn hex_directory(entry: &fs::DirEntry) -> bool {
-    entry.file_type().is_ok_and(|kind| kind.is_dir())
-        && entry.file_name().to_str().is_some_and(|name| {
-            name.len() == 1
-                && name
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        })
-}
-
-fn entries(cache: &Path) -> Result<BTreeMap<String, Entry>> {
-    let mut found = BTreeMap::new();
-    if !cache.exists() {
-        return Ok(found);
-    }
-    for first in fs::read_dir(cache)? {
-        let first = first?;
-        if !hex_directory(&first) {
-            continue;
-        }
-        for second in fs::read_dir(first.path())? {
-            let second = second?;
-            if !hex_directory(&second) {
-                continue;
-            }
-            for file in fs::read_dir(second.path())? {
-                let file = file?;
-                if !file.file_type()?.is_file() {
-                    continue;
-                }
-                let relative = format!(
-                    "{}/{}/{}",
-                    first.file_name().to_string_lossy(),
-                    second.file_name().to_string_lossy(),
-                    file.file_name().to_string_lossy()
-                );
-                let Some(key) = entry_key(&relative) else {
-                    continue;
-                };
-                let metadata = file.metadata()?;
-                if metadata.len() > 0 {
-                    found.insert(
-                        key.to_owned(),
-                        Entry {
-                            bytes: metadata.len(),
-                            modified: metadata.modified().unwrap_or(UNIX_EPOCH),
-                        },
-                    );
-                }
-            }
-        }
-    }
-    Ok(found)
-}
-
-/// The content-addressed entries and their sizes present after restoration.
-pub fn inventory(cache: &Path) -> Result<BTreeMap<String, u64>> {
-    Ok(entries(cache)?
-        .into_iter()
-        .map(|(key, entry)| (key, entry.bytes))
-        .collect())
-}
-
-fn newest(entries: &BTreeMap<String, Entry>) -> Vec<(&str, &Entry)> {
-    let mut ordered: Vec<_> = entries
-        .iter()
-        .map(|(key, entry)| (key.as_str(), entry))
-        .collect();
-    ordered.sort_by(|(a, x), (b, y)| y.modified.cmp(&x.modified).then(a.cmp(b)));
-    ordered
-}
-
-/// Remove older cache entries past the size limit. Only sccache keys are
-/// candidates, and equal keys can never occupy space twice.
-pub fn trim(cache: &Path, limit: u64) -> Result<usize> {
-    let found = entries(cache)?;
-    let mut kept = 0;
-    let mut removed = 0;
-    for (key, entry) in newest(&found) {
-        if entry.bytes <= limit - kept {
-            kept += entry.bytes;
-        } else {
-            fs::remove_file(entry_path(cache, key))?;
-            removed += 1;
-        }
-    }
-    Ok(removed)
-}
-
-fn cache_directory(path: &Path) -> Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => ensure!(
-            metadata.is_dir(),
-            "{} is not a cache directory",
-            path.display()
-        ),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(path)?,
-        Err(error) => return Err(error.into()),
-    }
-    Ok(())
-}
-
-fn destination(cache: &Path, key: &str) -> Result<PathBuf> {
-    cache_directory(cache)?;
-    let first = cache.join(&key[..1]);
-    cache_directory(&first)?;
-    cache_directory(&first.join(&key[1..2]))?;
-    Ok(entry_path(cache, key))
-}
-
-/// Copy only new compiler keys into a fresh artifact directory.
-pub fn collect_delta(
-    cache: &Path,
-    before: &BTreeMap<String, u64>,
-    out: &Path,
-    limit: u64,
-) -> Result<BTreeMap<String, u64>> {
-    let found = entries(cache)?;
-    let mut bytes = 0;
-    let mut copied = BTreeMap::new();
-    for (key, entry) in newest(&found) {
-        if before.contains_key(key) || entry.bytes > limit - bytes {
-            continue;
-        }
-        let source = entry_path(cache, key);
-        let target = destination(out, key)?;
-        if fs::hard_link(&source, &target).is_err() {
-            fs::copy(&source, &target)?;
-        }
-        bytes += entry.bytes;
-        copied.insert(key.to_owned(), entry.bytes);
-    }
-    Ok(copied)
-}
-
-struct ArchivedEntry {
-    index: usize,
-    key: String,
-    bytes: u64,
-    modified: Option<zip::DateTime>,
-}
-
-/// Merge regular content-addressed entries, prioritizing those from recent
-/// deltas. Count distinct keys before the retention limit, including ones
-/// that do not fit. Do not write a key that is already retained.
-pub fn merge_archive(
-    cache: &Path,
-    archive: &Path,
-    limit: u64,
-    delta_limit: u64,
-    observed: &mut BTreeMap<String, u64>,
-) -> Result<()> {
-    let mut archive = ZipArchive::new(File::open(archive)?)?;
-    let mut keys = BTreeSet::new();
-    let mut total = 0_u64;
-    let mut incoming = Vec::new();
-    // Validate the entire directory before evicting any retained objects.
-    for index in 0..archive.len() {
-        let file = archive.by_index(index)?;
-        if file.is_dir() {
-            continue;
-        }
-        let name = file.name()?;
-        let key = entry_key(&name)
-            .context("invalid compiler cache entry path")?
-            .to_owned();
-        ensure!(keys.insert(key.clone()), "duplicate compiler cache key");
-        ensure!(
-            file.unix_mode()
-                .is_none_or(|mode| matches!(mode & 0o170000, 0 | 0o100000)),
-            "compiler cache entry is not a regular file"
-        );
-        let bytes = file.size();
-        ensure!(
-            bytes > 0 && bytes <= delta_limit - total,
-            "compiler cache delta exceeds its size limit"
-        );
-        total += bytes;
-        incoming.push(ArchivedEntry {
-            index,
-            key,
-            bytes,
-            modified: file.last_modified(),
-        });
-    }
-
-    incoming.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.key.cmp(&b.key)));
-    let mut kept = 0;
-    let mut retained = BTreeSet::new();
-    let mut selected = Vec::new();
-    let existing = entries(cache)?;
-    for item in incoming {
-        observed.entry(item.key.clone()).or_insert(item.bytes);
-        let bytes = existing
-            .get(&item.key)
-            .map_or(item.bytes, |entry| entry.bytes);
-        if bytes <= limit - kept {
-            kept += bytes;
-            retained.insert(item.key.clone());
-            if !existing.contains_key(&item.key) {
-                selected.push(item);
-            }
-        }
-    }
-    for (key, entry) in newest(&existing) {
-        if retained.contains(key) {
-            continue;
-        }
-        if entry.bytes <= limit - kept {
-            kept += entry.bytes;
-        } else {
-            fs::remove_file(entry_path(cache, key))?;
-        }
-    }
-    for item in selected {
-        let target = destination(cache, &item.key)?;
-        let directory = target
-            .parent()
-            .context("missing compiler cache directory")?;
-        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-        let mut file = archive.by_index(item.index)?;
-        ensure!(
-            io::copy(&mut file, &mut temporary)? == item.bytes,
-            "incomplete compiler cache entry"
-        );
-        temporary.persist_noclobber(&target)?;
-    }
-    Ok(())
 }
 
 /// A completed delta described by the artifact API.
@@ -694,6 +442,23 @@ pub fn restore_key<'a>(
 
 fn lookup(args: &LookupArgs) -> Result<()> {
     let github = GitHub::from_env()?;
+    if let Some(key) = lookup_key(&github, args.family, &args.toolchain, args.limit)? {
+        actions::output("key", &key)?;
+    }
+    Ok(())
+}
+
+/// Queries the repository for the newest compatible main compiler cache.
+///
+/// # Errors
+///
+/// Listing or decoding caches fails.
+pub fn lookup_key(
+    github: &GitHub<impl Transport>,
+    family: Family,
+    toolchain: &str,
+    limit: u64,
+) -> Result<Option<String>> {
     let caches = github
         .list(
             "actions/caches?ref=refs%2Fheads%2Fmain&per_page=100",
@@ -702,10 +467,7 @@ fn lookup(args: &LookupArgs) -> Result<()> {
         .into_iter()
         .map(serde_json::from_value)
         .collect::<Result<Vec<crate::ci::caches::Cache>, _>>()?;
-    if let Some(key) = restore_key(&caches, args.family, &args.toolchain, args.limit) {
-        actions::output("key", key)?;
-    }
-    Ok(())
+    Ok(restore_key(&caches, family, toolchain, limit).map(str::to_owned))
 }
 
 struct Quota {
@@ -722,7 +484,7 @@ impl Quota {
             .into_iter()
             .map(serde_json::from_value)
             .collect::<Result<Vec<crate::ci::caches::Cache>, _>>()?;
-        let used = all.iter().map(|cache| cache.size_in_bytes).sum();
+        let used = super::caches::checked_usage(&all)?;
         let main = all
             .into_iter()
             .filter(|cache| cache.reference == MAIN)
@@ -750,7 +512,8 @@ pub fn replacement_keys(
     budget: u64,
     incoming: u64,
 ) -> Option<Vec<u64>> {
-    if used.saturating_add(incoming) <= budget {
+    let fits = |used| used <= budget && incoming <= budget - used;
+    if fits(used) {
         return Some(Vec::new());
     }
     let mut candidates: Vec<_> = caches
@@ -762,11 +525,25 @@ pub fn replacement_keys(
     for cache in candidates {
         used = used.saturating_sub(cache.size_in_bytes);
         retired.push(cache.id);
-        if used.saturating_add(incoming) <= budget {
+        if fits(used) {
             return Some(retired);
         }
     }
     None
+}
+
+/// Only a completed, noncancelled CI push of this exact main commit may
+/// supply compiler cache entries to the default branch.
+pub fn trusted_source(run: &Value, repository: u64, commit: &str) -> bool {
+    run["event"] == "push"
+        && run["head_branch"] == "main"
+        && run["head_repository"]["id"].as_u64() == Some(repository)
+        && run["head_sha"] == commit
+        && run["path"] == ".github/workflows/ci.yml"
+        && run["status"] == "completed"
+        && run["conclusion"]
+            .as_str()
+            .is_some_and(|conclusion| conclusion != "cancelled")
 }
 
 fn adopt(args: &AdoptArgs) -> Result<()> {
@@ -778,14 +555,7 @@ fn adopt(args: &AdoptArgs) -> Result<()> {
     // The maintenance run has write access. Only the completed CI run of
     // this repository's main push may supply its own compiler objects.
     let source = github.get(&format!("actions/runs/{}", args.run))?;
-    if source["event"] != "push"
-        || source["head_branch"] != "main"
-        || source["head_repository"]["id"].as_u64() != Some(args.repository)
-        || source["head_sha"] != commit
-        || source["path"] != ".github/workflows/ci.yml"
-        || source["status"] != "completed"
-        || source["conclusion"] == "cancelled"
-    {
+    if !trusted_source(&source, args.repository, &commit) {
         return Ok(());
     }
     fs::create_dir_all(&args.cache)?;

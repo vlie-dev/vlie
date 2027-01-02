@@ -102,3 +102,76 @@ pub fn linux_packages(version: &str) -> Vec<String> {
 pub fn linux_package(version: &str, arch: &str, format: &str) -> String {
     format!("vlie-{version}-linux-{arch}.{format}")
 }
+
+/// The sets of files checked by release packaging stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetKind {
+    /// All native server archives.
+    Archives,
+    /// The editor packages alone.
+    Vsix,
+    /// Editor and Linux packages together.
+    Packages,
+    /// Server and VSIX software bills of materials.
+    Inventories,
+    /// One signing record for each native platform.
+    Signing,
+}
+
+impl AssetKind {
+    /// File suffixes identifying this set in the staging directory.
+    pub const fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Archives => &[".tar.gz", ".zip"],
+            Self::Vsix => &[".vsix"],
+            Self::Packages => &[".vsix", ".deb", ".rpm"],
+            Self::Inventories => &[".cdx.json"],
+            Self::Signing => &[".signing"],
+        }
+    }
+
+    /// The exact names this release stage requires, in sorted order.
+    pub fn names(self, version: &str) -> Vec<String> {
+        let names = |name: fn(&Platform, &str) -> String| {
+            PLATFORMS
+                .iter()
+                .map(|platform| name(platform, version))
+                .collect::<Vec<_>>()
+        };
+        let mut found = match self {
+            Self::Archives => names(Platform::archive),
+            Self::Vsix => names(Platform::vsix_package),
+            Self::Packages => [names(Platform::vsix_package), linux_packages(version)].concat(),
+            Self::Inventories => {
+                [names(Platform::inventory), names(Platform::vsix_inventory)].concat()
+            }
+            Self::Signing => names(|platform, _| platform.signing()),
+        };
+        found.sort();
+        found
+    }
+
+    /// Verifies the names found by the directory listing, irrespective of
+    /// enumeration order. A duplicate cannot stand in for a missing asset.
+    ///
+    /// # Errors
+    ///
+    /// The list has missing, extra, or duplicate assets.
+    pub fn validate(self, version: &str, found: &[String]) -> Result<()> {
+        let expected = self.names(version);
+        let mut actual: Vec<&str> = found.iter().map(String::as_str).collect();
+        actual.sort_unstable();
+        anyhow::ensure!(
+            actual
+                .iter()
+                .copied()
+                .eq(expected.iter().map(String::as_str)),
+            "expected {} files, {}, and found {}, {}",
+            expected.len(),
+            expected.join(", "),
+            actual.len(),
+            actual.join(", ")
+        );
+        Ok(())
+    }
+}

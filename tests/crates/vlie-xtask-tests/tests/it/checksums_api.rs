@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
-use vlie_xtask_release::release::checksums::{SUMS, check, record};
+use vlie_xtask_release::release::checksums::{SUMS, check, record_for, sha256};
 use vlie_xtask_release::release::{ReleaseArgs, run};
 
 #[derive(Parser)]
@@ -84,7 +84,8 @@ fn a_record_counts_only_for_its_whole_name() {
     let root = dir.path();
     fs::write(root.join("old-a.zip"), "first archive").unwrap();
     fs::write(root.join("a.zip.sha256"), "separate checksum").unwrap();
-    let records = record(root, "old-a.zip").unwrap() + &record(root, "a.zip.sha256").unwrap();
+    let records = record_for("old-a.zip", &sha256(&root.join("old-a.zip")).unwrap()).unwrap()
+        + &record_for("a.zip.sha256", &sha256(&root.join("a.zip.sha256")).unwrap()).unwrap();
     fs::write(root.join(SUMS), records).unwrap();
     let sums = check(root).unwrap();
     let digest = "a".repeat(64);

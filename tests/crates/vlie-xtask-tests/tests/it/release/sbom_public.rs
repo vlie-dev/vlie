@@ -80,9 +80,9 @@ fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Result<V
 fn vsix_combines_server_and_production_npm_packages() {
     let lock = json!({"packages":{
         "":{"name":"vlie"},
-        "node_modules/vscode-languageclient":{"version":"12.0.0","license":"MIT","integrity":"sha512-AAAA"},
+        "node_modules/vscode-languageclient":{"version":"12.0.0","license":"MIT","integrity":"sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="},
         "node_modules/@types/node":{"version":"9.9.9","dev":true},
-        "node_modules/vscode-languageclient/node_modules/@scope/pkg":{"version":"1.2.3","integrity":"sha512-AAAA"}
+        "node_modules/vscode-languageclient/node_modules/@scope/pkg":{"version":"1.2.3","integrity":"sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}
     }});
     let bom = vsix(&fixture(), &lock, "0.0.7", "linux-x64-glibc").unwrap();
     let refs: Vec<_> = bom["components"]

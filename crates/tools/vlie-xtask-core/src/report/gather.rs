@@ -3,30 +3,26 @@
 
 //! Reads the artifacts of a run: one folder for each, with the artifact's name.
 
+mod measurements;
+
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
-use std::io::{BufReader, ErrorKind};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::de::DeserializeOwned;
 
+use crate::filesystem::ReadFileSystem;
+
 use super::expected::{self, Expected};
 use super::inputs::{
-    Budget, BuildInfoFile, CacheFile, CachePlan, Conditions, CorpusProject, CorpusRun, Figure,
-    NeededJob, OracleRun, PgoTimes, Project, Record, Unit,
+    BuildInfoFile, CacheFile, CachePlan, CorpusProject, CorpusRun, NeededJob, OracleRun,
 };
 use super::performance::Measured;
 use super::schema::{
     Artifact, ArtifactStatus, Attestation, Binary, BuildInfo, CacheUse, Cause, CompilerCache,
-    Corpus, Count, Finding, Input, Job, Measurement, Oracle, PgoCompare, Pipeline, Section,
-    Sections, Signing, Status, Trial,
+    Corpus, Count, Finding, Job, Oracle, Pipeline, Section, Sections, Signing, Status,
 };
-
-/// The most seconds until the first correct diagnostic with filled caches
-/// (`REQ-2043`).
-const FIRST_USE_LIMIT: f64 = 60.0;
-const FIRST_USE_PROJECTS: [&str; 3] = ["maven", "gradle", "android"];
 
 /// The suites of the compiler oracle, each in one or more shards.
 const ORACLE_SUITES: [&str; 3] = ["javac", "kotlin", "mixed"];
@@ -53,6 +49,7 @@ pub(super) struct Gathered {
 /// Reads the artifacts in `directory` of a run of `pipeline` with these `jobs`.
 /// What can't be read is a finding, so that there is a report of every run.
 pub(super) fn gather(
+    source: &dyn ReadFileSystem,
     pipeline: Pipeline,
     directory: &Path,
     jobs: &BTreeMap<String, NeededJob>,
@@ -65,7 +62,7 @@ pub(super) fn gather(
     gathered.read_jobs(pipeline, jobs);
     let mut verifications = BTreeMap::new();
     let mut found = BTreeSet::new();
-    let folders = entries(directory).unwrap_or_else(|error| {
+    let folders = entries(source, directory).unwrap_or_else(|error| {
         let message = format!("the artifacts can't be read: {error:#}");
         gathered
             .findings
@@ -73,42 +70,12 @@ pub(super) fn gather(
         BTreeMap::new()
     });
     for (name, folder) in folders {
-        if folder.is_dir() {
-            gathered.read_artifact(pipeline, &name, &folder, &mut verifications);
+        if source.is_dir(&folder) {
+            gathered.read_artifact(source, pipeline, &name, &folder, &mut verifications);
             found.insert(name);
         }
     }
-    // A pattern matching one artifact may extract its file directly into
-    // the download directory.
-    let single_cache = directory.join("cache-use.json");
-    if single_cache.is_file() {
-        match read_json::<CacheFile>(&single_cache) {
-            Ok(usage) => gathered.add_cache("Compiler build", &usage),
-            Err(error) => gathered.report_malformed("cache-use.json", Section::Cache, &error),
-        }
-    }
-    let debug_compiled = ["binaries", "debug-binaries"].iter().any(|name| {
-        jobs.get(*name)
-            .and_then(|job| job.outputs.get("debug-compiled"))
-            .is_some_and(|compiled| compiled == "true")
-    });
-    if debug_compiled && !gathered.has_cache("cache-use-debug", "Debug build") {
-        gathered.add_cache("Debug build", &CacheFile::default());
-    }
-    let plan = directory.join("coverage-plan/plan.json");
-    if plan.is_file() {
-        match read_json::<CachePlan>(&plan) {
-            Ok(plan) => {
-                for (index, job) in plan.jobs.into_iter().enumerate() {
-                    let artifact = format!("cache-use-coverage-part-{index}");
-                    if !gathered.has_cache(&artifact, &job.name) {
-                        gathered.add_cache(&job.name, &CacheFile::default());
-                    }
-                }
-            }
-            Err(error) => gathered.report_malformed("coverage-plan", Section::Cache, &error),
-        }
-    }
+    gathered.read_cache_inventory(source, directory, jobs);
     gathered.check_signing(pipeline, &verifications);
     // A coverage job that passed has its reports. One that failed is a finding
     // of its own, and a release has none.
@@ -157,6 +124,50 @@ pub(super) fn gather(
 }
 
 impl Gathered {
+    /// Reads cache statistics, including direct-file downloads, and names compiling jobs without figures.
+    fn read_cache_inventory(
+        &mut self,
+        source: &dyn ReadFileSystem,
+        directory: &Path,
+        jobs: &BTreeMap<String, NeededJob>,
+    ) {
+        // A pattern matching one artifact may extract its file directly into
+        // the download directory.
+        let single_cache = directory.join("cache-use.json");
+        if source.file_len(&single_cache).is_some() {
+            match read_json::<CacheFile>(source, &single_cache) {
+                Ok(usage) => {
+                    if let Err(error) = self.add_cache("Compiler build", &usage) {
+                        self.report_malformed("cache-use.json", Section::Cache, &error);
+                    }
+                }
+                Err(error) => self.report_malformed("cache-use.json", Section::Cache, &error),
+            }
+        }
+        let debug_compiled = ["binaries", "debug-binaries"].iter().any(|name| {
+            jobs.get(*name)
+                .and_then(|job| job.outputs.get("debug-compiled"))
+                .is_some_and(|compiled| compiled == "true")
+        });
+        if debug_compiled && !self.has_cache("cache-use-debug", "Debug build") {
+            self.missing_cache("Debug build");
+        }
+        let plan = directory.join("coverage-plan/plan.json");
+        if source.file_len(&plan).is_some() {
+            match read_json::<CachePlan>(source, &plan) {
+                Ok(plan) => {
+                    for (index, job) in plan.jobs.into_iter().enumerate() {
+                        let artifact = format!("cache-use-coverage-part-{index}");
+                        if !self.has_cache(&artifact, &job.name) {
+                            self.missing_cache(&job.name);
+                        }
+                    }
+                }
+                Err(error) => self.report_malformed("coverage-plan", Section::Cache, &error),
+            }
+        }
+    }
+
     /// Statistics read by their artifact identity or their subject name
     /// when the download contained just one file.
     fn has_cache(&self, artifact: &str, name: &str) -> bool {
@@ -194,6 +205,7 @@ impl Gathered {
 
     fn read_artifact(
         &mut self,
+        source: &dyn ReadFileSystem,
         pipeline: Pipeline,
         name: &str,
         folder: &Path,
@@ -201,9 +213,15 @@ impl Gathered {
     ) {
         // The distribution has the build's identity as its name.
         let build_info = folder.join("build-info.json");
-        if build_info.is_file() {
+        if source.file_len(&build_info).is_some() {
             let files = Ok(vec![build_info]);
-            self.read(name, Section::BuildInfo, files, Self::add_build_info);
+            self.read(
+                source,
+                name,
+                Section::BuildInfo,
+                files,
+                Self::add_build_info,
+            );
         }
         if let Some(platform) = name.strip_prefix("binary-") {
             let profile = if pipeline == Pipeline::Release {
@@ -211,53 +229,54 @@ impl Gathered {
             } else {
                 "debug"
             };
-            self.read_binaries(name, folder, platform, profile);
+            self.read_binaries(source, name, folder, platform, profile);
         } else if let Some(system) = name.strip_prefix("release-binaries-") {
-            self.read_binaries(name, folder, system, "release");
+            self.read_binaries(source, name, folder, system, "release");
         } else if name == "debug-binaries" {
-            self.read_binaries(name, folder, "Linux", "debug");
+            self.read_binaries(source, name, folder, "Linux", "debug");
         } else if let Some(language) = name.strip_prefix("corpus-report-") {
             let files = Ok(vec![folder.join("report.json")]);
-            self.read(name, Section::Corpus, files, |this, _, run| {
-                this.add_corpus(language, run);
-                Ok(())
+            self.read(source, name, Section::Corpus, files, |this, _, run| {
+                this.add_corpus(language, run)
             });
         } else if name.starts_with("oracle-") && name != "oracle-binaries" {
-            let mut files = json_files(folder);
+            let mut files = json_files(source, folder);
             if let Ok(files) = &mut files {
                 files.retain(|file| stem(file).starts_with("report-"));
             }
-            self.read(name, Section::Oracle, files, Self::add_oracle);
+            self.read(source, name, Section::Oracle, files, Self::add_oracle);
         } else if let Some(section) = benchmark_section(name) {
-            self.read(name, section, json_files(folder), |this, _, record| {
-                this.add_record(name, section, record);
-                Ok(())
-            });
+            self.read(
+                source,
+                name,
+                section,
+                json_files(source, folder),
+                |this, _, record| this.add_record(name, section, record),
+            );
         } else if name == COVERAGE {
-            self.read_coverage(name, folder);
+            self.read_coverage(source, name, folder);
         } else if matches!(name, "first-use-timings" | "first-use-checks") {
             let files = Ok(vec![folder.join("first-use.json")]);
-            self.read(name, Section::FirstUse, files, |this, _, trials| {
+            self.read(source, name, Section::FirstUse, files, |this, _, trials| {
                 this.add_first_use(trials, name == "first-use-checks");
                 Ok(())
             });
         } else if name == "pgo-compare" {
-            let files = json_files(folder);
-            self.read(name, Section::PgoCompare, files, Self::add_pgo);
+            let files = json_files(source, folder);
+            self.read(source, name, Section::PgoCompare, files, Self::add_pgo);
         } else if let Some(job) = name.strip_prefix("cache-use-") {
             self.read(
+                source,
                 name,
                 Section::Cache,
-                json_files(folder),
-                |this, _, usage| {
-                    this.add_cache(job, &usage);
-                    Ok(())
-                },
+                json_files(source, folder),
+                |this, _, usage| this.add_cache(job, &usage),
             );
         } else if let Some(platform) = name.strip_prefix("verification-") {
             let file = folder.join(format!("{platform}.txt"));
-            let text =
-                fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()));
+            let text = source
+                .read_text(&file)
+                .with_context(|| format!("reading {}", file.display()));
             let text = text.map(|text| {
                 verifications.insert(platform.to_owned(), text.trim().to_owned());
             });
@@ -268,6 +287,7 @@ impl Gathered {
     /// Reads each of the JSON `files` of an artifact with `add`.
     fn read<T: DeserializeOwned>(
         &mut self,
+        source: &dyn ReadFileSystem,
         artifact: &str,
         section: Section,
         files: Result<Vec<PathBuf>>,
@@ -286,7 +306,7 @@ impl Gathered {
         };
         let mut result = Ok(());
         for file in files {
-            let read = read_json(&file).and_then(|value| add(self, stem(&file), value));
+            let read = read_json(source, &file).and_then(|value| add(self, stem(&file), value));
             if let Err(error) = read {
                 // Each malformed file is a finding of its own.
                 if let Err(earlier) = std::mem::replace(&mut result, Err(error)) {
@@ -384,31 +404,73 @@ impl Gathered {
     /// Every shard of every suite of the oracle is there.
     fn check_oracle(&mut self, found: &BTreeSet<String>, jobs: &BTreeMap<String, NeededJob>) {
         for suite in ORACLE_SUITES {
-            let prefix = format!("oracle-{suite}-");
-            let shards = found.iter().find_map(|name| {
-                let (_, shards) = name.strip_prefix(&prefix)?.split_once("-of-")?;
-                shards.parse().ok()
-            });
-            for shard in 1..=shards.unwrap_or(1_u32) {
-                let name = match shards {
-                    Some(shards) => format!("{prefix}{shard}-of-{shards}"),
-                    None => format!("oracle-{suite}"),
-                };
-                if !found.contains(&name) {
-                    self.lacks(
-                        Pipeline::Nightly,
-                        Section::Oracle,
-                        &name,
-                        (expected::ORACLE, jobs.get(expected::ORACLE)),
-                        Status::Fail,
-                    );
+            let single = format!("oracle-{suite}");
+            let prefix = format!("{single}-");
+            let mut shards = BTreeSet::new();
+            let mut total = None;
+            for name in found.iter().filter(|name| name.starts_with(&prefix)) {
+                let parsed = name
+                    .strip_prefix(&prefix)
+                    .and_then(|suffix| suffix.split_once("-of-"))
+                    .and_then(|(index, count)| {
+                        Some((index.parse::<u32>().ok()?, count.parse::<u32>().ok()?))
+                    });
+                let valid = parsed.filter(|&(index, count)| {
+                    index > 0
+                        && index <= count
+                        && *name == format!("{prefix}{index}-of-{count}")
+                        && total.is_none_or(|total| total == count)
+                        && !found.contains(&single)
+                });
+                if let Some((index, count)) = valid {
+                    total = Some(count);
+                    shards.insert(index);
+                } else {
+                    let error = anyhow::anyhow!("invalid or inconsistent oracle shard name");
+                    self.report_malformed(name, Section::Oracle, &error);
+                    for artifact in self.artifacts.iter_mut().filter(|artifact| {
+                        artifact.name == *name && artifact.section == Section::Oracle
+                    }) {
+                        artifact.status = ArtifactStatus::Malformed;
+                    }
                 }
+            }
+            let mut missing = |name: &str| {
+                self.lacks(
+                    Pipeline::Nightly,
+                    Section::Oracle,
+                    name,
+                    (expected::ORACLE, jobs.get(expected::ORACLE)),
+                    Status::Fail,
+                );
+            };
+            if let Some(total) = total {
+                // Report contiguous gaps without enumerating an untrusted shard count.
+                let mut first = 1_u64;
+                for next in shards
+                    .into_iter()
+                    .map(u64::from)
+                    .chain([u64::from(total) + 1])
+                {
+                    if first < next {
+                        let name = if first + 1 == next {
+                            format!("{prefix}{first}-of-{total}")
+                        } else {
+                            format!("{prefix}{first}..{}-of-{total}", next - 1)
+                        };
+                        missing(&name);
+                    }
+                    first = next + 1;
+                }
+            } else if !found.contains(&single) {
+                missing(&single);
             }
         }
     }
 
     fn read_binaries(
         &mut self,
+        source: &dyn ReadFileSystem,
         artifact: &str,
         folder: &Path,
         platform: &str,
@@ -417,13 +479,12 @@ impl Gathered {
         let mut result = Ok(());
         for name in ["vlie", "vlied"] {
             let files = [folder.join(name), folder.join(format!("{name}.exe"))];
-            let mut found = files.iter().filter_map(|file| file.metadata().ok());
-            if let Some(file) = found.find(fs::Metadata::is_file) {
+            if let Some(bytes) = files.iter().find_map(|file| source.file_len(file)) {
                 self.binaries.push(Binary {
                     platform: platform.to_owned(),
                     profile,
                     name,
-                    bytes: file.len(),
+                    bytes,
                 });
             } else {
                 result = Err(anyhow::anyhow!("it lacks `{name}`"));
@@ -432,7 +493,7 @@ impl Gathered {
         self.record(artifact, Section::Binaries, &result);
     }
 
-    fn add_corpus(&mut self, language: &str, run: CorpusRun) {
+    fn add_corpus(&mut self, language: &str, run: CorpusRun) -> Result<()> {
         let mut projects = run.projects;
         projects.retain(|project| !project.determinism);
         let names = |matches: fn(&CorpusProject) -> bool| -> Vec<String> {
@@ -442,20 +503,26 @@ impl Gathered {
                 .map(|project| project.name.clone())
                 .collect()
         };
-        let sum = |value: fn(&CorpusProject) -> u64| projects.iter().map(value).sum();
+        let sum = |value: fn(&CorpusProject) -> u64| checked_sum(projects.iter().map(value));
+        anyhow::ensure!(
+            projects.iter().all(|project| project.duration_secs >= 0.0),
+            "negative corpus duration"
+        );
+        let duration_secs: f64 = projects.iter().map(|project| project.duration_secs).sum();
+        anyhow::ensure!(duration_secs.is_finite(), "corpus duration overflow");
         let corpus = Corpus {
             language: language.to_owned(),
             projects: projects.len(),
-            lines: sum(|project| project.lines),
-            duration_secs: projects.iter().map(|project| project.duration_secs).sum(),
+            lines: sum(|project| project.lines)?,
+            duration_secs,
             peak_rss_bytes: projects
                 .iter()
                 .map(|project| project.peak_rss_bytes)
                 .max()
                 .unwrap_or_default(),
-            errors: sum(|project| project.counted),
-            added: sum(|project| project.added),
-            fixed: sum(|project| project.fixed),
+            errors: sum(|project| project.counted)?,
+            added: sum(|project| project.added)?,
+            fixed: sum(|project| project.fixed)?,
             crashed: names(|project| project.crashed),
             regressed: names(|project| {
                 !project.crashed && project.has_baseline && (project.regressed || project.added > 0)
@@ -483,6 +550,7 @@ impl Gathered {
             }
         }
         self.sections.corpus.push(corpus);
+        Ok(())
     }
 
     fn add_oracle(&mut self, file: &str, run: OracleRun) -> Result<()> {
@@ -499,7 +567,10 @@ impl Gathered {
         let compilers = if let Some(javac) = run.javac {
             for tally in run.keys.into_values() {
                 for (verdict, count) in tally.verdicts {
-                    *counts.entry(verdict).or_default() += count;
+                    let total = counts.entry(verdict).or_default();
+                    *total = total
+                        .checked_add(count)
+                        .context("oracle verdict count overflow")?;
                 }
             }
             counts.extend([
@@ -536,8 +607,9 @@ impl Gathered {
     }
 
     /// Takes over the short Markdown of the coverage reports.
-    fn read_coverage(&mut self, name: &str, folder: &Path) {
-        let brief = fs::read_to_string(folder.join("brief.md"))
+    fn read_coverage(&mut self, source: &dyn ReadFileSystem, name: &str, folder: &Path) {
+        let brief = source
+            .read_text(&folder.join("brief.md"))
             .map_err(|error| error.to_string())
             .and_then(|brief| {
                 if brief.starts_with("## Test coverage") {
@@ -571,148 +643,40 @@ impl Gathered {
         });
     }
 
-    fn add_record(&mut self, artifact: &str, section: Section, record: Record) {
-        let measurement = Measurement {
-            kind: record.kind.clone(),
-            label: record.label.clone(),
-            gated: record.gated,
-            conditions: record.conditions.clone(),
-            inputs: record
-                .projects
-                .iter()
-                .map(|project| Input {
-                    name: project.name.clone(),
-                    language: project.language.clone(),
-                    invalid_reason: project.invalid_reason.clone(),
-                })
-                .collect(),
-        };
-        let sections = &mut self.sections;
-        match section {
-            Section::Memory => sections.memory.push(measurement),
-            Section::References => sections.references.push(measurement),
-            Section::KotlinProbes => sections.kotlin_probes.push(measurement),
-            _ => sections.lsp_budgets.push(measurement),
-        }
-        self.measured.push(Measured {
-            artifact: artifact.to_owned(),
-            section,
-            is_compared: true,
-            record,
-        });
-    }
-
-    /// The trials, and their budget as a record of the kind `first-use`. The
-    /// trials don't say what machine they ran on, so no comparison uses them
-    /// (`REQ-3920`). A trial that failed is a finding, and no budget judges it.
-    fn add_first_use(&mut self, trials: Vec<Trial>, checks_only: bool) {
-        for project in FIRST_USE_PROJECTS {
-            for cache in ["cold", "cached"] {
-                let is_it = |trial: &&Trial| trial.project == project && trial.cache == cache;
-                let problem: &str = match trials.iter().find(is_it) {
-                    None => "wasn't measured",
-                    Some(Trial {
-                        error: Some(error), ..
-                    }) => &format!("failed: {error}"),
-                    Some(trial)
-                        if checks_only
-                            && !(trial.checks_only
-                                && trial.installed == Some(true)
-                                && trial.trusted == Some(true)
-                                && trial.sync_accept_event.is_some()
-                                && trial.sync_start_event.is_some()
-                                && trial
-                                    .first_syntax_event
-                                    .zip(trial.sync_end_event)
-                                    .is_some_and(|(syntax, sync)| syntax < sync)
-                                && trial
-                                    .sync_end_event
-                                    .zip(trial.first_correct_semantic_event)
-                                    .is_some_and(|(sync, semantic)| sync < semantic)) =>
-                    {
-                        "has missing or out-of-order first-use events"
-                    }
-                    Some(_) => continue,
-                };
-                let message = format!("the {cache} first use of {project} {problem}");
-                let finding = Finding::fail(Section::FirstUse, message);
-                self.findings.push(finding.caused_by(Cause::Verdict));
-            }
-        }
-        let projects: Vec<Project> = trials
-            .iter()
-            .filter(|_| !checks_only)
-            .filter(|trial| trial.cache == "cached" && trial.error.is_none())
-            .map(|trial| Project {
-                name: format!("{} ({})", trial.project, trial.cache),
-                language: None,
-                invalid_reason: None,
-                figures: vec![Figure {
-                    name: "first correct diagnostic".to_owned(),
-                    unit: Unit::Seconds,
-                    samples: trial.first_correct_semantic_s.into_iter().collect(),
-                    budget: Some(Budget {
-                        limit: FIRST_USE_LIMIT,
-                        inclusive: true,
-                    }),
-                }],
+    /// Adds what the artifact `cache-use-<job>` says.
+    fn add_cache(&mut self, job: &str, usage: &CacheFile) -> Result<()> {
+        let counts = usage
+            .stats
+            .as_ref()
+            .map(|stats| -> Result<_> {
+                Ok((
+                    checked_sum(stats.cache_hits.counts.values().copied())?,
+                    checked_sum(stats.cache_misses.counts.values().copied())?,
+                ))
             })
-            .collect();
-        if !projects.is_empty() {
-            self.measured.push(Measured {
-                artifact: "first-use-timings".to_owned(),
-                section: Section::FirstUse,
-                is_compared: false,
-                record: Record {
-                    kind: "first-use".to_owned(),
-                    label: "first-use".to_owned(),
-                    gated: true,
-                    conditions: Conditions::default(),
-                    projects,
-                },
+            .transpose()?;
+        self.cache
+            .get_or_insert_default()
+            .compiler
+            .push(CompilerCache {
+                name: usage.name.clone().unwrap_or_else(|| job.to_owned()),
+                hits: counts.map(|(hits, _)| hits),
+                misses: counts.map(|(_, misses)| misses),
+                bytes: usage.cache_size,
             });
-        }
-        self.sections.first_use = trials;
-    }
-
-    fn add_pgo(&mut self, _file: &str, times: PgoTimes) -> Result<()> {
-        anyhow::ensure!(times.baseline_ms > 0.0, "the baseline took no time");
-        let ratio = times.optimized_ms / times.baseline_ms;
-        if ratio >= 1.0 {
-            let message = format!(
-                "the build with {} for {} takes {ratio:.3} of the plain one's time",
-                times.passes.join(" and "),
-                times.platform
-            );
-            self.findings
-                .push(Finding::warn(Section::PgoCompare, message));
-        }
-        self.sections.pgo_compare.push(PgoCompare {
-            platform: times.platform,
-            passes: times.passes,
-            runs: times.runs,
-            baseline_ms: times.baseline_ms,
-            optimized_ms: times.optimized_ms,
-            ratio,
-        });
         Ok(())
     }
 
-    /// Adds what the artifact `cache-use-<job>` says.
-    fn add_cache(&mut self, job: &str, usage: &CacheFile) {
-        let cache = self.cache.get_or_insert_default();
-        cache.compiler.push(CompilerCache {
-            name: usage.name.clone().unwrap_or_else(|| job.to_owned()),
-            hits: usage
-                .stats
-                .as_ref()
-                .map(|stats| stats.cache_hits.counts.values().sum()),
-            misses: usage
-                .stats
-                .as_ref()
-                .map(|stats| stats.cache_misses.counts.values().sum()),
-            bytes: usage.cache_size,
-        });
+    fn missing_cache(&mut self, job: &str) {
+        self.cache
+            .get_or_insert_default()
+            .compiler
+            .push(CompilerCache {
+                name: job.to_owned(),
+                hits: None,
+                misses: None,
+                bytes: None,
+            });
     }
 
     fn add_build_info(&mut self, _file: &str, info: BuildInfoFile) -> Result<()> {
@@ -754,6 +718,12 @@ impl Gathered {
     }
 }
 
+fn checked_sum(mut counts: impl Iterator<Item = u64>) -> Result<u64> {
+    counts
+        .try_fold(0_u64, |total, count| total.checked_add(count))
+        .context("count overflow")
+}
+
 /// The section of the benchmark records in the artifact `name`, if it has any.
 fn benchmark_section(name: &str) -> Option<Section> {
     if name.starts_with("lsp-") {
@@ -773,23 +743,23 @@ fn benchmark_section(name: &str) -> Option<Section> {
 
 /// The entries of a directory by name. A directory that doesn't exist has none:
 /// a download that matches no artifact makes no directory.
-fn entries(directory: &Path) -> Result<BTreeMap<String, PathBuf>> {
+fn entries(source: &dyn ReadFileSystem, directory: &Path) -> Result<BTreeMap<String, PathBuf>> {
     let context = || format!("reading {}", directory.display());
-    let entries = match fs::read_dir(directory) {
+    let entries = match source.children(directory) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
         entries => entries.with_context(context)?,
     };
-    entries
-        .map(|entry| {
-            let entry = entry.with_context(context)?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            Ok((name, entry.path()))
+    Ok(entries
+        .into_iter()
+        .filter_map(|path| {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            Some((name, path))
         })
-        .collect()
+        .collect())
 }
 
-fn json_files(directory: &Path) -> Result<Vec<PathBuf>> {
-    let mut files: Vec<PathBuf> = entries(directory)?.into_values().collect();
+fn json_files(source: &dyn ReadFileSystem, directory: &Path) -> Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = entries(source, directory)?.into_values().collect();
     files.retain(|file| {
         let extension = file.extension();
         extension.is_some_and(|extension| extension == "json")
@@ -804,13 +774,15 @@ fn stem(file: &Path) -> &str {
         .unwrap_or_default()
 }
 
-fn read_json<T: DeserializeOwned>(file: &Path) -> Result<T> {
+fn read_json<T: DeserializeOwned>(source: &dyn ReadFileSystem, file: &Path) -> Result<T> {
     let name = || {
         file.file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned()
     };
-    let reader = File::open(file).with_context(|| format!("reading {}", name()))?;
-    serde_json::from_reader(BufReader::new(reader)).with_context(|| format!("parsing {}", name()))
+    let text = source
+        .read_text(file)
+        .with_context(|| format!("reading {}", name()))?;
+    serde_json::from_str(&text).with_context(|| format!("parsing {}", name()))
 }

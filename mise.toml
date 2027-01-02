@@ -93,6 +93,8 @@ nfpm = "2.49.0"
 lychee = "0.24.1"
 # The fuzz jobs and local reproduction use this release.
 "cargo:cargo-fuzz" = "0.13.1"
+# Manual milestone reports use a fixed mutation engine.
+"cargo:cargo-mutants" = "27.1.0"
 
 # Development helpers no check depends on, so they follow the latest release
 # that `mise.lock` was refreshed with.
@@ -483,6 +485,10 @@ description = "List named subjects of a compiler oracle run"
 [tasks."ci:coverage"]
 run = "{{vars.xtask}} ci coverage"
 description = "Measure and report what the unit tests and the gold fixtures cover"
+
+[tasks."ci:mutation"]
+run = "{{vars.xtask}} ci mutation"
+description = "Run a manual milestone mutation report on the disposable workflow checkout"
 
 [tasks."ci:report"]
 run = "{{vars.xtask}} ci report"

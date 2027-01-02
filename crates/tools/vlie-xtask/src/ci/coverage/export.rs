@@ -42,9 +42,10 @@ fn relative(root: &Path, file: &str) -> Option<String> {
     } else {
         file
     };
-    if path
-        .components()
-        .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
     {
         return None;
     }
@@ -73,8 +74,14 @@ pub fn read(root: &Path, json: &[u8], lcov: &str) -> Result<Files> {
             let (Some(line), Some(count)) = (fields.next(), fields.next()) else {
                 anyhow::bail!("a malformed line of the LCOV file: {data}");
             };
-            let line = line.parse().context("a line number of the LCOV file")?;
-            let hit = count != "0";
+            let line = line
+                .parse::<u32>()
+                .context("a line number of the LCOV file")?;
+            anyhow::ensure!(line > 0, "a zero line number in the LCOV file");
+            let hit = count
+                .parse::<u64>()
+                .context("a line count of the LCOV file")?
+                > 0;
             files.entry(file.clone()).or_default().lines.add(line, hit);
         }
     }
@@ -84,12 +91,19 @@ pub fn read(root: &Path, json: &[u8], lcov: &str) -> Result<Files> {
             if kind != CODE {
                 continue;
             }
-            let file = function.filenames.get(usize::try_from(file)?);
-            let Some(file) = file.and_then(|file| relative(root, file)) else {
+            let file = function
+                .filenames
+                .get(usize::try_from(file)?)
+                .context("invalid LLVM region file index")?;
+            let Some(file) = relative(root, file) else {
                 continue;
             };
             let start = [number(line)?, number(column)?];
             let region = [start[0], start[1], number(end_line)?, number(end_column)?];
+            anyhow::ensure!(
+                region[0] > 0 && region[2] > 0 && (region[0], region[1]) <= (region[2], region[3]),
+                "invalid LLVM region positions"
+            );
             first.get_or_insert_with(|| (file.clone(), start));
             files
                 .entry(file)

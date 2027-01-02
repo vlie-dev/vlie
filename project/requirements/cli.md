@@ -1737,6 +1737,8 @@ schema without launching an editor or an LSP session.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/installer_smoke.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/pair.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 `vlie version` and `vlie --version` MUST print exactly one line to

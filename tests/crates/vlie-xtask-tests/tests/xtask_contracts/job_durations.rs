@@ -76,3 +76,42 @@ fn completed_jobs_report_totals_and_the_longest_step_above_the_target() {
         )
     );
 }
+
+#[test]
+fn empty_and_pending_job_inventories_do_not_report_elapsed_time() {
+    let pending = json!({"name":"Pending", "conclusion":null, "started_at":null,
+        "completed_at":null, "steps":[]});
+    let empty = summary(vec![]).unwrap();
+    assert!(empty.contains("Completed runner minutes: 0.0"));
+    assert!(!empty.contains("Elapsed minutes"));
+    assert_eq!(summary(vec![pending]).unwrap(), empty);
+}
+
+#[test]
+fn malformed_job_and_step_intervals_never_produce_negative_durations() {
+    let normal_start = "2027-01-01T10:00:00Z";
+    let earlier = "2027-01-01T09:00:00Z";
+    let regular = json!({"name":"Job", "conclusion":"success", "started_at":normal_start,
+        "completed_at":"2027-01-01T10:02:00Z", "steps":[]});
+    assert!(summary(vec![json!({"name":"Job"})]).is_err());
+    let mut reversed = regular.clone();
+    reversed["completed_at"] = json!(earlier);
+    assert!(
+        summary(vec![reversed])
+            .unwrap_err()
+            .to_string()
+            .contains("Job completed before")
+    );
+    let mut bad_step = regular.clone();
+    bad_step["steps"] =
+        json!([{"name":"Prepare", "started_at":normal_start, "completed_at":earlier}]);
+    assert!(
+        summary(vec![bad_step])
+            .unwrap_err()
+            .to_string()
+            .contains("Prepare completed before")
+    );
+    let mut malformed = regular;
+    malformed["started_at"] = json!("no timestamp");
+    assert!(summary(vec![malformed]).is_err());
+}

@@ -169,6 +169,8 @@ or Maven build file or `.git`, else the file's directory.
   npm for this repository's `release.yml`, so no registry token is
   stored (`REQ-0956`). npm attaches provenance.
 - The script skips a version the registry already holds, stops on any
-  registry error other than not found, and checks that the version
-  installs from the registry, that the served tarball is the tested one
-  and, after publishing, that the dist-tag names it.
+  registry error other than not found, rejects a successful response
+  naming a different version, and checks that the version installs from
+  the registry, that the served tarball is the tested one and, after
+  publishing, that the dist-tag names it. Pack output must name a
+  regular tarball inside the isolated scratch directory.

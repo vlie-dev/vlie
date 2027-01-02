@@ -238,7 +238,7 @@ dropped.
 | The package version is `API_VERSION`                                                     | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                           |
 | The world's host functions are a pinned list, with no export                             | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                           |
 | Same major and older minor accepted; newer minor or other major refused                  | `tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs`              |
-| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests   | `tests/crates/vlie-xtask-tests/tests/verify_contracts/scope.rs`                   |
+| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests   | `tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/scope.rs`            |
 | Binary admission counts nested containers, structured expressions and expanded instances | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs`        |
 | Engine settings, store freshness, fuel accounting, limits, and cancellation              | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
 | Forbidden imports, tampered binaries, and the reviewed linker                            | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |

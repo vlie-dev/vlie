@@ -17,6 +17,10 @@ use regex::{Captures, Regex};
 
 use ranges::{LEGACY_LSP, LEGACY_PROTOCOL, LSP_ROOTS, PROTOCOL, RANGES};
 
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
 use vlie_xtask_core::universal_newlines;
 use vlie_xtask_core::workspace::workspace_root;
 
@@ -88,10 +92,18 @@ pub enum Surface {
 }
 
 /// Checks that changes to the editor wire protocol bump its version.
+///
+/// # Errors
+/// Reports Git, workspace, or source-read failures.
 pub fn run(args: &CheckEditorProtocolArgs) -> Result<ExitCode> {
     let root = workspace_root()?;
-    let current = files_now(&root)?;
-    let base = files_at(&root, &args.base)?;
+    let (base, current) = source_snapshots_with(
+        &root,
+        &args.base,
+        &OsFiles,
+        |args| vlie_xtask_core::workspace::git(&root, args.iter().copied()),
+        |requests| git_batch(&root, requests),
+    )?;
     Ok(match check(&base, &current) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -427,6 +439,10 @@ pub fn version(source: &str) -> Option<u64> {
     VERSION.captures(source)?[1].parse().ok()
 }
 
+///
+/// # Errors
+/// Reports a missing or decreasing version or a changed surface without
+/// a bump.
 pub fn check(base: &Sources, current: &Sources) -> Result<()> {
     let old = base
         .get(PROTOCOL)
@@ -470,7 +486,15 @@ pub fn check(base: &Sources, current: &Sources) -> Result<()> {
 }
 
 /// The LSP sources and the listed service sources of the worktree at `root`.
+///
+/// # Errors
+/// Reports an unreadable directory or source file.
 pub fn files_now(root: &Path) -> Result<Sources> {
+    files_now_with(root, &OsFiles)
+}
+
+/// Discovers the current protocol sources, ignoring symlinks.
+fn files_now_with(root: &Path, fs: &impl FileSystem) -> Result<Sources> {
     let mut paths: Vec<String> = RANGES
         .iter()
         .map(|owner| owner.path.to_owned())
@@ -482,13 +506,16 @@ pub fn files_now(root: &Path) -> Result<Sources> {
         .collect();
     while let Some(directory) = directories.pop() {
         let listing = || format!("listing {directory}");
-        for entry in std::fs::read_dir(root.join(&directory)).with_context(listing)? {
-            let entry = entry.with_context(listing)?;
-            let name = entry.file_name().to_string_lossy().into_owned();
+        for entry in fs.children(&root.join(&directory)).with_context(listing)? {
+            let name = entry
+                .file_name()
+                .context("missing source name")?
+                .to_string_lossy();
             let path = format!("{directory}/{name}");
-            if entry.file_type()?.is_dir() {
+            let kind = fs.entry_kind(&entry)?;
+            if kind == EntryKind::Directory {
                 directories.push(path);
-            } else if path.ends_with(".rs") {
+            } else if kind == EntryKind::File && path.ends_with(".rs") {
                 paths.push(path);
             }
         }
@@ -496,27 +523,71 @@ pub fn files_now(root: &Path) -> Result<Sources> {
     let mut sources = Sources::new();
     for path in paths {
         let file = root.join(&path);
-        if file.is_file() {
-            let source =
-                std::fs::read_to_string(&file).with_context(|| format!("reading {path}"))?;
-            sources.insert(path, universal_newlines(&source));
+        match fs.entry_kind(&file) {
+            Ok(EntryKind::File) => {
+                let source = fs
+                    .read_text(&file)
+                    .with_context(|| format!("reading {path}"))?;
+                sources.insert(path, universal_newlines(&source));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error).with_context(|| format!("reading {path}")),
         }
     }
     Ok(sources)
 }
 
-/// Reads the selected Git blobs in one batch. The requests contain only the
-/// object IDs from `ls-tree`, and a temporary input file lets Git write a
-/// large batch without blocking on the input pipe.
-fn files_at(root: &Path, revision: &str) -> Result<Sources> {
+/// Acquires both snapshots used by a protocol comparison through explicit
+/// filesystem and Git effects.
+///
+/// # Errors
+/// Refuses unreadable current sources and invalid or incomplete Git tree or
+/// blob batch responses.
+pub fn source_snapshots_with(
+    root: &Path,
+    revision: &str,
+    fs: &impl FileSystem,
+    list: impl FnOnce(&[&str]) -> Result<Vec<u8>>,
+    batch: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+) -> Result<(Sources, Sources)> {
+    let current = files_now_with(root, fs)?;
+    let base = files_at_with(revision, list, batch)?;
+    Ok((base, current))
+}
+
+/// The temporary input file lets Git write a large batch without blocking on
+/// the input pipe; its requests contain only object IDs from `ls-tree`.
+fn git_batch(root: &Path, requests: &[u8]) -> Result<Vec<u8>> {
+    let mut input = tempfile::tempfile().context("creating a Git blob request")?;
+    input.write_all(requests)?;
+    input.rewind()?;
+    let output = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(input)
+        .stderr(Stdio::inherit())
+        .output()
+        .context("reading editor protocol Git blobs")?;
+    if !output.status.success() {
+        bail!("git cat-file --batch failed: {}", output.status);
+    }
+    Ok(output.stdout)
+}
+
+fn files_at_with(
+    revision: &str,
+    list: impl FnOnce(&[&str]) -> Result<Vec<u8>>,
+    batch: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+) -> Result<Sources> {
     let mut args = vec!["ls-tree", "-r", "-z", revision];
     args.extend(LSP_ROOTS);
     args.push(LEGACY_LSP);
     for owner in RANGES {
         args.extend([owner.path, owner.legacy]);
     }
-    let listing = vlie_xtask_core::workspace::git(root, args)?;
-    let mut requests = tempfile::tempfile().context("creating a Git blob request")?;
+    let listing = list(&args)?;
+    let mut requests = Vec::new();
     let mut paths = Vec::new();
     for entry in listing
         .split(|&byte| byte == 0)
@@ -538,18 +609,8 @@ fn files_at(root: &Path, revision: &str) -> Result<Sources> {
         writeln!(requests, "{object}")?;
         paths.push((path.to_owned(), object.to_owned()));
     }
-    requests.rewind()?;
-    let output = Command::new("git")
-        .args(["cat-file", "--batch"])
-        .current_dir(root)
-        .stdin(requests)
-        .stderr(Stdio::inherit())
-        .output()
-        .context("reading editor protocol Git blobs")?;
-    if !output.status.success() {
-        bail!("git cat-file --batch failed: {}", output.status);
-    }
-    let mut bytes = output.stdout.as_slice();
+    let output = batch(&requests)?;
+    let mut bytes = output.as_slice();
     let mut sources = Sources::new();
     for (path, object) in paths {
         let end = bytes

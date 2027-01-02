@@ -6,6 +6,8 @@ mod cases {
 
     use anyhow::Result;
     use std::collections::BTreeMap;
+    use std::path::Path;
+    use vlie_test_mocks::xtask_effects::MemoryFileSystem;
     use vlie_xtask::ci::coverage::combine::*;
     use vlie_xtask::ci::coverage::model::FileCoverage;
     use vlie_xtask::ci::coverage::{
@@ -78,8 +80,8 @@ mod cases {
     /// No download creates the folder when every job failed to upload.
     #[test]
     fn a_run_without_any_part_names_the_jobs_that_left_none() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let parts = read_parts(&folder.path().join("parts")).expect("no part");
+        let files = MemoryFileSystem::default();
+        let parts = read_parts_with(&files, Path::new("parts")).expect("no part");
         let error = merge(&plan(), &parts, &Counted::default()).expect_err("no part");
         assert_eq!(
             error.to_string(),
@@ -190,17 +192,7 @@ mod cases {
 
     #[test]
     fn a_crate_with_code_and_without_a_figure_fails() {
-        let checkout = tempfile::tempdir().expect("a folder");
-        let root = checkout.path();
-        for (path, text) in [
-            (".config/coverage.toml", "exclude = []\n"),
-            ("crates/a/src/lib.rs", "fn product() {}\n"),
-        ] {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
-            std::fs::write(path, text).expect("a file");
-        }
-        let counted = Counted::read(root, &["crates/a"]).expect("the sources");
+        let counted = checkout(&[("crates/a/src/lib.rs", "fn product() {}\n")]);
         let mut parts = parts();
         parts[0].files.clear();
         let error = merge(&plan(), &parts, &counted).expect_err("no figure");
@@ -209,7 +201,7 @@ mod cases {
 
     #[test]
     fn a_companion_requires_covered_product_code_but_a_test_only_tool_does_not() {
-        let (_checkout, counted) = checkout(&[("crates/a/src/lib.rs", "fn a() {}\n")]);
+        let counted = checkout(&[("crates/a/src/lib.rs", "fn a() {}\n")]);
         let mut plan = plan();
         let mut parts = parts();
         parts[1].files.clear();
@@ -231,24 +223,21 @@ mod cases {
         assert!(merge(&plan, &parts, &counted).is_ok());
     }
 
-    fn checkout(files: &[(&str, &str)]) -> (tempfile::TempDir, Counted) {
-        let checkout = tempfile::tempdir().expect("a folder");
-        let root = checkout.path();
+    fn checkout(files: &[(&str, &str)]) -> Counted {
+        let mut checkout = MemoryFileSystem::default();
+        let root = Path::new("repo");
         let list = [(".config/coverage.toml", "exclude = []\n")];
         for (path, text) in list.iter().chain(files) {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
-            std::fs::write(path, text).expect("a file");
+            checkout.put_file(root.join(path), text);
         }
-        let counted = Counted::read(root, &["crates/a", "crates/b"]).expect("the sources");
-        (checkout, counted)
+        Counted::read_with(&checkout, root, &["crates/a", "crates/b"]).expect("the sources")
     }
 
     /// A crate and an analysis module that no gold binary has, and a module
     /// that no build instrumented, are counted as not reached.
     #[test]
     fn code_that_an_export_lacks_is_counted_as_not_reached() {
-        let (_checkout, counted) = checkout(&[
+        let counted = checkout(&[
             ("crates/a/src/lib.rs", "mod forgotten;\n"),
             ("crates/a/src/forgotten.rs", "fn lost() {\n}\n"),
             ("crates/b/src/lib.rs", "fn b() {}\n"),
@@ -289,7 +278,7 @@ mod cases {
 
     #[test]
     fn a_part_with_empty_or_impossible_figures_fails() {
-        let (_checkout, counted) = checkout(&[("crates/a/src/lib.rs", "fn a() {}\n")]);
+        let counted = checkout(&[("crates/a/src/lib.rs", "fn a() {}\n")]);
         let fails = |change: &dyn Fn(&mut Vec<Part>)| {
             let mut parts = parts();
             change(&mut parts);
@@ -344,8 +333,26 @@ mod cases {
 
     #[test]
     fn a_part_that_cannot_be_read_fails_the_merge() {
-        let folder = tempfile::tempdir().expect("a folder");
-        std::fs::write(folder.path().join("unit.json"), "{").expect("a file");
-        assert!(read_parts(folder.path()).is_err());
+        let mut files = MemoryFileSystem::default();
+        files.put_file("parts/unit.json", "{");
+        assert!(read_parts_with(&files, Path::new("parts")).is_err());
+    }
+
+    #[test]
+    fn artifact_traversal_refuses_symlinks_and_reads_only_regular_json_parts() {
+        let mut files = MemoryFileSystem::default();
+        files.put_file(
+            "parts/unit/part.json",
+            serde_json::to_string(&parts()[0]).unwrap(),
+        );
+        files.put_file("parts/unit/log.txt", "not JSON");
+        assert_eq!(
+            read_parts_with(&files, Path::new("parts")).unwrap().len(),
+            1
+        );
+        files.put_symlink("parts/cycle", ".");
+        assert!(read_parts_with(&files, Path::new("parts")).is_err());
+        files.put_symlink("report/report.json", "../parts/unit/part.json");
+        assert!(read_report_with(&files, Path::new("report")).is_err());
     }
 }

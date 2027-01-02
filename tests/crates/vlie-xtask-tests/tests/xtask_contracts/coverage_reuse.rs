@@ -359,3 +359,218 @@ mod cases {
         assert_eq!(pick(Before::Run(1)), None);
     }
 }
+
+#[test]
+fn rejected_duplicate_artifacts_consult_each_candidate_run_only_once() {
+    use serde_json::json;
+    use vlie_test_mocks::xtask_external::ScriptedCalls;
+    use vlie_xtask::ci::coverage::reuse::{Before, chosen};
+    let artifact = |id, commit: &str| json!({"name":"reports", "created_at":"2026-12-30T10:00:00Z", "expired":false, "workflow_run":{"id":id,"head_sha":commit}});
+    let artifacts = [
+        artifact(3, "parent"),
+        artifact(3, "parent"),
+        artifact(2, "older"),
+    ];
+    let now = "2026-12-30T12:00:00Z".parse().unwrap();
+    let commits = ["parent".to_owned(), "older".to_owned()];
+    let mut script = ScriptedCalls::new([false, true]);
+    assert_eq!(
+        chosen(
+            &artifacts,
+            "reports",
+            now,
+            &Before::Commit(&commits),
+            |id| Ok(script.call(id).unwrap())
+        )
+        .unwrap(),
+        Some(2)
+    );
+    assert_eq!(script.calls(), [3, 2]);
+}
+
+#[test]
+fn awaiting_reports_propagates_probe_errors_before_pausing() {
+    use vlie_xtask::ci::coverage::reuse::awaited;
+    let failure = awaited(
+        || anyhow::bail!("probe failed"),
+        || unreachable!(),
+        || unreachable!(),
+    )
+    .unwrap_err();
+    assert_eq!(failure.to_string(), "probe failed");
+    let failure = awaited(
+        || Ok(true),
+        || anyhow::bail!("search failed"),
+        || unreachable!(),
+    )
+    .unwrap_err();
+    assert_eq!(failure.to_string(), "search failed");
+}
+
+#[test]
+fn exact_restore_checks_even_empty_artifact_files_and_gold_divisions() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+    use vlie_test_mocks::xtask_files::MemoryFiles;
+    use vlie_xtask::ci::coverage::combine::{Gold, Report, SCHEMA, Slice, Unit};
+    use vlie_xtask::ci::coverage::reuse::RestoreExpectation;
+    use vlie_xtask::ci::coverage::source::Counted;
+    use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan};
+    let plan = Plan {
+        commit: "c".to_owned(),
+        tree: "t".to_owned(),
+        mode: Mode::Full,
+        jobs: vec![],
+        crates: BTreeMap::new(),
+    };
+    let input = BTreeMap::from([
+        (
+            "kind:diagnostics".to_owned(),
+            BTreeSet::from(["fixture".to_owned()]),
+        ),
+        (
+            "language:java".to_owned(),
+            BTreeSet::from(["fixture".to_owned()]),
+        ),
+    ]);
+    let counted = Counted::default();
+    let expected = RestoreExpectation {
+        plan: &plan,
+        counted: &counted,
+        gold_inventory: &input,
+    };
+    let mut report = Report {
+        schema: SCHEMA,
+        commit: "c".to_owned(),
+        tree: "t".to_owned(),
+        mode: Mode::Full,
+        unit: Unit::default(),
+        gold: Some(Gold {
+            kinds: BTreeMap::from([("diagnostics".to_owned(), Slice::default())]),
+            languages: BTreeMap::from([("java".to_owned(), Slice::default())]),
+            ..Gold::default()
+        }),
+        integration_tests: BTreeMap::new(),
+        comparison_crates: BTreeMap::new(),
+        gold_inputs: input.clone(),
+        damaged_profiles: BTreeMap::new(),
+    };
+    let root = Path::new("reports");
+    let mut fs = MemoryFiles::default();
+    for name in [
+        "brief.md",
+        "summary.md",
+        "html/unit/index.html",
+        "html/tools/index.html",
+        "html/gold/index.html",
+    ] {
+        fs.insert(root.join(name), b"content".to_vec());
+    }
+    assert!(
+        expected
+            .validate(root, &report, &fs)
+            .unwrap_err()
+            .to_string()
+            .contains("reading unit.lcov")
+    );
+    for name in ["unit.lcov", "tools.lcov", "gold.lcov"] {
+        fs.insert(root.join(name), Vec::new());
+    }
+    assert!(expected.validate(root, &report, &fs).is_ok());
+    report.gold.as_mut().unwrap().languages.clear();
+    assert!(
+        expected
+            .validate(root, &report, &fs)
+            .unwrap_err()
+            .to_string()
+            .contains("lacks gold divisions")
+    );
+    report.schema = 0;
+    assert!(
+        expected
+            .validate(root, &report, &fs)
+            .unwrap_err()
+            .to_string()
+            .contains("different schema")
+    );
+}
+
+#[test]
+fn a_trusted_run_without_status_does_not_trigger_a_long_wait() {
+    use serde_json::json;
+    use vlie_xtask::ci::coverage::reuse::any_unfinished;
+    use vlie_xtask::ci::exact_build::Current;
+    let current = Current {
+        run: 99,
+        event: "push".to_owned(),
+        reference: "refs/heads/main".to_owned(),
+        commit: "sha".to_owned(),
+        branch: "main".to_owned(),
+        repository: 42,
+    };
+    let missing_status =
+        json!({"id":7,"event":"merge_group","head_sha":"sha","head_repository":{"id":42}});
+    assert!(
+        any_unfinished(&[missing_status], &current)
+            .unwrap_err()
+            .to_string()
+            .contains("no status")
+    );
+}
+
+#[test]
+fn coverage_lookup_polls_the_trusted_run_before_searching_for_its_artifact() {
+    use serde_json::{Value, json};
+    use vlie_test_mocks::xtask_github::ScriptedGitHub;
+    use vlie_xtask::ci::{coverage::reuse::find_with, exact_build::Current};
+    use vlie_xtask_core::github::{GitHub, Response};
+    let current = Current {
+        run: 99,
+        event: "push".to_owned(),
+        reference: "refs/heads/main".to_owned(),
+        commit: "head".to_owned(),
+        branch: "main".to_owned(),
+        repository: 42,
+    };
+    let owner = |status| json!({"id":7,"event":"merge_group","head_sha":"head","head_repository":{"id":42},"status":status});
+    let response = |payload: Value| {
+        Ok(Response {
+            success: true,
+            stdout: payload.to_string().into_bytes(),
+            stderr: Vec::new(),
+        })
+    };
+    let artifact = json!({"name":"report","created_at":"2027-01-02T00:00:00Z","expired":false,"workflow_run":{"id":7}});
+    let script = ScriptedGitHub::new([
+        response(json!([{"workflow_runs":[owner("in_progress")]}])),
+        response(json!([{"artifacts":[]}])),
+        response(json!([{"workflow_runs":[owner("completed")]}])),
+        response(json!([{"artifacts":[artifact]}])),
+        response(owner("completed")),
+    ]);
+    let github = GitHub::with_transport("owner/repo", &script);
+    let mut pauses = 0;
+    let found = find_with(
+        &github,
+        "report",
+        &current,
+        || "2027-01-02T01:00:00Z".parse().unwrap(),
+        || {
+            pauses += 1;
+            true
+        },
+    )
+    .unwrap();
+    assert_eq!(found, Some(7));
+    assert_eq!(pauses, 1);
+    let paths = script
+        .calls()
+        .iter()
+        .map(|call| call.path.clone())
+        .collect::<Vec<_>>();
+    assert!(paths[0].contains("workflows/ci.yml/runs?head_sha=head"));
+    assert!(paths[1].contains("actions/artifacts?name=report"));
+    assert_eq!(paths[0], paths[2]);
+    assert_eq!(paths[1], paths[3]);
+    assert!(paths[4].ends_with("actions/runs/7"));
+}

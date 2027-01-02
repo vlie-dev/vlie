@@ -14,6 +14,10 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
 use vlie_xtask_core::universal_newlines;
 use vlie_xtask_core::workspace::workspace_root;
 
@@ -60,16 +64,13 @@ pub struct ServerNoticesArgs {
 type Crate = (String, String);
 
 /// Generates or verifies third-party license notices for locked release targets.
+///
+/// # Errors
+/// Reports an unavailable workspace or failure writing the notices.
 pub fn run(args: &ServerNoticesArgs) -> Result<ExitCode> {
     let root = workspace_root()?;
     let cargo = |arguments: &[&str]| run_cargo(&root, args.offline, arguments);
-    let generated = generate(
-        &root,
-        &root.join(SUPPLEMENTS),
-        &args.targets,
-        args.offline,
-        cargo,
-    );
+    let generated = generate(&root, &OsFiles, &args.targets, args.offline, cargo);
     Ok(match generated {
         Ok(text) => {
             std::io::stdout()
@@ -105,18 +106,19 @@ fn run_cargo(root: &Path, offline: bool, args: &[&str]) -> Result<String> {
     Ok(universal_newlines(&text))
 }
 
-fn read(path: &Path) -> Result<String> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+fn read(path: &Path, fs: &impl FileSystem) -> Result<String> {
+    let text = fs
+        .read_text(path)
+        .with_context(|| format!("reading {}", path.display()))?;
     Ok(universal_newlines(&text))
 }
 
-fn read_toml(path: &Path) -> Result<toml::Table> {
-    toml::from_str(&read(path)?).with_context(|| format!("parsing {}", path.display()))
+fn read_toml(path: &Path, fs: &impl FileSystem) -> Result<toml::Table> {
+    toml::from_str(&read(path, fs)?).with_context(|| format!("parsing {}", path.display()))
 }
 
 /// The list of license names at `key`, refusing any other shape.
-fn licenses<'a>(table: &'a toml::Value, key: &str, owner: &str) -> Result<BTreeSet<&'a str>> {
+fn licenses<'a>(table: &'a toml::Table, key: &str, owner: &str) -> Result<BTreeSet<&'a str>> {
     table
         .get(key)
         .and_then(toml::Value::as_array)
@@ -130,11 +132,21 @@ fn licenses<'a>(table: &'a toml::Value, key: &str, owner: &str) -> Result<BTreeS
         .collect()
 }
 
-fn verify_policy(root: &Path) -> Result<()> {
-    let deny = read_toml(&root.join("deny.toml"))?;
-    let about = toml::Value::Table(read_toml(&root.join("about.toml"))?);
+fn verify_policy(root: &Path, fs: &impl FileSystem) -> Result<()> {
+    let deny = read_toml(&root.join("deny.toml"), fs)?;
+    let about = read_toml(&root.join("about.toml"), fs)?;
+    check_policy(&deny, &about)
+}
+
+/// Validates the consistency of the license allowlists used by Cargo Deny
+/// and Cargo About, including their per-package exceptions.
+///
+/// # Errors
+/// Rejects missing or malformed lists, or different accepted license sets.
+pub fn check_policy(deny: &toml::Table, about: &toml::Table) -> Result<()> {
     let deny = deny
         .get("licenses")
+        .and_then(toml::Value::as_table)
         .context("deny.toml has no [licenses]")?;
     let exceptions = deny
         .get("exceptions")
@@ -148,18 +160,33 @@ fn verify_policy(root: &Path) -> Result<()> {
                 .context("a deny.toml license exception has no `crate` name")?;
             Ok((
                 name,
-                licenses(entry, "allow", "a deny.toml license exception")?,
+                licenses(
+                    entry
+                        .as_table()
+                        .context("a deny.toml license exception is not a table")?,
+                    "allow",
+                    "a deny.toml license exception",
+                )?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>>>()?;
     let overrides = about
-        .as_table()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter(|(_, config)| config.get("accepted").is_some())
-        .map(|(name, config)| Ok((name.as_str(), licenses(config, "accepted", "about.toml")?)))
+        .map(|(name, config)| {
+            Ok((
+                name.as_str(),
+                licenses(
+                    config
+                        .as_table()
+                        .context("an about.toml override is not a table")?,
+                    "accepted",
+                    "about.toml",
+                )?,
+            ))
+        })
         .collect::<Result<BTreeMap<_, _>>>()?;
-    if licenses(deny, "allow", "deny.toml")? != licenses(&about, "accepted", "about.toml")?
+    if licenses(deny, "allow", "deny.toml")? != licenses(about, "accepted", "about.toml")?
         || exceptions != overrides
     {
         bail!("about.toml accepted licenses must match deny.toml");
@@ -168,23 +195,19 @@ fn verify_policy(root: &Path) -> Result<()> {
 }
 
 /// Every file under `directory`, without following directory links.
-fn files_under(directory: &Path) -> Result<Vec<PathBuf>> {
+fn files_under(directory: &Path, fs: &impl FileSystem) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut pending = vec![directory.to_path_buf()];
-    while let Some(directory) = pending.pop() {
-        if !directory.is_dir() {
-            continue;
-        }
-        for entry in std::fs::read_dir(&directory)
-            .with_context(|| format!("listing {}", directory.display()))?
-        {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                pending.push(path);
-            } else if path.is_file() {
-                files.push(path);
-            }
+    while let Some(path) = pending.pop() {
+        match fs.entry_kind(&path) {
+            Ok(EntryKind::Directory) => pending.extend(
+                fs.children(&path)
+                    .with_context(|| format!("listing {}", path.display()))?,
+            ),
+            Ok(EntryKind::File) => files.push(path),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
         }
     }
     files.sort();
@@ -207,8 +230,10 @@ fn relative(path: &Path, base: &Path) -> String {
     parts.join("/")
 }
 
-fn has_content(path: &Path) -> bool {
-    path.metadata().is_ok_and(|meta| meta.len() > 0)
+fn has_content(path: &Path, fs: &impl FileSystem) -> bool {
+    fs.entry_kind(path)
+        .is_ok_and(|kind| kind == EntryKind::File)
+        && fs.file_len(path).is_some_and(|len| len > 0)
 }
 
 struct Dependencies {
@@ -223,6 +248,7 @@ fn dependency_notices(
     targets: &[String],
     fallback: &BTreeSet<Crate>,
     cargo: &mut impl FnMut(&[&str]) -> Result<String>,
+    fs: &impl FileSystem,
 ) -> Result<Dependencies> {
     let metadata: serde_json::Value =
         serde_json::from_str(&cargo(&["metadata", "--locked", "--format-version", "1"])?)
@@ -272,19 +298,19 @@ fn dependency_notices(
         let directory = Path::new(text("manifest_path")?)
             .parent()
             .context("a manifest path has no directory")?;
-        let mut paths = files_under(directory)?;
+        let mut paths = files_under(directory, fs)?;
         paths.retain(|path| {
             file_name_matches(path, &LICENSE_FILE) || file_name_matches(path, &NOTICE_FILE)
         });
         if fallback.contains(&name) {
             let supplement = supplements.join(format!("{}-{}.txt", name.0, name.1));
-            if supplement.is_file() && has_content(&supplement) {
+            if has_content(&supplement, fs) {
                 found
                     .notices
                     .push((format!("{label}/upstream notice"), supplement));
             } else if !paths
                 .iter()
-                .any(|path| file_name_matches(path, &LICENSE_FILE) && has_content(path))
+                .any(|path| file_name_matches(path, &LICENSE_FILE) && has_content(path, fs))
             {
                 bail!("missing original license text for {} {}", name.0, name.1);
             }
@@ -307,14 +333,19 @@ fn dependency_notices(
     Ok(found)
 }
 
-fn generate(
+/// Generates locked release notices from the supplied source and Cargo effects.
+///
+/// # Errors
+/// Reports license-policy, dependency inventory, Cargo, or notice-read
+/// failures.
+pub fn generate(
     root: &Path,
-    supplements: &Path,
+    fs: &impl FileSystem,
     targets: &[String],
     offline: bool,
     mut cargo: impl FnMut(&[&str]) -> Result<String>,
 ) -> Result<String> {
-    verify_policy(root)?;
+    verify_policy(root, fs)?;
     let mut about = vec!["about", "generate", "--locked", "--fail"];
     if offline {
         about.push("--offline");
@@ -339,7 +370,7 @@ fn generate(
         linked,
         workspace,
         mut notices,
-    } = dependency_notices(supplements, targets, &fallback, &mut cargo)?;
+    } = dependency_notices(&root.join(SUPPLEMENTS), targets, &fallback, &mut cargo, fs)?;
     let mut text = FALLBACK_LINE.replace_all(&text, "").into_owned();
     let covered: BTreeSet<Crate> = COVERED
         .captures_iter(&text)
@@ -365,7 +396,7 @@ fn generate(
     }
 
     let grammars = root.join("grammars");
-    let third_party = files_under(&grammars.join("third-party"))?;
+    let third_party = files_under(&grammars.join("third-party"), fs)?;
     if third_party.is_empty() {
         bail!("no third-party grammar notices found");
     }
@@ -373,7 +404,7 @@ fn generate(
         notices.push((relative(&path, root), path));
     }
     for (heading, path) in notices {
-        let body = read(&path)?;
+        let body = read(&path, fs)?;
         // Writing to a `String` cannot fail.
         let _ = write!(text, "\n{SEPARATOR}\n{heading}\n\n{}\n", body.trim_end());
     }

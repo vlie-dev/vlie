@@ -16,13 +16,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
+
 use anyhow::{Context, Result};
 
 use super::scope::ChangeScope;
 
 /// Fixture paths to run besides the selected ones, one on each line. A caller
 /// that knows what failed in CI passes them; other lines are ignored.
-const EXTRA_VAR: &str = "VLIE_VERIFY_GOLD_EXTRA";
+pub(super) const EXTRA_VAR: &str = "VLIE_VERIFY_GOLD_EXTRA";
 
 /// The tree of valid programs whose golds render every layer.
 const PIPELINE: &str = "tests/pipeline/";
@@ -31,7 +36,8 @@ const PIPELINE: &str = "tests/pipeline/";
 pub const PER_DIAGNOSTIC: usize = 24;
 /// The sample's fixtures of one theme: half the largest, half spread evenly.
 pub const PER_THEME: usize = 6;
-/// Fixtures chosen by steps 2 to 4 at most.
+/// Diagnostic fixtures automatically sampled by steps 2 to 4 at most.
+/// Explicitly requested fixtures and the full pipeline are retained.
 const LIMIT: usize = 1800;
 
 /// Words in the path of a changed analysis source file, and the themes whose
@@ -103,23 +109,59 @@ pub struct Fixture {
 }
 
 /// The fixtures to run for `scope`, whose changed Rust lines are `diff`.
+///
+/// # Errors
+/// Reports an unreadable fixture inventory or gold sidecar.
 pub fn select(root: &Path, scope: &ChangeScope, diff: &str) -> Result<BTreeSet<String>> {
     let extra = std::env::var(EXTRA_VAR).unwrap_or_default();
-    Ok(choose(&fixtures(root)?, scope, diff, &extra))
+    select_with(root, scope, diff, &extra, &OsFiles)
+}
+
+/// Selects fixtures through an explicit filesystem and extra fixture list.
+///
+/// # Errors
+/// Returns an error when the fixture inventory cannot be read.
+pub fn select_with(
+    root: &Path,
+    scope: &ChangeScope,
+    diff: &str,
+    extra: &str,
+    fs: &impl FileSystem,
+) -> Result<BTreeSet<String>> {
+    Ok(choose(&fixtures_with(root, fs)?, scope, diff, extra))
 }
 
 /// Every fixture of the diagnostics runner.
+///
+/// # Errors
+/// Reports an unreadable fixture inventory or gold sidecar.
 pub fn all(root: &Path) -> Result<BTreeSet<String>> {
-    Ok(fixtures(root)?
+    all_with(root, &OsFiles)
+}
+
+/// Every fixture of the diagnostics runner in the supplied filesystem.
+pub(super) fn all_with(root: &Path, fs: &impl FileSystem) -> Result<BTreeSet<String>> {
+    Ok(fixtures_with(root, fs)?
         .into_iter()
         .map(|fixture| fixture.path)
         .collect())
 }
 
+///
+/// # Errors
+/// Reports an unreadable fixture inventory or gold sidecar.
 pub fn fixtures(root: &Path) -> Result<Vec<Fixture>> {
+    fixtures_with(root, &OsFiles)
+}
+
+/// Lists regular fixtures without following symbolic links between trees.
+///
+/// # Errors
+/// Returns an error when the fixture inventory or a present gold is unreadable.
+pub fn fixtures_with(root: &Path, fs: &impl FileSystem) -> Result<Vec<Fixture>> {
     let mut fixtures = Vec::new();
     for tree in ["tests/diagnostics", "tests/pipeline"] {
-        collect(root, tree, &mut fixtures)?;
+        collect(root, tree, &mut fixtures, fs)?;
     }
     Ok(fixtures)
 }
@@ -201,13 +243,19 @@ pub fn choose(
         }
     }
 
-    let chosen: Vec<_> = chosen.into_iter().collect();
+    let keep_pipeline = scope.run_all_diagnostics || themes.contains(PIPELINE);
+    let chosen: Vec<_> = chosen
+        .into_iter()
+        .filter(|path| !keep_pipeline || !path.starts_with(PIPELINE))
+        .collect();
     spread(&chosen, LIMIT)
         .chain(
             fixtures
                 .iter()
                 .map(|fixture| fixture.path.as_str())
-                .filter(|path| asked.contains(path)),
+                .filter(|path| {
+                    asked.contains(path) || (path.starts_with(PIPELINE) && keep_pipeline)
+                }),
         )
         .map(str::to_owned)
         .collect()
@@ -227,31 +275,52 @@ pub fn theme(path: &str) -> &str {
 /// The words of the lines `diff` adds or removes.
 fn words(diff: &str) -> BTreeSet<&str> {
     diff.lines()
-        .filter(|line| line.starts_with(['+', '-']))
+        .filter(|line| {
+            line.starts_with(['+', '-']) && !line.starts_with("+++ ") && !line.starts_with("--- ")
+        })
         .flat_map(|line| line.split(|c: char| !c.is_ascii_alphanumeric()))
         .filter(|word| word.len() > 3)
         .collect()
 }
 
-fn collect(root: &Path, dir: &str, out: &mut Vec<Fixture>) -> Result<()> {
-    let mut entries = std::fs::read_dir(root.join(dir))
-        .with_context(|| format!("reading {dir}"))?
-        .collect::<std::io::Result<Vec<_>>>()?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let path = format!("{dir}/{}", entry.file_name().to_string_lossy());
-        if entry.file_type()?.is_dir() {
-            collect(root, &path, out)?;
-        } else if [".java", ".kt", ".kts"]
-            .iter()
-            .any(|end| path.ends_with(end))
-        {
-            let gold = std::fs::read(root.join(format!("{path}.gold"))).unwrap_or_default();
-            out.push(Fixture {
-                diagnostics: reported(&String::from_utf8_lossy(&gold)),
-                size: entry.metadata()?.len(),
-                path,
-            });
+fn collect(root: &Path, dir: &str, out: &mut Vec<Fixture>, fs: &impl FileSystem) -> Result<()> {
+    let mut pending = vec![root.join(dir)];
+    while let Some(path) = pending.pop() {
+        match fs.entry_kind(&path)? {
+            EntryKind::Directory => {
+                let mut entries = fs
+                    .children(&path)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                entries.sort_unstable_by(|a, b| b.cmp(a));
+                pending.extend(entries);
+            }
+            EntryKind::File
+                if path
+                    .extension()
+                    .is_some_and(|ext| matches!(ext.to_str(), Some("java" | "kt" | "kts"))) =>
+            {
+                let relative = path.strip_prefix(root)?;
+                let path_name = relative
+                    .iter()
+                    .map(|part| part.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let gold = match fs.read_bytes(&root.join(format!("{path_name}.gold"))) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                    Err(error) => {
+                        return Err(error).with_context(|| format!("reading {path_name}.gold"));
+                    }
+                };
+                out.push(Fixture {
+                    diagnostics: reported(&String::from_utf8_lossy(&gold)),
+                    size: fs
+                        .file_len(&path)
+                        .with_context(|| format!("reading size of {path_name}"))?,
+                    path: path_name,
+                });
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -260,12 +329,10 @@ fn collect(root: &Path, dir: &str, out: &mut Vec<Fixture>) -> Result<()> {
 /// The codes and names a gold's `## Diagnostics` block lists: `J08004` and
 /// `ArrayRequired`.
 pub fn reported(gold: &str) -> BTreeSet<String> {
-    let block = gold
-        .split_once("\n## Diagnostics")
-        .map_or("", |(_, block)| block);
-    let block = block.split_once("\n## ").map_or(block, |(block, _)| block);
-    block
-        .lines()
+    gold.lines()
+        .skip_while(|line| *line != "## Diagnostics")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
         .filter_map(|line| {
             let mut columns = line.split_whitespace();
             let code = columns.next()?;

@@ -19,7 +19,8 @@ use super::render;
 use super::source::Counted;
 use crate::ci::exact_build::{Current, is_fresh, newest_of};
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
+use vlie_xtask_core::github::{GitHub, Transport};
 use vlie_xtask_core::workspace::{git, workspace_root};
 use vlie_xtask_verify::verify::coverage_plan::{self, Mode, Plan};
 
@@ -73,23 +74,13 @@ pub fn find(args: &FindArgs) -> Result<()> {
     actions::output("name", &name)?;
     let github = GitHub::from_env()?;
     let deadline = Instant::now() + WAIT;
-    let found = awaited(
-        || still_measuring(&github, &args.current),
-        || {
-            let artifacts = list(&github, &name)?;
-            newest_of(artifacts, &name, Timestamp::now(), OLDEST, |id| {
-                args.current
-                    .accepts(id, || github.get(&format!("actions/runs/{id}")))
-            })
-        },
-        || {
-            let wait = Instant::now() < deadline;
-            if wait {
-                std::thread::sleep(POLL);
-            }
-            wait
-        },
-    );
+    let found = find_with(&github, &name, &args.current, Timestamp::now, || {
+        let wait = Instant::now() < deadline;
+        if wait {
+            std::thread::sleep(POLL);
+        }
+        wait
+    });
     match found {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
         Ok(None) => writeln!(std::io::stdout(), "no run has measured this commit")
@@ -102,6 +93,25 @@ pub fn find(args: &FindArgs) -> Result<()> {
         .expect("writing task output"),
     }
     Ok(())
+}
+
+/// Searches the exact trusted runs and their artifacts in polling order.
+pub fn find_with(
+    github: &GitHub<impl Transport>,
+    name: &str,
+    current: &Current,
+    mut now: impl FnMut() -> Timestamp,
+    pause: impl FnMut() -> bool,
+) -> Result<Option<u64>> {
+    awaited(
+        || still_measuring(github, current),
+        || {
+            newest_of(list(github, name)?, name, now(), OLDEST, |id| {
+                current.accepts(id, || github.get(&format!("actions/runs/{id}")))
+            })
+        },
+        pause,
+    )
 }
 
 /// What `search` finds, asked again after each `pause` for as long as a run is
@@ -126,7 +136,7 @@ pub fn awaited(
     }
 }
 
-fn still_measuring(github: &GitHub, current: &Current) -> Result<bool> {
+fn still_measuring(github: &GitHub<impl Transport>, current: &Current) -> Result<bool> {
     let commit = &current.commit;
     let endpoint = format!("actions/workflows/{WORKFLOW}/runs?head_sha={commit}&per_page=100");
     let runs = github.list(&endpoint, Some("workflow_runs"))?;
@@ -140,17 +150,20 @@ pub fn any_unfinished(runs: &[Value], current: &Current) -> Result<bool> {
         let Some(id) = run["id"].as_u64() else {
             continue;
         };
-        if id != current.run
-            && run["status"] != "completed"
-            && current.accepts(id, || Ok(run.clone()))?
-        {
+        if id == current.run || !current.accepts(id, || Ok(run.clone()))? {
+            continue;
+        }
+        let status = run["status"]
+            .as_str()
+            .context("trusted run has no status")?;
+        if status != "completed" {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-fn list(github: &GitHub, name: &str) -> Result<Vec<Value>> {
+fn list(github: &GitHub<impl Transport>, name: &str) -> Result<Vec<Value>> {
     let endpoint = format!("actions/artifacts?name={name}&per_page=100");
     github.list(&endpoint, Some("artifacts"))
 }
@@ -164,49 +177,90 @@ pub fn ensure_restorable(
     gold_inventory: &BTreeMap<String, BTreeSet<String>>,
 ) -> Result<()> {
     let report = read_report(directory)?.context("there is no report")?;
-    ensure!(
-        report.commit == plan.commit,
-        "the report is of another commit"
-    );
-    ensure!(report.tree == plan.tree, "the report is of other content");
-    ensure!(
-        report.mode == Mode::Full && report.gold.is_some(),
-        "the report is of a part"
-    );
-    report.ensure_whole(plan, counted)?;
-    ensure!(
-        &report.gold_inputs == gold_inventory,
-        "the report does not cover the full gold fixture inventory"
-    );
-    let gold = report.gold.as_ref().context("the gold report is missing")?;
-    for (prefix, actual) in [
-        (
-            "kind:",
-            gold.kinds
-                .keys()
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>(),
-        ),
-        (
-            "language:",
-            gold.languages.keys().map(String::as_str).collect(),
-        ),
-    ] {
-        let expected: BTreeSet<_> = gold_inventory
-            .keys()
-            .filter_map(|key| key.strip_prefix(prefix))
-            .collect();
-        ensure!(
-            actual == expected,
-            "the report lacks gold divisions for {prefix}"
-        );
+    RestoreExpectation {
+        plan,
+        counted,
+        gold_inventory,
     }
-    ensure_files(directory, &report)
+    .validate(directory, &report, &OsFiles)
 }
 
-fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
+/// The exact workspace and fixture inventory required of restored reports.
+pub struct RestoreExpectation<'a> {
+    /// Planned checkout and coverage mode.
+    pub plan: &'a Plan,
+    /// Counted sources of the checkout.
+    pub counted: &'a Counted,
+    /// Fixture identities expected from each gold division.
+    pub gold_inventory: &'a BTreeMap<String, BTreeSet<String>>,
+}
+
+impl RestoreExpectation<'_> {
+    /// Checks the parsed report against the exact workspace and its artifact files.
+    ///
+    /// # Errors
+    /// Refuses a foreign or incomplete report, a different fixture inventory,
+    /// or missing or incomplete artifact files.
+    pub fn validate(
+        &self,
+        directory: &Path,
+        report: &Report,
+        fs: &impl ReadFileSystem,
+    ) -> Result<()> {
+        let Self {
+            plan,
+            counted,
+            gold_inventory,
+        } = self;
+        ensure!(
+            report.schema == super::combine::SCHEMA,
+            "the report has a different schema"
+        );
+        ensure!(
+            report.commit == plan.commit,
+            "the report is of another commit"
+        );
+        ensure!(report.tree == plan.tree, "the report is of other content");
+        ensure!(
+            report.mode == Mode::Full && report.gold.is_some(),
+            "the report is of a part"
+        );
+        report.ensure_whole(plan, counted)?;
+        ensure!(
+            &report.gold_inputs == *gold_inventory,
+            "the report does not cover the full gold fixture inventory"
+        );
+        let gold = report.gold.as_ref().context("the gold report is missing")?;
+        for (prefix, actual) in [
+            (
+                "kind:",
+                gold.kinds
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<BTreeSet<_>>(),
+            ),
+            (
+                "language:",
+                gold.languages.keys().map(String::as_str).collect(),
+            ),
+        ] {
+            let expected: BTreeSet<_> = gold_inventory
+                .keys()
+                .filter_map(|key| key.strip_prefix(prefix))
+                .collect();
+            ensure!(
+                actual == expected,
+                "the report lacks gold divisions for {prefix}"
+            );
+        }
+        ensure_files(directory, report, fs)
+    }
+}
+
+fn ensure_files(directory: &Path, report: &Report, fs: &impl ReadFileSystem) -> Result<()> {
     let read = |name: &str| {
-        let text = std::fs::read_to_string(directory.join(name))
+        let text = fs
+            .read_text(&directory.join(name))
             .with_context(|| format!("reading {name}"))?;
         ensure!(!text.is_empty(), "{name} is empty");
         Ok(text)
@@ -237,10 +291,13 @@ fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
         ("tools.lcov", unit(&report.unit.test_crates)),
         ("gold.lcov", modules.cloned().collect()),
     ] {
+        let text = fs
+            .read_text(&directory.join(name))
+            .with_context(|| format!("reading {name}"))?;
         if modules.is_empty() {
             continue;
         }
-        let text = read(name)?;
+        ensure!(!text.is_empty(), "{name} is empty");
         let listed: BTreeSet<_> = text
             .lines()
             .filter_map(|line| line.strip_prefix("SF:"))
@@ -311,8 +368,9 @@ fn first_by<K: Ord>(
         })
         .collect();
     ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let mut seen = BTreeSet::new();
     for (_, id) in ranked {
-        if accepts(id)? {
+        if seen.insert(id) && accepts(id)? {
             return Ok(Some(id));
         }
     }

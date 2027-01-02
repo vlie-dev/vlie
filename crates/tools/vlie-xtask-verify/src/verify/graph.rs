@@ -12,6 +12,8 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use toml::{Table, Value};
 
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem, effects::FileSystem};
+
 use super::TESTSUITE;
 use super::inputs::Inputs;
 use super::jobs::TestTool;
@@ -74,19 +76,21 @@ struct Members {
 }
 
 /// The member directories listed in the root Cargo workspace manifest.
-pub(crate) fn workspace_member_dirs(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn workspace_member_dirs(root: &Path, fs: &impl ReadFileSystem) -> Result<Vec<String>> {
     let path = root.join("Cargo.toml");
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let text = fs
+        .read_text(&path)
+        .with_context(|| format!("reading {}", path.display()))?;
     let workspace: Root =
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
     Ok(workspace.workspace.members)
 }
 
 impl Package {
-    fn read(root: &Path, dir: &str) -> Result<Self> {
+    fn read(root: &Path, dir: &str, fs: &impl ReadFileSystem) -> Result<Self> {
         let path = root.join(dir).join("Cargo.toml");
-        let text = std::fs::read_to_string(&path)
+        let text = fs
+            .read_text(&path)
             .with_context(|| format!("reading {}", path.display()))?;
         let mut package =
             Self::parse(dir, &text).with_context(|| format!("parsing {}", path.display()))?;
@@ -101,22 +105,29 @@ impl Package {
                 .collect()
         };
         let dir = root.join(dir);
-        Self::find_targets(
-            &dir,
-            "tests",
-            &named_paths("test"),
-            &mut package.test_targets,
-        )?;
+        let auto_tests = manifest["package"]
+            .get("autotests")
+            .and_then(Value::as_bool)
+            != Some(false);
+        if auto_tests {
+            Self::find_targets(
+                &dir,
+                "tests",
+                &named_paths("test"),
+                &mut package.test_targets,
+                fs,
+            )?;
+        }
         let auto_bins = manifest["package"].get("autobins").and_then(Value::as_bool) != Some(false);
         if auto_bins {
             let named = named_paths("bin");
-            if dir.join("src/main.rs").is_file()
+            if fs.file_len(&dir.join("src/main.rs")).is_some()
                 && !named.iter().any(|path| path == "src/main.rs")
                 && !package.binary_targets.contains(&package.name)
             {
                 package.binary_targets.push(package.name.clone());
             }
-            Self::find_targets(&dir, "src/bin", &named, &mut package.binary_targets)?;
+            Self::find_targets(&dir, "src/bin", &named, &mut package.binary_targets, fs)?;
         }
         Ok(package)
     }
@@ -128,19 +139,22 @@ impl Package {
         folder: &str,
         named: &[String],
         targets: &mut Vec<String>,
+        fs: &impl ReadFileSystem,
     ) -> Result<()> {
         let folder = dir.join(folder);
-        if !folder.is_dir() {
+        if !fs.is_dir(&folder) {
             return Ok(());
         }
-        let entries =
-            std::fs::read_dir(&folder).with_context(|| format!("listing {}", folder.display()))?;
-        for entry in entries {
-            let path = entry?.path();
+        let entries = fs
+            .children(&folder)
+            .with_context(|| format!("listing {}", folder.display()))?;
+        for path in entries {
             let main = path.join("main.rs");
-            let (source, stem) = if main.is_file() {
+            let (source, stem) = if fs.file_len(&main).is_some() {
                 (main, path.file_name())
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && fs.file_len(&path).is_some()
+            {
                 (path.clone(), path.file_stem())
             } else {
                 continue;
@@ -156,6 +170,9 @@ impl Package {
         Ok(())
     }
 
+    ///
+    /// # Errors
+    /// Reports an invalid package manifest or metadata.
     pub fn parse(dir: &str, manifest: &str) -> Result<Self> {
         let manifest: Table = toml::from_str(manifest)?;
         let package = &manifest.get("package").context("no [package]")?;
@@ -245,11 +262,23 @@ pub struct WorkspaceGraph {
 
 impl WorkspaceGraph {
     /// Reads the manifests alone.
+    ///
+    /// # Errors
+    /// Reports missing or malformed workspace manifests.
     pub fn load(root: &Path) -> Result<Self> {
-        let members = workspace_member_dirs(root)?;
+        Self::load_with(root, &OsFiles)
+    }
+
+    /// Reads the manifests and the Cargo targets visible through a filesystem.
+    ///
+    /// # Errors
+    /// Returns an error on an unreadable or malformed manifest, unavailable
+    /// target directory, or a test executable without a unique owner.
+    pub fn load_with(root: &Path, fs: &impl ReadFileSystem) -> Result<Self> {
+        let members = workspace_member_dirs(root, fs)?;
         let packages = std::iter::once("")
             .chain(members.iter().map(String::as_str))
-            .map(|dir| Package::read(root, dir))
+            .map(|dir| Package::read(root, dir, fs))
             .collect::<Result<Vec<_>>>()?;
         let graph = Self::new(packages);
         for krate in graph.test_binaries.keys() {
@@ -259,8 +288,19 @@ impl WorkspaceGraph {
     }
 
     /// Adds the files that each package's sources name.
-    pub fn with_inputs(mut self, root: &Path) -> Result<Self> {
-        self.inputs = Inputs::scan(root, &self.crate_dirs)?;
+    ///
+    /// # Errors
+    /// Reports an unreadable source tree.
+    pub fn with_inputs(self, root: &Path) -> Result<Self> {
+        self.with_inputs_in(root, &OsFiles)
+    }
+
+    /// Adds the source inputs visible through the supplied filesystem.
+    ///
+    /// # Errors
+    /// Returns an error when a source directory or source file is unreadable.
+    pub fn with_inputs_in(mut self, root: &Path, fs: &impl FileSystem) -> Result<Self> {
+        self.inputs = Inputs::scan(root, &self.crate_dirs, fs)?;
         Ok(self)
     }
 
@@ -423,6 +463,20 @@ impl WorkspaceGraph {
         self.crate_dirs
             .iter()
             .map(|(dir, name)| (dir.as_str(), name.as_str()))
+    }
+
+    /// The named companion packages that directly test any changed owner.
+    pub(super) fn companion_tests(&self, owners: &BTreeSet<String>) -> BTreeSet<String> {
+        self.crate_dirs
+            .iter()
+            .filter(|(dir, _)| dir.starts_with("tests/crates/"))
+            .filter_map(|(_, name)| {
+                let owner = name.strip_suffix("-tests")?;
+                let dependencies = self.all_dependencies.get(name)?;
+                (owners.contains(owner) && dependencies.iter().any(|dep| dep == owner))
+                    .then(|| name.clone())
+            })
+            .collect()
     }
 
     /// Map a workspace-relative path to its owning crate, if it belongs to one.

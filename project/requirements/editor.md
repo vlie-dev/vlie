@@ -13,16 +13,16 @@ revised: 2026-12-31
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  tests/crates/vlied-tests/tests/it/main.rs,
-  tests/crates/vlie-tests/tests/it/engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-tests/tests/it/engine.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  tests/crates/vlie-xtask-tests/tests/verify_contracts/editor_protocol.rs,
-  tests/crates/vlie-xtask-tests/tests/it/editor_protocol_api.rs]
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/editor_protocol.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/editor_protocol_api.rs,
+  tests/crates/vlied-tests/tests/it/main.rs]
 
 The server MUST advertise an integer editor protocol version and the
 names of supported custom requests, notifications, commands, settings,
@@ -142,7 +142,7 @@ for Java files, with diagnostics, completion, definition, hover, and
 - verification: behavioural
 - tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
   editors/zed/src/settings.rs, editors/zed/src/lib.rs,
-  tests/crates/vlie-xtask-tests/tests/it/policy_api.rs]
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/policy_api.rs]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
 provide Tree-sitter highlighting, format on save, and a sync task, and
@@ -190,10 +190,11 @@ Vlie completions below the IDE's own.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/it/policy_api.rs,
+- tests:
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/policy_api.rs,
   editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  crates/tools/vlie-xtask-editor-checks/src/editor_test/neovim.rs]
+  tests/crates/vlie-xtask-editor-checks-tests/tests/editor_checks_api.rs]
 
 Each editor plugin MUST carry the exact SemVer version of the `vlie`
 server release it ships, so plugin `0.4.2` installs and targets server

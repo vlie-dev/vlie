@@ -596,7 +596,13 @@ and the issue's test inventory.
 | `vlie-workspace-extensions-tests` | Public workspace extension, rule, script, and composite host discovery tests.                                         |
 | `vlie-workspace-git-tests`        | Public Git source scope, worktree attachment, and read-only revision overlay tests.                                   |
 | `vlie-workspace-tests`            | Public workspace bootstrap, classpath, VFS bridge, writes, and project lifecycle tests.                               |
-| `vlie-xtask-tests`                | Development automation, public verification planner, workflow and release contract tests, and executable substitutes. |
+| `vlie-xtask-tests`                | Development dispatcher, CI and nightly contracts, repository workflow checks, and executable substitutes.             |
+| `vlie-xtask-core-tests`           | Shared filesystem, process, report, workspace and resource coordination contracts.                                    |
+| `vlie-xtask-guide-tests`          | Verified guide parsing, shell-block execution decisions, and support-page consistency.                                |
+| `vlie-xtask-release-tests`        | Release packaging, publishing, version and PGO contracts.                                                             |
+| `vlie-xtask-test-stores-tests`    | Gradle and Maven test-store preparation contracts.                                                                    |
+| `vlie-xtask-verify-tests`         | Repository verification, code generation, policy and test-selection contracts.                                        |
+| `vlie-xtask-editor-checks-tests`  | Editor configuration checks, test protocol, and subprocess contracts.                                                 |
 | `vlied-tests`                     | Daemon engine, editor-attached sessions, transport, logging, formatting, and public command tests.                    |
 
 ### Reading and writing
@@ -670,9 +676,13 @@ profile (`REQ-9460`). `cargo xtask check-python` refuses any tracked
 `.py` file outside the documented allowlist for `editors/sublime/`
 (corpus and test-data trees are excluded), and any call of Python in a
 workflow, a local action, or `tools/`, except in `editor-sublime.yml`.
-So building, checking, and releasing Vlie requires only the Rust,
-JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
-and no Python toolchain. Hot-loop tasks in `mise.toml` invoke
+Explicit Windows interpreter executable names (`python.exe`, versioned
+`python*.exe`, and `py.exe`) count as invocations. The check rejects an
+invalid Git path inventory or an unreadable tracked command source.
+Deleted and binary sources have no command text to inspect. So building,
+checking, and releasing Vlie requires only the Rust, JVM/Kotlin,
+Node.js, and auxiliary tools pinned in the root `mise.toml` and no
+Python toolchain. Hot-loop tasks in `mise.toml` invoke
 `vlie-source-conformance-corpus`, `vlie-bench`, and `vlie-oracle`
 directly to avoid nested `cargo run` overhead while `cargo xtask <job>`
 remains the single CLI entry point forwarding every job. Because
@@ -681,7 +691,9 @@ remains the single CLI entry point forwarding every job. Because
 and `vlie-xtask-test-stores` link no compiler or analysis crate,
 `cargo xtask codegen` builds and runs even when `vlie-parse-queries` or
 `vlie-core` does not compile, and edits to analysis crates leave
-`vlie-xtask` nothing to recompile (`REQ-9461`).
+`vlie-xtask` nothing to recompile (`REQ-9461`). Code generation renders
+and formats all target sources before writing any, so grammar or
+formatter failure does not partially update them.
 
 ## Behaviour
 
@@ -1056,7 +1068,10 @@ this repository whose head is exactly the checked-out commit. Its
 concurrency group can replace obsolete pending maintenance without
 changing the CI result. It never imports from a pull request or compiles
 solely to populate a cache. The adopter counts distinct object sizes
-before retention, keeps each family within the available repository and
+before retention. It verifies all archive entries and stages the
+selected objects before publishing new keys or evicting old ones. An
+invalid archive or a failed object publication leaves the earlier object
+set untouched. It keeps each family within the available repository and
 runner disk capacity, and saves a new immutable snapshot only when
 needed. The local ceiling is 20 GiB or half the free runner disk,
 whichever is smaller. Repository variables `VLIE_CACHE_BUDGET_BYTES`,
@@ -1065,13 +1080,21 @@ can lower the budget or set a different ceiling. The two compiler
 families share the remaining repository budget equally after other
 caches have been accounted for. `ci retire-caches` keeps the newest of
 each family of keys. Both operations are outside the required check and
-skip a checkout that `main` has left behind. The merge queue checks one
-pull request per entry, with up to eight entries concurrently and
-`ALLGREEN` required. Each entry runs the gate against its own merge
-commit and may select checks against the entry ahead. Concurrency never
-cancels another merge-group run. A push to `main` reuses only the result
-and coverage of its exact merge-group commit, including when several
-entries land together.
+skip a checkout that `main` has left behind. Retirement validates the
+cache inventory and usage and rechecks the head of `main` before each
+deletion. Exact-build restoration validates every required executable
+and the complete manifest before changing file modes. It rejects
+duplicate or unsafe paths and missing, empty, or linked executables.
+Build publication verifies the required ordinary binaries before copying
+and writes the manifest only after every copy succeeds. A retry removes
+the old manifest before replacing any program. Lookup orders artifacts
+by their parsed creation times and refuses future timestamps. The merge
+queue checks one pull request per entry, with up to eight entries
+concurrently and `ALLGREEN` required. Each entry runs the gate against
+its own merge commit and may select checks against the entry ahead.
+Concurrency never cancels another merge-group run. A push to `main`
+reuses only the result and coverage of its exact merge-group commit,
+including when several entries land together.
 `tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs` holds every
 workflow and action to the shared rules, such as a time limit for each
 job, a lock file for each Cargo command, a name that starts with the
@@ -1144,11 +1167,14 @@ it, and runs every gold if it renders golds. A changed file under
 `editors/`, `guide/`, or `grammars/` that IDE and development tool tests
 read selects the tests of those owners (`test_readers` in
 `crates/tools/vlie-xtask-verify/src/verify/scope.rs`), in CI as well.
-`--fast` tests the changed crates and those that name a changed file
-itself. No step inherits `VLIE_GOLD_ONLY` or `UPDATE_EXPECT`. The
-verifier’s changed-path tests construct temporary Git repositories with
-their own identity, excluding inherited system, global, and
-command-scoped Git configuration when building the fixture history.
+`--fast` tests the changed crates, their named companion test packages,
+and those that name a changed file itself. No step inherits
+`VLIE_GOLD_ONLY` or `UPDATE_EXPECT`. The test planner respects Cargo's
+`autotests = false` and finds only regular Rust source files as implicit
+test targets. Its execution plan selects the workspace when Git cannot
+determine changed paths. Git path parsing preserves whitespace and
+widens scope when the command fails or path text is invalid UTF-8. The
+verifier's changed-path tests supply scripted Git results.
 
 Changes under `skills/` select the script host for embedded skill
 ranking tests. Changes under `skills/` and `tests/fixtures/skills/`
@@ -1170,12 +1196,33 @@ info in its own target directory when a debugger needs local variables.
 (default `1`, by fingerprint access time) and incremental caches (by
 modification time), always retaining the newest variant of each crate
 and unit kind, skipping profiles that a build holds and directories
-without Cargo's lock file, and deleting `fingerprint/` before outputs so
-an interrupted sweep stays rebuildable. `cargo xtask worktree-seed`
-keeps the modification times of the files it copies, so Cargo rebuilds
-each crate whose sources are newer than the donor's build; it replaces
-an existing profile only with `--force`, and refuses while a build holds
-either profile.
+without Cargo's lock file or with unreadable unit age or kind. The sweep
+refuses linked build and incremental roots, and deletes `fingerprint/`
+before outputs so an interrupted sweep stays rebuildable.
+`cargo xtask worktree-seed` keeps the modification times of the files it
+copies, so Cargo rebuilds each crate whose sources are newer than the
+donor's build; it replaces an existing profile only with `--force`, and
+refuses while a build holds either profile. The seed prepares its copy
+beside the destination, rechecks the destination after taking both Cargo
+locks, and retains the existing lock-file identities throughout
+replacement. Old fingerprints move before outputs, and new fingerprints
+arrive after the other contents. A failed transfer restores the previous
+profile. If restoration fails, the backup remains on disk. Agent leases
+are published only after the exclusive lock is held, and an unreadable
+peer lock counts as active. Shared filesystem copy operations refuse an
+existing destination. The copy and seed commands resolve the destination
+from its nearest existing ancestor, including links and parent
+components, before creating directories. They refuse a destination
+within the source and a staging directory within the donor profile.
+Recursive fixture copies detect directory cycles while following links
+and refuse a linked directory containing the new output. The report
+reader, workspace discovery, GitHub API transport and Actions message
+sink have explicit effect boundaries. GitHub API commands write request
+input concurrently with draining both response streams, so a large
+request and response cannot block one another on full pipes. The seed,
+sweep, and lease workflows use filesystem and advisory-lock ports.
+Companion tests exercise those decisions with in-memory files and
+scripted calls.
 
 ## Failure paths
 

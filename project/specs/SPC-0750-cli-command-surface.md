@@ -2396,16 +2396,21 @@ to editor targets.
 
 The release workflow runs a Java and Kotlin CLI and LSP smoke test on
 all eight native pairs before packaging and again on both macOS and
-Windows architectures after extraction from the assembled archives.
-Publication requires the passing preparation run (including the Linux
-acceptance scenario, which installs the assembled debug pair into an
-empty home, checks trusted Maven and Gradle projects, exercises the
-packaged editor clients, and queries cross-language callers through MCP)
-as well as the release verification checks: attestations, native archive
-checks, the `first-use` timing benchmark for Maven, Gradle, and mixed
-Android projects with cold and cached build-tool dependencies
-(`REQ-2043`), and the source-install check (`verify-cargo-install`) on
-Linux, macOS, and Windows (`SPC-0884`, `REQ-9960`, `REQ-0966`).
+Windows architectures after extraction from the assembled archives. The
+CLI probe requires exactly the expected Java and Kotlin errors. The LSP
+probe retries a server-cancelled diagnostic pull at most five attempts
+with fresh request IDs under one deadline and requires a clean shutdown
+and exit. It checks the daemon's log for one CLI call and one LSP call
+and a balanced number of starts and stops. Publication requires the
+passing preparation run (including the Linux acceptance scenario, which
+installs the assembled debug pair into an empty home, checks trusted
+Maven and Gradle projects, exercises the packaged editor clients, and
+queries cross-language callers through MCP) as well as the release
+verification checks: attestations, native archive checks, the
+`first-use` timing benchmark for Maven, Gradle, and mixed Android
+projects with cold and cached build-tool dependencies (`REQ-2043`), and
+the source-install check (`verify-cargo-install`) on Linux, macOS, and
+Windows (`SPC-0884`, `REQ-9960`, `REQ-0966`).
 
 | Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
 | ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |
@@ -2422,24 +2427,29 @@ Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on
 Windows), accompanied by `<archive>.sha256` and one combined
 `SHA256SUMS` file (`REQ-9960`). Each archive includes `vlie`, `vlied`,
 `LICENSE`, and `THIRD-PARTY-NOTICES.txt` at its root. Windows uses
-`vlie.exe` and `vlied.exe`. The notice file contains the dependency
-licenses and bundled grammar notices and ships beside both binaries in
-the platform VSIX (`REQ-0965`). The archive checksums and VSIX checksums
-share one `SHA256SUMS`. Versions with a stage suffix publish as GitHub
-pre-releases. A retry can complete a draft before it is published.
-`build-info.json` records the version, commit SHA, and build identifier
-derived from the UTC commit date. The release also publishes
-`vlie-<version>-linux-<x64|arm64>.deb` and `.rpm`, which install `vlie`
-and `vlied` from the glibc archive in `/usr/bin` and share `SHA256SUMS`
-(`REQ-0967`; see `SPC-0884`). Each archive has a CycloneDX SBOM
-`vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`,
-and signed build-provenance and SBOM attestations bind every archive and
-VSIX to the workflow run. A `.deb` or `.rpm` has no inventory of its
-own: it shares the SBOM of its architecture's glibc archive, and its
-build-provenance and SBOM attestations bind it to the same run. A manual
-run attests and verifies without publishing, and the `draft` job
-verifies the draft with `tools/verify-release.sh` (`REQ-0964`; see
-`SPC-0884`).
+`vlie.exe` and `vlied.exe`. Extraction requires each root file exactly
+once, rejects links and unexpected entries before writing them, and
+refuses to overwrite existing files. The tar executables must have all
+three executable permission bits set. The notice file contains the
+dependency licenses and bundled grammar notices and ships beside both
+binaries in the platform VSIX (`REQ-0965`). The archive checksums and
+VSIX checksums share one `SHA256SUMS`. Versions with a stage suffix
+publish as GitHub pre-releases. A retry can complete a draft before it
+is published, removing assets belonging to an earlier run. Publication
+checks every remote asset name and SHA-256 digest against the current
+run and verifies a fresh download. `build-info.json` records the
+version, commit SHA, and build identifier derived from the UTC commit
+date. The release also publishes `vlie-<version>-linux-<x64|arm64>.deb`
+and `.rpm`, which install `vlie` and `vlied` from the glibc archive in
+`/usr/bin` and share `SHA256SUMS` (`REQ-0967`; see `SPC-0884`). Each
+archive has a CycloneDX SBOM `vlie-<version>-<platform>.cdx.json`, each
+VSIX has `<vsix>.cdx.json`, and signed build-provenance and SBOM
+attestations bind every archive and VSIX to the workflow run. A `.deb`
+or `.rpm` has no inventory of its own: it shares the SBOM of its
+architecture's glibc archive, and its build-provenance and SBOM
+attestations bind it to the same run. A manual run attests and verifies
+without publishing, and the `draft` job verifies the draft with
+`tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
 
 #### Installer scripts
 
@@ -2477,9 +2487,13 @@ before publication (REQ-9960, REQ-0964).
   executables with `--options runtime --timestamp` in an ephemeral
   keychain. It verifies both signatures and submits the two executables
   together in one zip to `xcrun notarytool submit --wait` (`APPLE_ID`,
-  `APPLE_APP_PASSWORD`, `REQ-9961`). The keychain is always deleted.
-  Gatekeeper checks notarization online because bare executables cannot
-  hold stapled tickets.
+  `APPLE_APP_PASSWORD`, `REQ-9961`). The previous signing record is
+  removed before signing starts. The imported certificate is removed
+  after import, the original keychain search list is restored, and the
+  temporary keychain is deleted before notarization. Failed cleanup
+  prevents the signing record from being written. Gatekeeper checks
+  notarization online because bare executables cannot hold stapled
+  tickets.
 - **macOS download verification** runs
   `tools/verify-macos-release.sh <dir> <version> <platform> [signing-status]`.
   It checks `SHA256SUMS`, exact root contents, and the architecture of

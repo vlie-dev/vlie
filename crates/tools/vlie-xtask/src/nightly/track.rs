@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::parts::{self, Failure, Failures, MAY_FAIL};
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::{GitHub, pipe};
+use vlie_xtask_core::github::{GitHub, Transport};
 
 /// The label that finds the issue.
 const LABEL: &str = "nightly-failure";
@@ -36,14 +36,6 @@ pub(crate) struct TrackArgs {
 }
 
 pub(crate) fn run(args: &TrackArgs) -> Result<()> {
-    let mut failed = parts::failures(&args.needs)?;
-    // A part that didn't run has a reason elsewhere, or nothing to do.
-    failed.retain(|_, failure| *failure != Failure::Skipped);
-    ensure!(
-        !args.commit.is_empty() && args.commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        "{} is not a commit",
-        args.commit
-    );
     let github = GitHub::from_env()?;
     let url = format!(
         "{}/{}/actions/runs/{}",
@@ -51,45 +43,79 @@ pub(crate) fn run(args: &TrackArgs) -> Result<()> {
         github.repository(),
         args.run
     );
+    if let Some(summary) = track(&github, &args.needs, &args.commit, &url, || {
+        create_label(&github)
+    })? {
+        actions::summary(&summary)?;
+    }
+    Ok(())
+}
+
+/// Updates the tracking issue through the repository API. A label is created
+/// only when a failed run has no existing issue.
+pub fn track<T: Transport>(
+    github: &GitHub<T>,
+    needs: &str,
+    commit: &str,
+    url: &str,
+    ensure_label: impl FnOnce() -> Result<()>,
+) -> Result<Option<String>> {
+    let mut failed = parts::failures(needs)?;
+    // A part that didn't run has a reason elsewhere, or nothing to do.
+    failed.retain(|_, failure| *failure != Failure::Skipped);
+    ensure!(
+        !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{} is not a commit",
+        commit
+    );
     let issues = github.list(
         &format!("issues?state=open&labels={LABEL}&per_page=100"),
         None,
     )?;
-    let open = open_issues(&issues);
+    let open = open_issues(&issues)?;
     if failed.is_empty() {
         for issue in &open {
-            comment(&github, *issue, &passed_text(&args.commit, &url))?;
+            comment(github, *issue, &passed_text(commit, url))?;
             github.patch(
                 &format!("issues/{issue}"),
                 &json!({"state": "closed", "state_reason": "completed"}),
             )?;
         }
-        return Ok(());
+        return Ok(None);
     }
-    let text = failed_text(&failed, &args.commit, &url);
+    let text = failed_text(&failed, commit, url);
     if let Some(issue) = open.first() {
-        comment(&github, *issue, &text)?;
-        return actions::summary(&format!("Issue {issue} tracks the failure."));
+        comment(github, *issue, &text)?;
+        return Ok(Some(format!("Issue {issue} tracks the failure.")));
     }
-    create_label(&github)?;
-    let issue = post(
-        &github,
+    ensure_label()?;
+    let issue = github.post_once(
         "issues",
         &json!({"title": TITLE, "body": text, "labels": [LABEL]}),
     )?;
-    actions::summary(&format!("Issue {} tracks the failure.", issue["number"]))
+    let number = issue["number"]
+        .as_u64()
+        .filter(|number| *number > 0)
+        .context("created issue number")?;
+    Ok(Some(format!("Issue {number} tracks the failure.")))
 }
 
 /// The numbers of the open issues, the oldest first. GitHub lists pull requests
 /// as issues too.
-pub fn open_issues(issues: &[Value]) -> Vec<u64> {
+pub fn open_issues(issues: &[Value]) -> Result<Vec<u64>> {
     let mut numbers: Vec<u64> = issues
         .iter()
         .filter(|issue| issue.get("pull_request").is_none())
-        .filter_map(|issue| issue["number"].as_u64())
-        .collect();
+        .map(|issue| {
+            issue["number"]
+                .as_u64()
+                .filter(|number| *number > 0)
+                .context("open issue number")
+        })
+        .collect::<Result<_>>()?;
     numbers.sort_unstable();
-    numbers
+    numbers.dedup();
+    Ok(numbers)
 }
 
 pub fn failed_text(failed: &Failures, commit: &str, url: &str) -> String {
@@ -113,30 +139,9 @@ fn passed_text(commit: &str, url: &str) -> String {
     format!("[The nightly run]({url}) of {commit} passed.\n")
 }
 
-fn comment(github: &GitHub, issue: u64, text: &str) -> Result<()> {
-    post(
-        github,
-        &format!("issues/{issue}/comments"),
-        &json!({"body": text}),
-    )?;
+fn comment<T: Transport>(github: &GitHub<T>, issue: u64, text: &str) -> Result<()> {
+    github.post_once(&format!("issues/{issue}/comments"), &json!({"body": text}))?;
     Ok(())
-}
-
-/// Sends a request that creates something. It is sent once, because a repeated
-/// one could create it twice.
-fn post(github: &GitHub, endpoint: &str, payload: &Value) -> Result<Value> {
-    let mut command = Command::new("gh");
-    command
-        .args(["api", "--method", "POST", "--input", "-"])
-        .arg(format!("repos/{}/{endpoint}", github.repository()));
-    let output = pipe(command, Some(&payload.to_string()))?;
-    ensure!(
-        output.status.success(),
-        "GitHub API request failed for {endpoint}: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    serde_json::from_slice(&output.stdout)
-        .with_context(|| format!("parsing the GitHub API response for {endpoint}"))
 }
 
 /// Creates the label, or leaves it as described here.

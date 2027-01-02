@@ -1301,16 +1301,22 @@ run, one folder for each, and the results of its jobs. They write
 to the summary page of the run, and exit non-zero when the report has a
 failure. The three files are written before that, whatever failed in the
 run. `summary.md` is rendered from the report alone. Both JSON files
-have `schema_version: 1`.
+have `schema_version: 1`. The report renderer takes a read-only file
+source and explicit run metadata and produces the three serialized files
+and verdict before the command publishes them.
 
 `report.json` names the pipeline (`ci`, `nightly`, `prepare` or
-`release`), its `status` (`pass`, `warn` or `fail`), the `run` (commit,
-id, URL, event and time), the `findings` with their severity and
-section, the jobs in `failed` that the failures come from, the `jobs`
-with their results, the `artifacts` with whether each was read, missing,
-skipped or malformed, the sizes of `vlie` and `vlied` per platform in
-`binaries`, `cache` with hits and misses per compiling subject (null
-when unavailable), `sections`, and `performance`. When the run has the
+`release`), its `status` (`pass`, `warn` or `fail`), and the `run`
+(commit, id, URL, event and time). The command treats empty run metadata
+as absent, forms the run URL when the server URL, repository and run id
+are all present, and stamps the current UTC time. It also names the
+`findings` with their severity and section, the jobs in `failed` that
+the failures come from, the `jobs` with their results, the `artifacts`
+with whether each was read, missing, skipped or malformed, the sizes of
+`vlie` and `vlied` per platform in `binaries` (the Markdown summary
+rounds byte counts to tenths of a decimal megabyte without integer
+overflow), `cache` with hits and misses per compiling subject (null when
+unavailable), `sections`, and `performance`. When the run has the
 artifact `coverage-report`, `coverage` holds its short Markdown, which
 `summary.md` ends with (`SPC-0790`). `sections` holds what the parts of
 the run found: `corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`,
@@ -1319,8 +1325,16 @@ the run found: `corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`,
 figures of `corpus` have only the projects that were measured, and
 `without_result` names the others. The counts of `oracle` include
 `failed_runs`, the tool runs without a verdict, and
-`invalid_comparisons`. Each benchmark record keeps the conditions it was
-measured under (`REQ-3920`).
+`invalid_comparisons`. Invalid or overflowing artifact counts and
+durations become malformed-artifact findings. Nonnegative measurements
+of time, bytes and counts are required, and PGO comparisons require
+positive times and run counts with a finite ratio. Oracle shard indices
+must be positive, within their declared count, and agree on the count
+for the suite. A suite cannot contain both an unsharded artifact and
+sharded artifacts. The report represents a contiguous range of missing
+shards as one finding, without enumerating the declared count. Each
+benchmark record keeps the conditions it was measured under
+(`REQ-3920`).
 
 `performance.figures` has every figure with a budget, and the figures
 whose change is watched without one: `total` and `peak_rss` of
@@ -1458,13 +1472,14 @@ prepares nothing for them.
    refuses a download, gets two more tries. Before each of them, the
    command ends the processes that the failed try left behind, such as a
    Gradle that holds a lock of the project. It records the descendants
-   of each try while the try runs, so it ends no other process. The leg
-   installs the JDKs that its folder of `tests/toolchains/release*`
-   pins: the first one runs the builds, and the others are for builds
-   that ask Gradle for one of them. The Intel Mac runner is over twice
-   as slow as the others, so `darwin-x64` prepares and trains on every
-   other project (`--half`). BOLT alone prepares only its own nine
-   projects (`--bolt`).
+   of each try while the try runs, so it ends no other process. A
+   failure while waiting for the preparation process also triggers
+   cleanup of its recorded family. The leg installs the JDKs that its
+   folder of `tests/toolchains/release*` pins: the first one runs the
+   builds, and the others are for builds that ask Gradle for one of
+   them. The Intel Mac runner is over twice as slow as the others, so
+   `darwin-x64` prepares and trains on every other project (`--half`).
+   BOLT alone prepares only its own nine projects (`--bolt`).
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
    and the `vlied` feature `pgo-train` into its own target directory. On
    Windows the feature ends the run through the C runtime, which writes
@@ -1482,14 +1497,21 @@ prepares nothing for them.
      fixes, and stage a rename and a signature change in `dry_run` mode.
 
    Each scenario runs from an empty cache and again from the cache it
-   left. The driver picks files and positions the same way on each run
-   and writes to no source. A crash, a refused session, a missing
-   project, or a scenario without a profile fails the leg, because a
-   profile from a smaller workload would optimize for something else.
-   `pgo:merge` merges the raw profiles with the toolchain's
-   `llvm-profdata` (`rustup component add llvm-tools`) and weighs the
-   scenarios so that each counts the same: a check of whole projects
-   runs many times more code than a session. On `win32-arm64` the
+   left. The driver picks files and positions from Git's NUL-delimited
+   tracked source list, deduplicates entries, and rejects absolute or
+   parent-relative source names. LSP ranges and typed edits use UTF-16
+   offsets. Required LSP answers must carry a result without an error,
+   and rename requests may return `RequestFailed`. The driver writes to
+   no source. `pgo:train` clears the previous raw-profile directory
+   before training and requires a nonempty regular `.profraw` file from
+   each scenario. A crash, a refused session, a missing project, or a
+   scenario without a profile fails the leg, because a profile from a
+   smaller workload would optimize for something else. `pgo:merge`
+   merges the raw profiles with the toolchain's `llvm-profdata`
+   (`rustup component add llvm-tools`) and weighs the scenarios so that
+   each counts the same: a check of whole projects runs many times more
+   code than a session. Every scenario must have one unambiguous,
+   positive total count in its profile summary. On `win32-arm64` the
    instrumented binary links with `rust-lld`, because the MSVC linker
    breaks the names in the profile (rust-lang/rust#150123).
 
@@ -1513,12 +1535,17 @@ prepares nothing for them.
    can take over a minute. After 30 minutes it fails with the time and
    the size of the profile. Then it validates the file with
    `merge-fdata`, moves it aside, and runs a scenario up to three times
-   when the file is unusable; a dynamic binary writes one file per
-   process (`-instrumentation-file-append-pid`). The rewritten binary
-   must answer `vlied --build-id` before it replaces the original. The
-   macOS and Windows legs skip BOLT, and so does `linux-x64-musl`: its
-   engine is a static PIE, whose instrumented copy crashes when it
-   starts.
+   when the file is unusable. Before retrying, it discards profiles of
+   any completed start from the failed attempt, so the final layout
+   counts each successful cold and warm start once. Failure to start the
+   validation program aborts the run. A dynamic binary writes one file
+   per process (`-instrumentation-file-append-pid`). The merge accepts
+   only nonempty regular profile files with the configured name or its
+   numeric suffix and must produce a nonempty output. The rewritten
+   binary must answer `vlied --build-id` before it replaces the
+   original. The macOS and Windows legs skip BOLT, and so does
+   `linux-x64-musl`: its engine is a static PIE, whose instrumented copy
+   crashes when it starts.
 
 Signing, version and build identity verification, static linkage checks
 on musl, and packaging cover both final executables. The manual
@@ -1582,15 +1609,19 @@ benchmark installs the candidate, grants trust, opens the project and
 its Java files over LSP, accepts the first sync prompt, and observes the
 syntax diagnostic and successful sync notification. It requires the
 exact error code, severity, and line for the complete semantic
-diagnostic after sync. Scores are cumulative seconds from the start of
-installation, including installation completion, trust completion, sync
-acceptance, start and completion, first syntax diagnostic and first
-correct semantic diagnostic. The JSON report records each run separately
-with the version, machine load and any error. When a sync ends
-incomplete, the report and error message include the reason from
-`.vlie/project.json` `failed_builds` or the server's incomplete-model
-warning; when a sync fails, they include the server's error message from
-`window/showMessageRequest`, `window/showMessage`, or
+diagnostic after sync. Sync acceptance, start and successful completion
+have strictly increasing arrival ordinals. The report rejects duplicate
+or unexpected trials, missing cold measurements and invalid timings. The
+first successful sync for the trial project defines the event boundary,
+even if a later sync notification arrives. Scores are cumulative seconds
+from the start of installation, including installation completion, trust
+completion, sync acceptance, start and completion, first syntax
+diagnostic and first correct semantic diagnostic. The JSON report
+records each run separately with the version, machine load and any
+error. When a sync ends incomplete, the report and error message include
+the reason from `.vlie/project.json` `failed_builds` or the server's
+incomplete-model warning; when a sync fails, they include the server's
+error message from `window/showMessageRequest`, `window/showMessage`, or
 `window/logMessage`. Syntax must arrive before sync ends in each trial.
 The cached trial has a manual benchmark goal of reaching the correct
 semantic diagnostic within 60 seconds. Nightly and release verification

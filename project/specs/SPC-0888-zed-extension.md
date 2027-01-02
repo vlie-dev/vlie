@@ -171,13 +171,16 @@ on the changes that `SPC-0880` lists, to which `grammars/tree-sitter/`,
 add. It runs `mise run //zed:format`, `lint`, `test`, `parity`, and
 `build`, the stages of `mise run //zed:ci`: formatting, `--locked`
 Clippy with `-D warnings` for `wasm32-wasip2`, the crate's `--locked`
-unit tests, the `--locked` tests of `cargo xtask check-zed`,
-`cargo xtask check-zed`, and a `--locked` release build to
-`wasm32-wasip2` with `RUSTFLAGS=-D warnings`. `cargo xtask check-zed`
-fails when a grammar's `repository` or `commit` in `extension.toml`
-differs from `pins.toml`, when the two name different grammars, or when
-the version in `extension.toml`, `Cargo.toml` or `Cargo.lock` differs
-from the workspace's server version.
+unit tests, the Zed policy tests of the `verify_contracts_api` target in
+`vlie-xtask-verify-tests`, `cargo xtask check-zed`, and a `--locked`
+release build to `wasm32-wasip2` with `RUSTFLAGS=-D warnings`.
+`cargo xtask check-zed` fails when a grammar's `repository` or `commit`
+in `extension.toml` differs from `pins.toml`, when the two name
+different grammars, or when the version in `extension.toml`,
+`Cargo.toml` or `Cargo.lock` differs from the workspace's server
+version. The editor CI and development tooling unit test subject run the
+Zed policy contracts in
+`tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/policy_api.rs`.
 
 ## Failure paths
 

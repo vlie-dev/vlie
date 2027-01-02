@@ -4,16 +4,17 @@
 //! Exercise the release installers against local candidate assets or a draft release.
 
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::Value;
+use vlie_xtask_core::filesystem::effects::{EntryKind, FileSystem};
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 
 use super::canonical_path;
+use super::commands::{Commands, SystemCommands};
 
 /// Arguments for `cargo xtask installer-smoke`.
 #[derive(Args)]
@@ -70,10 +71,57 @@ pub fn repository(argument: Option<String>, workflow: Option<String>) -> Result<
 }
 
 /// A release that is not public yet, which only an authenticated `gh` can read.
-struct Draft {
-    github: PathBuf,
-    repository: String,
-    version: String,
+pub struct Draft {
+    /// Authenticated GitHub CLI executable.
+    pub github: PathBuf,
+    /// Repository slug of the draft release.
+    pub repository: String,
+    /// Release version without the leading v.
+    pub version: String,
+}
+
+/// File operations required by a local installation. Command execution uses
+/// the same port as the draft and container checks.
+pub trait InstallerIo: Commands {
+    /// File operations for the isolated installer workspace.
+    fn files(&mut self) -> &mut impl FileSystem;
+}
+
+struct SystemInstaller(OsFiles);
+
+impl Commands for SystemInstaller {
+    fn status(
+        &mut self,
+        command: &mut Command,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<std::process::ExitStatus> {
+        SystemCommands.status(command, timeout)
+    }
+
+    fn output(
+        &mut self,
+        command: &mut Command,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<std::process::Output> {
+        SystemCommands.output(command, timeout)
+    }
+}
+
+impl InstallerIo for SystemInstaller {
+    fn files(&mut self) -> &mut impl FileSystem {
+        &mut self.0
+    }
+}
+
+fn regular_files(files: &impl FileSystem, directory: &Path) -> Result<Vec<PathBuf>> {
+    let mut regular = Vec::new();
+    for path in files.children(directory)? {
+        if files.entry_kind(&path)? == EntryKind::File {
+            regular.push(path);
+        }
+    }
+    regular.sort();
+    Ok(regular)
 }
 
 impl Draft {
@@ -81,7 +129,7 @@ impl Draft {
         format!("v{}", self.version)
     }
 
-    fn download(&self, assets: &[&str], directory: &Path) -> Result<()> {
+    fn download(&self, io: &mut impl Commands, assets: &[&str], directory: &Path) -> Result<()> {
         let mut command = Command::new(&self.github);
         command
             .args(["release", "download", &self.tag()])
@@ -89,24 +137,25 @@ impl Draft {
         for asset in assets {
             command.args(["--pattern", asset]);
         }
-        let status = command
-            .arg("--dir")
-            .arg(directory)
-            .status()
+        let status = io
+            .status(command.arg("--dir").arg(directory), None)
             .with_context(|| format!("downloading {assets:?} from the draft release"))?;
         ensure!(status.success(), "gh release download failed");
         Ok(())
     }
 
-    fn verify_attestation(&self, asset: &Path) -> Result<()> {
+    fn verify_attestation(&self, io: &mut impl Commands, asset: &Path) -> Result<()> {
         let workflow = format!("{}/.github/workflows/release.yml", self.repository);
-        let status = Command::new(&self.github)
-            .args(["attestation", "verify"])
-            .arg(asset)
-            .args(["--repo", &self.repository])
-            .args(["--signer-workflow", &workflow])
-            .args(["--source-ref", &format!("refs/tags/{}", self.tag())])
-            .status()
+        let status = io
+            .status(
+                Command::new(&self.github)
+                    .args(["attestation", "verify"])
+                    .arg(asset)
+                    .args(["--repo", &self.repository])
+                    .args(["--signer-workflow", &workflow])
+                    .args(["--source-ref", &format!("refs/tags/{}", self.tag())]),
+                None,
+            )
             .context("running gh attestation verify")?;
         ensure!(
             status.success(),
@@ -131,14 +180,17 @@ fn installer_command(script_path: &Path, version: &str, destination: &Path) -> C
     cmd
 }
 
-fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, PathBuf)> {
+fn verify_installed_pair(
+    io: &mut impl InstallerIo,
+    destination: &Path,
+    version: &str,
+) -> Result<(PathBuf, PathBuf)> {
     let suffix = if cfg!(windows) { ".exe" } else { "" };
     let client = destination.join(format!("vlie{suffix}"));
     let engine = destination.join(format!("vlied{suffix}"));
 
-    let version_output = Command::new(&client)
-        .arg("version")
-        .output()
+    let version_output = io
+        .output(Command::new(&client).arg("version"), None)
         .context("running installed vlie version")?;
     ensure!(
         version_output.status.success(),
@@ -150,9 +202,8 @@ fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, 
         "expected `vlie {version}`, got `{}`",
         actual_version.trim()
     );
-    let json_output = Command::new(&client)
-        .args(["version", "--json"])
-        .output()
+    let json_output = io
+        .output(Command::new(&client).args(["version", "--json"]), None)
         .context("running installed vlie version --json")?;
     ensure!(
         json_output.status.success(),
@@ -168,13 +219,12 @@ fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, 
         .context("vlie version --json reported no build_id")?;
 
     ensure!(
-        engine.is_file(),
+        io.files().file_len(&engine).is_some(),
         "installed engine missing at {}",
         engine.display()
     );
-    let engine_output = Command::new(&engine)
-        .arg("--build-id")
-        .output()
+    let engine_output = io
+        .output(Command::new(&engine).arg("--build-id"), None)
         .context("running installed vlied --build-id")?;
     ensure!(
         engine_output.status.success(),
@@ -190,28 +240,39 @@ fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, 
 }
 
 fn run_local_smoke(version: &str, assets: &Path) -> Result<()> {
+    let temp = tempfile::tempdir().context("creating temporary directory")?;
+    local_smoke_with(&mut SystemInstaller(OsFiles), version, assets, temp.path())
+}
+
+/// Tests initial installation, replacement, then rejection of corrupted archives
+/// without altering the installed pair. The root is a private scratch directory.
+///
+/// # Errors
+///
+/// Asset staging, installation, or rejection of corruption fails.
+pub fn local_smoke_with(
+    io: &mut impl InstallerIo,
+    version: &str,
+    assets: &Path,
+    root: &Path,
+) -> Result<()> {
     let script = if cfg!(windows) {
         "install.ps1"
     } else {
         "install.sh"
     };
-    let temp = tempfile::tempdir().context("creating temporary directory")?;
-    let root = temp.path();
     let local_assets = root.join("assets");
-    fs::create_dir(&local_assets)?;
-
-    for entry in fs::read_dir(assets)
+    io.files().create_dir(&local_assets)?;
+    for path in regular_files(io.files(), assets)
         .with_context(|| format!("reading local assets in {}", assets.display()))?
     {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            fs::copy(entry.path(), local_assets.join(entry.file_name()))?;
-        }
+        let name = path.file_name().context("asset has no file name")?;
+        io.files().copy_file(&path, &local_assets.join(name))?;
     }
 
     let script_path = local_assets.join(script);
     ensure!(
-        script_path.is_file(),
+        io.files().file_len(&script_path).is_some(),
         "missing installer script at {}",
         script_path.display()
     );
@@ -223,26 +284,33 @@ fn run_local_smoke(version: &str, assets: &Path) -> Result<()> {
         cmd
     };
 
-    ensure!(run_local().status()?.success(), "initial install failed");
-    let (client, engine) = verify_installed_pair(&destination, version)?;
-    let before = (fs::read(&client)?, fs::read(&engine)?);
+    ensure!(
+        io.status(&mut run_local(), None)?.success(),
+        "initial install failed"
+    );
+    let (client, engine) = verify_installed_pair(io, &destination, version)?;
+    let before = (
+        io.files().read_bytes(&client)?,
+        io.files().read_bytes(&engine)?,
+    );
 
-    ensure!(run_local().status()?.success(), "reinstall failed");
+    ensure!(
+        io.status(&mut run_local(), None)?.success(),
+        "reinstall failed"
+    );
 
     let mut corrupted = 0usize;
-    for entry in fs::read_dir(&local_assets)? {
-        let path = entry?.path();
+    for path in regular_files(io.files(), &local_assets)? {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if name.ends_with(".tar.gz") || name.ends_with(".zip") {
-            let mut archive = OpenOptions::new().append(true).open(&path)?;
-            archive.write_all(b"corrupted")?;
+            io.files().append(&path, b"corrupted")?;
             corrupted += 1;
         }
     }
     ensure!(corrupted > 0, "no release archive found to corrupt");
 
-    let result = run_local()
-        .output()
+    let result = io
+        .output(&mut run_local(), None)
         .context("running installer with corrupted local archive")?;
     let stderr = String::from_utf8_lossy(&result.stderr);
     ensure!(!result.status.success(), "Corrupted archive was accepted");
@@ -250,58 +318,99 @@ fn run_local_smoke(version: &str, assets: &Path) -> Result<()> {
         stderr.contains("does not match SHA256SUMS"),
         "expected SHA256SUMS mismatch in stderr:\n{stderr}"
     );
-    let after = (fs::read(&client)?, fs::read(&engine)?);
+    let after = (
+        io.files().read_bytes(&client)?,
+        io.files().read_bytes(&engine)?,
+    );
     ensure!(after == before, "Failed install changed the pair");
     Ok(())
 }
 
 fn run_draft_smoke(draft: &Draft) -> Result<()> {
+    let temp = tempfile::tempdir().context("creating temporary directory")?;
+    draft_smoke_with(&mut SystemInstaller(OsFiles), draft, temp.path())
+}
+
+/// Downloads the appropriate installer and checks the pair it installs.
+///
+/// # Errors
+///
+/// The download, installer, or installed pair's verification fails.
+pub fn draft_smoke_with(io: &mut impl InstallerIo, draft: &Draft, root: &Path) -> Result<()> {
     let script = if cfg!(windows) {
         "install.ps1"
     } else {
         "install.sh"
     };
-    let temp = tempfile::tempdir().context("creating temporary directory")?;
-    let root = temp.path();
-    draft.download(&[script], root)?;
+    draft.download(io, &[script], root)?;
 
     let destination = root.join("installed pair");
     ensure!(
-        installer_command(&root.join(script), &draft.version, &destination)
-            .status()?
-            .success(),
+        io.status(
+            &mut installer_command(&root.join(script), &draft.version, &destination),
+            None
+        )?
+        .success(),
         "draft release install failed"
     );
-    let _ = verify_installed_pair(&destination, &draft.version)?;
+    let _ = verify_installed_pair(io, &destination, &draft.version)?;
     Ok(())
 }
 
 /// Try the draft's musl archive in an Alpine container of this architecture.
 fn run_container_smoke(draft: &Draft, image: &str, xtask: &Path) -> Result<()> {
-    let architecture = match env::consts::ARCH {
+    let docker = which::which("docker").context("locating `docker` on PATH")?;
+    let temp = tempfile::tempdir().context("creating temporary directory")?;
+    container_smoke_with(
+        &mut SystemCommands,
+        draft,
+        image,
+        xtask,
+        &docker,
+        temp.path(),
+        env::consts::ARCH,
+    )
+}
+
+/// Verifies the downloaded musl archive before allowing a network-isolated
+/// container to exercise the local installer.
+///
+/// # Errors
+///
+/// Architecture, download, attestation, or container execution fails.
+pub fn container_smoke_with(
+    io: &mut impl Commands,
+    draft: &Draft,
+    image: &str,
+    xtask: &Path,
+    docker: &Path,
+    assets: &Path,
+    architecture: &str,
+) -> Result<()> {
+    let architecture = match architecture {
         "x86_64" => "x64",
         "aarch64" => "arm64",
         other => bail!("no musl archive is released for {other}"),
     };
     let archive = format!("vlie-{}-linux-{architecture}-musl.tar.gz", draft.version);
-    let docker = which::which("docker").context("locating `docker` on PATH")?;
-    let temp = tempfile::tempdir().context("creating temporary directory")?;
-    let assets = temp.path();
-    draft.download(&["install.sh", "SHA256SUMS", &archive], assets)?;
-    draft.verify_attestation(&assets.join(&archive))?;
+    draft.download(io, &["install.sh", "SHA256SUMS", &archive], assets)?;
+    draft.verify_attestation(io, &assets.join(&archive))?;
 
-    let status = Command::new(docker)
-        .env_remove("GH_TOKEN")
-        .env_remove("GITHUB_TOKEN")
-        .args(["run", "--rm", "--network", "none"])
-        .arg("--volume")
-        .arg(format!("{}:/dist:ro", assets.display()))
-        .arg("--volume")
-        .arg(format!("{}:/usr/local/bin/xtask:ro", xtask.display()))
-        .arg(image)
-        .args(["xtask", "installer-smoke", "--assets", "/dist"])
-        .arg(&draft.version)
-        .status()
+    let status = io
+        .status(
+            Command::new(docker)
+                .env_remove("GH_TOKEN")
+                .env_remove("GITHUB_TOKEN")
+                .args(["run", "--rm", "--network", "none"])
+                .arg("--volume")
+                .arg(format!("{}:/dist:ro", assets.display()))
+                .arg("--volume")
+                .arg(format!("{}:/usr/local/bin/xtask:ro", xtask.display()))
+                .arg(image)
+                .args(["xtask", "installer-smoke", "--assets", "/dist"])
+                .arg(&draft.version),
+            None,
+        )
         .context("running the installer in the container")?;
     ensure!(status.success(), "the installer failed in {image}");
     Ok(())

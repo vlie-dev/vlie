@@ -18,6 +18,10 @@ use super::model::{Figures, Files, Measured, Part, merge_into};
 use super::render;
 use super::source::Counted;
 use vlie_xtask_core::actions;
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
 use vlie_xtask_core::workspace::{git, workspace_root};
 use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
 
@@ -591,38 +595,61 @@ fn gold_report(plan: &Plan, all: &Files, parts: &[&Part]) -> Gold {
 /// Every `.json` file below `folder`, as a part. No download creates the folder
 /// when no job uploaded a part, and `merge` then names what is missing.
 pub fn read_parts(folder: &Path) -> Result<Vec<Part>> {
+    read_parts_with(&OsFiles, folder)
+}
+
+/// Reads artifact parts through the same bounded traversal for every filesystem.
+pub fn read_parts_with(files: &dyn FileSystem, folder: &Path) -> Result<Vec<Part>> {
+    match files.entry_kind(folder) {
+        Ok(EntryKind::Directory) => {}
+        Ok(_) => anyhow::bail!("{} is not a parts directory", folder.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    }
     let mut parts = Vec::new();
-    if folder.try_exists()? {
-        add_parts(folder, &mut parts)?;
+    let mut pending = vec![folder.to_owned()];
+    while let Some(folder) = pending.pop() {
+        for path in files
+            .children(&folder)
+            .with_context(|| format!("listing {}", folder.display()))?
+        {
+            match files.entry_kind(&path)? {
+                EntryKind::Directory => pending.push(path),
+                EntryKind::File
+                    if path
+                        .extension()
+                        .is_some_and(|extension| extension == "json") =>
+                {
+                    let text = files
+                        .read_text(&path)
+                        .with_context(|| format!("reading {}", path.display()))?;
+                    let part = serde_json::from_str(&text)
+                        .with_context(|| format!("merging {}", path.display()))?;
+                    parts.push(part);
+                }
+                EntryKind::File => {}
+                _ => anyhow::bail!("invalid coverage artifact entry {}", path.display()),
+            }
+        }
     }
     Ok(parts)
 }
 
-fn add_parts(folder: &Path, parts: &mut Vec<Part>) -> Result<()> {
-    let entries =
-        std::fs::read_dir(folder).with_context(|| format!("listing {}", folder.display()))?;
-    for entry in entries {
-        let path = entry?.path();
-        if path.is_dir() {
-            add_parts(&path, parts)?;
-        } else if path
-            .extension()
-            .is_some_and(|extension| extension == "json")
-        {
-            let text = std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?;
-            let part = serde_json::from_str(&text)
-                .with_context(|| format!("merging {}", path.display()))?;
-            parts.push(part);
-        }
-    }
-    Ok(())
-}
-
 /// The report in `folder`, or `None` when there is none to compare with.
 pub fn read_report(folder: &Path) -> Result<Option<Report>> {
+    read_report_with(&OsFiles, folder)
+}
+
+/// Reads a regular report document from the supplied filesystem.
+pub fn read_report_with(files: &dyn FileSystem, folder: &Path) -> Result<Option<Report>> {
     let path = folder.join("report.json");
-    let text = match std::fs::read_to_string(&path) {
+    match files.entry_kind(&path) {
+        Ok(EntryKind::File) => {}
+        Ok(_) => anyhow::bail!("{} is not a regular report", path.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
+    let text = match files.read_text(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
@@ -636,14 +663,18 @@ pub fn run(args: &CombineArgs) -> Result<()> {
     let root = workspace_root()?;
     let plan = read_plan(&args.plan)?;
     super::ensure_checked_out(&plan)?;
-    let parts = read_parts(&args.parts)?;
+    let parts = read_parts(&args.parts);
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
-    let (report, merged) = match merge(&plan, &parts, &counted) {
+    let (report, merged) = match parts
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("{error:#}"))
+        .and_then(|parts| merge(&plan, parts, &counted))
+    {
         Ok(report) => report,
         Err(error) => {
             let mut missing = expected_parts(&plan);
-            for part in &parts {
+            for part in parts.as_deref().unwrap_or_default() {
                 let key = part_key(part);
                 if missing.contains(&key)
                     && part.commit == plan.commit

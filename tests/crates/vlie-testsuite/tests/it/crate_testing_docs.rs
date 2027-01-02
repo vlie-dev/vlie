@@ -96,6 +96,13 @@ const REQUIRED: &[&str] = &[
     "vlied-watch",
     "vlied-navigation",
     "vlied-script-commands",
+    "vlie-xtask",
+    "vlie-xtask-core",
+    "vlie-xtask-editor-checks",
+    "vlie-xtask-guide",
+    "vlie-xtask-release",
+    "vlie-xtask-test-stores",
+    "vlie-xtask-verify",
 ];
 
 /// The directories whose subdirectories are gold trees.

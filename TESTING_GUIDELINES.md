@@ -204,11 +204,14 @@ renumbered. A fixture-driven test uses the fixture's basename.
 
 ## Unit tests per crate
 
-A unit test checks one of the eight categories of `REQ-9420`, and a
-crate lists the invariants those tests guard so a reader sees what the
-crate's unit tests cover and why each exists. The list lives in the
-crate, next to the code it describes, in a `# Testing` section of the
-root module doc: `src/lib.rs`, or `src/main.rs` for a binary-only crate.
+A unit test checks a focused public-API invariant under `REQ-9420`.
+Tests live in the owning companion test crate, use the public API, and
+substitute shared in-memory ports for outside systems. Gold coverage is
+independent of unit coverage. A crate lists the invariants its tests
+guard so a reader sees what they cover and why each exists. The list
+lives in the crate, next to the code it describes, in a `# Testing`
+section of the root module doc: `src/lib.rs`, or `src/main.rs` for a
+binary-only crate.
 
 The section holds one table, with one row per invariant:
 
@@ -217,7 +220,7 @@ The section holds one table, with one row per invariant:
 | Name the property, not the function | The `REQ-9420` category | The governing `REQ-NNNN`, or `—` | The test path |
 
 - **Invariant:** the property the test keeps true, in one sentence.
-- **Category:** one of the eight `REQ-9420` categories: incremental
+- **Category:** a `REQ-9420` category, such as incremental
   recomputation, concurrency or cancellation, a property over generated
   input, a pure data structure or algorithm, configuration,
   project-model or command-line parsing, bytecode decoding, a port
@@ -594,3 +597,41 @@ the cached Kotlin compiler tests.
   a baseline update only on the owner's request.
 
 [rust-testing]: https://doc.rust-lang.org/book/ch11-00-testing.html
+
+## Milestone mutation and coverage report
+
+After the last code change of each milestone and before its release,
+start **Check: Mutation** (`mutation.yml`) by hand on that commit.
+Supply comma-separated production package names and their companion test
+packages. For example, mutate `vlie-inference-bodies` with
+`vlie-inference-tests`, or `vlie-xtask-core` with
+`vlie-xtask-core-tests`. Use the separate test package explicitly so
+mutants are judged by the tests of the owning crate. The workflow's
+selection step refuses unknown, duplicate, empty, or uncovered package
+names. It also refuses fixture executables that nextest cannot build for
+each mutation, including binaries owned by another package. The tests
+must use the current mutated build instead of executing a stale binary.
+It installs the selected companion packages' declared test tools and
+expands the lists into individual package arguments. The workflow runs
+`cargo mutants` with the pinned tool, nextest, and Cargo's locked
+resolution, in its disposable checkout. A surviving mutant fails the
+mutation run but does not gate a pull request, merge queue or release.
+Download its `mutation-report` artifact, including `outcomes.json`,
+`missed.txt`, and the scenario logs. Large subjects can use separate
+workflow runs against the same commit.
+
+Coverage is measured by `coverage.yml` during CI. Use the
+`coverage-report` artifact of the full run on the same commit, with the
+unit-test figures and uncovered source branches grouped by crate. Gold
+coverage is a separate report. A manual coverage rerun uses **Check:
+Coverage** with `mode: full` and `standalone: true` when the exact
+commit lacks the report.
+
+Post one comment for the milestone in
+[Mutation and coverage reports](https://github.com/vlie-dev/vlie/issues/4253).
+Record the commit, the workflow runs and artifact names, the surviving
+mutants and uncovered branches by crate, and links to issues for
+findings that need work. The requirement's verifier reviews that
+comment. Do not run the full mutation or coverage measurement locally or
+as a pull request or merge-queue mutation job. Coverage used by required
+CI tests continues under REQ-9969.

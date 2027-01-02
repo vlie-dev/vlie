@@ -97,6 +97,9 @@ impl Kinds {
     /// Resolves the quoted text of a grammar: to the kind with this fixed text,
     /// to the kind of the same name in lower case (`'ident'`, `'int_literal'`),
     /// or to a word. Fails for a text that is none of these.
+    ///
+    /// # Errors
+    /// Reports a token text that has no corresponding kind or word.
     pub fn token(&self, text: &str, language: Language) -> Result<Token> {
         if let Some(kind) = self.fixed_kind(text, language) {
             return Ok(Token::Kind(kind.to_owned()));

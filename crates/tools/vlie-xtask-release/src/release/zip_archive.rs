@@ -4,12 +4,16 @@
 //! The `.zip` archives of a release, written without an external `zip`.
 
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
+
+use super::checksums;
+use super::platforms::{AssetKind, PLATFORMS, Platform};
+use vlie_xtask_core::filesystem::effects::FileSystem;
 
 /// Writes the named files of `dir` to a deflated archive.
 pub fn create_zip(archive: &Path, dir: &Path, entries: &[PathBuf]) -> Result<()> {
@@ -69,4 +73,57 @@ fn validate_entry_name(entry: &Path) -> Result<String> {
     }
     ensure!(!parts.is_empty(), "archive entry path must not be empty");
     Ok(parts.join("/"))
+}
+
+/// Checks a VSIX archive's bundled server pair and notices against the
+/// target platform, using any seekable archive source.
+///
+/// # Errors
+///
+/// Invalid or missing ZIP entries, empty required contents, or a missing
+/// executable mode for a non-Windows target.
+pub fn check_vsix(package: impl Read + Seek, platform: &Platform) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(package)?;
+    let mut notices = String::new();
+    zip.by_name("extension/server/THIRD-PARTY-NOTICES.txt")
+        .context("no server notices")?
+        .read_to_string(&mut notices)?;
+    ensure!(!notices.trim().is_empty(), "empty server notices");
+    for binary in platform.binaries() {
+        let entry = zip
+            .by_name(&format!("extension/server/{binary}"))
+            .with_context(|| format!("no {binary}"))?;
+        ensure!(entry.is_file() && entry.size() > 0, "{binary} is empty");
+        let mode = entry.unix_mode().unwrap_or(0);
+        ensure!(
+            platform.is_windows() || mode & 0o700 == 0o700,
+            "{binary} is not executable"
+        );
+    }
+    Ok(())
+}
+
+/// Checks the complete set of native VSIX packages and each bundled server.
+///
+/// # Errors
+///
+/// The set is incomplete, a package is unreadable, or its contents are invalid.
+pub fn check_packages<R: Read + Seek>(
+    files: &dyn FileSystem,
+    directory: &Path,
+    version: &str,
+    mut open: impl FnMut(&dyn FileSystem, &Path) -> Result<R>,
+) -> Result<()> {
+    let kind = AssetKind::Vsix;
+    kind.validate(
+        version,
+        &checksums::names_with(files, directory, kind.extensions())?,
+    )?;
+    for platform in &PLATFORMS {
+        let name = platform.vsix_package(version);
+        let file = open(files, &directory.join(&name)).with_context(|| name.clone())?;
+        check_vsix(file, platform).with_context(|| name.clone())?;
+        let _ = writeln!(std::io::stdout(), "{name}: OK");
+    }
+    Ok(())
 }

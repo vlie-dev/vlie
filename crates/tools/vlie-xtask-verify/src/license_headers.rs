@@ -6,6 +6,8 @@
 
 mod header;
 
+pub use header::Header;
+
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
@@ -15,6 +17,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
 use vlie_xtask_core::workspace::git;
 
 const COPYRIGHT_HOLDER: &str = "Vlie Development Team";
@@ -34,9 +40,13 @@ pub struct LicenseHeadersArgs {
 }
 
 /// What one run found, with the report lines in the order they are printed.
-struct Report {
-    lines: Vec<String>,
-    failed: bool,
+pub struct Report {
+    /// Lines printed on standard output.
+    pub lines: Vec<String>,
+    /// Invalid command usage, printed on standard error.
+    pub usage_error: Option<String>,
+    /// The command's numeric exit status.
+    pub status: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -46,40 +56,65 @@ enum Source {
 }
 
 /// Checks or adds SPDX license headers on selected source files.
+///
+/// # Errors
+/// Reports an unavailable worktree directory or Git failure.
 pub fn run(args: &LicenseHeadersArgs) -> Result<ExitCode> {
+    let cwd = std::env::current_dir().context("reading the current directory")?;
+    let report = check_with(args, &cwd, current_utc_year(), &mut OsFiles, |cwd, args| {
+        git(cwd, args.iter().copied())
+    })?;
+    if let Some(error) = &report.usage_error {
+        let _ = writeln!(std::io::stderr(), "{error}");
+    }
+    for line in &report.lines {
+        let _ = writeln!(std::io::stdout(), "{line}");
+    }
+    Ok(ExitCode::from(report.status))
+}
+
+/// Checks the same source selection and reports as the command through the
+/// supplied Git and filesystem boundaries. A staged check reads only staged
+/// blobs, and applies never write to the index.
+///
+/// # Errors
+/// Reports an invalid Git inventory or unavailable worktree; per-file
+/// failures are returned in the report.
+pub fn check_with(
+    args: &LicenseHeadersArgs,
+    cwd: &Path,
+    utc_year: u64,
+    fs: &mut impl FileSystem,
+    git: impl FnMut(&Path, &[&OsStr]) -> Result<Vec<u8>>,
+) -> Result<Report> {
     if let Some(notice) = &args.copyright
         && (!args.apply || !is_one_line_notice(notice))
     {
-        let _ = writeln!(
-            std::io::stderr(),
-            "error: --copyright requires --apply and a non-empty single-line notice"
-        );
-        return Ok(ExitCode::from(2));
+        return Ok(Report {
+            lines: Vec::new(),
+            usage_error: Some(
+                "error: --copyright requires --apply and a non-empty single-line notice".to_owned(),
+            ),
+            status: 2,
+        });
     }
     let notice = args.apply.then(|| {
         args.copyright
             .clone()
-            .unwrap_or_else(|| format!("{} {COPYRIGHT_HOLDER}", current_utc_year()))
+            .unwrap_or_else(|| format!("{utc_year} {COPYRIGHT_HOLDER}"))
     });
     let source = if args.staged {
         Source::Staged
     } else {
         Source::Worktree
     };
-    let cwd = std::env::current_dir().context("reading the current directory")?;
-    let report = check(
-        &cwd,
+    check(
+        cwd,
         source,
         notice.as_deref().map(|text| text.trim_matches(is_blank)),
-    )?;
-    for line in &report.lines {
-        let _ = writeln!(std::io::stdout(), "{line}");
-    }
-    Ok(if report.failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    })
+        fs,
+        git,
+    )
 }
 
 /// Whitespace in a notice, including the four ASCII information separators.
@@ -105,41 +140,81 @@ fn is_one_line_notice(notice: &str) -> bool {
 }
 
 /// Checks the repository holding `cwd`, and adds headers when `notice` is set.
-fn check(cwd: &Path, source: Source, notice: Option<&str>) -> Result<Report> {
-    let mut top = git(cwd, ["rev-parse", "--show-toplevel"])?;
+fn check(
+    cwd: &Path,
+    source: Source,
+    notice: Option<&str>,
+    fs: &mut impl FileSystem,
+    mut git: impl FnMut(&Path, &[&OsStr]) -> Result<Vec<u8>>,
+) -> Result<Report> {
+    let mut top = git(
+        cwd,
+        &[OsStr::new("rev-parse"), OsStr::new("--show-toplevel")],
+    )?;
     if top.last() == Some(&b'\n') {
         top.pop();
     }
+    #[cfg(windows)]
+    if top.last() == Some(&b'\r') {
+        top.pop();
+    }
+    anyhow::ensure!(!top.is_empty(), "Git returned no worktree root");
     let root = PathBuf::from(os_string(&top));
     let paths = match source {
-        Source::Staged => staged_paths(&root)?,
-        Source::Worktree => git(
-            &root,
-            [
-                "ls-files",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "-z",
-            ],
-        )?
-        .split(|&b| b == 0)
-        .map(<[u8]>::to_vec)
-        .collect(),
+        Source::Staged => {
+            let records = git(
+                &root,
+                &[
+                    "diff",
+                    "--cached",
+                    "--raw",
+                    "--no-renames",
+                    "--diff-filter=AMT",
+                    "-z",
+                ]
+                .map(OsStr::new),
+            )?;
+            staged_paths(&records)?
+        }
+        Source::Worktree => {
+            let records = git(
+                &root,
+                &[
+                    "ls-files",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                ]
+                .map(OsStr::new),
+            )?;
+            nul_records(&records)?
+                .into_iter()
+                .map(<[u8]>::to_vec)
+                .collect()
+        }
     };
 
     let mut lines = Vec::new();
     let (mut checked, mut changed, mut failures, mut missing) = (0, 0, 0, 0);
     for name in paths.iter().filter(|name| !name.is_empty()) {
         let path = PathBuf::from(os_string(name));
-        let Some(comment) = header::comment_for(&path) else {
+        let Some(header) = Header::for_path(&path) else {
             continue;
         };
         let file = root.join(&path);
-        if matches!(source, Source::Worktree)
-            && !file.symlink_metadata().is_ok_and(|meta| meta.is_file())
-        {
-            continue;
+        if matches!(source, Source::Worktree) {
+            match fs.entry_kind(&file) {
+                Ok(EntryKind::File) => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    checked += 1;
+                    failures += 1;
+                    lines.push(format!("{}: {error}", path.display()));
+                    continue;
+                }
+            }
         }
         checked += 1;
         let outcome = (|| -> Result<()> {
@@ -147,17 +222,17 @@ fn check(cwd: &Path, source: Source, notice: Option<&str>) -> Result<Report> {
                 Source::Staged => {
                     let mut spec = OsString::from(":");
                     spec.push(&path);
-                    git(&root, [OsStr::new("show"), &spec])?
+                    git(&root, &[OsStr::new("show"), &spec])?
                 }
-                Source::Worktree => std::fs::read(&file)?,
+                Source::Worktree => fs.read_bytes(&file)?,
             };
-            let updated = header::change(&path, &contents, comment, notice)?;
+            let updated = header.update(&contents, notice)?;
             if updated != contents {
                 if notice.is_none() {
                     missing += 1;
                     bail!("missing SPDX-License-Identifier: Apache-2.0");
                 }
-                std::fs::write(&file, updated)?;
+                fs.write(&file, &updated)?;
                 changed += 1;
             }
             Ok(())
@@ -178,36 +253,49 @@ fn check(cwd: &Path, source: Source, notice: Option<&str>) -> Result<Report> {
     }
     Ok(Report {
         lines,
-        failed: failures > 0,
+        usage_error: None,
+        status: u8::from(failures > 0),
     })
 }
 
 /// The regular files added or changed in the index.
-fn staged_paths(root: &Path) -> Result<BTreeSet<Vec<u8>>> {
+fn staged_paths(records: &[u8]) -> Result<BTreeSet<Vec<u8>>> {
     // Rename detection is off so each raw record has one path. A rename then
     // appears as an addition and a deletion, and only the addition is checked.
-    let records = git(
-        root,
-        [
-            "diff",
-            "--cached",
-            "--raw",
-            "--no-renames",
-            "--diff-filter=AMT",
-            "-z",
-        ],
-    )?;
-    let fields: Vec<&[u8]> = records.split(|&b| b == 0).collect();
-    Ok(fields
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .filter(|[metadata, _]| {
-            let mode = metadata.split(u8::is_ascii_whitespace).nth(1);
-            matches!(mode, Some(b"100644" | b"100755"))
-        })
-        .map(|[_, path]| path.to_vec())
-        .collect())
+    let fields = nul_records(records)?;
+    anyhow::ensure!(
+        fields.len().is_multiple_of(2),
+        "incomplete Git index record"
+    );
+    let mut paths = BTreeSet::new();
+    for [metadata, path] in fields.as_chunks::<2>().0 {
+        let metadata = metadata
+            .strip_prefix(b":")
+            .context("invalid Git index metadata")?;
+        let mode = metadata
+            .split(u8::is_ascii_whitespace)
+            .nth(1)
+            .context("Git index record has no new mode")?;
+        if matches!(mode, b"100644" | b"100755") {
+            paths.insert(path.to_vec());
+        }
+    }
+    Ok(paths)
+}
+
+fn nul_records(records: &[u8]) -> Result<Vec<&[u8]>> {
+    if records.is_empty() {
+        return Ok(Vec::new());
+    }
+    let records = records
+        .strip_suffix(b"\0")
+        .context("unterminated Git path record")?;
+    let fields: Vec<_> = records.split(|&byte| byte == 0).collect();
+    anyhow::ensure!(
+        fields.iter().all(|field| !field.is_empty()),
+        "empty Git path record"
+    );
+    Ok(fields)
 }
 
 #[cfg(unix)]
