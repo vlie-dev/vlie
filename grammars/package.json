@@ -9,11 +9,11 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "cson-parser": "4.0.9",
     "smol-toml": "1.9.1",
-    "tree-sitter-cli": "0.27.2",
+    "tree-sitter-cli": "0.27.3",
     "vscode-oniguruma": "2.0.1",
-    "vscode-textmate": "9.3.2"
+    "vscode-textmate": "9.4.1"
   }
 }
