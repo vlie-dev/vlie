@@ -48,24 +48,35 @@ fn script_list_paging_handles_past_end_and_oversized_single_entry() {
 
 #[test]
 fn oversized_script_entry_does_not_hide_later_entries() {
-    let scripts = vlie_script_api::packaged_scripts(|| vec![
-        script_info(&"x".repeat(LIST_CHARS + 10),"Huge."),
-        script_info("readable","Readable."),
-    ]);
-    let first:serde_json::Value = serde_json::from_str(&named("scripts",&scripts).unwrap().json()).unwrap();
-    assert_eq!(first["members"],serde_json::json!({}));
-    assert_eq!(first["next"],"scripts:1");
-    let second:serde_json::Value = serde_json::from_str(&named("scripts:1",&scripts).unwrap().json()).unwrap();
-    assert_eq!(second["members"],serde_json::json!({"scripts.readable":"Readable."}));
+    let scripts = vlie_script_api::packaged_scripts(|| {
+        vec![
+            script_info(&"x".repeat(LIST_CHARS + 10), "Huge."),
+            script_info("readable", "Readable."),
+        ]
+    });
+    let first: serde_json::Value =
+        serde_json::from_str(&named("scripts", &scripts).unwrap().json()).unwrap();
+    assert_eq!(first["members"], serde_json::json!({}));
+    assert_eq!(first["next"], "scripts:1");
+    let second: serde_json::Value =
+        serde_json::from_str(&named("scripts:1", &scripts).unwrap().json()).unwrap();
+    assert_eq!(
+        second["members"],
+        serde_json::json!({"scripts.readable":"Readable."})
+    );
     assert!(second.get("next").is_none());
-    let oversized = vlie_script_api::packaged_scripts(|| vec![
-        script_info(&"x".repeat(LIST_CHARS + 10),"Huge."),
-        script_info(&"y".repeat(LIST_CHARS + 10),"Also huge."),
-    ]);
-    let first:serde_json::Value = serde_json::from_str(&named("scripts",&oversized).unwrap().json()).unwrap();
-    assert_eq!(first["members"],serde_json::json!({}));
-    assert_eq!(first["next"],"scripts:1");
-    let last:serde_json::Value = serde_json::from_str(&named("scripts:1",&oversized).unwrap().json()).unwrap();
-    assert_eq!(last["members"],serde_json::json!({}));
+    let oversized = vlie_script_api::packaged_scripts(|| {
+        vec![
+            script_info(&"x".repeat(LIST_CHARS + 10), "Huge."),
+            script_info(&"y".repeat(LIST_CHARS + 10), "Also huge."),
+        ]
+    });
+    let first: serde_json::Value =
+        serde_json::from_str(&named("scripts", &oversized).unwrap().json()).unwrap();
+    assert_eq!(first["members"], serde_json::json!({}));
+    assert_eq!(first["next"], "scripts:1");
+    let last: serde_json::Value =
+        serde_json::from_str(&named("scripts:1", &oversized).unwrap().json()).unwrap();
+    assert_eq!(last["members"], serde_json::json!({}));
     assert!(last.get("next").is_none());
 }

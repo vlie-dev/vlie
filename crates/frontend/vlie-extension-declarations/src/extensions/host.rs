@@ -244,7 +244,7 @@ pub(super) fn plugin_outputs<'db>(
             PREFILTER_CLASS_DECL_CALLS.with(|c| c.set(c.get() + 1));
             let mut decl = class_decl(class, name.as_str(), &enclosing, &context);
             decl.config.clone_from(&config);
-            if decl.mentions_any(&extension.annotations) || !decl.config.is_empty() {
+            if decl.is_extension_candidate(&extension.annotations) {
                 db.unwind_if_revision_cancelled();
                 let result = db
                     .extension_host()

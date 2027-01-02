@@ -282,54 +282,6 @@ pub fn try_run<E>(
     })
 }
 
-/// Execute a transform until it returns an edit set without requesting another
-/// pass. `snapshots` stages the preceding pass's transaction in a private
-/// workspace and returns a snapshot of its result. On the first request and
-/// on a retry of the same pass, it receives `None`; staging happens once.
-/// The embedding application owns this private workspace and discards it on
-/// error. No files are written by the host. Each pass has its own evaluator,
-/// limits, locations, and transaction.
-///
-/// # Errors
-/// Returns the first script, staging, or pass-limit error. A pass that asks
-/// for another pass must return a nonempty transaction.
-///
-/// # Panics
-/// Re-raises a query panic as [`run`] does.
-pub fn run_passes(
-    invocation: Invocation<'_>,
-    cancelled: &AtomicBool,
-    max_passes: usize,
-    snapshots: &mut dyn FnMut(Option<&RefactoringTransaction>) -> Result<Snapshot, ScriptError>,
-) -> Result<Vec<RunOutput>, ScriptError> {
-    let mut outputs: Vec<RunOutput> = Vec::new();
-    for _ in 0..max_passes {
-        let mut previous = outputs
-            .last()
-            .and_then(|output| output.result.as_ref().ok())
-            .and_then(|result| result.transaction.as_deref());
-        let output = try_run(invocation, cancelled, &mut || snapshots(previous.take()))?;
-        let result = output.result.as_ref().map_err(Clone::clone)?;
-        let tx = result
-            .transaction
-            .as_ref()
-            .ok_or_else(|| ScriptError::Raised("a transform must return ctx.edits".to_owned()))?;
-        let next = result.next_pass;
-        if next && tx.is_empty() {
-            return Err(ScriptError::Raised(
-                "another pass requires a nonempty edit set".to_owned(),
-            ));
-        }
-        outputs.push(output);
-        if !next {
-            return Ok(outputs);
-        }
-    }
-    Err(ScriptError::Raised(format!(
-        "the transform exceeded its {max_passes}-pass limit"
-    )))
-}
-
 /// Runs a script that explores the API or embedded skills without a workspace
 /// loaded, so discovery needs no sync, trust or source reads.
 ///
@@ -506,7 +458,8 @@ fn attempt(
 
 /// The functions and types every script sees: a plugin's, and the host's.
 fn globals() -> Globals {
-    GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Print])
+    sandbox::globals_builder()
+        .with(|builder| LibraryExtension::Print.add(builder))
         .with(workspace::globals)
         .with(api::globals)
         .with_namespace("arg", arguments::arg_types)
@@ -596,8 +549,14 @@ fn context_main(main: Value<'_>) -> bool {
         Default::default(),
         |_| String::new(),
     );
+    // The context convention uses a second positional parameter or a
+    // variadic collector. A keyword collector still receives the second
+    // positional argument, which the evaluator refuses with its usual
+    // arity error. The standard dialect rejects a bare keyword-only
+    // separator before this decision.
     let mut positional = params.pos_only.iter().chain(&params.pos_or_named);
-    positional.next().is_some_and(|param| param.name == "ctx") && positional.next().is_some()
+    positional.next().is_some_and(|param| param.name == "ctx")
+        && (positional.next().is_some() || params.args.is_some() || params.kwargs.is_some())
 }
 
 fn evaluate<'v>(

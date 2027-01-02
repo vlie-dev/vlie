@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use wasmparser::{
-    ComponentAlias, ComponentExternalKind, ComponentInstance,
-    ComponentOuterAliasKind, Encoding, Operator, Parser, Payload,
+    ComponentAlias, ComponentExternalKind, ComponentInstance, ComponentOuterAliasKind, Encoding,
+    Operator, Parser, Payload,
 };
 
 use crate::imports::allowed_interface;
@@ -21,7 +21,7 @@ const EXPANDED_BYTES: usize = 8 * SOURCE_BYTES;
 
 /// Why a binary component cannot be expanded within the admission bounds.
 #[derive(Debug, thiserror::Error)]
-pub enum AdmissionError {
+pub(super) enum AdmissionError {
     /// The binary parser encountered invalid syntax.
     #[error("invalid WebAssembly binary: {0}")]
     Binary(#[from] wasmparser::BinaryReaderError),
@@ -76,10 +76,24 @@ impl Kind {
 
 enum Operation<'a> {
     Define(usize),
-    Import { name: &'a str, kind: Kind },
-    Export { name: &'a str, kind: Kind, index: u32 },
-    OuterAlias { count: u32, index: u32 },
-    InstanceAlias { kind: Kind, instance: u32, name: &'a str },
+    Import {
+        name: &'a str,
+        kind: Kind,
+    },
+    Export {
+        name: &'a str,
+        kind: Kind,
+        index: u32,
+    },
+    OuterAlias {
+        count: u32,
+        index: u32,
+    },
+    InstanceAlias {
+        kind: Kind,
+        instance: u32,
+        name: &'a str,
+    },
     Instance(ComponentInstance<'a>),
     CoreInstances(usize),
 }
@@ -129,7 +143,7 @@ struct Frame {
 /// # Errors
 /// Returns the syntax, import, expansion or nesting reason for an admission
 /// refusal.
-pub fn check(bytes: &[u8]) -> Result<(), AdmissionError> {
+pub(super) fn check(bytes: &[u8]) -> Result<(), AdmissionError> {
     let bodies = read_bodies(bytes)?;
     count_expansion(&bodies)
 }
@@ -212,7 +226,10 @@ fn read_bodies(bytes: &[u8]) -> Result<Vec<Body<'_>>, AdmissionError> {
                                 return Err(AdmissionError::Import(import.name.name.to_owned()));
                             }
                             if let Some(kind) = Kind::from_external(import.ty.kind()) {
-                                operations.push(Operation::Import { name: import.name.name, kind });
+                                operations.push(Operation::Import {
+                                    name: import.name.name,
+                                    kind,
+                                });
                             }
                         }
                     }
@@ -220,7 +237,11 @@ fn read_bodies(bytes: &[u8]) -> Result<Vec<Body<'_>>, AdmissionError> {
                         for export in section {
                             let export = export?;
                             if let Some(kind) = Kind::from_external(export.kind) {
-                                operations.push(Operation::Export { name: export.name.name, kind, index: export.index });
+                                operations.push(Operation::Export {
+                                    name: export.name.name,
+                                    kind,
+                                    index: export.index,
+                                });
                             }
                         }
                     }
@@ -232,9 +253,17 @@ fn read_bodies(bytes: &[u8]) -> Result<Vec<Body<'_>>, AdmissionError> {
                                     count,
                                     index,
                                 } => operations.push(Operation::OuterAlias { count, index }),
-                                ComponentAlias::InstanceExport { kind, instance_index, name } => {
+                                ComponentAlias::InstanceExport {
+                                    kind,
+                                    instance_index,
+                                    name,
+                                } => {
                                     if let Some(kind) = Kind::from_external(kind) {
-                                        operations.push(Operation::InstanceAlias { kind, instance: instance_index, name });
+                                        operations.push(Operation::InstanceAlias {
+                                            kind,
+                                            instance: instance_index,
+                                            name,
+                                        });
                                     }
                                 }
                                 _ => {}
@@ -319,11 +348,16 @@ fn count_expansion(bodies: &[Body<'_>]) -> Result<(), AdmissionError> {
                 let value = scopes[scope].get(Kind::Component, *index);
                 scopes[current].insert(Kind::Component, value);
             }
-            Operation::InstanceAlias { kind, instance, name } => {
+            Operation::InstanceAlias {
+                kind,
+                instance,
+                name,
+            } => {
                 let value = match scopes[current].get(Kind::Instance, *instance) {
-                    Value::Instance(index) => {
-                        instances[index].get(*name).copied().unwrap_or(Value::Opaque)
-                    }
+                    Value::Instance(index) => instances[index]
+                        .get(*name)
+                        .copied()
+                        .unwrap_or(Value::Opaque),
                     _ => Value::Opaque,
                 };
                 scopes[current].insert(*kind, value);

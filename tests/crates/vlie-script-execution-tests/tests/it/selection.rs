@@ -6,9 +6,14 @@ use std::sync::Arc;
 use vlie_extension_abi::FilePrecondition;
 use vlie_extension_starlark::Stability;
 use vlie_salsa::VlieDatabase;
-use vlie_script_execution::{Limits, run::Run, selection::{Selection, globs, matching_files}, snapshot::Snapshot};
+use vlie_script_execution::{
+    Limits,
+    run::Run,
+    selection::{Selection, globs, matching_files},
+    snapshot::Snapshot,
+};
 
-use crate::support::{MemoryScriptAnalysis, ROOT, workspace, run};
+use crate::support::{MemoryScriptAnalysis, ROOT, run, workspace};
 
 #[test]
 fn glob_stars_respect_path_components_and_invalid_patterns_fail() {
@@ -29,20 +34,44 @@ fn glob_stars_respect_path_components_and_invalid_patterns_fail() {
 #[test]
 fn matching_files_combines_glob_and_name_preconditions_in_path_order() {
     let db = workspace(&[
-        ("z/Z.java","class Z { Marker marker; }"),
-        ("a/A.kt","class A"),
-        ("a/No.java","class No { Markers marker; }"),
-        ("b/B.java","class B { Marker marker; }"),
+        ("z/Z.java", "class Z { Marker marker; }"),
+        ("a/A.kt", "class A"),
+        ("a/No.java", "class No { Markers marker; }"),
+        ("b/B.java", "class B { Marker marker; }"),
     ]);
-    let select = Selection::new(&[FilePrecondition::Name("p.Marker".into()),FilePrecondition::Glob("a/*.kt".into())]).unwrap();
-    let chosen = Run::new(Snapshot { db:db.db().clone(),root:ROOT.into(),analysis:Arc::new(MemoryScriptAnalysis::default()),scripts:vlie_script_api::packaged_scripts(Vec::new) },Stability::Experimental,Limits::default(),false,Some(select),None);
-    let paths = |run: &Run, patterns| matching_files(run,db.db(),patterns).iter().map(|file| run.shown_path(file.path(db.db())).to_owned()).collect::<Vec<_>>();
+    let select = Selection::new(&[
+        FilePrecondition::Name("p.Marker".into()),
+        FilePrecondition::Glob("a/*.kt".into()),
+    ])
+    .unwrap();
+    let chosen = Run::new(
+        Snapshot {
+            db: db.db().clone(),
+            root: ROOT.into(),
+            analysis: Arc::new(MemoryScriptAnalysis::default()),
+            scripts: vlie_script_api::packaged_scripts(Vec::new),
+        },
+        Stability::Experimental,
+        Limits::default(),
+        false,
+        Some(select),
+        None,
+    );
+    let paths = |run: &Run, patterns| {
+        matching_files(run, db.db(), patterns)
+            .iter()
+            .map(|file| run.shown_path(file.path(db.db())).to_owned())
+            .collect::<Vec<_>>()
+    };
     assert!(chosen.has_selection());
-    assert_eq!(paths(&chosen,None),["a/A.kt","b/B.java","z/Z.java"]);
+    assert_eq!(paths(&chosen, None), ["a/A.kt", "b/B.java", "z/Z.java"]);
     let java = globs(["**/*.java"]).unwrap();
-    assert_eq!(paths(&chosen,Some(&java)),["b/B.java","z/Z.java"]);
-    let all = run(db.db(),Limits::default());
+    assert_eq!(paths(&chosen, Some(&java)), ["b/B.java", "z/Z.java"]);
+    let all = run(db.db(), Limits::default());
     assert!(!all.has_selection());
-    assert_eq!(paths(&all,None),["a/A.kt","a/No.java","b/B.java","z/Z.java"]);
-    assert!(matching_files(&all,&VlieDatabase::default(),None).is_empty());
+    assert_eq!(
+        paths(&all, None),
+        ["a/A.kt", "a/No.java", "b/B.java", "z/Z.java"]
+    );
+    assert!(matching_files(&all, &VlieDatabase::default(), None).is_empty());
 }

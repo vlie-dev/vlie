@@ -28,7 +28,7 @@ const CACHE_DOMAIN: &[u8] = b"vlie-wasm-cache-v1\0";
 const MAGIC: &[u8; 8] = b"VLIECW01";
 
 /// Fixed envelope header size: magic (8) + key digest (32) + payload SHA-256 (32) + length (8).
-pub const HEADER_LEN: usize = 8 + 32 + 32 + 8;
+const HEADER_LEN: usize = 8 + 32 + 32 + 8;
 
 /// Upper bound on a single cached `.cwasm` file read into memory.
 /// A 1 MiB source component compiles to well under 64 MiB; capping reads keeps
@@ -37,21 +37,14 @@ const MAX_CACHED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Disk cache of compiled WebAssembly components keyed by pack content hash,
 /// `wasmtime` version, and engine configuration hash.
-pub struct DiskCache {
+pub(super) struct DiskCache {
     dir: PathBuf,
 }
 
 impl DiskCache {
     /// Create a disk cache rooted at `dir`.
-    pub fn new(dir: PathBuf) -> Self {
+    pub(super) fn new(dir: PathBuf) -> Self {
         Self { dir }
-    }
-
-    /// Return the on-disk path for a pack's cache entry under the given engine.
-    pub fn entry_path(&self, engine: &Engine, content_hash: &[u8; 32]) -> PathBuf {
-        let config_hash = engine_config_hash(engine);
-        let digest = self.entry_digest(&config_hash, content_hash);
-        self.entry_path_for_digest(&digest)
     }
 
     /// Attempt to load and deserialize a compiled component from the cache.
@@ -59,7 +52,7 @@ impl DiskCache {
     /// Returns `None` if the cache directory or entry is missing, unreadable,
     /// non-regular, not private to the current user, mismatched, truncated,
     /// tampered, or fails deserialization.
-    pub(crate) fn load(
+    pub(super) fn load(
         &self,
         engine: &Engine,
         config_hash: &[u8; 32],
@@ -94,7 +87,7 @@ impl DiskCache {
     ///
     /// Failures are logged and ignored so an unwritable or unsafe cache
     /// directory never prevents a valid pack from loading.
-    pub(crate) fn store(
+    pub(super) fn store(
         &self,
         config_hash: &[u8; 32],
         content_hash: &[u8; 32],
@@ -127,7 +120,7 @@ impl DiskCache {
     }
 
     /// Path belonging to an already computed cache key.
-    pub fn entry_path_for_digest(&self, digest: &[u8; 32]) -> PathBuf {
+    fn entry_path_for_digest(&self, digest: &[u8; 32]) -> PathBuf {
         let mut filename = String::with_capacity(64 + 6);
         for byte in digest {
             let _ = write!(&mut filename, "{byte:02x}");
@@ -141,7 +134,7 @@ impl DiskCache {
 /// compatibility environment (target triple, Cranelift/ISA flags, tunables,
 /// features, and module version) together with all host-configured engine
 /// settings.
-pub fn engine_config_hash(engine: &Engine) -> [u8; 32] {
+pub(super) fn engine_config_hash(engine: &Engine) -> [u8; 32] {
     let mut hasher = Sha256Hasher(Sha256::new());
     engine.precompile_compatibility_hash().hash(&mut hasher);
     engine.get_consume_fuel().hash(&mut hasher);
@@ -161,7 +154,7 @@ pub fn engine_config_hash(engine: &Engine) -> [u8; 32] {
 
 /// Bind the source digest, engine version, and complete configuration to one
 /// deterministic cache key.
-pub fn compute_entry_digest(
+fn compute_entry_digest(
     content_hash: &[u8; 32],
     wasmtime_version: &str,
     config_hash: &[u8; 32],
@@ -204,7 +197,7 @@ fn verify_private_cache_dir(dir: &Path) -> bool {
 
 /// Read one bounded, private cache file without following its final link.
 /// Returns `None` when the directory or file fails the admission checks.
-pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
+fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
     if !verify_private_cache_dir(dir) {
         return None;
     }
@@ -252,9 +245,7 @@ pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
     // The verified file length fits usize because it is at most 64 MiB.
     let capacity = file_meta.len() as usize;
     let mut bytes = Vec::with_capacity(capacity + 1);
-    file.take(max_bytes + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() > MAX_CACHED_BYTES {
         return None;
     }
@@ -268,7 +259,7 @@ pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
 /// # Errors
 /// Returns the operating system error if the path cannot be opened or its
 /// metadata cannot be read, or permission denied if it is a reparse point.
-pub fn open_no_follow(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
+fn open_no_follow(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -370,7 +361,7 @@ fn parse_envelope<'a>(
 /// # Errors
 /// Returns an error when the envelope is too large, the directory is unsafe,
 /// or writing and atomically replacing the destination fails.
-pub fn write_atomic(
+fn write_atomic(
     dir: &Path,
     path: &Path,
     entry_digest: &[u8; 32],

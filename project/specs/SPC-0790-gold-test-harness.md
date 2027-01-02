@@ -1034,15 +1034,15 @@ The edit sequence covers:
   root module doc (`src/lib.rs`, or `src/main.rs` for a binary-only
   crate) of every workspace crate under `crates/` and the root `vlie`
   package. Fails CI, naming the crate and the row, when a test cell
-  names no existing test function (`module::tests::name` or
-  `tests/it/file.rs::name`, found as a `fn` after a `#[test]` or
-  `#[tokio::test]` attribute, including intervening multiline
-  attributes, with the module path resolved through `a/b.rs`,
-  `a/b/mod.rs` and inline `mod` blocks) or a gold directory below
-  `tests/layers/`, `tests/diagnostics/`, `tests/pipeline/` or
-  `tests/projects/`, when a table is malformed or has no rows, and when
-  a crate in the test's `REQUIRED` list has no section (`REQ-9464`). The
-  parser has tests of its own.
+  names no existing test function (a companion test path such as
+  `tests/it/file.rs::name`, or a module path `module::tests::name`,
+  found as a `fn` after a `#[test]` or `#[tokio::test]` attribute,
+  including intervening multiline attributes, with the module path
+  resolved through `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a
+  gold directory below `tests/layers/`, `tests/diagnostics/`,
+  `tests/pipeline/` or `tests/projects/`, when a table is malformed or
+  has no rows, and when a crate in the test's `REQUIRED` list has no
+  section (`REQ-9464`). The parser has tests of its own.
 - **Javac counterpart and position alignment
   (`tests/crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies
   against committed Java verdicts that every targeted Java code's

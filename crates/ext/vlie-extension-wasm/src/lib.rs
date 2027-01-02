@@ -11,37 +11,36 @@
 //! | Engine settings are deterministic. | a pure data structure or algorithm | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::engine_settings_are_deterministic` |
 //! | Data initialization consumes portable fuel. | a pure data structure or algorithm | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::data_initialization_has_a_portable_exact_fuel_count` |
 //! | Each call has fresh state and repeatable fuel. | a pure data structure or algorithm | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::every_call_starts_with_fresh_state_and_repeatable_fuel` |
-//! | Failed calls leave other packs available. | an error path that no source file can reach | REQ-1429 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::exhausted_calls_are_repeatable_and_other_packs_continue` |
+//! | Failed calls leave other packs available. | an error path | REQ-1429 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::exhausted_calls_are_repeatable_and_other_packs_continue` |
 //! | Only reviewed WIT imports link. | bytecode decoding | REQ-1430 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::capability_imports_and_runtime_loading_are_refused_at_admission` |
 //! | Tampered and oversized components are refused. | bytecode decoding | REQ-8813, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::tampered_and_oversized_components_are_refused_before_compilation` |
 //! | Shared memory is refused. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::shared_memory_is_refused` |
-//! | Memory is charged across core instances. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::memory_is_charged_across_all_core_instances` |
+//! | Memory is charged across core instances. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::memory_is_charged_across_all_core_instances` |
 //! | Excessively nested binary code is refused. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::excessively_nested_binary_code_is_refused_before_compilation` |
 //! | Expanded instantiations are bounded before compilation. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::expanded_instantiations_are_bounded_before_compilation` |
 //! | Repeated component input is bounded before compilation. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::repeated_component_input_is_bounded_before_compilation` |
 //! | Internal component values resolve through aliases and arguments. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::admitted_component_values_travel_through_arguments_and_aliases` |
-//! | Core instance count is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::core_instance_count_is_bounded` |
-//! | Memory count is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::memory_count_is_bounded` |
-//! | Table count is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::table_count_is_bounded` |
-//! | Recursive calls and table allocations are bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::recursive_calls_and_table_allocations_are_bounded` |
-//! | Host import lifting is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::host_import_lifting_is_bounded` |
-//! | Total host import input is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::total_host_import_input_is_bounded` |
+//! | Core instance count is bounded. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::core_instance_count_is_bounded` |
+//! | Memory count is bounded. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::memory_count_is_bounded` |
+//! | Table count is bounded. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::table_count_is_bounded` |
+//! | Recursive calls and table allocations are bounded. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::recursive_calls_and_table_allocations_are_bounded` |
+//! | Host import lifting is bounded. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::host_import_lifting_is_bounded` |
+//! | Total host import input is bounded. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::total_host_import_input_is_bounded` |
 //! | A cancellation unwind stops guest execution. | concurrency or cancellation | REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::cancellation_from_an_import_unwinds_after_guest_execution` |
 //! | A cancelled probe stops guest execution. | concurrency or cancellation | REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::cancellation_probe_returning_true_stops_the_guest` |
 //! | Every semantic import polls cancellation and returns none when unavailable. | concurrency or cancellation | REQ-8815 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::every_semantic_import_polls_cancellation_and_returns_none` |
 //! | A second load of the same pack deserializes from disk cache without compiling. | a pure data structure or algorithm | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::cached_pack_deserializes_on_second_load_without_compiling` |
 //! | Changing the engine config hash or wasmtime version misses the cache. | a pure data structure or algorithm | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::changing_wasmtime_version_or_engine_config_hash_misses_cache` |
-//! | Truncated and tampered cache files fall back to compiling and are replaced. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry` |
-//! | Unreadable, mismatched, and deserialization-error cache files fall back and are replaced. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::unreadable_mismatched_and_deserialization_error_cache_entries_fall_back` |
-//! | Unsafe or unwritable cache directories fail closed to source compilation. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::unsafe_and_unwritable_cache_directories_fail_closed` |
+//! | Truncated and tampered cache files fall back to compiling and are replaced. | an error path | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry` |
+//! | Unreadable, mismatched, and deserialization-error cache files fall back and are replaced. | an error path | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::unreadable_mismatched_and_deserialization_error_cache_entries_fall_back` |
+//! | Unsafe or unwritable cache directories fail closed to source compilation. | an error path | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::unsafe_and_unwritable_cache_directories_fail_closed` |
 //! | Concurrent loads never observe partial cache files. | concurrency or cancellation | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::concurrent_cache_loads_never_observe_partial_files` |
-//! | Refused packs are never cached and symlinks at cache paths are ignored. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored` |
-//! | A damaged component is admitted or refused without a panic. | an error path that no source file can reach | REQ-8810 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::a_damaged_component_is_admitted_or_refused` |
-//! | Core modules, duplicate ids, incompatible versions, and pre-call cancellations are rejected cleanly. | an error path that no source file can reach | REQ-1432, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::core_module_duplicate_version_and_cancel_precedence_hold` |
-//! | Store handle-limit errors surface their cause cleanly. | an error path that no source file can reach | REQ-8813, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/execution_errors.rs::handle_limit_error_surfaces_reason` |
-//! | Oversized compiled cache payloads are refused before writing to disk. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::write_atomic_refuses_payload_over_limit` |
-//! | Unix FIFO cache entries open non-blocking and are refused as non-regular files. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::fifo_cache_entry_does_not_block_and_is_ignored` |
-//! | Opened Windows reparse-point cache attributes are refused after opening. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::opened_windows_reparse_point_is_refused` |
+//! | Refused packs are never cached and symlinks at cache paths are ignored. | an error path | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored` |
+//! | A damaged component is admitted or refused without a panic. | an error path | REQ-8810 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::a_damaged_component_is_admitted_or_refused` |
+//! | Core modules, duplicate ids, incompatible versions, and pre-call cancellations are rejected cleanly. | an error path | REQ-1432, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs::core_module_duplicate_version_and_cancel_precedence_hold` |
+//! | Store handle-limit errors surface their cause cleanly. | an error path | REQ-8813, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/execution_errors.rs::handle_limit_error_surfaces_reason` |
+//! | Unix FIFO cache entries are refused without blocking. | an error path | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::fifo_cache_entry_does_not_block_and_is_ignored` |
+//! | Windows junction cache entries are refused. | an error path | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::opened_windows_reparse_point_is_refused` |
 //! | Malformed binary headers are refused separately from core modules. | bytecode decoding | REQ-8810 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_distinguishes_binary_errors_from_core_modules` |
 //! | Container nesting counts the root, nested components and core modules. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_applies_container_depth_to_modules_and_components` |
 //! | Expression depth is bounded per function across block, loop, if and try expressions. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_counts_structured_expression_depth_in_each_function` |
@@ -50,34 +49,34 @@
 //! | Unknown component indices or scopes cannot be instantiated. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_rejects_unresolvable_component_targets` |
 //! | Instance arguments preserve exported component identity and expansion cost. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_tracks_exported_instances_passed_as_arguments` |
 //! | Only compatible interface names of instance kind are admitted as root imports. | bytecode decoding | REQ-1430, REQ-1432 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_restricts_root_import_names_versions_and_kinds` |
-//! | Guest memory maximum denial does not consume the shared host allowance. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::guest_memory_maximum_refusal_does_not_consume_host_allowance` |
-//! | Guest table maximum denial does not consume the shared host allowance. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::guest_table_maximum_refusal_does_not_consume_host_allowance` |
-//! | Table allocations across core instances consume one common budget. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::aggregate_table_elements_are_charged_at_exact_limit` |
+//! | Guest memory maximum denial does not consume the shared host allowance. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::guest_memory_maximum_refusal_does_not_consume_host_allowance` |
+//! | Guest table maximum denial does not consume the shared host allowance. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::guest_table_maximum_refusal_does_not_consume_host_allowance` |
+//! | Table allocations across core instances consume one common budget. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::aggregate_table_elements_are_charged_at_exact_limit` |
 //! | A final cancellation probe overrides a result or trap. | concurrency or cancellation | REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::host_final_cancellation_precedes_guest_trap_and_discards_successful_output` |
-//! | A refused pack does not disturb the descriptors and instances already loaded. | an error path that no source file can reach | REQ-1429 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::load_refusals_preserve_descriptor_order_and_leave_no_partial_pack` |
-//! | Path imports charge two input bytes for every decoded UTF-8 byte. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_path_budget_charges_utf16_upper_bound` |
-//! | Nonempty type, value or member arenas each reserve a full hostcall allowance. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_arena_budget_charges_for_each_nonempty_collection` |
+//! | A refused pack does not disturb the descriptors and instances already loaded. | an error path | REQ-1429 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::load_refusals_preserve_descriptor_order_and_leave_no_partial_pack` |
+//! | Path imports charge two input bytes for every decoded UTF-8 byte. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_path_budget_charges_utf16_upper_bound` |
+//! | Nonempty type, value or member arenas each reserve a full hostcall allowance. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_arena_budget_charges_for_each_nonempty_collection` |
 //! | Cancellation takes precedence over exhausted import input allowance. | concurrency or cancellation | REQ-8813, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_cancellation_precedes_exhausted_budget` |
 //! | Cache keys bind every byte of the content, version and configuration. | property over generated input | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_digest_binds_content_version_and_configuration_in_order` |
 //! | The encoded cache envelope carries the exact key, digest and payload length. | property over generated input | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_write_round_trips_exact_envelope_and_replaces_entry` |
-//! | A cache publication failure retains the old directory and cleans up the temporary file. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_atomic_failure_does_not_replace_a_directory_or_leak_temporary_file` |
-//! | Cache reads refuse missing, nonregular and oversized entries. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_reader_refuses_nonregular_missing_and_oversized_entries` |
-//! | Cache reads and writes refuse a symlinked root. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_reader_and_writer_refuse_a_symlinked_cache_root` |
+//! | A cache publication failure retains the old directory and cleans up the temporary file. | an error path | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_atomic_failure_does_not_replace_a_directory_or_leak_temporary_file` |
+//! | Cache reads refuse missing, nonregular and oversized entries. | an error path | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_reader_refuses_nonregular_missing_and_oversized_entries` |
+//! | Cache reads and writes refuse a symlinked root. | an error path | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_reader_and_writer_refuse_a_symlinked_cache_root` |
 //! | Source binary admission accepts exactly its byte allowance and refuses one more byte. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::component_admission_accepts_the_exact_source_byte_limit` |
-//! | Each validation failure reports its pack identity and leaves loaded packs available. | an error path that no source file can reach | REQ-1429, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::load_refusals_preserve_the_identity_in_each_validation_error` |
-//! | Invalid resource growth propagates limiter failures and discards the store. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/execution_errors.rs::invalid_native_resource_growth_aborts_the_invocation_without_continuing` |
+//! | Each validation failure reports its pack identity and leaves loaded packs available. | an error path | REQ-1429, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::load_refusals_preserve_the_identity_in_each_validation_error` |
+//! | Invalid resource growth propagates limiter failures and discards the store. | an error path | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/execution_errors.rs::invalid_native_resource_growth_aborts_the_invocation_without_continuing` |
 //!
 //! Binary admission and generated imports run over owned in-memory inputs.
-//! Cache filesystem tests exercise the real adapter because no substitute
-//! can verify permission bits, no-follow opens, or atomic publication. Native
-//! allocation failures, engine-construction failures with the fixed valid
-//! configuration, and a concurrent replacement between metadata and open
-//! remain platform conditions. Tests exercise the corresponding refusal
-//! contracts without depending on an allocator failure or a race occurring
-//! at a particular instruction.
+//! Cache filesystem tests use `WasmHost::load` and observed cache artifacts
+//! to exercise permission bits, special-file refusal and atomic publication.
+//! Native allocation and serialization failures, engine-construction failures
+//! with the fixed configuration, and a concurrent replacement between
+//! metadata and open are environment-dependent. The cache read-size limit
+//! is tested with an oversized file. The write-size guard acts on the native
+//! serialized component, whose size depends on the compiler target.
 
-pub mod admission;
-pub mod cache;
+mod admission;
+mod cache;
 pub mod imports;
 mod limits;
 
@@ -208,7 +207,7 @@ impl WasmHost {
                 let created = engine()
                     .and_then(CompiledEngine::from_engine)
                     .map_err(|error| failure(format!("{error:#}")))?;
-                tracing::debug!(engine_initialized = true, "initialized WebAssembly extension engine");
+                tracing::debug!("initialized WebAssembly extension engine");
                 self.compiled.insert(created)
             }
         };

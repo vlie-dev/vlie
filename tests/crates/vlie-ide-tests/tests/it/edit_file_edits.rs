@@ -82,15 +82,18 @@ fn lists_are_equal_when_their_entries_are() {
 #[test]
 fn joining_different_snapshot_hashes_of_one_file_leaves_original_edits_intact() {
     let (_db, ids) = files(2);
-    let mut edits = FileEdits::from(vec![entry(ids[0],0)]);
+    let mut edits = FileEdits::from(vec![entry(ids[0], 0)]);
     let original = edits.clone();
-    let mut stale = entry(ids[0],1);
+    let mut stale = entry(ids[0], 1);
     stale.content_hash = ContentHash::of("changed");
-    assert_eq!(edits.join(stale),Err(TransactionError::StaleContent(ids[0])));
-    assert_eq!(edits,original);
-    let mut different_file = entry(ids[1],1);
+    assert_eq!(
+        edits.join(stale),
+        Err(TransactionError::StaleContent(ids[0]))
+    );
+    assert_eq!(edits, original);
+    let mut different_file = entry(ids[1], 1);
     different_file.content_hash = ContentHash::of("changed");
     assert!(!edits.join(different_file).unwrap());
-    assert!(edits.join(entry(ids[0],2)).unwrap());
-    assert_eq!(offsets(&edits),[(ids[0],vec![0,2]),(ids[1],vec![1])]);
+    assert!(edits.join(entry(ids[0], 2)).unwrap());
+    assert_eq!(offsets(&edits), [(ids[0], vec![0, 2]), (ids[1], vec![1])]);
 }

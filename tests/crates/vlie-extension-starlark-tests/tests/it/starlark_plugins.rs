@@ -6,10 +6,12 @@ use smol_str::SmolStr;
 use vlie_extension_abi::*;
 use vlie_extension_starlark::{
     Budget, Extension, ExtensionOrigin, ExtensionSource, LoadError, Manifest, ManifestError,
-    PluginFailure, Stability, StarlarkHost, bundled, bundled_named,
+    PluginFailure, Stability, StarlarkHost,
 };
 
-use super::support::{MANIFEST, annotation, class, field, plugin, string_type};
+use super::support::{
+    MANIFEST, annotation, class, field, host_with_sources, load_plugin, plugin, string_type,
+};
 
 trait DefaultBudgetMembers {
     fn members(&self, class: &ClassDecl) -> Result<PluginOutput, PluginFailure>;
@@ -41,21 +43,27 @@ fn names(members: &[Member]) -> Vec<String> {
 
 #[test]
 fn every_bundled_plugin_loads() {
-    let loaded: Vec<&str> = bundled().iter().map(|e| e.name()).collect();
-    assert_eq!(loaded, ["lombok"]);
-    let lombok = bundled_named("lombok").unwrap();
+    let sources = StarlarkHost::bundled_sources();
+    let host = host_with_sources(&sources);
+    let [lombok] = host.extensions() else {
+        panic!("expected one bundled plugin");
+    };
+    assert_eq!(lombok.id, "lombok");
     assert_eq!(
-        lombok.processor(),
+        lombok.processor.as_deref(),
         Some("lombok.launch.AnnotationProcessorHider$AnnotationProcessor")
     );
-    assert_eq!(lombok.manifest().version.to_string(), "1.5.0");
-    assert_eq!(lombok.config_files(), ["lombok.config"]);
     assert_eq!(
-        lombok.config_import().map(|word| word.as_str()),
-        Some("import")
+        Manifest::parse(&sources[0].manifest)
+            .unwrap()
+            .version
+            .to_string(),
+        "1.5.0"
     );
-    assert_eq!(lombok.helpers(), ["lombok.experimental.Helper"]);
-    assert_eq!(lombok.sneaky_throws_annotations(), ["lombok.SneakyThrows"]);
+    assert_eq!(lombok.config_files, ["lombok.config"]);
+    assert_eq!(lombok.config_import.as_deref(), Some("import"));
+    assert_eq!(lombok.helpers, ["lombok.experimental.Helper"]);
+    assert_eq!(lombok.sneaky_throws_annotations, ["lombok.SneakyThrows"]);
 }
 
 /// A duplicate id cannot replace the first descriptor or its evaluator.
@@ -66,7 +74,7 @@ fn a_host_refuses_a_second_source_with_the_same_id() {
         manifest: MANIFEST.into(),
         entry: "PLUGIN = plugin(annotations = [\"p.Gen\"], members = lambda cls: [])".into(),
     };
-    let mut host = StarlarkHost::from_sources(std::slice::from_ref(&source)).unwrap();
+    let mut host = host_with_sources(std::slice::from_ref(&source));
     let first = host.extensions().to_vec();
     let duplicate = ExtensionSource {
         entry: "def members(cls):\n    fail(\"duplicate\")\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = members)".into(),
@@ -91,7 +99,7 @@ fn a_host_returns_typed_failures() {
         manifest: MANIFEST.into(),
         entry: "def members(cls):\n    fail(\"boom\")\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = members)".into(),
     };
-    let host = StarlarkHost::from_sources(&[source]).unwrap();
+    let host = host_with_sources(&[source]);
     let cls = class("C", vec![annotation("p.Gen")], Vec::new());
     assert!(
         matches!(host.evaluate("test", &cls, &|| false), Err(CallError::Failed(PluginFailure::Error(message))) if message.contains("boom"))
@@ -109,7 +117,13 @@ fn a_host_returns_typed_failures() {
 #[test]
 fn a_manifest_for_another_api_is_refused_before_its_code_runs() {
     let manifest = MANIFEST.replace(">=1.0, <2.0", ">=3.0");
-    let result = Extension::from_files(&manifest, "fail(\"never runs\")");
+    let mut host = StarlarkHost::default();
+    let result = host.load_source(&ExtensionSource {
+        origin: ExtensionOrigin::Bundled,
+        manifest: manifest.into(),
+        entry: "fail(\"never runs\")".into(),
+    });
+    assert!(host.extensions().is_empty());
     assert!(matches!(
         result,
         Err(LoadError::Manifest(ManifestError::Api { .. }))
@@ -146,7 +160,7 @@ fn a_kind_and_its_table_come_together() {
     assert_eq!(declared.name, "callers");
     assert_eq!(declared.args.args().len(), 1);
     assert!(matches!(
-        Extension::from_files(SCRIPT_MANIFEST, "PLUGIN = 1"),
+        load_plugin(SCRIPT_MANIFEST, "PLUGIN = 1"),
         Err(LoadError::NotPlugin)
     ));
 
@@ -236,7 +250,7 @@ fn a_plugin_reads_the_class_and_returns_members() {
         vec![annotation("p.Gen")],
         vec![field("x", string_type(), &[])],
     );
-    assert!(ext.applies_to(&cls));
+    assert!(cls.is_extension_candidate(ext.annotations()));
     let members = ext.members(&cls).unwrap().members;
     assert_eq!(
         members,
@@ -291,12 +305,12 @@ fn a_member_carries_modifiers_annotations_and_enum_constants() {
 fn a_plugin_registers_helpers() {
     let source = "PLUGIN = plugin(annotations = [], members = lambda cls: [], \
                   helpers = [\"p.Helper\"])\n";
-    let ext = Extension::from_files(MANIFEST, source).unwrap();
+    let ext = load_plugin(MANIFEST, source).unwrap();
     assert_eq!(ext.helpers(), ["p.Helper"]);
     let bad = "PLUGIN = plugin(annotations = [], members = lambda cls: [], \
                helpers = [\"not a name\"])\n";
     assert!(matches!(
-        Extension::from_files(MANIFEST, bad),
+        load_plugin(MANIFEST, bad),
         Err(LoadError::NoPlugin(_))
     ));
 }
@@ -305,15 +319,15 @@ fn a_plugin_registers_helpers() {
 fn a_plugin_registers_sneaky_throws_annotations() {
     let source = "PLUGIN = plugin(annotations = [], members = lambda cls: [], \
                   sneaky_throws_annotations = [\"p.Sneaky\"])\n";
-    let ext = Extension::from_files(MANIFEST, source).unwrap();
+    let ext = load_plugin(MANIFEST, source).unwrap();
     assert_eq!(ext.sneaky_throws_annotations(), ["p.Sneaky"]);
     let unset = "PLUGIN = plugin(annotations = [], members = lambda cls: [])\n";
-    let ext = Extension::from_files(MANIFEST, unset).unwrap();
+    let ext = load_plugin(MANIFEST, unset).unwrap();
     assert!(ext.sneaky_throws_annotations().is_empty());
     let bad = "PLUGIN = plugin(annotations = [], members = lambda cls: [], \
                sneaky_throws_annotations = [\"not a name\"])\n";
     assert!(matches!(
-        Extension::from_files(MANIFEST, bad),
+        load_plugin(MANIFEST, bad),
         Err(LoadError::NoPlugin(_))
     ));
 }
@@ -321,7 +335,10 @@ fn a_plugin_registers_sneaky_throws_annotations() {
 #[test]
 fn a_class_without_a_trigger_is_no_candidate() {
     let ext = plugin("    return []");
-    assert!(!ext.applies_to(&class("C", vec![annotation("q.Other")], Vec::new())));
+    assert!(
+        !class("C", vec![annotation("q.Other")], Vec::new())
+            .is_extension_candidate(ext.annotations())
+    );
 }
 
 #[test]
@@ -439,18 +456,18 @@ fn a_constant_the_field_cannot_hold_fails_the_plugin_naming_the_field() {
 #[test]
 fn a_file_without_a_plugin_fails_to_load() {
     assert!(matches!(
-        Extension::from_files(MANIFEST, "X = 1\n"),
+        load_plugin(MANIFEST, "X = 1\n"),
         Err(LoadError::NoPlugin(_))
     ));
     assert!(matches!(
-        Extension::from_files(MANIFEST, "def broken(:\n"),
+        load_plugin(MANIFEST, "def broken(:\n"),
         Err(LoadError::Starlark(_))
     ));
 }
 
 #[test]
 fn lombok_gives_a_value_builder_class_its_members() {
-    let lombok = bundled_named("lombok").unwrap();
+    let host = host_with_sources(&StarlarkHost::bundled_sources());
     let mut cls = class(
         "Entry",
         vec![annotation("lombok.Value"), annotation("lombok.Builder")],
@@ -461,7 +478,7 @@ fn lombok_gives_a_value_builder_class_its_members() {
         ],
     );
     cls.modifiers = vec!["static".into()];
-    let members = lombok.members(&cls).unwrap().members;
+    let members = host.evaluate("lombok", &cls, &|| false).unwrap().members;
     assert_eq!(
         names(&members),
         [
@@ -502,7 +519,7 @@ fn lombok_gives_a_value_builder_class_its_members() {
 
 #[test]
 fn lombok_field_name_constants_hold_the_field_names() {
-    let lombok = bundled_named("lombok").unwrap();
+    let host = host_with_sources(&StarlarkHost::bundled_sources());
     let mut cls = class(
         "Names",
         vec![annotation("lombok.experimental.FieldNameConstants")],
@@ -513,7 +530,7 @@ fn lombok_field_name_constants_hold_the_field_names() {
         ],
     );
     let constants = |cls: &ClassDecl| {
-        let members = lombok.members(cls).unwrap().members;
+        let members = host.evaluate("lombok", cls, &|| false).unwrap().members;
         let [Member::NestedClass(fields)] = &members[..] else {
             panic!("{members:?}");
         };
@@ -553,7 +570,7 @@ fn lombok_field_name_constants_hold_the_field_names() {
 
 #[test]
 fn lombok_skips_a_method_the_class_declares_and_keeps_final_fields_unset() {
-    let lombok = bundled_named("lombok").unwrap();
+    let host = host_with_sources(&StarlarkHost::bundled_sources());
     let mut cls = class(
         "Dup",
         vec![annotation("lombok.Getter"), annotation("lombok.Setter")],
@@ -576,13 +593,13 @@ fn lombok_skips_a_method_the_class_declares_and_keeps_final_fields_unset() {
         access: Access::Public,
         modifiers: Vec::new(),
     });
-    let members = lombok.members(&cls).unwrap().members;
+    let members = host.evaluate("lombok", &cls, &|| false).unwrap().members;
     assert_eq!(names(&members), ["method setA/1", "method getB/0"]);
 }
 
 #[test]
 fn lombok_required_args_take_final_and_non_null_fields_without_initializer() {
-    let lombok = bundled_named("lombok").unwrap();
+    let host = host_with_sources(&StarlarkHost::bundled_sources());
     let mut initialized = field("a", Type::Primitive("int".into()), &["final"]);
     initialized.has_initializer = true;
     let mut non_null = field("c", string_type(), &[]);
@@ -597,7 +614,7 @@ fn lombok_required_args_take_final_and_non_null_fields_without_initializer() {
             field("d", string_type(), &["final"]),
         ],
     );
-    let members = lombok.members(&cls).unwrap().members;
+    let members = host.evaluate("lombok", &cls, &|| false).unwrap().members;
     let Some(Member::Constructor(ctor)) = members.first() else {
         panic!("no constructor: {members:?}");
     };
@@ -723,7 +740,7 @@ fn an_invalid_fact_fails_the_plugin() {
 fn a_plugin_registers_local_types_and_refuses_bad_ones() {
     let source = "PLUGIN = plugin(annotations = [], members = lambda cls: [], \
                   local_types = {\"p.val\": \"final\", \"p.var\": \"mutable\"})\n";
-    let ext = Extension::from_files(MANIFEST, source).unwrap();
+    let ext = load_plugin(MANIFEST, source).unwrap();
     assert_eq!(
         ext.local_types(),
         [
@@ -734,7 +751,7 @@ fn a_plugin_registers_local_types_and_refuses_bad_ones() {
     let bad = "PLUGIN = plugin(annotations = [], members = lambda cls: [], \
                local_types = {\"p.val\": \"constant\"})\n";
     assert!(matches!(
-        Extension::from_files(MANIFEST, bad),
+        load_plugin(MANIFEST, bad),
         Err(LoadError::NoPlugin(_))
     ));
 }
@@ -743,13 +760,13 @@ fn a_plugin_registers_local_types_and_refuses_bad_ones() {
 fn a_class_a_configuration_file_reaches_is_a_candidate() {
     let ext = plugin("    return [report(cls.config[0].text, error = False)]");
     let mut cls = class("C", Vec::new(), Vec::new());
-    assert!(!ext.applies_to(&cls));
+    assert!(!cls.is_extension_candidate(ext.annotations()));
     cls.config.push(ConfigFile {
         dir: "src".into(),
         text: "a = b".into(),
         imports: Vec::new(),
     });
-    assert!(ext.applies_to(&cls));
+    assert!(cls.is_extension_candidate(ext.annotations()));
     let out = ext.members(&cls).unwrap();
     assert!(matches!(&out.facts[..], [Fact::Report { message, .. }] if message == "a = b"));
 }
@@ -785,10 +802,7 @@ fn a_plugin_names_no_ambient_capability() {
             "def _members(cls):\n    return [{name}]\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
         );
         assert!(
-            matches!(
-                Extension::from_files(MANIFEST, &source),
-                Err(LoadError::Starlark(_))
-            ),
+            matches!(load_plugin(MANIFEST, &source), Err(LoadError::Starlark(_))),
             "`{name}` must be unbound in a plugin"
         );
     }
@@ -799,7 +813,7 @@ fn a_plugin_names_no_ambient_capability() {
 fn a_plugin_that_loads_another_file_does_not_load() {
     let source = "load(\"other.star\", \"x\")\n\ndef _members(cls):\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
     assert!(matches!(
-        Extension::from_files(MANIFEST, source),
+        load_plugin(MANIFEST, source),
         Err(LoadError::Starlark(_))
     ));
 }
@@ -808,7 +822,7 @@ fn a_plugin_that_loads_another_file_does_not_load() {
 #[test]
 fn a_plugin_that_recurses_without_bound_fails_instead_of_overflowing() {
     let source = "def _loop(n):\n    return _loop(n + 1)\n\ndef _members(cls):\n    return _loop(0)\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
-    let ext = Extension::from_files(MANIFEST, source).expect("the plugin loads");
+    let ext = load_plugin(MANIFEST, source).expect("the plugin loads");
     let cls = class("C", vec![annotation("p.Gen")], Vec::new());
     assert!(
         matches!(ext.members(&cls), Err(PluginFailure::Error(m)) if m.contains("stack")),
@@ -821,7 +835,7 @@ fn a_plugin_that_recurses_without_bound_fails_instead_of_overflowing() {
 #[test]
 fn a_plugin_cannot_keep_state_between_calls() {
     let source = "SEEN = []\n\ndef _members(cls):\n    SEEN.append(cls.name)\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
-    let ext = Extension::from_files(MANIFEST, source).unwrap();
+    let ext = load_plugin(MANIFEST, source).unwrap();
     let cls = class("A", vec![annotation("p.Gen")], Vec::new());
     for _ in 0..2 {
         assert!(
@@ -920,7 +934,7 @@ fn an_entry_file_past_a_budget_does_not_load() {
         let source = format!(
             "def _again(n):\n    return _again(n + 1)\n\n{top}\n\ndef _members(cls):\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
         );
-        Extension::from_files(MANIFEST, &source)
+        load_plugin(MANIFEST, &source)
     };
     for top in [
         "X = [0 for i in range(2147483647) if False]",
@@ -1011,7 +1025,7 @@ fn an_entry_file_past_the_size_limit_is_refused() {
         "x".repeat(vlie_extension_starlark::manifest::MAX_SOURCE_BYTES)
     );
     assert!(matches!(
-        Extension::from_files(MANIFEST, &source),
+        load_plugin(MANIFEST, &source),
         Err(LoadError::TooLarge)
     ));
 }
@@ -1034,7 +1048,7 @@ fn an_entry_file_with_a_deep_expression_is_refused_before_parsing() {
     ));
     for source in [nested, chain, wrapped] {
         assert!(matches!(
-            Extension::from_files(MANIFEST, &source),
+            load_plugin(MANIFEST, &source),
             Err(LoadError::TooDeep)
         ));
     }
@@ -1043,7 +1057,7 @@ fn an_entry_file_with_a_deep_expression_is_refused_before_parsing() {
     let items = vec!["1"; 5000].join(", ");
     let source = plugin_with(&format!("[{items}] + [\"{}\"]", "[".repeat(500)));
     let source = format!("# {}\n{source}", "(".repeat(500));
-    assert!(Extension::from_files(MANIFEST, &source).is_ok());
+    assert!(load_plugin(MANIFEST, &source).is_ok());
 }
 
 /// Runs `work` on the smallest stack a thread that loads extensions has,
@@ -1190,9 +1204,9 @@ def members(cls):
 PLUGIN = plugin(annotations = ["p.Gen"], members = members)
 "#;
     let manifest = MANIFEST.replace(">=1.0, <2.0", ">=2.0, <3.0");
-    let ext = Extension::from_files(&manifest, source).unwrap();
+    let ext = load_plugin(&manifest, source).unwrap();
     let mut cls = class("C", vec![], vec![]);
-    assert!(!ext.applies_to(&cls));
+    assert!(!cls.is_extension_candidate(ext.annotations()));
     cls.kind = ClassKind::ValueClass;
     cls.access = Access::Internal;
     cls.modality = Modality::Sealed;
@@ -1240,10 +1254,10 @@ PLUGIN = plugin(annotations = ["p.Gen"], members = members)
         throws: vec![],
     });
     // A similarly named annotation in another package does not select the class.
-    assert!(!ext.applies_to(&cls));
+    assert!(!cls.is_extension_candidate(ext.annotations()));
     cls.properties[0].annotations[0].qualified_name = Some("p.Gen".into());
     // A qualified annotation on a property alone makes the class a candidate.
-    assert!(ext.applies_to(&cls));
+    assert!(cls.is_extension_candidate(ext.annotations()));
     let out = ext.members(&cls).unwrap();
     let [Member::Property(property)] = &out.members[..] else {
         panic!("expected property")
@@ -1489,7 +1503,7 @@ fn line_continuations_and_deep_blocks_are_refused_before_parsing() {
         " + \\\n1".repeat(600)
     );
     assert!(matches!(
-        Extension::from_files(MANIFEST, &continued),
+        load_plugin(MANIFEST, &continued),
         Err(LoadError::TooDeep)
     ));
 
@@ -1501,7 +1515,7 @@ fn line_continuations_and_deep_blocks_are_refused_before_parsing() {
     deep_blocks.push_str(&" ".repeat(511));
     deep_blocks.push_str("return []\nPLUGIN = plugin(annotations = [], members = m)\n");
     assert!(matches!(
-        Extension::from_files(MANIFEST, &deep_blocks),
+        load_plugin(MANIFEST, &deep_blocks),
         Err(LoadError::TooDeep)
     ));
 
@@ -1512,7 +1526,7 @@ def m(cls):
     return []
 PLUGIN = plugin(annotations = [], members = m)
 "#;
-    assert!(Extension::from_files(MANIFEST, inner_quotes).is_ok());
+    assert!(load_plugin(MANIFEST, inner_quotes).is_ok());
 
     // Many consecutive short continued statements reset at each real newline.
     let mut many_continued = String::from("def m(cls):\n");
@@ -1520,7 +1534,7 @@ PLUGIN = plugin(annotations = [], members = m)
         many_continued.push_str(&format!("    x{i} = 1 + \\\n        2 + 3\n"));
     }
     many_continued.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
-    assert!(Extension::from_files(MANIFEST, &many_continued).is_ok());
+    assert!(load_plugin(MANIFEST, &many_continued).is_ok());
 
     // Deep `elif` chains recurse in the parser and must be refused before parsing.
     let mut deep_elif = String::from("def m(cls):\n    if False:\n        pass\n");
@@ -1529,7 +1543,7 @@ PLUGIN = plugin(annotations = [], members = m)
     }
     deep_elif.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
     assert!(matches!(
-        Extension::from_files(MANIFEST, &deep_elif),
+        load_plugin(MANIFEST, &deep_elif),
         Err(LoadError::TooDeep)
     ));
 
@@ -1545,7 +1559,7 @@ PLUGIN = plugin(annotations = [], members = m)
     }
     nested_else_elif.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
     assert!(matches!(
-        Extension::from_files(MANIFEST, &nested_else_elif),
+        load_plugin(MANIFEST, &nested_else_elif),
         Err(LoadError::TooDeep)
     ));
 
@@ -1557,7 +1571,7 @@ PLUGIN = plugin(annotations = [], members = m)
         );
     }
     many_ifs.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
-    assert!(Extension::from_files(MANIFEST, &many_ifs).is_ok());
+    assert!(load_plugin(MANIFEST, &many_ifs).is_ok());
 
     // Deep `lambda` chains (parameterless, multi-parameter, and recursive
     // lambda defaults `lambda a=lambda: 0, b=...`) are refused before parsing.
@@ -1566,7 +1580,7 @@ PLUGIN = plugin(annotations = [], members = m)
         "lambda: ".repeat(510)
     );
     assert!(matches!(
-        Extension::from_files(MANIFEST, &deep_lambda),
+        load_plugin(MANIFEST, &deep_lambda),
         Err(LoadError::TooDeep)
     ));
     let deep_lambda_params = format!(
@@ -1574,7 +1588,7 @@ PLUGIN = plugin(annotations = [], members = m)
         "lambda a, b: ".repeat(510)
     );
     assert!(matches!(
-        Extension::from_files(MANIFEST, &deep_lambda_params),
+        load_plugin(MANIFEST, &deep_lambda_params),
         Err(LoadError::TooDeep)
     ));
     let deep_lambda_defaults = format!(
@@ -1583,7 +1597,7 @@ PLUGIN = plugin(annotations = [], members = m)
         ": 0".repeat(600)
     );
     assert!(matches!(
-        Extension::from_files(MANIFEST, &deep_lambda_defaults),
+        load_plugin(MANIFEST, &deep_lambda_defaults),
         Err(LoadError::TooDeep)
     ));
 
@@ -1592,7 +1606,7 @@ PLUGIN = plugin(annotations = [], members = m)
         "FS = [{}]\ndef m(cls):\n    return []\nPLUGIN = plugin(annotations = [], members = m)\n",
         vec!["lambda a, b: a + b"; 200].join(", ")
     );
-    assert!(Extension::from_files(MANIFEST, &sibling_lambdas).is_ok());
+    assert!(load_plugin(MANIFEST, &sibling_lambdas).is_ok());
 }
 
 #[test]
@@ -1638,7 +1652,7 @@ def m(cls):
 PLUGIN = plugin(annotations = ["not a valid..name"], members = m)
 "#;
     assert!(matches!(
-        Extension::from_files(MANIFEST, bad_ann),
+        load_plugin(MANIFEST, bad_ann),
         Err(LoadError::NoPlugin(_))
     ));
 }
@@ -1749,20 +1763,33 @@ PLUGIN = plugin(annotations = [], members = m)
 
 #[test]
 fn facts_round_trip_unsigned_slots_and_reject_out_of_range_slots() {
-    let extension = plugin("    slot = cls.fields[0].slot\n    return [modify(slot = slot), sneaky_throws(slot), report(\"m\", slot = slot)]");
+    let extension = plugin(
+        "    slot = cls.fields[0].slot\n    return [modify(slot = slot), sneaky_throws(slot), report(\"m\", slot = slot)]",
+    );
     let mut cls = class("C", vec![], vec![field("x", string_type(), &[])]);
     for number in [0, i32::MAX as u32, i32::MAX as u32 + 1, u32::MAX] {
         cls.fields[0].slot = number;
         let output = extension.members(&cls).unwrap();
-        let [Fact::Modify { slot, .. }, Fact::SneakyThrows { slot: throws, .. }, Fact::Report { slot: report, .. }] = &output.facts[..] else {
+        let [
+            Fact::Modify { slot, .. },
+            Fact::SneakyThrows { slot: throws, .. },
+            Fact::Report { slot: report, .. },
+        ] = &output.facts[..]
+        else {
             panic!("expected three slot-bearing facts")
         };
-        assert_eq!((*slot, *throws, *report), (Some(number), number, Some(number)));
+        assert_eq!(
+            (*slot, *throws, *report),
+            (Some(number), number, Some(number))
+        );
     }
     for number in ["-1", "4294967296", "False", "1.5", "\"2\""] {
         for constructor in ["modify(slot = ", "sneaky_throws(", "report(\"m\", slot = "] {
             let ext = plugin(&format!("    return [{constructor}{number})]"));
-            assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(message)) if message.contains("slot")), "{constructor}{number}");
+            assert!(
+                matches!(ext.members(&cls), Err(PluginFailure::Invalid(message)) if message.contains("slot")),
+                "{constructor}{number}"
+            );
         }
     }
 }
@@ -1770,7 +1797,11 @@ fn facts_round_trip_unsigned_slots_and_reject_out_of_range_slots() {
 #[test]
 fn every_type_variant_round_trips_through_member_output() {
     let extension = plugin("    return [field(f.name, f.type) for f in cls.fields]");
-    let class_ty = |name: &str, args: Vec<Type>, nullable| Type::Class { name: name.into(), args, nullable };
+    let class_ty = |name: &str, args: Vec<Type>, nullable| Type::Class {
+        name: name.into(),
+        args,
+        nullable,
+    };
     let int = Type::Primitive("int".into());
     let string = class_ty("java.lang.String", vec![], Nullness::NotNull);
     let mut types = vec![
@@ -1778,17 +1809,36 @@ fn every_type_variant_round_trips_through_member_output() {
         Type::Other,
         string.clone(),
         Type::Wildcard { bound: None },
-        Type::Intersection(vec![class_ty("A", vec![], Nullness::Unknown), class_ty("B", vec![], Nullness::Unknown)]),
+        Type::Intersection(vec![
+            class_ty("A", vec![], Nullness::Unknown),
+            class_ty("B", vec![], Nullness::Unknown),
+        ]),
     ];
     for nullable in [Nullness::Unknown, Nullness::Nullable, Nullness::NotNull] {
-        types.push(Type::Array { element: Box::new(int.clone()), nullable });
+        types.push(Type::Array {
+            element: Box::new(int.clone()),
+            nullable,
+        });
         for bound in [WildcardBound::Extends, WildcardBound::Super] {
-            types.push(class_ty("java.util.List", vec![Type::Wildcard { bound: Some((bound, Box::new(string.clone()))) }], nullable));
+            types.push(class_ty(
+                "java.util.List",
+                vec![Type::Wildcard {
+                    bound: Some((bound, Box::new(string.clone()))),
+                }],
+                nullable,
+            ));
         }
         for kind in [FunctionKind::Function, FunctionKind::Reflective] {
             for suspend in [true, false] {
                 for receiver in [None, Some(Box::new(string.clone()))] {
-                    types.push(Type::Function { receiver, params: vec![int.clone(), string.clone()], ret: Box::new(int.clone()), suspend, kind, nullable });
+                    types.push(Type::Function {
+                        receiver,
+                        params: vec![int.clone(), string.clone()],
+                        ret: Box::new(int.clone()),
+                        suspend,
+                        kind,
+                        nullable,
+                    });
                 }
             }
         }
@@ -1796,23 +1846,41 @@ fn every_type_variant_round_trips_through_member_output() {
     for name in PRIMITIVES {
         types.push(Type::Primitive((*name).into()));
     }
-    let fields = types.iter().enumerate().map(|(index, ty)| field(&format!("f{index}"), ty.clone(), &[])).collect();
+    let fields = types
+        .iter()
+        .enumerate()
+        .map(|(index, ty)| field(&format!("f{index}"), ty.clone(), &[]))
+        .collect();
     let cls = class("C", vec![], fields);
     let output = extension.members(&cls).unwrap();
-    let returned: Vec<_> = output.members.into_iter().map(|member| match member {
-        Member::Field(f) => f.ty,
-        other => panic!("expected a field: {other:?}"),
-    }).collect();
+    let returned: Vec<_> = output
+        .members
+        .into_iter()
+        .map(|member| match member {
+            Member::Field(f) => f.ty,
+            other => panic!("expected a field: {other:?}"),
+        })
+        .collect();
     assert_eq!(returned, types);
 }
 
 #[test]
 fn type_conversion_rejects_bad_tags_and_legacy_array_defaults_are_preserved() {
     let cls = class("C", vec![], vec![]);
-    let ext = plugin(r#"    return [field("x", struct(kind = "array", element = primitive_type("int")))]"#);
+    let ext = plugin(
+        r#"    return [field("x", struct(kind = "array", element = primitive_type("int")))]"#,
+    );
     let output = ext.members(&cls).unwrap();
-    let [Member::Field(f)] = &output.members[..] else { panic!("expected a field") };
-    assert_eq!(f.ty, Type::Array { element: Box::new(Type::Primitive("int".into())), nullable: Nullness::Unknown });
+    let [Member::Field(f)] = &output.members[..] else {
+        panic!("expected a field")
+    };
+    assert_eq!(
+        f.ty,
+        Type::Array {
+            element: Box::new(Type::Primitive("int".into())),
+            nullable: Nullness::Unknown
+        }
+    );
     for (expression, message) in [
         ("None", "not a struct"),
         ("struct()", "has no `kind`"),
@@ -1823,17 +1891,29 @@ fn type_conversion_rejects_bad_tags_and_legacy_array_defaults_are_preserved() {
         (r#"class_type("p..A")"#, "dotted Java name"),
         (r#"class_type("A", args = None)"#, "args"),
         (r#"class_type("A", nullable = "yes")"#, "nullable"),
-        (r#"array_type(primitive_type("int"), nullable = "yes")"#, "nullable"),
+        (
+            r#"array_type(primitive_type("int"), nullable = "yes")"#,
+            "nullable",
+        ),
         (r#"wildcard_type("in", class_type("A"))"#, "bound"),
         (r#"wildcard_type("super", None)"#, "not a struct"),
         (r#"struct(kind = "intersection", types = None)"#, "types"),
-        (r#"function_type([], primitive_type("int"), receiver = False)"#, "not a struct"),
+        (
+            r#"function_type([], primitive_type("int"), receiver = False)"#,
+            "not a struct",
+        ),
         (r#"function_type(None, primitive_type("int"))"#, "params"),
         (r#"function_type([], None)"#, "not a struct"),
-        (r#"function_type([], primitive_type("int"), suspend = "true")"#, "suspend"),
+        (
+            r#"function_type([], primitive_type("int"), suspend = "true")"#,
+            "suspend",
+        ),
     ] {
         let ext = plugin(&format!("    return [field(\"x\", {expression})]"));
-        assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expression}: expected {message}");
+        assert!(
+            matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)),
+            "{expression}: expected {message}"
+        );
     }
 }
 
@@ -1841,9 +1921,13 @@ fn type_conversion_rejects_bad_tags_and_legacy_array_defaults_are_preserved() {
 fn constant_conversion_checks_every_numeric_boundary() {
     let cls = class("C", vec![], vec![]);
     let constant = |ty, expression| {
-        let ext = plugin(&format!("    return [field(\"x\", primitive_type(\"{ty}\"), static = True, final = True, constant = {expression})]"));
+        let ext = plugin(&format!(
+            "    return [field(\"x\", primitive_type(\"{ty}\"), static = True, final = True, constant = {expression})]"
+        ));
         ext.members(&cls).map(|result| {
-            let [Member::Field(field)] = &result.members[..] else { panic!("expected a field") };
+            let [Member::Field(field)] = &result.members[..] else {
+                panic!("expected a field")
+            };
             field.constant.clone().unwrap()
         })
     };
@@ -1856,74 +1940,162 @@ fn constant_conversion_checks_every_numeric_boundary() {
         ("char", "65535", FieldConstant::Char(u16::MAX)),
         ("int", "-2147483648", FieldConstant::Int(i32::MIN)),
         ("int", "2147483647", FieldConstant::Int(i32::MAX)),
-        ("long", "-9223372036854775808", FieldConstant::Long(i64::MIN)),
+        (
+            "long",
+            "-9223372036854775808",
+            FieldConstant::Long(i64::MIN),
+        ),
         ("long", "9223372036854775807", FieldConstant::Long(i64::MAX)),
         ("boolean", "False", FieldConstant::Boolean(false)),
         ("boolean", "True", FieldConstant::Boolean(true)),
         ("float", "-0.0", FieldConstant::Float(-0.0)),
         ("float", "2", FieldConstant::Float(2.0)),
-        ("float", "3.4028234663852886e38", FieldConstant::Float(f32::MAX)),
-        ("float", "float(\"inf\")", FieldConstant::Float(f32::INFINITY)),
+        (
+            "float",
+            "3.4028234663852886e38",
+            FieldConstant::Float(f32::MAX),
+        ),
+        (
+            "float",
+            "float(\"inf\")",
+            FieldConstant::Float(f32::INFINITY),
+        ),
         ("double", "-0.0", FieldConstant::Double(-0.0)),
-        ("double", "1.7976931348623157e308", FieldConstant::Double(f64::MAX)),
-        ("double", "float(\"-inf\")", FieldConstant::Double(f64::NEG_INFINITY)),
+        (
+            "double",
+            "1.7976931348623157e308",
+            FieldConstant::Double(f64::MAX),
+        ),
+        (
+            "double",
+            "float(\"-inf\")",
+            FieldConstant::Double(f64::NEG_INFINITY),
+        ),
     ] {
         assert_eq!(constant(ty, expr), Ok(expected), "{ty} {expr}");
     }
-    let FieldConstant::Float(nan) = constant("float", "float(\"nan\")").unwrap() else { panic!("float") };
+    let FieldConstant::Float(nan) = constant("float", "float(\"nan\")").unwrap() else {
+        panic!("float")
+    };
     assert!(nan.is_nan());
-    let FieldConstant::Double(nan) = constant("double", "float(\"nan\")").unwrap() else { panic!("double") };
+    let FieldConstant::Double(nan) = constant("double", "float(\"nan\")").unwrap() else {
+        panic!("double")
+    };
     assert!(nan.is_nan());
     for (ty, expr) in [
-        ("byte", "-129"), ("byte", "128"),
-        ("short", "-32769"), ("short", "32768"),
-        ("char", "-1"), ("char", "65536"),
-        ("int", "-2147483649"), ("int", "2147483648"),
-        ("long", "-9223372036854775809"), ("long", "9223372036854775808"),
-        ("boolean", "0"), ("boolean", "1.0"),
-        ("float", "3.5e38"), ("float", "-3.5e38"),
+        ("byte", "-129"),
+        ("byte", "128"),
+        ("short", "-32769"),
+        ("short", "32768"),
+        ("char", "-1"),
+        ("char", "65536"),
+        ("int", "-2147483649"),
+        ("int", "2147483648"),
+        ("long", "-9223372036854775809"),
+        ("long", "9223372036854775808"),
+        ("boolean", "0"),
+        ("boolean", "1.0"),
+        ("float", "3.5e38"),
+        ("float", "-3.5e38"),
         ("void", "1"),
     ] {
-        assert!(matches!(constant(ty, expr), Err(PluginFailure::Invalid(message)) if message.contains("field `x`")), "{ty} {expr}");
+        assert!(
+            matches!(constant(ty, expr), Err(PluginFailure::Invalid(message)) if message.contains("field `x`")),
+            "{ty} {expr}"
+        );
     }
 }
 
 #[test]
 fn annotation_values_convert_nested_shapes_and_preserve_order() {
     let cls = class("C", vec![], vec![]);
-    let ext = plugin(r#"    return [field("x", primitive_type("int"), annotations = [annotation("p.A", {"bool": False, "string": "text", "klass": class_type("p.C"), "list": [True, None, annotation("p.Nested", {"flag": True})], "other": None})])]"#);
+    let ext = plugin(
+        r#"    return [field("x", primitive_type("int"), annotations = [annotation("p.A", {"bool": False, "string": "text", "klass": class_type("p.C"), "list": [True, None, annotation("p.Nested", {"flag": True})], "other": None})])]"#,
+    );
     let result = ext.members(&cls).unwrap();
-    let [Member::Field(f)] = &result.members[..] else { panic!("expected field") };
-    assert_eq!(f.annotations, [AnnotationDecl {
-        name: "p.A".into(), qualified_name: None, values: vec![
-            ("bool".into(), AnnotationValue::Bool(false)),
-            ("string".into(), AnnotationValue::Str("text".into())),
-            ("klass".into(), AnnotationValue::Class(Type::Class { name: "p.C".into(), args: vec![], nullable: Nullness::Unknown })),
-            ("list".into(), AnnotationValue::List(vec![AnnotationValue::Bool(true), AnnotationValue::Other, AnnotationValue::Annotation(Box::new(AnnotationDecl { name: "p.Nested".into(), qualified_name: None, values: vec![("flag".into(), AnnotationValue::Bool(true))] }))])),
-            ("other".into(), AnnotationValue::Other),
-        ],
-    }]);
+    let [Member::Field(f)] = &result.members[..] else {
+        panic!("expected field")
+    };
+    assert_eq!(
+        f.annotations,
+        [AnnotationDecl {
+            name: "p.A".into(),
+            qualified_name: None,
+            values: vec![
+                ("bool".into(), AnnotationValue::Bool(false)),
+                ("string".into(), AnnotationValue::Str("text".into())),
+                (
+                    "klass".into(),
+                    AnnotationValue::Class(Type::Class {
+                        name: "p.C".into(),
+                        args: vec![],
+                        nullable: Nullness::Unknown
+                    })
+                ),
+                (
+                    "list".into(),
+                    AnnotationValue::List(vec![
+                        AnnotationValue::Bool(true),
+                        AnnotationValue::Other,
+                        AnnotationValue::Annotation(Box::new(AnnotationDecl {
+                            name: "p.Nested".into(),
+                            qualified_name: None,
+                            values: vec![("flag".into(), AnnotationValue::Bool(true))]
+                        }))
+                    ])
+                ),
+                ("other".into(), AnnotationValue::Other),
+            ],
+        }]
+    );
     for (expression, message) in [
         (r#"annotation("class")"#, "dotted Java name"),
         (r#"annotation("p.A", [])"#, "values"),
         (r#"annotation("p.A", {"-": True})"#, "element's name"),
         (r#"annotation("p.A", {"item": 1})"#, "element `item`"),
     ] {
-        let ext = plugin(&format!("    return [field(\"x\", primitive_type(\"int\"), annotations = [{expression}])]"));
-        assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expression}");
+        let ext = plugin(&format!(
+            "    return [field(\"x\", primitive_type(\"int\"), annotations = [{expression}])]"
+        ));
+        assert!(
+            matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)),
+            "{expression}"
+        );
     }
 }
 
 #[test]
 fn fact_conversion_accepts_non_nullable_types_and_report_message_limit() {
     let cls = class("C", vec![], vec![]);
-    let ext = plugin(r#"    return [report_uses("p.A", "x" * 1000, error = False), report("é" * 500, cause = "f", annotation = "p.A"), add_supertype(function_type([], primitive_type("void"), nullable = "not_null"))]"#);
+    let ext = plugin(
+        r#"    return [report_uses("p.A", "x" * 1000, error = False), report("é" * 500, cause = "f", annotation = "p.A"), add_supertype(function_type([], primitive_type("void"), nullable = "not_null"))]"#,
+    );
     let output = ext.members(&cls).unwrap();
-    assert_eq!(output.facts, [
-        Fact::ReportUses { name: "p.A".into(), message: "x".repeat(1000), error: false },
-        Fact::Report { message: "é".repeat(500), cause: Some("f".into()), error: true, slot: None, annotation: Some("p.A".into()) },
-        Fact::AddSupertype(Type::Function { receiver: None, params: vec![], ret: Box::new(Type::Primitive("void".into())), suspend: false, kind: FunctionKind::Function, nullable: Nullness::NotNull }),
-    ]);
+    assert_eq!(
+        output.facts,
+        [
+            Fact::ReportUses {
+                name: "p.A".into(),
+                message: "x".repeat(1000),
+                error: false
+            },
+            Fact::Report {
+                message: "é".repeat(500),
+                cause: Some("f".into()),
+                error: true,
+                slot: None,
+                annotation: Some("p.A".into())
+            },
+            Fact::AddSupertype(Type::Function {
+                receiver: None,
+                params: vec![],
+                ret: Box::new(Type::Primitive("void".into())),
+                suspend: false,
+                kind: FunctionKind::Function,
+                nullable: Nullness::NotNull
+            }),
+        ]
+    );
     for (expression, message) in [
         (r#"report_uses("p.A", "x" * 1001)"#, "1000 bytes"),
         (r#"report("é" * 501)"#, "1000 bytes"),
@@ -1931,15 +2103,24 @@ fn fact_conversion_accepts_non_nullable_types_and_report_message_limit() {
         (r#"report_uses("p.A", "x", error = 0)"#, "error"),
         (r#"report("x", annotation = "p..A")"#, "annotation"),
         (r#"report("x", cause = "p.a")"#, "cause"),
-        (r#"add_supertype(class_type("p.A", nullable = "nullable"))"#, "non-null"),
+        (
+            r#"add_supertype(class_type("p.A", nullable = "nullable"))"#,
+            "non-null",
+        ),
         (r#"add_supertype(primitive_type("int"))"#, "non-null"),
-        (r#"add_supertype(function_type([], primitive_type("void"), nullable = "nullable"))"#, "non-null"),
+        (
+            r#"add_supertype(function_type([], primitive_type("void"), nullable = "nullable"))"#,
+            "non-null",
+        ),
         (r#"synthesize_companion(None)"#, "members"),
         (r#"synthesize_object("object")"#, "Kotlin identifier"),
         (r#"synthesize_object("Good", None)"#, "members"),
         (r#"synthesize_top_level(constructor())"#, "file can hold"),
         (r#"extension_methods(None)"#, "types"),
-        (r#"extension_methods([], suppress_base_methods = 1)"#, "suppress_base_methods"),
+        (
+            r#"extension_methods([], suppress_base_methods = 1)"#,
+            "suppress_base_methods",
+        ),
         (r#"delegate("class")"#, "field"),
         (r#"delegate("field", excludes = None)"#, "excludes"),
         (r#"modify(access = "open")"#, "access"),
@@ -1949,13 +2130,19 @@ fn fact_conversion_accepts_non_nullable_types_and_report_message_limit() {
         (r#"struct(fact = "other")"#, "fact kind"),
     ] {
         let ext = plugin(&format!("    return [{expression}]"));
-        assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expression}: expected {message}");
+        assert!(
+            matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)),
+            "{expression}: expected {message}"
+        );
     }
 }
 
 #[test]
 fn host_descriptor_matches_loaded_manifest_and_registration() {
-    let manifest = MANIFEST.replace("[enable]", "config = [\"one.conf\"]\nconfig_import = \"import\"\n[enable]");
+    let manifest = MANIFEST.replace(
+        "[enable]",
+        "config = [\"one.conf\"]\nconfig_import = \"import\"\n[enable]",
+    );
     let entry = r#"
 def members(cls):
     return []
@@ -1963,37 +2150,92 @@ PLUGIN = plugin(annotations = ["p.Gen", "p.Gen"], members = members,
     local_types = {"p.Val": "final", "p.Var": "mutable"}, helpers = ["p.Helper"],
     stripped_elements = ["excluded"], sneaky_throws_annotations = ["p.Throws"])
 "#;
-    let source = ExtensionSource { origin: ExtensionOrigin::Bundled, manifest: manifest.clone().into(), entry: entry.into() };
-    let mut host = StarlarkHost::from_sources(std::slice::from_ref(&source)).unwrap();
+    let source = ExtensionSource {
+        origin: ExtensionOrigin::Bundled,
+        manifest: manifest.clone().into(),
+        entry: entry.into(),
+    };
+    let mut host = host_with_sources(std::slice::from_ref(&source));
     let original = host.extensions()[0].clone();
     assert_eq!(original.id, "test");
     assert_eq!(original.processor.as_deref(), Some("p.Processor"));
     assert_eq!(original.annotations, ["p.Gen", "p.Gen"]);
-    assert_eq!(original.local_types, [("p.Val".into(), LocalKind::Final), ("p.Var".into(), LocalKind::Mutable)]);
+    assert_eq!(
+        original.local_types,
+        [
+            ("p.Val".into(), LocalKind::Final),
+            ("p.Var".into(), LocalKind::Mutable)
+        ]
+    );
     assert_eq!(original.helpers, ["p.Helper"]);
     assert_eq!(original.stripped_elements, ["excluded"]);
     assert_eq!(original.sneaky_throws_annotations, ["p.Throws"]);
     assert_eq!(original.config_files, ["one.conf"]);
     assert_eq!(original.config_import.as_deref(), Some("import"));
-    assert!(original.referenced_names.windows(2).all(|pair| pair[0] < pair[1]));
-    for name in ["p.Gen", "p.Processor", "p.Helper", "p.Val", "p.Var", "p.Throws"] {
-        assert!(original.referenced_names.iter().any(|candidate| candidate == name));
+    assert!(
+        original
+            .referenced_names
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+    );
+    for name in [
+        "p.Gen",
+        "p.Processor",
+        "p.Helper",
+        "p.Val",
+        "p.Var",
+        "p.Throws",
+    ] {
+        assert!(
+            original
+                .referenced_names
+                .iter()
+                .any(|candidate| candidate == name)
+        );
     }
-    let same_content = ExtensionSource { origin: ExtensionOrigin::Project("dir".into()), ..source.clone() };
-    let project_host = StarlarkHost::from_sources(&[same_content]).unwrap();
+    let same_content = ExtensionSource {
+        origin: ExtensionOrigin::Project("dir".into()),
+        ..source.clone()
+    };
+    let project_host = host_with_sources(&[same_content]);
     assert_eq!(project_host.extensions(), std::slice::from_ref(&original));
-    let bad = ExtensionSource { manifest: manifest.replace("\"test\"", "\"bad\"").into(), entry: "PLUGIN = 1".into(), ..source.clone() };
-    assert!(matches!(host.load_source(&bad), Err(LoadError::NoPlugin(_))));
+    let bad = ExtensionSource {
+        manifest: manifest.replace("\"test\"", "\"bad\"").into(),
+        entry: "PLUGIN = 1".into(),
+        ..source.clone()
+    };
+    assert!(matches!(
+        host.load_source(&bad),
+        Err(LoadError::NoPlugin(_))
+    ));
     assert_eq!(host.extensions(), std::slice::from_ref(&original));
-    let changed = ExtensionSource { entry: format!("{entry}\n# changed\n").into(), ..source.clone() };
-    let changed_host = StarlarkHost::from_sources(&[changed]).unwrap();
-    assert_ne!(changed_host.extensions()[0].content_hash, original.content_hash);
-    let second = ExtensionSource { manifest: manifest.replace("\"test\"", "\"second\"").into(), ..source };
+    let changed = ExtensionSource {
+        entry: format!("{entry}\n# changed\n").into(),
+        ..source.clone()
+    };
+    let changed_host = host_with_sources(&[changed]);
+    assert_ne!(
+        changed_host.extensions()[0].content_hash,
+        original.content_hash
+    );
+    let second = ExtensionSource {
+        manifest: manifest.replace("\"test\"", "\"second\"").into(),
+        ..source
+    };
     host.load_source(&second).unwrap();
-    assert_eq!(host.extensions().iter().map(|info| info.id.as_str()).collect::<Vec<_>>(), ["test", "second"]);
+    assert_eq!(
+        host.extensions()
+            .iter()
+            .map(|info| info.id.as_str())
+            .collect::<Vec<_>>(),
+        ["test", "second"]
+    );
     assert_ne!(host.extensions()[1].content_hash, original.content_hash);
     let cls = class("C", vec![], vec![]);
-    assert_eq!(host.evaluate("missing", &cls, &|| true), Err(CallError::Cancelled));
+    assert_eq!(
+        host.evaluate("missing", &cls, &|| true),
+        Err(CallError::Cancelled)
+    );
 }
 
 #[test]
@@ -2009,18 +2251,38 @@ fn registration_validates_every_list_and_member_callable_before_calls() {
         ("helpers = [\"p..A\"]", "helper annotation"),
         ("stripped_elements = None", "PLUGIN.stripped_elements"),
         ("stripped_elements = [\"p.A\"]", "stripped element"),
-        ("sneaky_throws_annotations = None", "PLUGIN.sneaky_throws_annotations"),
-        ("sneaky_throws_annotations = [\"p..A\"]", "sneaky-throws annotation"),
+        (
+            "sneaky_throws_annotations = None",
+            "PLUGIN.sneaky_throws_annotations",
+        ),
+        (
+            "sneaky_throws_annotations = [\"p..A\"]",
+            "sneaky-throws annotation",
+        ),
         ("members = 1", "members"),
     ] {
         let defaults = ["annotations = []", "members = lambda cls: []"];
-        let mut arguments: Vec<_> = defaults.iter().copied().filter(|default| default.split('=').next() != argument.split('=').next()).collect();
+        let mut arguments: Vec<_> = defaults
+            .iter()
+            .copied()
+            .filter(|default| default.split('=').next() != argument.split('=').next())
+            .collect();
         arguments.push(argument);
         let source = format!("PLUGIN = plugin({})", arguments.join(", "));
-        assert!(matches!(Extension::from_files(MANIFEST, &source), Err(LoadError::NoPlugin(error)) if error.contains(message)), "{argument}");
+        assert!(
+            matches!(load_plugin(MANIFEST, &source), Err(LoadError::NoPlugin(error)) if error.contains(message)),
+            "{argument}"
+        );
     }
-    for source in ["PLUGIN = None", "PLUGIN = struct()", "PLUGIN = struct(annotations=[])" ] {
-        assert!(matches!(Extension::from_files(MANIFEST, source), Err(LoadError::NoPlugin(_))));
+    for source in [
+        "PLUGIN = None",
+        "PLUGIN = struct()",
+        "PLUGIN = struct(annotations=[])",
+    ] {
+        assert!(matches!(
+            load_plugin(MANIFEST, source),
+            Err(LoadError::NoPlugin(_))
+        ));
     }
 }
 
@@ -2031,14 +2293,35 @@ fn member_conversion_names_invalid_fields_in_every_member_shape() {
         ("1", "not a struct"),
         ("struct()", "has no `member`"),
         (r#"struct(member = "alien")"#, "member kind"),
-        (r#"method("class", primitive_type("void"))"#, "method's name"),
-        (r#"method("m", primitive_type("void"), params = None)"#, "params"),
-        (r#"method("m", primitive_type("void"), params = [param("class", primitive_type("int"))])"#, "param's name"),
-        (r#"method("m", primitive_type("void"), type_params = [type_param("class")])"#, "type param's name"),
-        (r#"method("m", primitive_type("void"), type_params = [type_param("T", None)])"#, "bounds"),
-        (r#"method("m", primitive_type("void"), static = 1)"#, "static"),
+        (
+            r#"method("class", primitive_type("void"))"#,
+            "method's name",
+        ),
+        (
+            r#"method("m", primitive_type("void"), params = None)"#,
+            "params",
+        ),
+        (
+            r#"method("m", primitive_type("void"), params = [param("class", primitive_type("int"))])"#,
+            "param's name",
+        ),
+        (
+            r#"method("m", primitive_type("void"), type_params = [type_param("class")])"#,
+            "type param's name",
+        ),
+        (
+            r#"method("m", primitive_type("void"), type_params = [type_param("T", None)])"#,
+            "bounds",
+        ),
+        (
+            r#"method("m", primitive_type("void"), static = 1)"#,
+            "static",
+        ),
         (r#"method("m", primitive_type("void"), final = 1)"#, "final"),
-        (r#"method("m", primitive_type("void"), abstract = 1)"#, "abstract"),
+        (
+            r#"method("m", primitive_type("void"), abstract = 1)"#,
+            "abstract",
+        ),
         (r#"constructor(access = "hidden")"#, "access"),
         (r#"constructor(assigns = None, origin = "p..A")"#, "origin"),
         (r#"constructor(assigns = ["class"])"#, "assigned field"),
@@ -2047,18 +2330,41 @@ fn member_conversion_names_invalid_fields_in_every_member_shape() {
         (r#"nested_class("N", members = None)"#, "members"),
         (r#"nested_class("N", interfaces = None)"#, "interfaces"),
         (r#"nested_class("N", superclass = False)"#, "not a struct"),
-        (r#"field("f", primitive_type("int"), annotations = None)"#, "annotations"),
-        (r#"field("f", primitive_type("int"), cause = "a.b")"#, "cause"),
-        (r#"property("class", primitive_type("int"))"#, "Kotlin identifier"),
-        (r#"property("p", primitive_type("int"), modifiers = ["bogus"])"#, "modifier"),
-        (r#"property("p", primitive_type("int"), mutable = 1)"#, "mutable"),
-        (r#"property("p", primitive_type("int"), receiver = False)"#, "not a struct"),
+        (
+            r#"field("f", primitive_type("int"), annotations = None)"#,
+            "annotations",
+        ),
+        (
+            r#"field("f", primitive_type("int"), cause = "a.b")"#,
+            "cause",
+        ),
+        (
+            r#"property("class", primitive_type("int"))"#,
+            "Kotlin identifier",
+        ),
+        (
+            r#"property("p", primitive_type("int"), modifiers = ["bogus"])"#,
+            "modifier",
+        ),
+        (
+            r#"property("p", primitive_type("int"), mutable = 1)"#,
+            "mutable",
+        ),
+        (
+            r#"property("p", primitive_type("int"), receiver = False)"#,
+            "not a struct",
+        ),
     ] {
         let extension = plugin(&format!("    return [{expr}]"));
-        assert!(matches!(extension.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expr}: expected {message}");
+        assert!(
+            matches!(extension.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)),
+            "{expr}: expected {message}"
+        );
     }
     let ext = plugin("    return None");
-    assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("result") && error.contains("not a list")));
+    assert!(
+        matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("result") && error.contains("not a list"))
+    );
 }
 
 #[test]
@@ -2066,25 +2372,42 @@ fn conversion_depth_has_a_near_miss_at_the_exact_boundary() {
     let cls = class("C", vec![], vec![]);
     for depth in [32, 33] {
         for (start, step, finish) in [
-            ("primitive_type(\"int\")", "array_type(x)", "field(\"f\", x)"),
-            ("field(\"f\", primitive_type(\"int\"))", "nested_class(\"N\", [x])", "x"),
+            (
+                "primitive_type(\"int\")",
+                "array_type(x)",
+                "field(\"f\", x)",
+            ),
+            (
+                "field(\"f\", primitive_type(\"int\"))",
+                "nested_class(\"N\", [x])",
+                "x",
+            ),
         ] {
-            let ext = plugin(&format!("    x = {start}\n    for i in range({depth}):\n        x = {step}\n    return [{finish}]"));
+            let ext = plugin(&format!(
+                "    x = {start}\n    for i in range({depth}):\n        x = {step}\n    return [{finish}]"
+            ));
             let result = ext.members(&cls);
             if depth == 32 {
                 assert!(result.is_ok(), "{step}: {result:?}");
             } else {
-                assert!(matches!(result, Err(PluginFailure::Invalid(error)) if error.contains("deeply")), "{step}");
+                assert!(
+                    matches!(result, Err(PluginFailure::Invalid(error)) if error.contains("deeply")),
+                    "{step}"
+                );
             }
         }
     }
     for depth in [31, 32] {
-        let ext = plugin(&format!("    x = True\n    for i in range({depth}):\n        x = [x]\n    return [field(\"f\", primitive_type(\"int\"), annotations = [annotation(\"A\", {{\"value\": x}})])]"));
+        let ext = plugin(&format!(
+            "    x = True\n    for i in range({depth}):\n        x = [x]\n    return [field(\"f\", primitive_type(\"int\"), annotations = [annotation(\"A\", {{\"value\": x}})])]"
+        ));
         let result = ext.members(&cls);
         if depth == 31 {
             assert!(result.is_ok());
         } else {
-            assert!(matches!(result, Err(PluginFailure::Invalid(error)) if error.contains("deeply")));
+            assert!(
+                matches!(result, Err(PluginFailure::Invalid(error)) if error.contains("deeply"))
+            );
         }
     }
 }
@@ -2092,30 +2415,46 @@ fn conversion_depth_has_a_near_miss_at_the_exact_boundary() {
 #[test]
 fn output_caps_admit_exact_item_and_node_boundaries() {
     for count in [10_000, 10_001] {
-        let ext = plugin(&format!("    item = enum_constant(\"E\")\n    return [item] * {count}"));
+        let ext = plugin(&format!(
+            "    item = enum_constant(\"E\")\n    return [item] * {count}"
+        ));
         let result = within(&ext, u64::MAX, usize::MAX);
         if count == 10_000 {
             let output = result.unwrap();
             assert_eq!(output.members.len(), count);
-            assert!(output.members.iter().all(|member| matches!(member, Member::EnumConstant(value) if value.name == "E")));
+            assert!(
+                output.members.iter().all(
+                    |member| matches!(member, Member::EnumConstant(value) if value.name == "E")
+                )
+            );
         } else {
-            assert!(matches!(result, Err(CallError::Failed(PluginFailure::Invalid(message))) if message.contains("10000")));
+            assert!(
+                matches!(result, Err(CallError::Failed(PluginFailure::Invalid(message))) if message.contains("10000"))
+            );
         }
     }
     for count in [99_998, 99_999] {
         // One node for the field, one for its intersection type, and one
         // for every visit to the shared leaf. Reusing the Starlark object
         // must not evade the expanded Rust output size limit.
-        let ext = plugin(&format!("    leaf = struct(kind = \"other\")\n    return [field(\"f\", struct(kind = \"intersection\", types = [leaf] * {count}))]"));
+        let ext = plugin(&format!(
+            "    leaf = struct(kind = \"other\")\n    return [field(\"f\", struct(kind = \"intersection\", types = [leaf] * {count}))]"
+        ));
         let result = within(&ext, u64::MAX, usize::MAX);
         if count == 99_998 {
             let output = result.unwrap();
-            let [Member::Field(field)] = &output.members[..] else { panic!("expected a field") };
-            let Type::Intersection(types) = &field.ty else { panic!("expected intersection") };
+            let [Member::Field(field)] = &output.members[..] else {
+                panic!("expected a field")
+            };
+            let Type::Intersection(types) = &field.ty else {
+                panic!("expected intersection")
+            };
             assert_eq!(types.len(), count);
             assert!(types.iter().all(|ty| *ty == Type::Other));
         } else {
-            assert!(matches!(result, Err(CallError::Failed(PluginFailure::Invalid(message))) if message.contains("100000")));
+            assert!(
+                matches!(result, Err(CallError::Failed(PluginFailure::Invalid(message))) if message.contains("100000"))
+            );
         }
     }
 }
@@ -2123,7 +2462,9 @@ fn output_caps_admit_exact_item_and_node_boundaries() {
 #[test]
 fn field_constants_require_the_exact_non_generic_string_or_primitive_type() {
     let cls = class("C", vec![], vec![]);
-    let extension = plugin(r#"    return [field("s", class_type("java.lang.String"), static = True, final = True, constant = "text"), field("plain", array_type(primitive_type("int")), static = True, final = True)]"#);
+    let extension = plugin(
+        r#"    return [field("s", class_type("java.lang.String"), static = True, final = True, constant = "text"), field("plain", array_type(primitive_type("int")), static = True, final = True)]"#,
+    );
     let output = extension.members(&cls).unwrap();
     let [Member::Field(string), Member::Field(array)] = &output.members[..] else {
         panic!("expected fields");
@@ -2132,7 +2473,10 @@ fn field_constants_require_the_exact_non_generic_string_or_primitive_type() {
     assert_eq!(array.constant, None);
 
     for (ty, value) in [
-        (r#"class_type("java.lang.String", [class_type("T")])"#, r#""text""#),
+        (
+            r#"class_type("java.lang.String", [class_type("T")])"#,
+            r#""text""#,
+        ),
         (r#"class_type("java.lang.String")"#, "True"),
         (r#"array_type(primitive_type("int"))"#, "1"),
         (r#"struct(kind = "other")"#, "1"),
@@ -2153,7 +2497,8 @@ fn field_constants_require_the_exact_non_generic_string_or_primitive_type() {
 #[test]
 fn complete_member_payloads_preserve_non_default_options() {
     let cls = class("C", vec![], vec![]);
-    let extension = plugin(r#"
+    let extension = plugin(
+        r#"
     t = primitive_type("int")
     a = annotation("p.A")
     tp = type_param("T", [class_type("p.Bound")])
@@ -2171,7 +2516,8 @@ fn complete_member_payloads_preserve_non_default_options() {
         nested_class("I", kind = "interface", abstract = True, interfaces = [class_type("p.Other")]),
         enum_constant("E", cause = "value"),
     ]
-"#);
+"#,
+    );
     let output = extension.members(&cls).unwrap();
     let int = Type::Primitive("int".into());
     let class_ty = |name: &str| Type::Class {
@@ -2179,44 +2525,84 @@ fn complete_member_payloads_preserve_non_default_options() {
         args: vec![],
         nullable: Nullness::Unknown,
     };
-    let ann = AnnotationDecl { name: "p.A".into(), qualified_name: None, values: vec![] };
+    let ann = AnnotationDecl {
+        name: "p.A".into(),
+        qualified_name: None,
+        values: vec![],
+    };
     let annotation_list = vec![ann];
     let param_list = vec![ParamOut {
-        name: "x".into(), ty: int.clone(), annotations: annotation_list.clone(),
+        name: "x".into(),
+        ty: int.clone(),
+        annotations: annotation_list.clone(),
     }];
-    let type_params = vec![TypeParamDecl { name: "T".into(), bounds: vec![class_ty("p.Bound")] }];
-    assert_eq!(output.members, [
-        Member::Constructor(ConstructorOut {
-            params: param_list.clone(), access: Access::Protected,
-            annotations: annotation_list.clone(), cause: Some("value".into()),
-            assigns: Some(vec!["value".into()]), origin: Some("p.A".into()),
-        }),
-        Member::NestedClass(NestedClassOut {
-            name: "Nested".into(), kind: NestedKind::Class, access: Access::Package,
-            is_static: false, is_final: true, is_abstract: false,
-            type_params: type_params.clone(), superclass: Some(class_ty("p.Parent")),
-            interfaces: vec![class_ty("p.Other")], annotations: annotation_list.clone(),
-            cause: Some("value".into()), members: vec![Member::Method(MethodOut {
-                name: "m".into(), returns: int, params: param_list,
-                access: Access::Private, is_static: true, is_final: true,
-                is_abstract: false, type_params, annotations: annotation_list,
+    let type_params = vec![TypeParamDecl {
+        name: "T".into(),
+        bounds: vec![class_ty("p.Bound")],
+    }];
+    assert_eq!(
+        output.members,
+        [
+            Member::Constructor(ConstructorOut {
+                params: param_list.clone(),
+                access: Access::Protected,
+                annotations: annotation_list.clone(),
                 cause: Some("value".into()),
-            })],
-        }),
-        Member::NestedClass(NestedClassOut {
-            name: "I".into(), kind: NestedKind::Interface, members: vec![],
-            access: Access::Public, is_static: true, is_final: false, is_abstract: true,
-            type_params: vec![], superclass: None, interfaces: vec![class_ty("p.Other")],
-            annotations: vec![], cause: None,
-        }),
-        Member::EnumConstant(EnumConstantOut { name: "E".into(), cause: Some("value".into()) }),
-    ]);
+                assigns: Some(vec!["value".into()]),
+                origin: Some("p.A".into()),
+            }),
+            Member::NestedClass(NestedClassOut {
+                name: "Nested".into(),
+                kind: NestedKind::Class,
+                access: Access::Package,
+                is_static: false,
+                is_final: true,
+                is_abstract: false,
+                type_params: type_params.clone(),
+                superclass: Some(class_ty("p.Parent")),
+                interfaces: vec![class_ty("p.Other")],
+                annotations: annotation_list.clone(),
+                cause: Some("value".into()),
+                members: vec![Member::Method(MethodOut {
+                    name: "m".into(),
+                    returns: int,
+                    params: param_list,
+                    access: Access::Private,
+                    is_static: true,
+                    is_final: true,
+                    is_abstract: false,
+                    type_params,
+                    annotations: annotation_list,
+                    cause: Some("value".into()),
+                })],
+            }),
+            Member::NestedClass(NestedClassOut {
+                name: "I".into(),
+                kind: NestedKind::Interface,
+                members: vec![],
+                access: Access::Public,
+                is_static: true,
+                is_final: false,
+                is_abstract: true,
+                type_params: vec![],
+                superclass: None,
+                interfaces: vec![class_ty("p.Other")],
+                annotations: vec![],
+                cause: None,
+            }),
+            Member::EnumConstant(EnumConstantOut {
+                name: "E".into(),
+                cause: Some("value".into())
+            }),
+        ]
+    );
 }
 
 #[test]
 fn optional_fact_fields_preserve_legacy_forms_and_nonempty_lists() {
     let cls = class("C", vec![], vec![]);
-    let extension = plugin(r#"
+    let extension = plugin(
+        r#"
     t = class_type("p.T")
     return [
         struct(fact = "modify", slot = None, access = None, static = False, final = False, type = None, annotations = []),
@@ -2224,33 +2610,75 @@ fn optional_fact_fields_preserve_legacy_forms_and_nonempty_lists() {
         extension_methods([t], suppress_base_methods = False),
         delegate("field", types = [t]),
     ]
-"#);
-    let t = Type::Class { name: "p.T".into(), args: vec![], nullable: Nullness::Unknown };
-    assert_eq!(extension.members(&cls).unwrap().facts, [
-        Fact::Modify { modality: None, slot: None, access: None, is_static: Some(false), is_final: Some(false), ty: None, annotations: vec![] },
-        Fact::SneakyThrows { slot: 7, types: vec![t.clone()] },
-        Fact::ExtensionMethods { types: vec![t.clone()], suppress_base_methods: false },
-        Fact::Delegate { field: "field".into(), types: vec![t], excludes: vec![] },
-    ]);
+"#,
+    );
+    let t = Type::Class {
+        name: "p.T".into(),
+        args: vec![],
+        nullable: Nullness::Unknown,
+    };
+    assert_eq!(
+        extension.members(&cls).unwrap().facts,
+        [
+            Fact::Modify {
+                modality: None,
+                slot: None,
+                access: None,
+                is_static: Some(false),
+                is_final: Some(false),
+                ty: None,
+                annotations: vec![]
+            },
+            Fact::SneakyThrows {
+                slot: 7,
+                types: vec![t.clone()]
+            },
+            Fact::ExtensionMethods {
+                types: vec![t.clone()],
+                suppress_base_methods: false
+            },
+            Fact::Delegate {
+                field: "field".into(),
+                types: vec![t],
+                excludes: vec![]
+            },
+        ]
+    );
     // Missing modality has a backward-compatible default. Other required
     // fields are still mandatory, even when their values may be None.
-    let missing = plugin(r#"    return [struct(fact = "modify", slot = None, static = False, final = False, type = None, annotations = [])]"#);
-    assert!(matches!(missing.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("has no `access`")));
+    let missing = plugin(
+        r#"    return [struct(fact = "modify", slot = None, static = False, final = False, type = None, annotations = [])]"#,
+    );
+    assert!(
+        matches!(missing.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("has no `access`"))
+    );
 }
 
 #[test]
 fn kotlin_identifier_validation_handles_underscores_and_unicode() {
     let cls = class("C", vec![], vec![]);
     for name in ["_a", "α2", "é", "default"] {
-        let extension = plugin(&format!("    return [property(\"{name}\", primitive_type(\"int\")), synthesize_object(\"{name}\")]"));
+        let extension = plugin(&format!(
+            "    return [property(\"{name}\", primitive_type(\"int\")), synthesize_object(\"{name}\")]"
+        ));
         let output = extension.members(&cls).unwrap();
-        assert!(matches!(&output.members[..], [Member::Property(property)] if property.name == name));
-        assert!(matches!(&output.facts[..], [Fact::SynthesizeObject { name: found, .. }] if found == name));
+        assert!(
+            matches!(&output.members[..], [Member::Property(property)] if property.name == name)
+        );
+        assert!(
+            matches!(&output.facts[..], [Fact::SynthesizeObject { name: found, .. }] if found == name)
+        );
     }
     for name in ["", "_", "__", "2a", "$a", "when", "a-b"] {
-        for constructor in [format!("property(\"{name}\", primitive_type(\"int\"))"), format!("synthesize_object(\"{name}\")")] {
+        for constructor in [
+            format!("property(\"{name}\", primitive_type(\"int\"))"),
+            format!("synthesize_object(\"{name}\")"),
+        ] {
             let extension = plugin(&format!("    return [{constructor}]"));
-            assert!(matches!(extension.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("Kotlin identifier")), "{constructor}");
+            assert!(
+                matches!(extension.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("Kotlin identifier")),
+                "{constructor}"
+            );
         }
     }
 }

@@ -316,7 +316,9 @@ pub fn globals(builder: &mut GlobalsBuilder) {
                 }));
             }
             edits.sort();
-            let moves = run.preview_moves(db, &edit.moves)?;
+            let moves = run
+                .preview_moves(db, &edit.moves)
+                .map_err(|error| error.to_string())?;
             Ok((edits, moves))
         })?;
         let (edits, moves) = renamed.map_err(|reason: String| refuse(reason))?;

@@ -33,7 +33,10 @@ fn every_declaration_is_complete() {
                 assert!(!param.doc.is_empty(), "{at}({})", param.name);
                 assert!(!param.ty.is_empty(), "{at}({})", param.name);
             }
-            assert!(method.params.windows(2).all(|p| p[0].passed <= p[1].passed), "{at}");
+            assert!(
+                method.params.windows(2).all(|p| p[0].passed <= p[1].passed),
+                "{at}"
+            );
         }
     }
 }
@@ -41,7 +44,9 @@ fn every_declaration_is_complete() {
 #[test]
 fn every_descriptor_is_exposed_with_its_own_and_inherited_members() {
     let scripts = packaged_scripts(Vec::new);
-    let read = |name: &str| -> Value { serde_json::from_str(&named(name, &scripts).unwrap().json()).unwrap() };
+    let read = |name: &str| -> Value {
+        serde_json::from_str(&named(name, &scripts).unwrap().json()).unwrap()
+    };
     for ty in TYPES {
         let entry = read(ty.name);
         assert_eq!(entry["name"], ty.name);
@@ -52,7 +57,10 @@ fn every_descriptor_is_exposed_with_its_own_and_inherited_members() {
                 assert_eq!(entry["fields"][field.name], field.ty);
             }
             for method in base.methods {
-                assert_eq!(stability(&format!("{}.{}", ty.name, method.name)), Some(method.stability));
+                assert_eq!(
+                    stability(&format!("{}.{}", ty.name, method.name)),
+                    Some(method.stability)
+                );
                 assert!(entry["methods"][method.name].is_string());
             }
         } else {
@@ -78,23 +86,36 @@ fn every_descriptor_is_exposed_with_its_own_and_inherited_members() {
             assert_eq!(member["errors"], json!(method.errors));
             assert_eq!(member["example"], method.example);
             assert_eq!(stability(&key), Some(method.stability));
-            assert_eq!(member["params"].as_array().unwrap().len(), method.params.len());
-            for (param, actual) in method.params.iter().zip(member["params"].as_array().unwrap()) {
+            assert_eq!(
+                member["params"].as_array().unwrap().len(),
+                method.params.len()
+            );
+            for (param, actual) in method
+                .params
+                .iter()
+                .zip(member["params"].as_array().unwrap())
+            {
                 assert_eq!(actual["name"], param.name);
                 assert_eq!(actual["type"], param.ty);
                 assert_eq!(actual["doc"], param.doc);
                 assert_eq!(actual["default"], json!(param.default));
-                assert_eq!(actual["passed"], match param.passed {
-                    Pass::Positional => "by position",
-                    Pass::Either => "by position or name",
-                    Pass::Named => "by name",
-                });
+                assert_eq!(
+                    actual["passed"],
+                    match param.passed {
+                        Pass::Positional => "by position",
+                        Pass::Either => "by position or name",
+                        Pass::Named => "by name",
+                    }
+                );
             }
-            assert_eq!(member["modes"], if matches!(ty.name, "tx" | "edits") {
-                json!(["dry_run", "commit"])
-            } else {
-                json!(["read_only", "dry_run", "commit"])
-            });
+            assert_eq!(
+                member["modes"],
+                if matches!(ty.name, "tx" | "edits") {
+                    json!(["dry_run", "commit"])
+                } else {
+                    json!(["read_only", "dry_run", "commit"])
+                }
+            );
         }
     }
 }
@@ -102,8 +123,14 @@ fn every_descriptor_is_exposed_with_its_own_and_inherited_members() {
 #[test]
 fn stability_uses_call_owner_and_exact_member_spelling() {
     assert_eq!(stability("ws.files"), stability("workspace.files"));
-    assert_eq!(stability("CTX.files"), Some(vlie_extension_starlark::Stability::Stable));
-    assert_eq!(stability("file.completions"), Some(vlie_extension_starlark::Stability::Experimental));
+    assert_eq!(
+        stability("CTX.files"),
+        Some(vlie_extension_starlark::Stability::Stable)
+    );
+    assert_eq!(
+        stability("file.completions"),
+        Some(vlie_extension_starlark::Stability::Experimental)
+    );
     assert_eq!(stability("api"), stability("global.api"));
     assert!(stability("workspace.Files").is_none());
     assert!(stability("unknown.files").is_none());

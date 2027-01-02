@@ -628,9 +628,9 @@ fast in isolation.
 - verifier: person
 
 Every crate MUST have focused unit tests in its companion test crate
-under `tests/crates/`, calling the public API and covering each reachable
-branch, boundary, and error path. These tests cover its public API,
-invariants, incremental recomputation, concurrency or cancellation,
+under `tests/crates/`, calling the public API and covering each
+reachable branch, boundary, and error path. These tests cover its public
+API, invariants, incremental recomputation, concurrency or cancellation,
 generated-input properties, pure algorithms, parsing or configuration,
 bytecode decoding, error paths, and port contracts using shared
 substitutes from `tests/crates/vlie-test-mocks/` without relying on live

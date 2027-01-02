@@ -444,12 +444,22 @@ fn guest_memory_maximum_refusal_does_not_consume_host_allowance() {
             (start $start))
         (core instance (instantiate $m)))";
     load(&mut host, "guest-max", wat).unwrap();
-    assert!(host.evaluate("guest-max", &empty_class(), &|| false).is_ok());
+    assert!(
+        host.evaluate("guest-max", &empty_class(), &|| false)
+            .is_ok()
+    );
 
     let over = wat.replace("i32.const 254 i32.ne\n                if unreachable end)", "i32.const 254 i32.ne\n                if unreachable end\n                i32.const 1 memory.grow $spare drop)");
     load(&mut host, "host-max", &over).unwrap();
-    let error = host.evaluate("host-max", &empty_class(), &|| false).unwrap_err();
-    assert!(error.to_string().contains("linear memory exceeded 16777216 bytes"), "{error}");
+    let error = host
+        .evaluate("host-max", &empty_class(), &|| false)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("linear memory exceeded 16777216 bytes"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -467,26 +477,41 @@ fn guest_table_maximum_refusal_does_not_consume_host_allowance() {
             (start $start))
         (core instance (instantiate $m)))";
     load(&mut host, "guest-max", wat).unwrap();
-    assert!(host.evaluate("guest-max", &empty_class(), &|| false).is_ok());
+    assert!(
+        host.evaluate("guest-max", &empty_class(), &|| false)
+            .is_ok()
+    );
 
     let over = wat.replace("i32.const 16382 i32.ne\n                if unreachable end)", "i32.const 16382 i32.ne\n                if unreachable end\n                ref.null func i32.const 1 table.grow $spare drop)");
     load(&mut host, "host-max", &over).unwrap();
-    let error = host.evaluate("host-max", &empty_class(), &|| false).unwrap_err();
-    assert!(error.to_string().contains("table elements exceeded 16384"), "{error}");
+    let error = host
+        .evaluate("host-max", &empty_class(), &|| false)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("table elements exceeded 16384"),
+        "{error}"
+    );
 }
 
 #[test]
 fn aggregate_table_elements_are_charged_at_exact_limit() {
     let mut host = WasmHost::default();
     for (count, allowed) in [(8192, true), (8193, false)] {
-        let source = format!("(component (core module $m (table {count} funcref)) (core instance (instantiate $m)) (core instance (instantiate $m)))");
+        let source = format!(
+            "(component (core module $m (table {count} funcref)) (core instance (instantiate $m)) (core instance (instantiate $m)))"
+        );
         let id = count.to_string();
         load(&mut host, &id, &source).unwrap();
         let result = host.evaluate(&id, &empty_class(), &|| false);
         if allowed {
             assert!(result.is_ok());
         } else {
-            assert!(result.unwrap_err().to_string().contains("table elements exceeded 16384"));
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("table elements exceeded 16384")
+            );
         }
     }
 }
@@ -502,11 +527,16 @@ fn host_final_cancellation_precedes_guest_trap_and_discards_successful_output() 
             probes.set(probes.get() + 1);
             probes.get() == 2
         };
-        assert_eq!(host.evaluate(id, &empty_class(), &probe), Err(CallError::Cancelled));
+        assert_eq!(
+            host.evaluate(id, &empty_class(), &probe),
+            Err(CallError::Cancelled)
+        );
         assert_eq!(probes.get(), 2);
     }
     assert!(host.evaluate("ok", &empty_class(), &|| false).is_ok());
-    let error = host.evaluate("trap", &empty_class(), &|| false).unwrap_err();
+    let error = host
+        .evaluate("trap", &empty_class(), &|| false)
+        .unwrap_err();
     assert!(error.to_string().contains("unreachable"), "{error}");
 }
 
@@ -522,7 +552,13 @@ fn load_refusals_preserve_descriptor_order_and_leave_no_partial_pack() {
     assert_eq!(host.extensions().len(), 1);
     assert_eq!(host.extensions()[0].id.as_str(), "first");
     load(&mut host, "second", "(component)").unwrap();
-    assert_eq!(host.extensions().iter().map(|info| info.id.as_str()).collect::<Vec<_>>(), ["first", "second"]);
+    assert_eq!(
+        host.extensions()
+            .iter()
+            .map(|info| info.id.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
     for id in ["first", "second"] {
         assert!(host.evaluate(id, &empty_class(), &|| false).is_ok());
     }
@@ -553,17 +589,26 @@ fn component_admission_accepts_the_exact_source_byte_limit() {
         info: descriptor("inclusive", &inclusive),
         version: Version::new(2, 0, 0),
         bytes: &inclusive,
-    }).unwrap();
-    assert!(host.evaluate("inclusive", &empty_class(), &|| false).is_ok());
+    })
+    .unwrap();
+    assert!(
+        host.evaluate("inclusive", &empty_class(), &|| false)
+            .is_ok()
+    );
 
     let excessive = padded_component(1024 * 1024 + 1);
-    let error = host.load(PackSource {
-        info: descriptor("excessive", &excessive),
-        version: Version::new(2, 0, 0),
-        bytes: &excessive,
-    }).unwrap_err();
+    let error = host
+        .load(PackSource {
+            info: descriptor("excessive", &excessive),
+            version: Version::new(2, 0, 0),
+            bytes: &excessive,
+        })
+        .unwrap_err();
     assert!(matches!(error, LoadError::Size(ref pack) if pack == "excessive"));
-    assert_eq!(error.to_string(), "pack excessive exceeds the 1048576-byte component limit");
+    assert_eq!(
+        error.to_string(),
+        "pack excessive exceeds the 1048576-byte component limit"
+    );
     assert_eq!(host.extensions().len(), 1);
 }
 
@@ -574,37 +619,53 @@ fn load_refusals_preserve_the_identity_in_each_validation_error() {
     load(&mut host, "first", "(component)").unwrap();
     let large = vec![0; 1024 * 1024 + 1];
     let version = Version::new(3, 0, 0);
-    let duplicate = host.load(PackSource {
-        info: descriptor("first", &bytes),
-        version: version.clone(),
-        bytes: &large,
-    }).unwrap_err();
+    let duplicate = host
+        .load(PackSource {
+            info: descriptor("first", &bytes),
+            version: version.clone(),
+            bytes: &large,
+        })
+        .unwrap_err();
     assert!(matches!(duplicate, LoadError::Duplicate(ref id) if id == "first"));
     assert_eq!(duplicate.to_string(), "pack first is already loaded");
 
-    let size = host.load(PackSource {
-        info: descriptor("second", &bytes),
-        version: version.clone(),
-        bytes: &large,
-    }).unwrap_err();
+    let size = host
+        .load(PackSource {
+            info: descriptor("second", &bytes),
+            version: version.clone(),
+            bytes: &large,
+        })
+        .unwrap_err();
     assert!(matches!(size, LoadError::Size(ref id) if id == "second"));
 
     let mut info = descriptor("second", &bytes);
     info.content_hash[0] ^= 1;
-    let digest = host.load(PackSource {
-        info,
-        version: version.clone(),
-        bytes: &bytes,
-    }).unwrap_err();
+    let digest = host
+        .load(PackSource {
+            info,
+            version: version.clone(),
+            bytes: &bytes,
+        })
+        .unwrap_err();
     assert!(matches!(digest, LoadError::Digest(ref id) if id == "second"));
-    assert_eq!(digest.to_string(), "pack second has a different SHA-256 digest");
+    assert_eq!(
+        digest.to_string(),
+        "pack second has a different SHA-256 digest"
+    );
 
-    let incompatible = host.load(PackSource {
-        info: descriptor("second", &bytes),
-        version: version.clone(),
-        bytes: &bytes,
-    }).unwrap_err();
-    assert!(matches!(&incompatible, LoadError::Version(id, rejected) if id == "second" && rejected == &version));
-    assert_eq!(incompatible.to_string(), "pack second uses an incompatible extension interface version 3.0.0");
+    let incompatible = host
+        .load(PackSource {
+            info: descriptor("second", &bytes),
+            version: version.clone(),
+            bytes: &bytes,
+        })
+        .unwrap_err();
+    assert!(
+        matches!(&incompatible, LoadError::Version(id, rejected) if id == "second" && rejected == &version)
+    );
+    assert_eq!(
+        incompatible.to_string(),
+        "pack second uses an incompatible extension interface version 3.0.0"
+    );
     assert_eq!(host.extensions().len(), 1);
 }

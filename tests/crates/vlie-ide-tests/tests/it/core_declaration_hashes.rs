@@ -101,14 +101,14 @@ processor = "p.ManifestType"
     let entry = format!(
         "# {comment}\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = lambda cls: [])"
     );
-    Arc::new(
-        StarlarkHost::from_sources(&[ExtensionSource {
-            origin: ExtensionOrigin::Bundled,
-            manifest: manifest.into(),
-            entry: entry.into(),
-        }])
-        .unwrap(),
-    )
+    let mut host = StarlarkHost::default();
+    host.load_source(&ExtensionSource {
+        origin: ExtensionOrigin::Bundled,
+        manifest: manifest.into(),
+        entry: entry.into(),
+    })
+    .unwrap();
+    Arc::new(host)
 }
 
 /// Loading, changing, enabling or disabling an extension makes usages

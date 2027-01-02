@@ -21,8 +21,6 @@ rustc-hash = { workspace = true }
 salsa = "0.28"
 serde_json = { workspace = true }
 starlark = { workspace = true }
-tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }

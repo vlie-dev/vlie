@@ -21,6 +21,5 @@ smol_str = { workspace = true }
 starlark = { workspace = true }
 thiserror = "2"
 toml = "1"
-tracing = { workspace = true }
 unicode-ident = "1"
 vlie-extension-abi = { path = "../vlie-extension-abi" }

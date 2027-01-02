@@ -63,14 +63,22 @@ fn rule_module_exports_public_names_and_reports_syntax_errors() {
     assert!(format!("{module:?}").contains("relative.rule.star"));
     let result = RuleModule::load("broken.star", "X = [\n");
     assert!(matches!(result, Err(LoadError::Starlark(message)) if message.contains("broken.star")));
-    assert!(RuleModule::load("empty.star", "# comment\n").unwrap().exported_names().is_empty());
+    assert!(
+        RuleModule::load("empty.star", "# comment\n")
+            .unwrap()
+            .exported_names()
+            .is_empty()
+    );
 }
 
 #[test]
 fn parser_source_size_limit_accepts_exactly_the_public_limit() {
     let source = format!("#{}", "x".repeat(MAX_SOURCE_BYTES - 1));
     assert!(vlie_extension_starlark::sandbox::parse("limit.star", &source).is_ok());
-    assert!(matches!(vlie_extension_starlark::sandbox::parse("limit.star", &(source + "x")), Err(LoadError::TooLarge)));
+    assert!(matches!(
+        vlie_extension_starlark::sandbox::parse("limit.star", &(source + "x")),
+        Err(LoadError::TooLarge)
+    ));
 }
 
 #[test]
@@ -79,8 +87,13 @@ fn generated_comments_and_quoted_tokens_do_not_add_expression_depth() {
     // comment or string. Every generated file must parse at shallow depth.
     let chunks = ["[[", "((", "{{", "elif ", "lambda ", "\"", ":", "# comment"];
     for offset in 0..chunks.len() {
-        let body: String = (0..600).map(|index| chunks[(index + offset) % chunks.len()]).collect();
+        let body: String = (0..600)
+            .map(|index| chunks[(index + offset) % chunks.len()])
+            .collect();
         let source = format!("#{body}\nX = '{body}'\n");
-        assert!(vlie_extension_starlark::sandbox::parse("tokens.star", &source).is_ok(), "offset {offset}");
+        assert!(
+            vlie_extension_starlark::sandbox::parse("tokens.star", &source).is_ok(),
+            "offset {offset}"
+        );
     }
 }

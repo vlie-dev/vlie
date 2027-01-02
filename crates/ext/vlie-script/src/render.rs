@@ -40,7 +40,6 @@ struct Output<'a, 'v> {
     text: String,
     chars: usize,
     values: u64,
-    string_scans: usize,
     /// `(rendered_chars, max_subtree_height)` for completed compound values
     /// and expensive shared scalars (strings > 32 bytes, big integers).
     sizes: FxHashMap<ValueIdentity<'v>, (usize, usize)>,
@@ -63,7 +62,6 @@ impl<'v> Output<'_, 'v> {
     }
 
     fn string(&mut self, text: &str) -> Result<usize, ScriptError> {
-        self.string_scans += 1;
         // Each UTF-8 char is at most 4 bytes, so `text.len() / 4 + 2` is a
         // sound lower bound on the quoted JSON character count.
         if self.chars > MAX_RESULT_CHARS
@@ -290,17 +288,10 @@ pub fn render<'v>(run: &Run, heap: Heap<'v>, value: Value<'v>) -> Result<Rendere
         text: String::new(),
         chars: 0,
         values: 0,
-        string_scans: 0,
         sizes: FxHashMap::default(),
         diagnostics: Vec::new(),
     };
-    let traversal = out.value(value, 0);
-    tracing::trace!(
-        rendered_chars = out.chars,
-        string_scans = out.string_scans,
-        "script result measured"
-    );
-    traversal.and_then(|_| {
+    out.value(value, 0).and_then(|_| {
         if out.chars > MAX_RESULT_CHARS {
             return Err(ScriptError::ResultSize {
                 chars: out.chars,

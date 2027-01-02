@@ -5790,7 +5790,6 @@ dependencies = [
  "starlark",
  "thiserror",
  "toml",
- "tracing",
  "unicode-ident",
  "vlie-extension-abi",
 ]
@@ -8741,7 +8740,6 @@ dependencies = [
  "serde_json",
  "smol_str",
  "starlark",
- "tracing",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
@@ -8785,6 +8783,7 @@ dependencies = [
 name = "vlie-script-api-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "expect-test",
  "serde_json",
  "starlark",
  "vlie-extension-abi",
@@ -8860,8 +8859,6 @@ dependencies = [
  "salsa",
  "serde_json",
  "starlark",
- "tracing",
- "tracing-subscriber",
  "vlie-analysis",
  "vlie-binary-archives",
  "vlie-core",

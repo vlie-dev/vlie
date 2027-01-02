@@ -108,6 +108,14 @@ impl<'a> StagedRead<'a> {
     }
 }
 
+/// A rename preview names a file absent from the current snapshot.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the file is gone")]
+pub struct MissingPreviewFile(
+    /// The file requested by the rename preview.
+    pub FileId,
+);
+
 /// One run's shared state.
 pub struct Run {
     db: Mutex<Option<VlieDatabase>>,
@@ -658,7 +666,9 @@ impl Run {
         // A charge must never make the run appear farther from its budget.
         if self
             .charged
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |spent| spent.checked_add(count))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |spent| {
+                spent.checked_add(count)
+            })
             .is_err()
         {
             self.charged.store(u64::MAX, Ordering::Relaxed);
@@ -962,10 +972,10 @@ impl Run {
         &self,
         db: &VlieDatabase,
         moves: &[(FileId, String)],
-    ) -> Result<Vec<(String, String)>, String> {
+    ) -> Result<Vec<(String, String)>, MissingPreviewFile> {
         let mut out = Vec::with_capacity(moves.len());
         for (file, new_name) in moves {
-            let file = db.lookup_file(*file).ok_or("the file is gone")?;
+            let file = db.lookup_file(*file).ok_or(MissingPreviewFile(*file))?;
             out.push((self.shown_path(file.path(db)).to_owned(), new_name.clone()));
         }
         out.sort();

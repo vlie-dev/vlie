@@ -32,9 +32,18 @@ fn abi_dependency_identity_includes_all_three_coordinates() {
     assert_eq!(dep, dep.clone());
     assert_eq!(hash(&dep), hash(&dep.clone()));
     let variants = [
-        Dependency { group: "org.example".into(), ..dep.clone() },
-        Dependency { artifact: "Library".into(), ..dep.clone() },
-        Dependency { version: "0.1.1".into(), ..dep.clone() },
+        Dependency {
+            group: "org.example".into(),
+            ..dep.clone()
+        },
+        Dependency {
+            artifact: "Library".into(),
+            ..dep.clone()
+        },
+        Dependency {
+            version: "0.1.1".into(),
+            ..dep.clone()
+        },
     ];
     for alternative in variants {
         assert_ne!(dep, alternative);

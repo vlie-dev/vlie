@@ -63,7 +63,7 @@ fn java_identifiers_follow_jls_character_classes() {
 fn abi_mentions_any_checks_every_declaration_position() {
     let mut cls = empty_class();
     cls.annotations.push(ann(Some("p.Hit")));
-    assert!(!cls.mentions_any(&[]));
+    assert!(!cls.is_extension_candidate(&[]));
 
     // Large name list exercises the set path; small list exercises the slice path.
     let many: Vec<SmolStr> = (0..12)
@@ -74,9 +74,9 @@ fn abi_mentions_any_checks_every_declaration_position() {
     for names in [&few[..], &many[..]] {
         let mut on_class = empty_class();
         on_class.annotations.push(ann(None));
-        assert!(!on_class.mentions_any(names));
+        assert!(!on_class.is_extension_candidate(names));
         on_class.annotations.push(ann(Some("p.Hit")));
-        assert!(on_class.mentions_any(names));
+        assert!(on_class.is_extension_candidate(names));
 
         let mut on_field = empty_class();
         on_field.fields.push(FieldDecl {
@@ -88,9 +88,9 @@ fn abi_mentions_any_checks_every_declaration_position() {
             annotations: vec![ann(Some("p.Hit"))],
             has_initializer: false,
         });
-        assert!(on_field.mentions_any(names));
+        assert!(on_field.is_extension_candidate(names));
         on_field.fields[0].annotations = vec![ann(None), ann(Some("p.HitMore"))];
-        assert!(!on_field.mentions_any(names));
+        assert!(!on_field.is_extension_candidate(names));
 
         let mut on_prop = empty_class();
         on_prop.properties.push(PropertyDecl {
@@ -105,9 +105,9 @@ fn abi_mentions_any_checks_every_declaration_position() {
             is_var: false,
             has_initializer: false,
         });
-        assert!(on_prop.mentions_any(names));
+        assert!(on_prop.is_extension_candidate(names));
         on_prop.properties[0].annotations = vec![ann(None), ann(Some("p.HitMore"))];
-        assert!(!on_prop.mentions_any(names));
+        assert!(!on_prop.is_extension_candidate(names));
 
         let mut on_record = empty_class();
         on_record.record_components.push(ParamDecl {
@@ -115,9 +115,9 @@ fn abi_mentions_any_checks_every_declaration_position() {
             ty: Type::Other,
             annotations: vec![ann(Some("p.Hit"))],
         });
-        assert!(on_record.mentions_any(names));
+        assert!(on_record.is_extension_candidate(names));
         on_record.record_components[0].annotations = vec![ann(None), ann(Some("p.HitMore"))];
-        assert!(!on_record.mentions_any(names));
+        assert!(!on_record.is_extension_candidate(names));
 
         let mut on_method = empty_class();
         on_method.methods.push(MethodDecl {
@@ -133,12 +133,14 @@ fn abi_mentions_any_checks_every_declaration_position() {
             type_params: Vec::new(),
             throws: Vec::new(),
         });
-        assert!(on_method.mentions_any(names));
+        assert!(on_method.is_extension_candidate(names));
         on_method.methods[0].annotations = vec![ann(None), ann(Some("p.HitMore"))];
         on_method.methods[0].params.push(ParamDecl {
-            name: "param".into(), ty: Type::Other, annotations: vec![ann(Some("p.Hit"))],
+            name: "param".into(),
+            ty: Type::Other,
+            annotations: vec![ann(Some("p.Hit"))],
         });
-        assert!(!on_method.mentions_any(names));
+        assert!(!on_method.is_extension_candidate(names));
 
         let mut on_ctor = empty_class();
         on_ctor.constructors.push(ConstructorDecl {
@@ -149,12 +151,14 @@ fn abi_mentions_any_checks_every_declaration_position() {
             type_params: Vec::new(),
             throws: Vec::new(),
         });
-        assert!(on_ctor.mentions_any(names));
+        assert!(on_ctor.is_extension_candidate(names));
         on_ctor.constructors[0].annotations = vec![ann(None), ann(Some("p.HitMore"))];
         on_ctor.constructors[0].params.push(ParamDecl {
-            name: "param".into(), ty: Type::Other, annotations: vec![ann(Some("p.Hit"))],
+            name: "param".into(),
+            ty: Type::Other,
+            annotations: vec![ann(Some("p.Hit"))],
         });
-        assert!(!on_ctor.mentions_any(names));
+        assert!(!on_ctor.is_extension_candidate(names));
     }
 }
 
@@ -209,25 +213,47 @@ fn abi_codec_names_are_exact_and_reject_generated_near_misses() {
             }
         };
     }
-    check_codec!(Access, [
-        (Access::Public, "public"), (Access::Private, "private"),
-        (Access::Protected, "protected"), (Access::Internal, "internal"),
-        (Access::Package, "package"),
-    ]);
-    check_codec!(Modality, [
-        (Modality::Final, "final"), (Modality::Open, "open"),
-        (Modality::Abstract, "abstract"), (Modality::Sealed, "sealed"),
-    ]);
-    check_codec!(Nullness, [
-        (Nullness::Unknown, "unknown"), (Nullness::Nullable, "nullable"),
-        (Nullness::NotNull, "not_null"),
-    ]);
-    check_codec!(FunctionKind, [
-        (FunctionKind::Function, "function"), (FunctionKind::Reflective, "reflective"),
-    ]);
-    check_codec!(WildcardBound, [
-        (WildcardBound::Extends, "extends"), (WildcardBound::Super, "super"),
-    ]);
+    check_codec!(
+        Access,
+        [
+            (Access::Public, "public"),
+            (Access::Private, "private"),
+            (Access::Protected, "protected"),
+            (Access::Internal, "internal"),
+            (Access::Package, "package"),
+        ]
+    );
+    check_codec!(
+        Modality,
+        [
+            (Modality::Final, "final"),
+            (Modality::Open, "open"),
+            (Modality::Abstract, "abstract"),
+            (Modality::Sealed, "sealed"),
+        ]
+    );
+    check_codec!(
+        Nullness,
+        [
+            (Nullness::Unknown, "unknown"),
+            (Nullness::Nullable, "nullable"),
+            (Nullness::NotNull, "not_null"),
+        ]
+    );
+    check_codec!(
+        FunctionKind,
+        [
+            (FunctionKind::Function, "function"),
+            (FunctionKind::Reflective, "reflective"),
+        ]
+    );
+    check_codec!(
+        WildcardBound,
+        [
+            (WildcardBound::Extends, "extends"),
+            (WildcardBound::Super, "super"),
+        ]
+    );
     assert_eq!(Access::parse(""), None);
     assert_eq!(Access::parse("PUBLIC"), None);
     assert_eq!(Modality::parse("unknown"), None);
@@ -239,13 +265,60 @@ fn abi_codec_names_are_exact_and_reject_generated_near_misses() {
 #[test]
 fn abi_java_keywords_and_literals_have_identifier_near_misses() {
     for word in [
-        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
-        "class", "const", "continue", "default", "do", "double", "else", "enum",
-        "extends", "false", "final", "finally", "float", "for", "goto", "if",
-        "implements", "import", "instanceof", "int", "interface", "long", "native",
-        "new", "null", "package", "private", "protected", "public", "return", "short",
-        "static", "strictfp", "super", "switch", "synchronized", "this", "throw",
-        "throws", "transient", "true", "try", "void", "volatile", "while", "_",
+        "abstract",
+        "assert",
+        "boolean",
+        "break",
+        "byte",
+        "case",
+        "catch",
+        "char",
+        "class",
+        "const",
+        "continue",
+        "default",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "extends",
+        "false",
+        "final",
+        "finally",
+        "float",
+        "for",
+        "goto",
+        "if",
+        "implements",
+        "import",
+        "instanceof",
+        "int",
+        "interface",
+        "long",
+        "native",
+        "new",
+        "null",
+        "package",
+        "private",
+        "protected",
+        "public",
+        "return",
+        "short",
+        "static",
+        "strictfp",
+        "super",
+        "switch",
+        "synchronized",
+        "this",
+        "throw",
+        "throws",
+        "transient",
+        "true",
+        "try",
+        "void",
+        "volatile",
+        "while",
+        "_",
     ] {
         assert!(!is_java_identifier(word), "{word}");
         assert!(is_java_identifier(&format!("{word}x")));
@@ -258,7 +331,12 @@ fn abi_java_keywords_and_literals_have_identifier_near_misses() {
 
 #[test]
 fn abi_primitive_keywords_are_the_java_set_including_void() {
-    assert_eq!(PRIMITIVES, ["boolean", "byte", "short", "int", "long", "float", "double", "char", "void"]);
+    assert_eq!(
+        PRIMITIVES,
+        [
+            "boolean", "byte", "short", "int", "long", "float", "double", "char", "void"
+        ]
+    );
 }
 
 #[test]
@@ -303,14 +381,38 @@ fn abi_annotation_matching_only_uses_qualified_names_at_the_boundary() {
     let mut cls = empty_class();
     cls.annotations = vec![ann(None), ann(Some("other.Hit")), ann(Some("p.HitMore"))];
     for count in [0, 1, 7, 8, 9, 10, 32] {
-        let mut names: Vec<_> = (0..count).map(|i| SmolStr::new(format!("p.A{i}"))).collect();
-        assert!(!cls.mentions_any(&names));
+        let mut names: Vec<_> = (0..count)
+            .map(|i| SmolStr::new(format!("p.A{i}")))
+            .collect();
+        assert!(!cls.is_extension_candidate(&names));
         names.push("p.Hit".into());
-        assert!(!cls.mentions_any(&names));
+        assert!(!cls.is_extension_candidate(&names));
         let mut hit = cls.clone();
         hit.annotations.push(ann(Some("p.Hit")));
-        assert!(hit.mentions_any(&names));
+        assert!(hit.is_extension_candidate(&names));
         hit.annotations.clear();
-        assert!(!hit.mentions_any(&names));
+        assert!(!hit.is_extension_candidate(&names));
     }
+}
+
+#[test]
+fn abi_candidate_accepts_matching_annotation_or_config() {
+    let mut cls = empty_class();
+    let names = [SmolStr::new("p.Hit")];
+    assert!(!cls.is_extension_candidate(&names));
+    cls.annotations.push(ann(Some("q.Hit")));
+    assert!(!cls.is_extension_candidate(&names));
+    cls.annotations.push(ann(Some("p.Hit")));
+    assert!(cls.is_extension_candidate(&names));
+    assert!(!cls.is_extension_candidate(&[]));
+    cls.annotations.clear();
+    cls.config.push(ConfigFile {
+        dir: "src".into(),
+        text: "".into(),
+        imports: vec![],
+    });
+    assert!(cls.is_extension_candidate(&names));
+    assert!(cls.is_extension_candidate(&[]));
+    cls.config.clear();
+    assert!(!cls.is_extension_candidate(&names));
 }

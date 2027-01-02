@@ -149,26 +149,54 @@ mod boundaries {
     }
 
     fn text(schema: &ArgSchema, value: &str) -> Result<ArgValue, ArgError> {
-        schema.from_text(&[("key".into(), value.into())]).map(|mut values| values.remove(0).1)
+        schema
+            .from_text(&[("key".into(), value.into())])
+            .map(|mut values| values.remove(0).1)
     }
 
     fn json_value(schema: &ArgSchema, value: Value) -> Result<ArgValue, ArgError> {
         let object = serde_json::Map::from_iter([("key".into(), value)]);
-        schema.from_json(&object).map(|mut values| values.remove(0).1)
+        schema
+            .from_json(&object)
+            .map(|mut values| values.remove(0).1)
     }
 
     #[test]
     fn integer_invocations_have_exact_signed_64_bit_limits() {
         let schema = required(ArgType::Int);
         for number in [i64::MIN, -1, 0, 1, i64::MAX] {
-            assert_eq!(text(&schema, &number.to_string()), Ok(ArgValue::Int(number)));
-            assert_eq!(json_value(&schema, json!(number)), Ok(ArgValue::Int(number)));
+            assert_eq!(
+                text(&schema, &number.to_string()),
+                Ok(ArgValue::Int(number))
+            );
+            assert_eq!(
+                json_value(&schema, json!(number)),
+                Ok(ArgValue::Int(number))
+            );
         }
-        for invalid in ["-9223372036854775809", "9223372036854775808", " 1", "1 ", "1.0", "", "0x1"] {
-            assert!(matches!(text(&schema, invalid), Err(ArgError::Invalid { name, .. }) if name == "key"));
+        for invalid in [
+            "-9223372036854775809",
+            "9223372036854775808",
+            " 1",
+            "1 ",
+            "1.0",
+            "",
+            "0x1",
+        ] {
+            assert!(
+                matches!(text(&schema, invalid), Err(ArgError::Invalid { name, .. }) if name == "key")
+            );
         }
-        for invalid in [json!(9223372036854775808_u64), json!(1.0), json!(true), json!("1"), json!(null)] {
-            assert!(matches!(json_value(&schema, invalid), Err(ArgError::Invalid { name, .. }) if name == "key"));
+        for invalid in [
+            json!(9223372036854775808_u64),
+            json!(1.0),
+            json!(true),
+            json!("1"),
+            json!(null),
+        ] {
+            assert!(
+                matches!(json_value(&schema, invalid), Err(ArgError::Invalid { name, .. }) if name == "key")
+            );
         }
     }
 
@@ -180,10 +208,16 @@ mod boundaries {
             assert_eq!(json_value(&schema, json!(value)), Ok(ArgValue::Bool(value)));
         }
         for value in ["TRUE", "False", " true", "false ", "1", "0", ""] {
-            assert!(matches!(text(&schema, value), Err(ArgError::Invalid { .. })));
+            assert!(matches!(
+                text(&schema, value),
+                Err(ArgError::Invalid { .. })
+            ));
         }
         for value in [json!("true"), json!(1), json!(null)] {
-            assert!(matches!(json_value(&schema, value), Err(ArgError::Invalid { .. })));
+            assert!(matches!(
+                json_value(&schema, value),
+                Err(ArgError::Invalid { .. })
+            ));
         }
     }
 
@@ -195,9 +229,24 @@ mod boundaries {
             assert_eq!(text(&paths, accepted), expected);
             assert_eq!(json_value(&paths, json!(accepted)), expected);
         }
-        for invalid in ["", "/src/A.java", "../a", "a/../b", "a/..", "a\\b", "a:b", "a\0b"] {
-            assert!(matches!(text(&paths, invalid), Err(ArgError::Invalid { .. })));
-            assert!(matches!(json_value(&paths, json!(invalid)), Err(ArgError::Invalid { .. })));
+        for invalid in [
+            "",
+            "/src/A.java",
+            "../a",
+            "a/../b",
+            "a/..",
+            "a\\b",
+            "a:b",
+            "a\0b",
+        ] {
+            assert!(matches!(
+                text(&paths, invalid),
+                Err(ArgError::Invalid { .. })
+            ));
+            assert!(matches!(
+                json_value(&paths, json!(invalid)),
+                Err(ArgError::Invalid { .. })
+            ));
         }
         let targets = required(ArgType::Target);
         for target in ["p.C", "p.C#m(int)", "A.kt:p.fun"] {
@@ -206,14 +255,21 @@ mod boundaries {
             assert_eq!(json_value(&targets, json!(target)), expected);
         }
         for invalid in ["", " ", "\t\n", "\u{2003}"] {
-            assert!(matches!(text(&targets, invalid), Err(ArgError::Invalid { .. })));
-            assert!(matches!(json_value(&targets, json!(invalid)), Err(ArgError::Invalid { .. })));
+            assert!(matches!(
+                text(&targets, invalid),
+                Err(ArgError::Invalid { .. })
+            ));
+            assert!(matches!(
+                json_value(&targets, json!(invalid)),
+                Err(ArgError::Invalid { .. })
+            ));
         }
     }
 
     #[test]
     fn schema_deduplicates_names_and_keeps_first_declaration_in_sorted_order() {
-        let declare = |name, ty, default| ArgDecl::new(name, ty, Some(&default), "A value.").unwrap();
+        let declare =
+            |name, ty, default| ArgDecl::new(name, ty, Some(&default), "A value.").unwrap();
         let schema = ArgSchema::new(vec![
             declare("z", ArgType::Bool, json!(true)),
             declare("a", ArgType::Int, json!(7)),
@@ -226,22 +282,39 @@ mod boundaries {
         assert_eq!(args[0].default_value(), Some(&ArgValue::Int(7)));
         assert_eq!(args[0].description(), "A value.");
         assert_eq!(args[1].name(), "z");
-        let expected = vec![("a".into(), ArgValue::Int(7)), ("z".into(), ArgValue::Bool(true))];
+        let expected = vec![
+            ("a".into(), ArgValue::Int(7)),
+            ("z".into(), ArgValue::Bool(true)),
+        ];
         assert_eq!(schema.from_text(&[]), Ok(expected.clone()));
         assert_eq!(schema.from_json(&serde_json::Map::new()), Ok(expected));
-        assert_eq!(schema.to_json_schema()["properties"]["a"]["default"], json!(7));
+        assert_eq!(
+            schema.to_json_schema()["properties"]["a"]["default"],
+            json!(7)
+        );
     }
 
     #[test]
     fn argument_names_and_description_have_precise_limits() {
         for name in ["a", "a_9", "A", &"a".repeat(64)] {
-            assert_eq!(ArgDecl::new(name, ArgType::String, None, "Doc.").unwrap().name(), name);
+            assert_eq!(
+                ArgDecl::new(name, ArgType::String, None, "Doc.")
+                    .unwrap()
+                    .name(),
+                name
+            );
         }
         for name in ["_a", "9a", "é", "for", "load", &"a".repeat(65)] {
-            assert_eq!(ArgDecl::new(name, ArgType::String, None, "Doc."), Err(ArgDeclError::Name(name.into())));
+            assert_eq!(
+                ArgDecl::new(name, ArgType::String, None, "Doc."),
+                Err(ArgDeclError::Name(name.into()))
+            );
         }
         for doc in ["", "  ", "a\tb", "a\rb", "a\nb", "a\0b"] {
-            assert_eq!(ArgDecl::new("a", ArgType::String, None, doc), Err(ArgDeclError::Description("a".into())));
+            assert_eq!(
+                ArgDecl::new("a", ArgType::String, None, doc),
+                Err(ArgDeclError::Description("a".into()))
+            );
         }
     }
 
@@ -249,10 +322,19 @@ mod boundaries {
     fn type_names_and_enum_values_are_case_sensitive() {
         for name in ["string", "int", "bool", "list", "path", "target"] {
             assert_eq!(ArgType::parse(name, None).unwrap().as_str(), name);
-            assert_eq!(ArgType::parse(name, Some(vec![])), Err(ArgTypeError::StrayValues));
+            assert_eq!(
+                ArgType::parse(name, Some(vec![])),
+                Err(ArgTypeError::StrayValues)
+            );
         }
-        assert_eq!(ArgType::parse("INT", None), Err(ArgTypeError::Unknown("INT".into())));
-        assert_eq!(ArgType::parse("enum", Some(vec!["".into()])), Err(ArgTypeError::EnumValues));
+        assert_eq!(
+            ArgType::parse("INT", None),
+            Err(ArgTypeError::Unknown("INT".into()))
+        );
+        assert_eq!(
+            ArgType::parse("enum", Some(vec!["".into()])),
+            Err(ArgTypeError::EnumValues)
+        );
         let schema = required(ArgType::parse("enum", Some(vec!["x".into(), "X".into()])).unwrap());
         assert_eq!(text(&schema, "x"), Ok(ArgValue::Str("x".into())));
         assert_eq!(text(&schema, "X"), Ok(ArgValue::Str("X".into())));
@@ -262,15 +344,42 @@ mod boundaries {
     #[test]
     fn list_arguments_preserve_empty_items_and_refuse_mixed_json_arrays() {
         let schema = required(ArgType::List);
-        assert_eq!(text(&schema, ""), Ok(ArgValue::List(vec!["".into()].into())));
-        let values = schema.from_text(&[("key".into(), "b".into()), ("key".into(), "".into()), ("key".into(), "a".into())]).unwrap();
-        assert_eq!(values, [("key".into(), ArgValue::List(vec!["b".into(), "".into(), "a".into()].into()))]);
-        assert_eq!(json_value(&schema, json!([])), Ok(ArgValue::List(Box::new([]))));
-        assert_eq!(json_value(&schema, json!(["b", "", "a"])), Ok(values[0].1.clone()));
+        assert_eq!(
+            text(&schema, ""),
+            Ok(ArgValue::List(vec!["".into()].into()))
+        );
+        let values = schema
+            .from_text(&[
+                ("key".into(), "b".into()),
+                ("key".into(), "".into()),
+                ("key".into(), "a".into()),
+            ])
+            .unwrap();
+        assert_eq!(
+            values,
+            [(
+                "key".into(),
+                ArgValue::List(vec!["b".into(), "".into(), "a".into()].into())
+            )]
+        );
+        assert_eq!(
+            json_value(&schema, json!([])),
+            Ok(ArgValue::List(Box::new([])))
+        );
+        assert_eq!(
+            json_value(&schema, json!(["b", "", "a"])),
+            Ok(values[0].1.clone())
+        );
         for invalid in [json!("a"), json!(["a", 1]), json!([null]), json!(null)] {
-            assert!(matches!(json_value(&schema, invalid), Err(ArgError::Invalid { .. })));
+            assert!(matches!(
+                json_value(&schema, invalid),
+                Err(ArgError::Invalid { .. })
+            ));
         }
-        assert!(matches!(schema.from_text(&[]), Err(ArgError::Missing { .. })));
+        assert!(matches!(
+            schema.from_text(&[]),
+            Err(ArgError::Missing { .. })
+        ));
     }
 
     #[test]
@@ -284,7 +393,10 @@ mod boundaries {
             assert_eq!(json_value(&schema, json!(value)), expected);
             let decl = ArgDecl::new("number", ArgType::Int, Some(&json!(value)), "Value.").unwrap();
             let with_default = ArgSchema::new(vec![decl]);
-            assert_eq!(with_default.to_json_schema()["properties"]["number"]["default"], json!(value));
+            assert_eq!(
+                with_default.to_json_schema()["properties"]["number"]["default"],
+                json!(value)
+            );
         }
     }
 }

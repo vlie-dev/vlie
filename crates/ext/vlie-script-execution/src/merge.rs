@@ -7,7 +7,9 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
 use vlie_ide_edit::imports::ImportBlock;
-use vlie_ide_edit::transaction::{FileEdit, FileEdits, RefactoringTransaction, TextEdit, apply};
+use vlie_ide_edit::transaction::{
+    FileEdit, FileEdits, RefactoringTransaction, TextEdit, TransactionError, apply,
+};
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::edit_set::Primitive;
@@ -27,10 +29,10 @@ pub enum MergeMode {
 ///
 /// # Errors
 /// Refuses edits of one file that name different source snapshots.
-pub fn group_file_edits(file_edits: FileEdits) -> Result<FileEdits, String> {
+pub fn group_file_edits(file_edits: FileEdits) -> Result<FileEdits, TransactionError> {
     let mut grouped = FileEdits::default();
     for file in file_edits {
-        grouped.join(file).map_err(|error| error.to_string())?;
+        grouped.join(file)?;
     }
     Ok(grouped)
 }
@@ -52,7 +54,9 @@ pub fn merge(
         // A single primitive may normalize edits from multiple compilation
         // views of one physical file onto the same `FileId`; group them
         // before checking overlaps against earlier primitives.
-        for mut file in group_file_edits(primitive.transaction.file_edits)? {
+        for mut file in
+            group_file_edits(primitive.transaction.file_edits).map_err(|error| error.to_string())?
+        {
             absorb_contained(&mut file.edits);
             file.edits
                 .sort_by_key(|edit| (edit.range.start(), edit.range.end()));
@@ -94,7 +98,9 @@ pub fn merge(
                 primitive.name.clone(),
                 file.edits.len(),
             ));
-            tx.file_edits.join(file).map_err(|error| error.to_string())?;
+            tx.file_edits
+                .join(file)
+                .map_err(|error| error.to_string())?;
         }
         for (file, name) in primitive.transaction.moves {
             if let Some(previous) = moves.insert(file, primitive.name.clone()) {

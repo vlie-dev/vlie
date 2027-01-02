@@ -164,17 +164,21 @@ workspace's callers display.
 ### Compiled-pack disk cache
 
 `WasmHost::with_cache_dir` caches compiled WebAssembly components on
-disk. `ExtensionHosts` uses `vlie_core::configured_user_cache_dir()`
-joined with `wasm/` (`$XDG_CACHE_HOME/vlie/wasm`,
-`%LOCALAPPDATA%\vlie\wasm` or `%USERPROFILE%\.cache\vlie\wasm` on
-Windows, and `$HOME/.cache/vlie/wasm` elsewhere). Unlike general caches,
-it does not fall back to the shared system temporary directory; when no
-private user cache root is configured, `ExtensionHosts` fails closed to
-uncached compilation from source.
+disk. Binary admission and the compiled-cache implementation are
+internal to the host. `ExtensionHosts` uses
+`vlie_core::configured_user_cache_dir()` joined with `wasm/`
+(`$XDG_CACHE_HOME/vlie/wasm`, `%LOCALAPPDATA%\vlie\wasm` or
+`%USERPROFILE%\.cache\vlie\wasm` on Windows, and
+`$HOME/.cache/vlie/wasm` elsewhere). Unlike general caches, it does not
+fall back to the shared system temporary directory; when no private user
+cache root is configured, `ExtensionHosts` fails closed to uncached
+compilation from source.
 
 Each entry is stored at `<key-hex>.cwasm`, where `<key-hex>` is the
-lowercase SHA-256 of the cache domain tag, the pack's pinned SHA-256
-content hash, the `wasmtime` version string, and a SHA-256 hash of
+lowercase SHA-256 of the byte sequence consisting of the domain tag
+`vlie-wasm-cache-v1` followed by a zero byte, the pack's pinned SHA-256
+content hash, the `wasmtime` version's UTF-8 byte length as a
+little-endian 64-bit integer and its UTF-8 bytes, and a SHA-256 hash of
 `Engine::precompile_compatibility_hash()` (target triple, Cranelift and
 ISA flags, tunables, enabled WebAssembly features, and module version)
 together with all host-configured `Engine` settings (`consume_fuel`,
@@ -195,12 +199,12 @@ current effective UID with no group or world write bits
 (`mode & 0o022 == 0`), and reads open the entry with
 `O_NOFOLLOW | O_NONBLOCK` and verify that the opened descriptor is a
 regular file owned by the current effective UID with no group or world
-write bits. On Windows, reads open with `FILE_FLAG_OPEN_REPARSE_POINT` and
-`FILE_FLAG_BACKUP_SEMANTICS` to inspect the opened handle and refuse
-reparse points while relying on the private `%LOCALAPPDATA%`
-directory permissions. On all platforms, reads and writes enforce a 64
-MiB cap (`MAX_CACHED_BYTES`), and reads verify regular-file type and the
-full envelope and payload SHA-256 before calling
+write bits. On Windows, reads open with `FILE_FLAG_OPEN_REPARSE_POINT`
+and `FILE_FLAG_BACKUP_SEMANTICS` to inspect the opened handle and refuse
+reparse points while relying on the private `%LOCALAPPDATA%` directory
+permissions. On all platforms, reads and writes enforce a 64 MiB cap
+(`MAX_CACHED_BYTES`), and reads verify regular-file type and the full
+envelope and payload SHA-256 before calling
 `unsafe { Component::deserialize }`. Deserialized components still pass
 import checking and linker pre-instantiation before admission. A
 missing, unreadable, non-regular, unsafe-permission, truncated,
@@ -228,21 +232,21 @@ dropped.
 
 ## Verification
 
-| Behavior                                                                               | Test                                                                       |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| The WIT types and the Rust model match, in both directions                             | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                    |
-| The package version is `API_VERSION`                                                   | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                    |
-| The world's host functions are a pinned list, with no export                           | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                    |
-| Same major and older minor accepted; newer minor or other major refused                | `tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs`                             |
-| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests | `tests/crates/vlie-xtask-tests/tests/verify_contracts/scope.rs`            |
-| Binary admission counts nested containers, structured expressions and expanded instances | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs` |
-| Engine settings, store freshness, fuel accounting, limits, and cancellation            | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
-| Forbidden imports, tampered binaries, and the reviewed linker                          | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
-| Every semantic import checks cancellation and returns no answer when unavailable       | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs`                            |
-| Failed packs produce warnings while other extensions continue                          | `tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs` |
-| Cache envelopes bind the complete payload and reject malformed entries | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs` |
-| Second load of a cached pack deserializes without recompiling                          | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
-| Changing an engine setting or `wasmtime` version misses the cache                      | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
-| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back     | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
-| Unsafe or unwritable cache directories fail closed to source compilation               | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
-| Concurrent cache loads never observe partial files                                     | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
+| Behavior                                                                                 | Test                                                                              |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| The WIT types and the Rust model match, in both directions                               | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                           |
+| The package version is `API_VERSION`                                                     | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                           |
+| The world's host functions are a pinned list, with no export                             | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                           |
+| Same major and older minor accepted; newer minor or other major refused                  | `tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs`              |
+| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests   | `tests/crates/vlie-xtask-tests/tests/verify_contracts/scope.rs`                   |
+| Binary admission counts nested containers, structured expressions and expanded instances | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs`        |
+| Engine settings, store freshness, fuel accounting, limits, and cancellation              | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
+| Forbidden imports, tampered binaries, and the reviewed linker                            | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
+| Every semantic import checks cancellation and returns no answer when unavailable         | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs` |
+| Failed packs produce warnings while other extensions continue                            | `tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs`        |
+| Cache envelopes bind the complete payload and reject malformed entries                   | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs`            |
+| Second load of a cached pack deserializes without recompiling                            | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
+| Changing an engine setting or `wasmtime` version misses the cache                        | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
+| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back       | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
+| Unsafe or unwritable cache directories fail closed to source compilation                 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |
+| Concurrent cache loads never observe partial files                                       | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`             |

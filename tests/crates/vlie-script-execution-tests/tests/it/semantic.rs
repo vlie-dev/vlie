@@ -41,7 +41,7 @@ fn validate(
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(db, tx, || false)
+    .validate_for_write_with_trial(db, tx, None, || false)
 }
 
 fn replace(tx: &mut RefactoringTransaction, db: &VlieDatabase, file: FileId, old: &str, new: &str) {
@@ -288,12 +288,16 @@ fn semantic_gate_keeps_live_read_handles_through_failure_and_unwind() {
         jobs: Jobs::Serial,
         deadline: None,
     };
-    assert!(gate.validate_for_write(&db, &tx, || false).is_err());
+    assert!(
+        gate.validate_for_write_with_trial(&db, &tx, None, || false)
+            .is_err()
+    );
     let mut rendered = false;
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        gate.check_delta(
+        gate.check_delta_with_trial(
             &db,
             &tx,
+            None,
             || false,
             |trial, _, diagnostics| {
                 rendered = true;
@@ -375,7 +379,7 @@ fn semantic_gate_honors_the_effective_diagnostic_severity() {
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(&db, &tx, || false)
+    .validate_for_write_with_trial(&db, &tx, None, || false)
     .unwrap_err()
     .to_string();
     assert!(error.contains(warning.code()), "{error}");
@@ -425,7 +429,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         deadline: None,
     };
     assert_eq!(
-        gate.validate_for_write(&db, &tx, || true),
+        gate.validate_for_write_with_trial(&db, &tx, None, || true),
         Err(ScriptError::Cancelled)
     );
     gate.deadline = Some((
@@ -433,7 +437,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         Duration::from_secs(1),
     ));
     assert!(matches!(
-        gate.validate_for_write(&db, &tx, || false),
+        gate.validate_for_write_with_trial(&db, &tx, None, || false),
         Err(ScriptError::Deadline { .. })
     ));
     assert_eq!(
@@ -485,9 +489,10 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
         deadline: None,
     };
     let delta = gate
-        .check_delta(
+        .check_delta_with_trial(
             &db,
             &swap,
+            None,
             || false,
             |db, _, introduced| {
                 introduced
@@ -525,7 +530,7 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
         deadline: None,
     };
     let delta = gate
-        .check_delta(&db, &fix, || false, |_, _, _| Vec::new())
+        .check_delta_with_trial(&db, &fix, None, || false, |_, _, _| Vec::new())
         .unwrap();
     assert_eq!(delta.fixed, 1);
     assert!(delta.introduced.is_empty(), "{delta:?}");
@@ -581,7 +586,7 @@ fn semantic_gate_rejects_created_file_escaping_root_through_symlink() {
         deadline: None,
     };
     let error = gate
-        .validate_for_write(&db, &tx, || false)
+        .validate_for_write_with_trial(&db, &tx, None, || false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("outside the workspace"), "{error}");
@@ -640,14 +645,16 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
     );
 
     let empty = RefactoringTransaction::new("no changes");
-    let (admitted, drafts) =
-        observe_draft_queries(|| gate.validate_for_write(db.db(), &empty, || false));
+    let (admitted, drafts) = observe_draft_queries(|| {
+        gate.validate_for_write_with_trial(db.db(), &empty, None, || false)
+    });
     assert!(admitted.unwrap().is_empty());
     assert!(drafts.is_empty());
     let (delta, drafts) = observe_draft_queries(|| {
-        gate.check_delta(
+        gate.check_delta_with_trial(
             db.db(),
             &empty,
+            None,
             || false,
             |_, _, _| panic!("empty delta cannot render errors"),
         )
@@ -659,14 +666,16 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     let mut noop = RefactoringTransaction::new("replace text with itself");
     replace(&mut noop, db.db(), id, "true", "true");
-    let (admitted, drafts) =
-        observe_draft_queries(|| gate.validate_for_write(db.db(), &noop, || false));
+    let (admitted, drafts) = observe_draft_queries(|| {
+        gate.validate_for_write_with_trial(db.db(), &noop, None, || false)
+    });
     assert!(admitted.is_ok());
     assert!(drafts.is_empty());
     let (delta, drafts) = observe_draft_queries(|| {
-        gate.check_delta(
+        gate.check_delta_with_trial(
             db.db(),
             &noop,
+            None,
             || false,
             |_, _, _| panic!("unchanged delta cannot render errors"),
         )
@@ -678,18 +687,20 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     let mut refused = RefactoringTransaction::new("missing source");
     refused.deletes.push(FileId::new(99));
-    let (error, drafts) =
-        observe_draft_queries(|| gate.validate_for_write(db.db(), &refused, || false));
+    let (error, drafts) = observe_draft_queries(|| {
+        gate.validate_for_write_with_trial(db.db(), &refused, None, || false)
+    });
     assert!(matches!(error, Err(ScriptError::Raised(_))));
     assert!(drafts.is_empty());
     let (error, drafts) = observe_draft_queries(|| {
-        gate.check_delta(db.db(), &refused, || false, |_, _, _| Vec::new())
+        gate.check_delta_with_trial(db.db(), &refused, None, || false, |_, _, _| Vec::new())
     });
     assert!(matches!(error, Err(ScriptError::Raised(_))));
     assert!(drafts.is_empty());
     let mut fix = RefactoringTransaction::new("repair return type");
     replace(&mut fix, db.db(), id, "true", "1");
-    let (error, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &fix, || true));
+    let (error, drafts) =
+        observe_draft_queries(|| gate.validate_for_write_with_trial(db.db(), &fix, None, || true));
     assert_eq!(error.unwrap_err(), ScriptError::Cancelled);
     assert!(drafts.is_empty());
     assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0);
@@ -699,14 +710,14 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
         let (_, drafts) = observe_draft_queries(|| {
             if delta {
                 let delta = gate
-                    .check_delta(db.db(), &fix, || false, |_, _, _| Vec::new())
+                    .check_delta_with_trial(db.db(), &fix, None, || false, |_, _, _| Vec::new())
                     .unwrap();
                 assert_eq!(delta.fixed, 1);
                 assert!(delta.introduced.is_empty());
             } else {
                 assert!(
                     !gate
-                        .validate_for_write(db.db(), &fix, || false)
+                        .validate_for_write_with_trial(db.db(), &fix, None, || false)
                         .unwrap()
                         .is_empty()
                 );
@@ -802,15 +813,134 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 #[test]
 fn semantic_gate_rejects_disagreement_between_physical_and_compilation_view_hashes() {
     let original = "class A { int x; int y; }";
-    let (mut db,mut vfs) = fixture(&[("A.java",original)]);
+    let (mut db, mut vfs) = fixture(&[("A.java", original)]);
     let physical = FileId::new(0);
     let view = vfs.add_view(physical);
-    let (_,source_view) = db.add_file_at("/w/A.java","class A { int x; int z; }",vlie_core::Language::Java);
-    assert_eq!(source_view,view);
+    let (_, source_view) = db.add_file_at(
+        "/w/A.java",
+        "class A { int x; int z; }",
+        vlie_core::Language::Java,
+    );
+    assert_eq!(source_view, view);
     db.seal_workspace();
     let mut tx = RefactoringTransaction::new("rename two compilation views");
-    replace(&mut tx,&db,physical,"x;","a;");
-    replace(&mut tx,&db,view,"z;","b;");
-    assert_eq!(validate(&mut db,&vfs,&tx),Err(ScriptError::Raised("a file changed since the edit was computed".into())));
-    assert_eq!(db.lookup_file(physical).unwrap().content(&*db).as_ref(),original);
+    replace(&mut tx, &db, physical, "x;", "a;");
+    replace(&mut tx, &db, view, "z;", "b;");
+    assert_eq!(
+        validate(&mut db, &vfs, &tx),
+        Err(ScriptError::Raised(
+            "a file changed since the edit was computed".into()
+        ))
+    );
+    assert_eq!(
+        db.lookup_file(physical).unwrap().content(&*db).as_ref(),
+        original
+    );
+}
+
+#[test]
+fn semantic_gate_refuses_capped_analysis_and_accepts_complete_analysis() {
+    use std::time::Duration;
+
+    let (db, vfs) = fixture(&[("C.java", "class C { int x = 1; }")]);
+    let id = FileId::new(0);
+    let source = db.lookup_file(id).unwrap();
+    let hash = source.content_hash(db.db());
+    let mut tx = RefactoringTransaction::new("change the field initializer");
+    replace(&mut tx, &db, id, "1", "2");
+    let gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        use_workspace_config: false,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    let observations = db.full_parse_observations();
+    observations.record(id, hash, Duration::from_secs(5));
+    assert!(
+        gate.validate_for_write_with_trial(&db, &tx, None, || false)
+            .is_ok()
+    );
+    observations.record(id, hash, Duration::from_secs(6));
+    let refusal = ScriptError::Raised("cannot validate incomplete analysis of /w/C.java".into());
+    assert_eq!(
+        gate.validate_for_write_with_trial(&db, &tx, None, || false),
+        Err(refusal.clone()),
+    );
+    assert_eq!(
+        gate.check_delta_with_trial(
+            &db,
+            &tx,
+            None,
+            || false,
+            |_, _, _| { panic!("incomplete analysis cannot render a diagnostic delta") }
+        )
+        .unwrap_err(),
+        refusal,
+    );
+}
+
+#[test]
+fn semantic_gate_refuses_partial_analysis_and_accepts_complete_analysis() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let fail = Arc::new(AtomicBool::new(false));
+    let mut db = TestDb::with_event_hook({
+        let fail = Arc::clone(&fail);
+        move |event| {
+            let kind = format!("{:?}", event.kind);
+            if fail.load(Ordering::Acquire)
+                && kind.starts_with("WillExecute")
+                && kind.contains("type_diagnostics(")
+            {
+                panic!("injected diagnostic failure");
+            }
+        }
+    });
+    let original = "class C { int x = 1; }";
+    let path = Path::new(ROOT).join("C.java");
+    let (_, id) = db.add_file_at(path.to_str().unwrap(), original, vlie_core::Language::Java);
+    db.seal_workspace();
+    let mut vfs = Vfs::new();
+    assert_eq!(vfs.intern_file(&path, FileLanguage::from_path(&path)), id);
+    vfs.set_overlay(id, original);
+    let gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        use_workspace_config: false,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    let mut tx = RefactoringTransaction::new("change the field initializer");
+    replace(&mut tx, &db, id, "1", "2");
+    fail.store(true, Ordering::Release);
+    let refusal = ScriptError::Raised("cannot validate incomplete analysis of /w/C.java".into());
+    assert_eq!(
+        gate.validate_for_write_with_trial(&db, &tx, None, || false),
+        Err(refusal.clone()),
+    );
+    assert_eq!(
+        gate.check_delta_with_trial(
+            &db,
+            &tx,
+            None,
+            || false,
+            |_, _, _| { panic!("incomplete analysis cannot render a diagnostic delta") }
+        )
+        .unwrap_err(),
+        refusal,
+    );
+    fail.store(false, Ordering::Release);
+    let admitted = gate
+        .validate_for_write_with_trial(&db, &tx, None, || false)
+        .unwrap();
+    assert_eq!(admitted, tx);
+    let delta = gate
+        .check_delta_with_trial(&db, &tx, None, || false, |_, _, _| Vec::new())
+        .unwrap();
+    assert_eq!(delta.fixed, 0);
+    assert!(delta.introduced.is_empty());
 }

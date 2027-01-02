@@ -123,8 +123,9 @@ The pull request's reviewer judges it.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-script-tests/tests/it/answers.rs,
-  tests/crates/vlie-script-tests/tests/it/parts.rs,
-  tests/crates/vlie-script-tests/tests/it/api.rs]
+  tests/crates/vlie-script-tests/tests/it/api.rs,
+  tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
+  tests/crates/vlie-script-tests/tests/it/parts.rs]
 
 A Starlark script MUST be able to read every workspace service answer:
 diagnostics, definitions, references, implementations, symbols, hover
@@ -163,7 +164,8 @@ or unsafe automated edits.
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [tests/crates/vlie-script-execution-tests/tests/it/staged_contracts.rs,
+- tests:
+  [tests/crates/vlie-script-execution-tests/tests/it/staged_contracts.rs,
   tests/crates/vlie-script-tests/tests/it/api.rs,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
   tests/crates/vlie-script-tests/tests/it/owner_contracts.rs]
@@ -185,7 +187,8 @@ them.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
   tests/crates/vlie-script-execution-tests/tests/it/limits.rs,
@@ -243,6 +246,7 @@ can falsely conclude that no other callers or matches exist.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/answers.rs,
+  tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 Running a script with the same analysis state and arguments MUST produce
@@ -403,7 +407,8 @@ features in addition to querying existing analysis results.
 - status: approved
 - revised: 2026-12-25
 - verification: static
-- tests: [tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs,
+- tests:
+  [tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_manifest.rs,
   tests/crates/vlie-script-api-tests/tests/it/catalog.rs,
   tests/crates/vlie-script-tests/tests/it/api.rs,
@@ -1060,7 +1065,8 @@ memory.
 - status: approved
 - revised: 2026-12-26
 - verification: static
-- tests: [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_rule.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_rules.rs]
@@ -1110,7 +1116,8 @@ same outcome, including whether it times out.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
+- tests:
+  [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A Starlark extension MUST NOT mutate the CST; a plugin contributes
 synthetic item-tree entries instead.
@@ -1391,7 +1398,8 @@ rebuild at once.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_rules.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_rules.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs]
 
 Vlie MUST load a repository's own rules from Starlark source in the
@@ -1485,7 +1493,8 @@ inspect can still explicitly enable the plugin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/values.rs]
 
 A declaration-stage plugin MUST receive only raw syntactic declarations
@@ -1553,7 +1562,8 @@ that caused it is the place a developer edits to change it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_manifest.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_manifest.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs]
 
 Vlie MUST load a Starlark extension only from a directory whose
@@ -1703,7 +1713,8 @@ declare `IOException`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_extension_method_negative.java,
+- tests:
+  [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_extension_method_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_extension_method_not_public_static.java]
 
 Inside the bodies of a Java class for which a plugin registers extension
@@ -1723,7 +1734,8 @@ is not `public`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_delegate_negative.java,
+- tests:
+  [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_delegate_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_delegate_types_and_excludes.java]
 
 A Java class with a field that a plugin marks as a delegate MUST expose,
@@ -1767,7 +1779,8 @@ across unrelated packages.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/values.rs]
 
 A plugin MUST be able to read, as written in source, a Java method's and
@@ -1848,7 +1861,8 @@ annotation, `val` at the local's name, and `@Cleanup`, `@Helper`, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
+- tests:
+  [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A Java class that declares no constructor and gets one from a plugin
 MUST have no implicit default constructor in any stage, so no stage
@@ -1904,7 +1918,8 @@ javac rejects `Map<String, Integer> m = cache;` in the class body, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_helper_negative.java,
+- tests:
+  [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_helper_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_helper_out_of_reach.java]
 
 When an enabled plugin registers an annotation as a helper, a Java local
@@ -2006,7 +2021,8 @@ scratch compile, 2026-12-06).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_extension_method_not_public_static.java,
+- tests:
+  [tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_extension_method_not_public_static.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_extension_method_precedence_negative.java]
 
 In the bodies of a Java class a plugin names extension classes for, a
@@ -2205,8 +2221,7 @@ remediation, which produces a `TextEdit`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+- tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
@@ -2322,8 +2337,7 @@ continue unchanged.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-extension-abi-tests/tests/it/wit.rs,
+- tests: [tests/crates/vlie-extension-abi-tests/tests/it/wit.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,

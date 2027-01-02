@@ -30,7 +30,8 @@
 //! | The WIT package carries the declared `API_VERSION`. | a pure data structure or algorithm | REQ-1432 | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs::the_wit_package_has_the_interface_version` |
 //! | The `pack` world imports only the reviewed `semantic` functions and exports nothing. | a pure data structure or algorithm | REQ-8815 | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs::the_world_imports_the_semantic_functions_and_exports_nothing` |
 //! | Java identifier validation matches JLS 3.8 Unicode character classes and rejects keywords. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::java_identifiers_follow_jls_character_classes` |
-//! | `ClassDecl::mentions_any` checks every member category and exits early on empty inputs. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::abi_mentions_any_checks_every_declaration_position` |
+//! | Candidate selection checks annotations on every member category and rejects an empty selection. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::abi_mentions_any_checks_every_declaration_position` |
+//! | Qualified annotation matches or applicable configuration files select extension candidates. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_candidate_accepts_matching_annotation_or_config` |
 //! | `FieldConstant` equality and hashing compare floating-point values by their bits. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::field_constant_equality_and_hashing_agree` |
 //! | `NoExtensions` checks cancellation before reporting an unloaded extension. | concurrency or cancellation | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::no_extensions_checks_cancellation_before_not_loaded` |
 //! | `qualified_name_candidates` extracts dotted tokens in encounter order from extension sources. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::qualified_name_candidates_extracts_dotted_tokens` |
@@ -44,7 +45,7 @@
 //! | Annotation matching checks qualified names on both sides of the lookup threshold. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_annotation_matching_only_uses_qualified_names_at_the_boundary` |
 //! | Qualified name extraction preserves Unicode, order and duplicates. | a pure data structure or algorithm | — | `tests/it/host_contracts.rs::abi_candidates_keep_order_repetition_and_non_ascii_names` |
 //! | Generated dotted tokens survive separators and surrounding dots. | property over generated input | — | `tests/it/host_contracts.rs::abi_candidates_preserve_generated_dotted_tokens` |
-//! | Call failures render the original reason, and cancellation is distinct. | an error path that no source file can reach | — | `tests/it/host_contracts.rs::abi_plugin_failure_messages_preserve_the_reason_and_bound` |
+//! | Call failures render the original reason, and cancellation is distinct. | an error path | — | `tests/it/host_contracts.rs::abi_plugin_failure_messages_preserve_the_reason_and_bound` |
 //! | Version formatting round-trips the full range of unsigned components. | property over generated input | REQ-1432 | `tests/it/version_contract.rs::abi_version_display_round_trips_unsigned_boundaries` |
 //! | Version admission is independent of patch and build metadata. | property over generated input | REQ-1432 | `tests/it/version_contract.rs::abi_compatible_is_independent_of_patch_and_build_metadata` |
 //! | Script API ranges admit the current or earlier offered minor version in the same major. | property over generated input | REQ-0795 | `tests/it/version_contract.rs::abi_script_api_ranges_include_only_offered_minor_versions` |
@@ -53,7 +54,6 @@
 //! checks their exported shape and the runtime companions check their
 //! conversion. There are no filesystem, process, or database ports in
 //! this crate other than the extension host, tested by `NoExtensions`.
-
 
 mod bridge;
 mod host;
@@ -536,10 +536,16 @@ pub struct ClassDecl {
 }
 
 impl ClassDecl {
+    /// Whether this class is a candidate for an extension with the given
+    /// annotation names and the configuration files already selected for it.
+    pub fn is_extension_candidate(&self, names: &[SmolStr]) -> bool {
+        self.mentions_any(names) || !self.config.is_empty()
+    }
+
     /// Whether the class, one of its fields, properties, methods, constructors,
     /// or record components carries an annotation whose qualified name is among
     /// `names`: the classes a plugin is called for.
-    pub fn mentions_any(&self, names: &[SmolStr]) -> bool {
+    fn mentions_any(&self, names: &[SmolStr]) -> bool {
         if names.is_empty() {
             return false;
         }

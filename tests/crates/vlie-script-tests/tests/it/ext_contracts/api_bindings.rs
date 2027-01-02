@@ -125,5 +125,4 @@ mod cases {
         let arg = GlobalsBuilder::new().with(vlie_script::arguments::arg_types);
         check(&vlie_script_api::descriptors::arguments::ARG, globals(arg));
     }
-
 }

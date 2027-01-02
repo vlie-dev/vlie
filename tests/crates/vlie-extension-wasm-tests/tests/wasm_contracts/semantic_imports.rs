@@ -5,8 +5,8 @@ use std::cell::Cell;
 
 use semantic::Host;
 use vlie_extension_abi::{CallError, PluginFailure};
-use vlie_extension_wasm::imports::{CallState, semantic, types};
 use vlie_extension_wasm::WasmHost;
+use vlie_extension_wasm::imports::{CallState, semantic, types};
 
 const HOSTCALL_BYTES: usize = 1024 * 1024;
 
@@ -32,7 +32,9 @@ fn every_semantic_import_polls_cancellation_and_returns_none() {
             state.resolve(0).map(|answer| answer.is_none())
         }),
         ("resolve-path", |state| {
-            state.resolve_path("p.C".into()).map(|answer| answer.is_none())
+            state
+                .resolve_path("p.C".into())
+                .map(|answer| answer.is_none())
         }),
         ("type-of", |state| {
             state.type_of(0).map(|answer| answer.is_none())
@@ -41,7 +43,9 @@ fn every_semantic_import_polls_cancellation_and_returns_none() {
             state.annotations(0).map(|answer| answer.is_none())
         }),
         ("supertypes", |state| {
-            state.supertypes(empty_arena(), 0).map(|answer| answer.is_none())
+            state
+                .supertypes(empty_arena(), 0)
+                .map(|answer| answer.is_none())
         }),
         ("dependencies", |state| {
             state.dependencies().map(|answer| answer.is_none())
@@ -80,7 +84,10 @@ fn semantic_import_path_budget_charges_utf16_upper_bound() {
     let run = host.run("pack", "resolve-path", &|| false, |store, _| {
         let state = store.data_mut();
         // Each UTF-8 byte charges two bytes irrespective of scalar count.
-        for path in ["x".repeat(HOSTCALL_BYTES / 2), "é".repeat(HOSTCALL_BYTES / 4)] {
+        for path in [
+            "x".repeat(HOSTCALL_BYTES / 2),
+            "é".repeat(HOSTCALL_BYTES / 4),
+        ] {
             for _ in 0..8 {
                 assert!(state.resolve_path(path.clone())?.is_none());
             }
@@ -94,10 +101,20 @@ fn semantic_import_path_budget_charges_utf16_upper_bound() {
         assert!(state.supertypes(empty_arena(), u32::MAX)?.is_none());
         state.resolve_path("x".to_owned()).map(|_| ())
     });
-    assert_eq!(run.result, Err(PluginFailure::Error("pack pack, rule resolve-path: host import input budget exceeded 16777216 bytes".to_owned()).into()));
+    assert_eq!(
+        run.result,
+        Err(PluginFailure::Error(
+            "pack pack, rule resolve-path: host import input budget exceeded 16777216 bytes"
+                .to_owned()
+        )
+        .into())
+    );
     // A new call gets an independent budget.
     let next = host.run("pack", "resolve-path", &|| false, |store, _| {
-        store.data_mut().resolve_path("x".to_owned()).map(|answer| answer.is_none())
+        store
+            .data_mut()
+            .resolve_path("x".to_owned())
+            .map(|answer| answer.is_none())
     });
     assert_eq!(next.result, Ok(true));
 }
@@ -106,11 +123,18 @@ fn semantic_import_path_budget_charges_utf16_upper_bound() {
 fn semantic_import_arena_budget_charges_for_each_nonempty_collection() {
     let host = host();
     let factories: [fn() -> types::Arena; 3] = [
-        || types::Arena { types: vec![types::Type::Other], ..empty_arena() },
-        || types::Arena { values: vec![types::AnnotationValue::Other], ..empty_arena() },
+        || types::Arena {
+            types: vec![types::Type::Other],
+            ..empty_arena()
+        },
+        || types::Arena {
+            values: vec![types::AnnotationValue::Other],
+            ..empty_arena()
+        },
         || types::Arena {
             members: vec![types::Member::EnumConstant(types::EnumConstantOut {
-                name: "E".to_owned(), cause: None,
+                name: "E".to_owned(),
+                cause: None,
             })],
             ..empty_arena()
         },
@@ -125,7 +149,14 @@ fn semantic_import_arena_budget_charges_for_each_nonempty_collection() {
             assert!(state.supertypes(empty_arena(), 0)?.is_none());
             state.supertypes(factory(), 0).map(|_| ())
         });
-        assert_eq!(run.result, Err(PluginFailure::Error("pack pack, rule supertypes: host import input budget exceeded 16777216 bytes".to_owned()).into()));
+        assert_eq!(
+            run.result,
+            Err(PluginFailure::Error(
+                "pack pack, rule supertypes: host import input budget exceeded 16777216 bytes"
+                    .to_owned()
+            )
+            .into())
+        );
     }
 }
 
@@ -139,7 +170,10 @@ fn semantic_import_cancellation_precedes_exhausted_budget() {
     };
     let run = host.run("pack", "supertypes", &probe, |store, _| {
         let state = store.data_mut();
-        let arena = || types::Arena { types: vec![types::Type::Other], ..empty_arena() };
+        let arena = || types::Arena {
+            types: vec![types::Type::Other],
+            ..empty_arena()
+        };
         for _ in 0..16 {
             assert!(state.supertypes(arena(), 0)?.is_none());
         }

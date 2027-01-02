@@ -33,7 +33,10 @@ fn a_plugin_getter_leads_to_its_field() {
     db.seal_workspace();
     let sources = vlie_extension_starlark::StarlarkHost::bundled_sources();
     let enable = std::iter::once(smol_str::SmolStr::new("lombok")).collect();
-    let host = vlie_extension_starlark::StarlarkHost::from_sources(&sources).unwrap();
+    let mut host = vlie_extension_starlark::StarlarkHost::default();
+    for source in sources {
+        host.load_source(&source).unwrap();
+    }
     db.db_mut()
         .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
     let found = definition(db.db(), file, at(text, "getSize", 0));

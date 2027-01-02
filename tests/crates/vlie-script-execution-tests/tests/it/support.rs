@@ -13,7 +13,11 @@ pub const ROOT: &str = "/w";
 pub fn workspace(files: &[(&str, &str)]) -> TestDb {
     let mut db = TestDb::new();
     for (path, text) in files {
-        let language = if path.ends_with(".kt") { Language::Kotlin } else { Language::Java };
+        let language = if path.ends_with(".kt") {
+            Language::Kotlin
+        } else {
+            Language::Java
+        };
         db.add_file_at(&format!("{ROOT}/{path}"), text, language);
     }
     db.seal_workspace();
@@ -23,10 +27,17 @@ pub fn workspace(files: &[(&str, &str)]) -> TestDb {
 pub use vlie_test_mocks::MemoryScriptAnalysis;
 
 pub fn run(db: &VlieDatabase, limits: Limits) -> Run {
-    Run::new(Snapshot {
-        db: db.clone(),
-        root: ROOT.into(),
-        analysis: Arc::new(MemoryScriptAnalysis::default()),
-        scripts: vlie_script_api::packaged_scripts(Vec::new),
-    }, Stability::Experimental, limits, false, None, None)
+    Run::new(
+        Snapshot {
+            db: db.clone(),
+            root: ROOT.into(),
+            analysis: Arc::new(MemoryScriptAnalysis::default()),
+            scripts: vlie_script_api::packaged_scripts(Vec::new),
+        },
+        Stability::Experimental,
+        limits,
+        false,
+        None,
+        None,
+    )
 }

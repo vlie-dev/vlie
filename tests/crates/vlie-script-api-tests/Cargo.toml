@@ -12,6 +12,7 @@ description = "Script API catalog, documentation, ranking and packaged script te
 workspace = true
 
 [dev-dependencies]
+expect-test = "1"
 serde_json = { workspace = true }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
 vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }

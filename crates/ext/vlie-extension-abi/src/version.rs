@@ -60,5 +60,6 @@ fn accepts(interface: ApiVersion, pack: &semver::Version) -> bool {
 pub fn admits_script_api_for(range: &semver::VersionReq, host: &semver::Version) -> bool {
     let first_minor = u64::from(host.major == 0);
     range.matches(host)
-        || (first_minor..host.minor).any(|minor| range.matches(&semver::Version::new(host.major, minor, 0)))
+        || (first_minor..host.minor)
+            .any(|minor| range.matches(&semver::Version::new(host.major, minor, 0)))
 }

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_extension_abi::*;
-use vlie_extension_starlark::{Extension, LoadError};
+use vlie_extension_starlark::LoadError;
 
-use super::support::{MANIFEST, annotation, class, field, plugin, string_type};
+use super::support::{
+    MANIFEST, annotation, class, field, load_plugin, plugin, sandbox_symbols, string_type,
+};
 
 /// REQ-0756, REQ-0758: granting or revoking workspace trust is CLI-only and
 /// never exposed through the Starlark host API or prelude.
@@ -16,7 +18,7 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
     };
 
     // The symbols plugin code can name, with their parameters and members.
-    let exposed = vlie_extension_starlark::engine::exposed_symbols().expect("the prelude loads");
+    let exposed = sandbox_symbols(true);
     let named = |name: &str| exposed.iter().find(|symbol| symbol.name == name);
     // The list is the real one: it holds the prelude's entry point with the
     // parameters plugins pass it, and the host's own globals.
@@ -95,10 +97,7 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
             "def _members(cls):\n    return []\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members, {argument})\n"
         );
         assert!(
-            matches!(
-                Extension::from_files(MANIFEST, &source),
-                Err(LoadError::Starlark(_))
-            ),
+            matches!(load_plugin(MANIFEST, &source), Err(LoadError::Starlark(_))),
             "`plugin` must reject the argument `{argument}`"
         );
     }
@@ -112,16 +111,13 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
             "def _members(cls):\n    {call}\n    return []\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
         );
         assert!(
-            matches!(
-                Extension::from_files(MANIFEST, &source),
-                Err(LoadError::Starlark(_))
-            ),
+            matches!(load_plugin(MANIFEST, &source), Err(LoadError::Starlark(_))),
             "Starlark must reject `{call}` as an unbound symbol"
         );
     }
 }
 
-const REVIEWED_SYMBOLS: &[&str] = &[
+pub(super) const REVIEWED_SYMBOLS: &[&str] = &[
     "False",
     "None",
     "True",
@@ -186,11 +182,18 @@ const REVIEWED_SYMBOLS: &[&str] = &[
 /// each is documented, so a new host global fails here until it is reviewed.
 #[test]
 fn the_exposed_symbols_are_a_reviewed_documented_list() {
-    let exposed = vlie_extension_starlark::engine::exposed_symbols().expect("the prelude loads");
+    let exposed = sandbox_symbols(true);
     let reviewed: std::collections::BTreeSet<&str> = REVIEWED_SYMBOLS.iter().copied().collect();
     let names: std::collections::BTreeSet<&str> = exposed.iter().map(|s| s.name.as_str()).collect();
-    let unreviewed: Vec<_> = names.difference(&reviewed).collect();
-    assert!(unreviewed.is_empty(), "unreviewed symbols: {unreviewed:?}");
+    assert_eq!(names, reviewed);
+    // Every reviewed name must actually bind when the production plugin
+    // loader runs the source, including the constructors imported from the
+    // prelude.
+    let references = format!(
+        "VALUES = [{}]\nPLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
+        REVIEWED_SYMBOLS.join(", ")
+    );
+    assert!(load_plugin(MANIFEST, &references).is_ok());
     for symbol in &exposed {
         let reaches_out = ["build", "exec", "env", "file", "net", "time", "random"]
             .iter()

@@ -46,9 +46,12 @@ fn a_project_without_extensions_loads_the_bundled_ones() {
     assert!(refused.is_empty());
     assert_eq!(
         host.extensions().len(),
-        vlie_extension_starlark::BUNDLED.len()
+        StarlarkHost::bundled_sources().len()
     );
-    let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
+    let mut bundled = StarlarkHost::default();
+    for source in StarlarkHost::bundled_sources() {
+        bundled.load_source(&source).unwrap();
+    }
     assert_eq!(host.extensions(), bundled.extensions());
 }
 
@@ -65,7 +68,10 @@ fn untrusted_extensions_leave_bundled_extensions_active() {
     } = collect_extensions(tmp.path(), ExtensionTrust::Untrusted);
     assert!(refused.is_empty());
     assert_eq!(skipped, [dir]);
-    let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
+    let mut bundled = StarlarkHost::default();
+    for source in StarlarkHost::bundled_sources() {
+        bundled.load_source(&source).unwrap();
+    }
     assert_eq!(host.extensions(), bundled.extensions());
 }
 
@@ -82,7 +88,7 @@ fn an_in_project_extension_replaces_the_bundled_one_of_its_id() {
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(
         host.extensions().len(),
-        vlie_extension_starlark::BUNDLED.len()
+        StarlarkHost::bundled_sources().len()
     );
     assert!(
         host.extensions()
@@ -105,7 +111,7 @@ fn an_invalid_or_duplicate_extension_is_refused_and_named() {
     assert!(skipped.is_empty());
     assert_eq!(
         host.extensions().len(),
-        vlie_extension_starlark::BUNDLED.len()
+        StarlarkHost::bundled_sources().len()
     );
     assert_eq!(refused.len(), 3, "{refused:?}");
     assert!(refused.iter().any(|r| r.reason.contains("API")));
@@ -140,7 +146,7 @@ fn an_extension_that_fails_to_evaluate_is_refused_and_named() {
         assert!(skipped.is_empty());
         assert_eq!(
             host.extensions().len(),
-            vlie_extension_starlark::BUNDLED.len(),
+            StarlarkHost::bundled_sources().len(),
             "{reason}"
         );
         assert_eq!(refused.len(), 1, "{reason}: {refused:?}");

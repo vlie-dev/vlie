@@ -50,15 +50,37 @@ fn splits_identifiers_discards_stop_words_and_breaks_ties_by_name() {
 #[test]
 fn ranking_rewards_coverage_and_deduplicates_query_terms() {
     let index = Index::new([
-        Entry { name:"complete", context:"", title:"rename call",body:"" },
-        Entry { name:"partial", context:"", title:"rename",body:"rename rename rename" },
-        Entry { name:"unrelated",context:"banana",title:"",body:"" },
+        Entry {
+            name: "complete",
+            context: "",
+            title: "rename call",
+            body: "",
+        },
+        Entry {
+            name: "partial",
+            context: "",
+            title: "rename",
+            body: "rename rename rename",
+        },
+        Entry {
+            name: "unrelated",
+            context: "banana",
+            title: "",
+            body: "",
+        },
     ]);
     let hits = index.search("rename call");
-    assert_eq!(hits.iter().map(|(i,_)|*i).collect::<Vec<_>>(),[0,1]);
+    assert_eq!(hits.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 1]);
     assert!(hits[0].1 > hits[1].1);
-    assert_eq!(index.search("CALL rename rename call"),hits);
-    assert_eq!(index.search("banana").iter().map(|(i,_)|*i).collect::<Vec<_>>(),[2]);
+    assert_eq!(index.search("CALL rename rename call"), hits);
+    assert_eq!(
+        index
+            .search("banana")
+            .iter()
+            .map(|(i, _)| *i)
+            .collect::<Vec<_>>(),
+        [2]
+    );
     assert!(index.search("quasar").is_empty());
 }
 
@@ -66,11 +88,21 @@ fn ranking_rewards_coverage_and_deduplicates_query_terms() {
 fn ranking_an_empty_or_context_only_catalog_is_finite() {
     assert!(Index::new([]).search("reference").is_empty());
     let index = Index::new([
-        Entry { name:"context",context:"Unicode Refactor",title:"",body:"" },
-        Entry { name:"empty",context:"",title:"",body:"" },
+        Entry {
+            name: "context",
+            context: "Unicode Refactor",
+            title: "",
+            body: "",
+        },
+        Entry {
+            name: "empty",
+            context: "",
+            title: "",
+            body: "",
+        },
     ]);
     let found = index.search("unicode");
-    assert_eq!(found.len(),1);
-    assert_eq!(found[0].0,0);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, 0);
     assert!(found[0].1.is_finite() && found[0].1 > 0.0);
 }

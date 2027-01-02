@@ -549,7 +549,11 @@ fn argument_fields(decl: &ArgDecl) -> Vec<(&'static str, Doc)> {
 
 fn script_entry(script: &PackagedScriptInfo) -> Doc {
     let args = script.args.args();
-    let (kept, omitted) = bounded(args.iter().map(|decl| (decl.name().to_owned(), Doc::map(argument_fields(decl)))).collect());
+    let (kept, omitted) = bounded(
+        args.iter()
+            .map(|decl| (decl.name().to_owned(), Doc::map(argument_fields(decl))))
+            .collect(),
+    );
     let mut entry = vec![
         ("name", Doc::text(format!("scripts.{}", script.name))),
         ("doc", Doc::text(cut(&script.description, LINE_CHARS))),
@@ -565,7 +569,12 @@ fn script_entry(script: &PackagedScriptInfo) -> Doc {
 }
 
 /// One argument in full, with its values from the `from`th.
-fn argument_entry(script: &PackagedScriptInfo, decl: &ArgDecl, following: Option<&ArgDecl>, from: usize) -> Doc {
+fn argument_entry(
+    script: &PackagedScriptInfo,
+    decl: &ArgDecl,
+    following: Option<&ArgDecl>,
+    from: usize,
+) -> Doc {
     let name = argument_name(script, decl);
     let mut entry = vec![("name", Doc::text(name.clone()))];
     entry.extend(argument_fields(decl));

@@ -100,6 +100,14 @@ fn script_fix_collapses_equal_edits_from_independent_compilation_views() {
         revision.layout,
         revision.config,
     );
+    let absent =
+        staged.transaction_code_action(&vlie_salsa::VlieDatabase::default(), "add-import:p.Single");
+    let error = absent.unwrap_err();
+    assert!(matches!(
+        error,
+        vlie_script::TransactionHostError::NoWorkspace
+    ));
+    assert_eq!(error.to_string(), "no workspace");
     let tx = staged
         .transaction_code_action(&revision.db, "add-import:p.Single")
         .expect("equal edits of one physical source are one offered fix");

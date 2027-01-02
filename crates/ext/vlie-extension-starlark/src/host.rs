@@ -39,20 +39,6 @@ pub struct StarlarkHost {
 }
 
 impl StarlarkHost {
-    /// Compile each extension and retain its identity with the evaluator.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LoadError`] if any manifest or entry is invalid, an id is
-    /// duplicated, or loading exceeds a limit or fails during evaluation.
-    pub fn from_sources(sources: &[ExtensionSource]) -> Result<Self, LoadError> {
-        let mut host = Self::default();
-        for source in sources {
-            host.load_source(source)?;
-        }
-        Ok(host)
-    }
-
     /// Compile and add one source to the host before publishing it.
     ///
     /// # Errors

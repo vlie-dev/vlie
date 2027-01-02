@@ -96,7 +96,8 @@ how long and for whom each result may be cached.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
+- tests:
+  [tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
   tests/crates/vlie-script-execution-tests/tests/it/run.rs,
   tests/crates/vlie-script-execution-tests/tests/it/snapshot.rs,
   tests/crates/vlie-script-execution-tests/tests/it/staged_contracts.rs,

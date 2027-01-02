@@ -10,11 +10,11 @@ mod errors;
 mod limits;
 mod run;
 mod selection;
+mod semantic;
 mod semantic_read;
 mod snapshot;
-mod watch;
-mod semantic;
 mod support;
+mod watch;
 
 mod staged_contracts;
 
