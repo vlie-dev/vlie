@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use vlie_project_model::Config;
-use vlie_salsa::Db;
+use vlie_salsa::{Db, VlieDatabase};
 use vlie_test_mocks::database_with_validation_count;
 use vlie_workspace_extensions::{ExtensionTrust, apply_extensions};
 

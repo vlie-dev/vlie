@@ -110,6 +110,10 @@ fn a_request_holds_what_its_builder_was_given() {
         .arg("-a")
         .env("B", "1")
         .env("A", "2")
+        .env("REMOVED", "4")
+        .env_remove("REMOVED")
+        .env_remove("RESTORED")
+        .env("RESTORED", "3")
         .current_dir("/first")
         .current_dir("/last");
     assert_eq!(
@@ -118,8 +122,24 @@ fn a_request_holds_what_its_builder_was_given() {
             program: "tool".into(),
             args: vec!["-b".into(), "-a".into()],
             current_dir: Some("/last".into()),
-            envs: vec![("B".into(), "1".into()), ("A".into(), "2".into())],
+            envs: vec![
+                ("B".into(), "1".into()),
+                ("A".into(), "2".into()),
+                ("RESTORED".into(), "3".into()),
+            ],
+            removed_envs: vec!["REMOVED".into()],
         }
+    );
+    let command = request.command();
+    assert!(
+        command
+            .get_envs()
+            .any(|(key, value)| { key == "REMOVED" && value.is_none() })
+    );
+    assert!(
+        command
+            .get_envs()
+            .any(|(key, value)| { key == "RESTORED" && value == Some(std::ffi::OsStr::new("3")) })
     );
     assert_eq!(
         ProcessRequest::new("tool"),
