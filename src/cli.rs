@@ -1192,39 +1192,93 @@ pub struct Invocation {
 /// this reservation is independent of the caller and the analysis stack.
 const PARSER_STACK_SIZE: usize = 4 * 1024 * 1024;
 
-fn on_parser_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, i32> {
+fn on_parser_stack<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     std::thread::scope(|scope| {
-        // Unreachable in unit tests: OS thread creation fails only under
-        // process or kernel resource exhaustion.
         let worker = std::thread::Builder::new()
             .stack_size(PARSER_STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .map_err(|error| {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "vlie: cannot start the argument parser: {error}"
-                );
-                2
-            })?;
+            .spawn_scoped(scope, work)?;
         Ok(worker
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     })
 }
 
-/// Parses `args`, the program name first, for a standard output in the state
-/// `terminal`.
-///
-/// # Errors
-///
-/// Returns the exit code of a run that ends here: `0` once help or the version
-/// has been printed, `2` once a usage error has been reported on stderr
-/// (`REQ-0731`) or the parser thread could not start.
-pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i32> {
-    on_parser_stack(|| parse_on_stack(args, terminal))?
+/// The output boundary of command-line parsing. An invocation that ends during
+/// parsing reports either help or a version, a usage error, or a parser startup
+/// failure through this boundary.
+pub trait ParseOutput {
+    /// Outputs clap's help or version text on standard output.
+    fn help_or_version(&mut self, output: &clap::Error);
+    /// Outputs the structured usage error on standard error.
+    fn usage_error(&mut self, error: &UsageError);
+    /// Reports an operating-system failure to start the parser thread.
+    fn parser_start_error(&mut self, error: &std::io::Error);
 }
 
-fn parse_on_stack(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i32> {
+/// Command-line parser output to the current process's standard streams.
+pub struct StdParseOutput;
+
+impl ParseOutput for StdParseOutput {
+    fn help_or_version(&mut self, output: &clap::Error) {
+        // A closed stdout leaves nothing to report the failure to.
+        let _ = output.print();
+    }
+
+    fn usage_error(&mut self, error: &UsageError) {
+        let _ = error.report();
+    }
+
+    fn parser_start_error(&mut self, error: &std::io::Error) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "vlie: cannot start the argument parser: {error}"
+        );
+    }
+}
+
+/// Parses `args`, the program name first, for a standard output in the state
+/// `terminal`, writing any output to the process's standard streams.
+///
+/// # Errors
+/// Returns the exit code of a run that ends during parsing.
+pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i32> {
+    parse_with_output(args, terminal, &mut StdParseOutput)
+}
+
+/// Parses using the supplied output boundary. Help and version are successful
+/// exits (`0`), usage errors and parser startup failures exit with `2`
+/// (`REQ-0731`). A valid invocation has no parse output.
+///
+/// # Errors
+/// Returns the exit code of a run that ends during parsing.
+pub fn parse_with_output(
+    args: &[OsString],
+    terminal: TerminalState,
+    output: &mut impl ParseOutput,
+) -> Result<Invocation, i32> {
+    match on_parser_stack(|| parse_on_stack(args, terminal)) {
+        Ok(Ok(invocation)) => Ok(invocation),
+        Ok(Err(ParseExit::Usage(error))) => {
+            output.usage_error(&error);
+            Err(2)
+        }
+        Ok(Err(ParseExit::HelpOrVersion(help))) => {
+            output.help_or_version(&help);
+            Err(0)
+        }
+        Err(error) => {
+            output.parser_start_error(&error);
+            Err(2)
+        }
+    }
+}
+
+enum ParseExit {
+    Usage(UsageError),
+    HelpOrVersion(clap::Error),
+}
+
+fn parse_on_stack(args: &[OsString], terminal: TerminalState) -> Result<Invocation, ParseExit> {
     // The one color decision (REQ-0736), taken before clap renders anything.
     let color_choice = ColorChoice::from_args(args);
     let color = terminal.color(color_choice);
@@ -1238,16 +1292,18 @@ fn parse_on_stack(args: &[OsString], terminal: TerminalState) -> Result<Invocati
                 color,
                 color_choice,
             }),
-            Err(message) => Err(UsageError::new(&Cli::command(), &lossy(args), message).report()),
+            Err(message) => Err(ParseExit::Usage(UsageError::new(
+                &Cli::command(),
+                &lossy(args),
+                message,
+            ))),
         },
-        Err(err) if err.use_stderr() => {
-            Err(UsageError::from_clap(&Cli::command(), &lossy(args), &err).report())
-        }
-        Err(help_or_version) => {
-            // A closed stdout leaves nothing to report the failure to.
-            let _ = help_or_version.print();
-            Err(0)
-        }
+        Err(err) if err.use_stderr() => Err(ParseExit::Usage(UsageError::from_clap(
+            &Cli::command(),
+            &lossy(args),
+            &err,
+        ))),
+        Err(help_or_version) => Err(ParseExit::HelpOrVersion(help_or_version)),
     }
 }
 
@@ -1298,7 +1354,10 @@ pub fn usage_error<S: AsRef<OsStr>>(
 ) -> Result<UsageError, i32> {
     let args = lossy(args);
     let message = message.into();
-    on_parser_stack(|| UsageError::new(&Cli::command(), &args, message))
+    on_parser_stack(|| UsageError::new(&Cli::command(), &args, message)).map_err(|error| {
+        StdParseOutput.parser_start_error(&error);
+        2
+    })
 }
 
 /// Reports a usage error or the failure to start the parser thread, returning `2`.

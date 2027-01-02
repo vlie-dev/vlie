@@ -1,0 +1,51 @@
+{
+  "files": {
+    "p/Alpha.java": "package p;\n\npublic class Alpha {}\n",
+    "p/Beta.java": "package p;\n\npublic class Beta {}\n",
+    "p/Dead.java": "package p;\n\npublic class Dead {}\n",
+    "q/Type.java": "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass Type {\n    Alpha a;\n    Missing m;\n}\n",
+    "q/Method.java": "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass Method {\n    Alpha a;\n    void f() { missing(); }\n}\n",
+    "q/Field.java": "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass Field {\n    Alpha a;\n    int f() { return this.missing; }\n}\n",
+    "q/Name.java": "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass Name {\n    Alpha a;\n    int f() { return missing; }\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--organize-imports",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "q/Type.java": {
+          "content": {
+            "contains": [
+              "import p.Alpha;\nimport p.Dead;\n"
+            ]
+          }
+        },
+        "q/Method.java": {
+          "content": {
+            "contains": [
+              "import p.Alpha;\nimport p.Dead;\n"
+            ]
+          }
+        },
+        "q/Field.java": {
+          "content": {
+            "contains": [
+              "import p.Alpha;\nimport p.Dead;\n"
+            ]
+          }
+        },
+        "q/Name.java": {
+          "content": {
+            "contains": [
+              "import p.Alpha;\nimport p.Dead;\n"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

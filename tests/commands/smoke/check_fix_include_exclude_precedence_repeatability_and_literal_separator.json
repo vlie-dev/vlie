@@ -1,0 +1,67 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Unused.java": "package p;\npublic class Unused {}\n",
+    "src/a/A.java": "package a;\nimport p.Unused;\nclass A {}\n",
+    "src/b/B.java": "package b;\nimport p.Unused;\nclass B {}\n",
+    "src/c/C.java": "package c;\nimport p.Unused;\nclass C {}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--include",
+          "*.java",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/a/A.java": {
+            "content": {
+              "exact": "package a;\nimport p.Unused;\nclass A {}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--include",
+          "src/**/*.java",
+          "--exclude",
+          "src/b/*.java",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/a/A.java": {
+            "content": {
+              "excludes": [
+                "import p.Unused;"
+              ]
+            }
+          },
+          "src/b/B.java": {
+            "content": {
+              "exact": "package b;\nimport p.Unused;\nclass B {}\n"
+            }
+          },
+          "src/c/C.java": {
+            "content": {
+              "excludes": [
+                "import p.Unused;"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

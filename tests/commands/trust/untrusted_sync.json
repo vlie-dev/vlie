@@ -1,0 +1,56 @@
+{
+  "cases": [
+    {
+      "args": [
+        "sync",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle.kts": "rootProject.name = \"demo\"\n",
+        "build.gradle.kts": "plugins { java }\n",
+        "src/main/java/Good.java": "class Good {}\n"
+      },
+      "path": "empty",
+      "stderr": {
+        "exact": "vlie: this workspace isn't trusted, so its Gradle build won't run; run 'vlie sync --trust' to trust it\n"
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        "pom.xml": "<project/>"
+      },
+      "path": "empty",
+      "stderr": {
+        "exact": "vlie: this workspace isn't trusted, so its Maven build won't run; run 'vlie sync --trust' to trust it\n"
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      }
+    }
+  ]
+}

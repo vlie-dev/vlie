@@ -1,0 +1,52 @@
+{
+  "files": {
+    "p/Alpha.java": "package p;\n\npublic class Alpha {}\n",
+    "p/Beta.java": "package p;\n\npublic class Beta {}\n",
+    "p/Dead.java": "package p;\n\npublic class Dead {}\n",
+    "q/Body.java": "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Body {\n    Alpha a;\n    Beta b;\n    void f() {\n        int x = (;\n    }\n}\n",
+    "q/Lit.java": "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Lit {\n    Alpha a;\n    Beta b;\n    String s = \"open;\n}\n",
+    "k/Use.kt": "package k\n\nimport b.B\nimport a.A\n\nclass Use {\n    fun f() {\n        val x = (\n    }\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--organize-imports",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "q/Body.java": {
+          "content": {
+            "contains": [
+              "import p.Beta;\nimport p.Dead;\nimport p.Alpha;\n"
+            ],
+            "line_counts": {
+              "import ": 3
+            }
+          }
+        },
+        "q/Lit.java": {
+          "content": {
+            "contains": [
+              "import p.Beta;\nimport p.Dead;\nimport p.Alpha;\n"
+            ],
+            "line_counts": {
+              "import ": 3
+            }
+          }
+        },
+        "k/Use.kt": {
+          "content": {
+            "contains": [
+              "import b.B\nimport a.A\n"
+            ],
+            "line_counts": {
+              "import ": 2
+            }
+          }
+        }
+      }
+    }
+  ]
+}

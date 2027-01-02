@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use proptest::prelude::*;
+use rustc_hash::FxHashSet;
 use vlie_ipc::jsonrpc::{Envelope, FrameDecoder};
 
 use serde_json::{Value, json};
-use vlie::editor_replay::{Mirror, frame, with_id};
+use vlie::editor_replay::{Mirror, folder_changes, frame, with_id};
 use vlie_ipc::jsonrpc::encode;
 
 fn notification(method: &str, params: Value) -> Value {
@@ -220,7 +221,42 @@ fn replay_folder_removals_use_one_lookup_per_initial_folder() {
     let replay = mirror.replay();
     assert_eq!(replay[0]["params"]["event"]["removed"], json!(removed));
     assert_eq!(replay[0]["params"]["event"]["added"], json!([folders[1]]));
-    assert_eq!(mirror.folder_checks(), 256);
+    assert_eq!(replay.len(), 1);
+
+    let mut current: Vec<_> = folders
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !matches!(*index, 1 | 128))
+        .map(|(_, folder)| folder.clone())
+        .collect();
+    current.push(folders[1].clone());
+    // Observe the actual membership operation used by the diff algorithm.
+    // The empty-current sibling also needs one lookup of every initial URI.
+    for (current, expected_added, expected_removed) in [
+        (current.as_slice(), &folders[1..2], removed.as_slice()),
+        (&[][..], &[][..], folders.as_slice()),
+    ] {
+        let mut looked_up = Vec::new();
+        let (added, removed) = folder_changes(&folders, current, {
+            let looked_up = &mut looked_up;
+            move |retained| {
+                let index: FxHashSet<_> = retained.iter().map(|folder| &folder["uri"]).collect();
+                move |uri: &Value| {
+                    looked_up.push(uri.clone());
+                    index.contains(uri)
+                }
+            }
+        });
+        assert_eq!(added, expected_added);
+        assert_eq!(removed, expected_removed.iter().collect::<Vec<_>>());
+        assert_eq!(
+            looked_up,
+            folders
+                .iter()
+                .map(|folder| folder["uri"].clone())
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]
@@ -468,4 +504,68 @@ proptest! {
             prop_assert_eq!(doc["version"].as_i64(), Some(2));
         }
     }
+}
+
+#[test]
+fn malformed_initialization_does_not_replace_valid_replay_state() {
+    for params in [json!(false), json!("invalid"), json!([]), Value::Null] {
+        let mut mirror = Mirror::default();
+        mirror.record(&json!({"id":1,"method":"initialize","params":params}));
+        mirror.record(&notification("$/setTrace", json!({"value":"verbose"})));
+        assert!(mirror.initialize().is_none());
+        mirror.answer(&json!({"id":1,"error":{"code":-32602}}));
+        mirror.record(&json!({"id":2,"method":"initialize","params":{"trace":"off"}}));
+        assert!(mirror.initializing(&json!(2)));
+        mirror.record(&notification("$/setTrace", json!({"value":"verbose"})));
+        assert_eq!(mirror.initialize().unwrap()["params"]["trace"], "verbose");
+    }
+}
+
+#[test]
+fn malformed_incremental_batch_preserves_text_and_version() {
+    for invalid in [
+        json!({"range":{"start":{"line":-1,"character":0},"end":{"line":0,"character":1}},"text":"X"}),
+        json!({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2147483648u64}},"text":"X"}),
+        json!({"range":{"start":{"line":0,"character":"0"},"end":{"line":0,"character":1}},"text":"X"}),
+        json!({"range":{"start":{"line":0,"character":0}},"text":"X"}),
+        json!({"text":null}),
+    ] {
+        let mut mirror = Mirror::default();
+        mirror.record(&notification("textDocument/didOpen", json!({"textDocument":{"uri":"file:///A.kt","languageId":"kotlin","version":1,"text":"old"}})));
+        mirror.record(&notification("textDocument/didChange", json!({"textDocument":{"uri":"file:///A.kt","version":2},"contentChanges":[{"text":"partial"},invalid]})));
+        let replay = mirror.replay();
+        assert_eq!(replay[0]["params"]["textDocument"]["text"], "old");
+        assert_eq!(replay[0]["params"]["textDocument"]["version"], 1);
+        mirror.record(&notification("textDocument/didChange", json!({"textDocument":{"uri":"file:///A.kt","version":2},"contentChanges":[{"text":"new"}]})));
+        let replay = mirror.replay();
+        assert_eq!(replay[0]["params"]["textDocument"]["text"], "new");
+        assert_eq!(replay[0]["params"]["textDocument"]["version"], 2);
+    }
+}
+
+#[test]
+fn rejected_initialization_allows_retry_and_refresh_requires_boolean_true() {
+    let mut mirror = Mirror::default();
+    mirror.record(&json!({"id":"first","method":"initialize","params":{"rootUri":"file:///old"}}));
+    mirror.answer(&json!({"id":"other","error":{"code":-32602}}));
+    assert!(mirror.initializing(&json!("first")));
+    mirror.answer(&json!({"id":"first","error":{"code":-32602}}));
+    assert!(mirror.initialize().is_none());
+    assert!(!mirror.initialize_answered());
+    mirror.record(&json!({"id":"second","method":"initialize","params": {
+        "capabilities":{"workspace":{"diagnostics":{"refreshSupport":true},"semanticTokens":{"refreshSupport":"true"},"inlayHint":{"refreshSupport":true}}}
+    }}));
+    assert_eq!(
+        mirror.refresh_methods().collect::<Vec<_>>(),
+        [
+            "workspace/diagnostic/refresh",
+            "workspace/inlayHint/refresh"
+        ]
+    );
+    mirror.answer(&json!({"id":"second","result":{}}));
+    assert!(mirror.initialize_answered());
+    assert!(!mirror.initializing(&json!("second")));
+    assert!(!mirror.closing());
+    mirror.record(&json!({"method":"shutdown","id":3}));
+    assert!(mirror.closing());
 }

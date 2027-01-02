@@ -11,10 +11,6 @@ description = "Stream-based Model Context Protocol adapter behind EvalHost with 
 [lints]
 workspace = true
 
-[features]
-## Expose result encoding work counters and the test admission clock.
-test-utils = []
-
 [dependencies]
 parking_lot = { workspace = true }
 serde_json = { workspace = true }

@@ -1,0 +1,22 @@
+{
+  "files": {
+    "Good.java": "class Good {}",
+    ".vlie.toml": "schema_version = 2\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "schema_version 2"
+        ]
+      }
+    }
+  ]
+}

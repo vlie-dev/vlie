@@ -125,16 +125,23 @@ fn gold_inventory_names_every_fixture_once_in_each_applicable_division() {
         "tests/layers/parse/java/Nested/E.java",
         "tests/layers/cst/kotlin/D.kt.gold",
         "tests/diagnostics/java/README.md",
+        "tests/commands/check/Nested/example.json",
+        "tests/commands/check/Nested/README.md",
     ] {
         fs.put_file(root.join(path), b"");
     }
     fs.put_symlink(root.join("tests/layers/cst/kotlin/link.kt"), "D.kt");
+    fs.put_symlink(
+        root.join("tests/commands/check/Nested/link.json"),
+        "example.json",
+    );
     let wanted = [
         "diagnostics:java:tests/diagnostics/java/01-syntax/A.java",
         "diagnostics:kotlin:tests/diagnostics/kotlin/01-syntax/B.kts",
         "pipeline:java:tests/pipeline/java/01-expressions/C.java",
         "layers:kotlin:tests/layers/cst/kotlin/D.kt",
         "layers:java:tests/layers/parse/java/Nested/E.java",
+        "commands:independent:tests/commands/check/Nested/example.json",
     ];
     let inventory = gold_inventory_with(root, &fs).unwrap();
     assert_eq!(inventory["all"], BTreeSet::from(wanted.map(str::to_owned)));
@@ -158,7 +165,15 @@ fn gold_inventory_names_every_fixture_once_in_each_applicable_division() {
         inventory["language:kotlin"],
         BTreeSet::from([wanted[1], wanted[3]].map(str::to_owned))
     );
-    assert_eq!(inventory.len(), 6);
+    assert_eq!(
+        inventory["kind:commands"],
+        BTreeSet::from([wanted[5]].map(str::to_owned))
+    );
+    assert_eq!(
+        inventory["language:independent"],
+        BTreeSet::from([wanted[5]].map(str::to_owned))
+    );
+    assert_eq!(inventory.len(), 8);
     let mut empty = MemoryFileSystem::default();
     for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] {
         empty.put_directory(root.join(tree));

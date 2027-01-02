@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--stdin"
+      ],
+      "exit": 2,
+      "stderr": {
+        "line_prefixes": [
+          "vlie: ",
+          "usage: vlie fmt"
+        ],
+        "excludes": [
+          "error:",
+          "Error:"
+        ],
+        "without_diagnostic_codes": true
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--language",
+        "java"
+      ],
+      "exit": 2,
+      "stderr": {
+        "line_prefixes": [
+          "vlie: ",
+          "usage: vlie fmt"
+        ],
+        "excludes": [
+          "error:",
+          "Error:"
+        ],
+        "without_diagnostic_codes": true
+      }
+    }
+  ]
+}

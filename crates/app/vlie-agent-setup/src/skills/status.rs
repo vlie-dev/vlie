@@ -8,13 +8,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
+use super::DirectoryStore;
 use super::ManifestFileEntry;
 use super::SkillBundle;
+use super::SkillInstallation;
+use super::SkillStore;
 use super::SkillsError;
 use super::embedded_bundle;
-use super::fs::read_confined_regular_file_if_exists;
-use super::fs::resolve_confined_path;
-use super::manifest::read_manifest;
+use super::manifest::read_store_manifest;
 use super::manifest::sha256_hex;
 use super::manifest::validate_relative_path;
 use super::stamp_skill_version;
@@ -108,14 +109,20 @@ pub fn status(dir: &Path) -> Result<SkillsStatus, SkillsError> {
 /// encounters a symlink or non-regular file, or an I/O error prevents reading a
 /// tracked file.
 pub fn status_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<SkillsStatus, SkillsError> {
-    let Some(manifest) = read_manifest(dir)? else {
+    SkillInstallation::new(&DirectoryStore::new(dir)).status(bundle)
+}
+
+pub(super) fn status_store(
+    store: &impl SkillStore,
+    bundle: &SkillBundle<'_>,
+) -> Result<SkillsStatus, SkillsError> {
+    let Some(manifest) = read_store_manifest(store)? else {
         return Ok(SkillsStatus::NotInstalled);
     };
 
     let mut modified_files = Vec::new();
     for (rel_path, entry) in &manifest.files {
-        let target = resolve_confined_path(dir, rel_path)?;
-        match read_confined_regular_file_if_exists(dir, &target)? {
+        match store.read(rel_path)? {
             Some(bytes) if sha256_hex(&bytes) == entry.sha256 => {}
             _ => modified_files.push(rel_path.clone()),
         }

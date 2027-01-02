@@ -1,0 +1,44 @@
+{
+  "files": {
+    "A.java": "class A { int x = \"s\"; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "stdout_file": "override.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--baseline",
+          "${workspace_path:override.jsonl}"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie.toml": "[lint]\nbaseline = \"does-not-exist.jsonl\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      }
+    ]
+  ]
+}

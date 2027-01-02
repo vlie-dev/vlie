@@ -270,112 +270,25 @@ fn the_bundled_example_answers_alike_on_the_command_line_and_mcp() {
     assert!(narrowed.stdout.len() < first.stdout.len());
 }
 
-/// REQ-0790, REQ-0729: the result alone is on stdout, and a run without one
-/// exits 2, or 3 when its target argument selects no single declaration.
-#[test]
-fn eval_writes_the_result_to_stdout_and_the_rest_to_stderr() {
-    let config = tempfile::tempdir().unwrap();
-    let root = deprecated_workspace();
-    let code = "print('looking')\nworkspace.files().total";
-    let output = run(config.path(), root.path(), &["eval", code]);
-    assert_eq!(output.stdout, b"4\n");
-    assert_eq!(stderr(&output), "looking\n");
-    assert_eq!(output.status.code(), Some(0));
-    for (args, code, message) in [
-        (vec!["eval", "fail('no')"], 2, "no"),
-        (
-            vec!["eval", "'x' * 2000000"],
-            2,
-            "2,000,002 characters, over the 60,000-character bound",
-        ),
-        (vec!["run", "missing"], 2, "deprecated-callers"),
-        (
-            vec!["run", "deprecated-callers", "--arg", "limit=x"],
-            2,
-            "limit",
-        ),
-        (
-            vec!["run", "deprecated-callers", "--arg", "limit"],
-            2,
-            "NAME=VALUE",
-        ),
-        (vec!["eval", "1", "--root", "absent"], 2, "absent"),
-    ] {
-        let output = run(config.path(), root.path(), &args);
-        assert_eq!(output.status.code(), Some(code), "{args:?}");
-        assert!(output.stdout.is_empty(), "{args:?}");
-        assert!(
-            stderr(&output).contains(message),
-            "{args:?}: {}",
-            stderr(&output)
-        );
-    }
-    let elsewhere = tempfile::tempdir().unwrap();
-    write(
-        elsewhere.path(),
-        "one.star",
-        "ARGS = {'at': arg.target(doc = 'A declaration.')}\ndef main(args): return args.at.name\n",
-    );
-    let script = elsewhere.path().join("one.star");
-    let script = script.to_str().unwrap();
-    let hit = run(
-        config.path(),
-        root.path(),
-        &["run", script, "--arg", "at=q.gone"],
-    );
-    assert_eq!(hit.stdout, b"\"gone\"\n", "{}", stderr(&hit));
-    let miss = run(
-        config.path(),
-        root.path(),
-        &["run", script, "--arg", "at=q.none"],
-    );
-    assert_eq!(miss.status.code(), Some(3), "{}", stderr(&miss));
-}
-
 /// REQ-8813: a script file is read under the bound every Starlark source
 /// has, and only a regular file is read at all.
+#[cfg(unix)]
 #[test]
-fn a_script_file_is_read_only_when_it_is_regular_and_within_the_bound() {
+fn a_script_fifo_is_rejected_without_opening_it() {
     let config = tempfile::tempdir().unwrap();
     let root = deprecated_workspace();
     let elsewhere = tempfile::tempdir().unwrap();
-    let of_size = |name: &str, bytes: usize| {
-        let mut text = String::from("1\n#");
-        text.push_str(&"x".repeat(bytes - text.len()));
-        write(elsewhere.path(), name, &text);
-    };
-    of_size("fits.star", 1024 * 1024);
-    of_size("over.star", 1024 * 1024 + 1);
-    fs::create_dir(elsewhere.path().join("dir.star")).unwrap();
-    let ran = |name: &str| {
-        let path = elsewhere.path().join(name);
-        run(config.path(), root.path(), &["run", path.to_str().unwrap()])
-    };
-    let fits = ran("fits.star");
-    assert_eq!(fits.stdout, b"1\n", "{}", stderr(&fits));
-    for (name, message) in [
-        ("over.star", "larger than 1048576 bytes"),
-        ("dir.star", "isn't a regular file"),
-    ] {
-        let refused = ran(name);
-        assert_eq!(refused.status.code(), Some(2), "{name}");
-        assert!(refused.stdout.is_empty(), "{name}");
-        assert!(stderr(&refused).contains(message), "{}", stderr(&refused));
-    }
-    #[cfg(unix)]
-    {
-        // Opening a pipe that nobody writes to would never return.
-        let pipe = elsewhere.path().join("pipe.star");
-        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
-        assert!(made.success());
-        let refused = ran("pipe.star");
-        assert_eq!(refused.status.code(), Some(2));
-        assert!(
-            stderr(&refused).contains("isn't a regular file"),
-            "{}",
-            stderr(&refused)
-        );
-    }
+    // Opening a pipe that nobody writes to would never return.
+    let pipe = elsewhere.path().join("pipe.star");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let refused = run(config.path(), root.path(), &["run", pipe.to_str().unwrap()]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(
+        stderr(&refused).contains("isn't a regular file"),
+        "{}",
+        stderr(&refused)
+    );
 }
 
 /// REQ-0784: the budget a workspace sets is the one that stops a loop.

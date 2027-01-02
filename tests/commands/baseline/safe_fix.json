@@ -1,0 +1,53 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Helper.java": "package p; public class Helper {}\n",
+    "Mixed.java": "import p.Helper;\nclass Mixed { Helper h; int bad = \"not an int\"; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "stdout_file": "baseline.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--fix",
+          "--allow-dirty",
+          "--format",
+          "json",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 0,
+        "files": {
+          "Mixed.java": "class Mixed { Helper h; int bad = \"not an int\"; }\n"
+        },
+        "stdout": {
+          "exact": ""
+        },
+        "expected_files": {
+          "Mixed.java": {
+            "content": {
+              "contains": [
+                "import p.Helper;"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

@@ -595,7 +595,10 @@ bytes or code units.
   always reads the connection, so an interrupt or a lost client reaches
   it while the call reads nothing. Input goes on while the client is
   behind with its output: the grants it is owed wait and are sent as one
-  when there is room.
+  when there is room. Both the finite relay and editor bridge reject
+  zero credits or a grant that would exceed eight outstanding chunks,
+  including arithmetic overflow. An invalid initial grant starts no
+  editor input.
 - **End.** The response (`vlie::daemon::Outcome`) is the call's exit
   code, the signal that ended it, the reason it never started, a root
   policy refusal, or a request to reconnect an editor during a daemon
@@ -848,19 +851,25 @@ replay the bridge reads ahead up to 16 MiB of input. Every request gets
 one answer: when the connection is lost, the editor gets what waited for
 it, and then `ContentModified` for each request without an answer.
 
+The bridge indexes active server requests by both the original and the
+external JSON-RPC ID. A response or refusal retires both identities.
+Reconnection retires the previous call's entire request index.
+
 The bridge owns the editor connection and mirrors the initialize
 parameters, initialized notification, latest trace level, workspace
 folder changes in editor order (indexed by URI for additions, removals
-and replay), latest configuration notification and configuration
-response, and open Java and Kotlin documents with their latest text,
-language and version. Incremental changes use the negotiated position
-encoding, applying each change to the result of the preceding one. The
-bridge and server ignore changes whose document version does not
-increase, so replay preserves the last accepted text. Closing a document
-removes its mirror; a subsequent open records the new version. A message
-that can't be decoded changes nothing in the mirror, because the server
-refuses it. After a refused `initialize`, the bridge mirrors the next
-one.
+and replay, with one membership lookup per initial folder URI), latest
+configuration notification and configuration response, and open Java and
+Kotlin documents with their latest text, language and version.
+Incremental changes use the negotiated position encoding, applying each
+change to the result of the preceding one. The bridge and server ignore
+changes whose document version does not increase, so replay preserves
+the last accepted text. Closing a document removes its mirror; a
+subsequent open records the new version. A message that can't be decoded
+changes nothing in the mirror, because the server refuses it.
+Initialization parameters must be a JSON object. Malformed parameters
+cannot replace the replay state. After a refused `initialize`, the
+bridge mirrors the next one.
 
 When the daemon connection ends after initialization, the bridge answers
 outstanding editor requests with `ContentModified` and discards late
@@ -1210,14 +1219,16 @@ maintenance failures.
 the path from a running daemon, as the operating system spells it, and
 otherwise the one a daemon started from its environment would write. It
 prints the two rotated files and the current one, oldest first, and
-`--lines N` keeps their last N lines. It reads them under a shared lock
-on `<log>.writers`, so no rotation happens in between. `--follow` (`-f`)
-prints the last 10 lines, or N, then looks every 100 ms for what was
-added. For `--lines 0` it seeks to the newest file's end under the same
-lock and reads no history. It knows the file it read last by its
-identity, and reads the rest of it and every newer file, so records are
-lost only when more rotations happen between two looks than files are
-kept. Without a log it says so on standard error and exits `0`.
+`--lines N` keeps their last N lines. A nonzero tail visits generations
+from newest to oldest and stops when the requested complete lines are
+known. It reads them under a shared lock on `<log>.writers`, so no
+rotation happens in between. `--follow` (`-f`) prints the last 10 lines,
+or N, then looks every 100 ms for what was added. For `--lines 0` it
+seeks to the newest file's end under the same lock and reads no history.
+It knows the file it read last by its identity, and reads the rest of it
+and every newer file, so records are lost only when more rotations
+happen between two looks than files are kept. Without a log it says so
+on standard error and exits `0`.
 
 ## Request tracing
 

@@ -1,0 +1,77 @@
+{
+  "files": {
+    ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n",
+    "src/A.java": "import java.util.List;\nclass A { List l; }\n",
+    ".vlie/project.json": "{\"version\": 2, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"dependencies\": [], \"compiler\": {\"java_compiler_args\": [\"-Werror\", \"-Xlint:rawtypes\"]}, \"source_roots\": [{\"path\": \"src\", \"kind\": \"source\", \"language\": \"java\"}]}]}"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "severity": "error",
+            "code": "J33002"
+          }
+        ],
+        "json_line_counts": [
+          {
+            "matches": {
+              "severity": "error"
+            },
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--format",
+        "json",
+        "--min-severity",
+        "error",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_lines": []
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--format",
+        "json",
+        "--min-severity",
+        "error",
+        "--count-severities",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_lines": []
+      },
+      "stderr": {
+        "contains": [
+          "Found 1 error(s), 1 warning(s)"
+        ]
+      }
+    }
+  ]
+}

@@ -407,9 +407,6 @@ workspace = true
 
 # The thin client depends on no engine crate (`REQ-6222`); the engine is
 # `crates/app/vlied`. `vlie-ipc` is the channel between the two.
-[features]
-test-utils = []
-
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 # The advisory file lock that lets one client at a time start a daemon.

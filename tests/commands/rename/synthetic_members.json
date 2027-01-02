@@ -1,0 +1,176 @@
+{
+  "files": {
+    "src/p/Color.java": "package p; public enum Color { RED }\n",
+    "src/p/KE.kt": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "rename",
+        "p.Color#values",
+        "renamed",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      },
+      "expected_files": {
+        "src/p/Color.java": {
+          "content": {
+            "exact": "package p; public enum Color { RED }\n"
+          }
+        },
+        "src/p/KE.kt": {
+          "content": {
+            "exact": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "p.Color#valueOf",
+        "renamed",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      },
+      "expected_files": {
+        "src/p/Color.java": {
+          "content": {
+            "exact": "package p; public enum Color { RED }\n"
+          }
+        },
+        "src/p/KE.kt": {
+          "content": {
+            "exact": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "p.KE#values",
+        "renamed",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      },
+      "expected_files": {
+        "src/p/Color.java": {
+          "content": {
+            "exact": "package p; public enum Color { RED }\n"
+          }
+        },
+        "src/p/KE.kt": {
+          "content": {
+            "exact": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "p.KE#entries",
+        "renamed",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      },
+      "expected_files": {
+        "src/p/Color.java": {
+          "content": {
+            "exact": "package p; public enum Color { RED }\n"
+          }
+        },
+        "src/p/KE.kt": {
+          "content": {
+            "exact": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "p.D#copy",
+        "renamed",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      },
+      "expected_files": {
+        "src/p/Color.java": {
+          "content": {
+            "exact": "package p; public enum Color { RED }\n"
+          }
+        },
+        "src/p/KE.kt": {
+          "content": {
+            "exact": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "p.D#component1",
+        "renamed",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "written name"
+        ]
+      },
+      "expected_files": {
+        "src/p/Color.java": {
+          "content": {
+            "exact": "package p; public enum Color { RED }\n"
+          }
+        },
+        "src/p/KE.kt": {
+          "content": {
+            "exact": "package p\nenum class KE { RED }\ndata class D(val name: String)\n"
+          }
+        }
+      }
+    }
+  ]
+}

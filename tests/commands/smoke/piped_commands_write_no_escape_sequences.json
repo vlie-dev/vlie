@@ -1,0 +1,128 @@
+{
+  "files": {
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--check",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "trust"
+      ],
+      "exit": 0,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "--help"
+      ],
+      "exit": 0,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--help"
+      ],
+      "exit": 0,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--bogus"
+      ],
+      "exit": 2,
+      "env": {
+        "CLICOLOR_FORCE": "1"
+      },
+      "stdout": {
+        "excludes": [
+          "\u001b"
+        ]
+      },
+      "stderr": {
+        "excludes": [
+          "\u001b"
+        ]
+      }
+    }
+  ]
+}

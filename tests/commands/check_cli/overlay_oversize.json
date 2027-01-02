@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--overlay",
+        "A.java=large.txt"
+      ],
+      "exit": 2,
+      "generated_files": {
+        "large.txt": {
+          "repeat": " ",
+          "count": 8388609
+        }
+      }
+    }
+  ]
+}

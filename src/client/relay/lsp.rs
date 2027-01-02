@@ -18,12 +18,7 @@ use super::{
 use crate::client::connect;
 
 /// The bridge keeps its stdin reader and stdout writer through all daemon calls.
-pub(in crate::client) async fn relay(
-    channel: Channel,
-    engine: &Path,
-    call: &Call,
-    forwarding: Forwarding,
-) -> End {
+pub async fn relay(channel: Channel, engine: &Path, call: &Call, forwarding: Forwarding) -> End {
     let mut interrupts = match interrupts::Interrupts::listen() {
         Ok(interrupts) => interrupts,
         Err(error) => return End::Unstarted(error.to_string()),

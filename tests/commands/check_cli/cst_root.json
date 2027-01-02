@@ -1,0 +1,26 @@
+{
+  "files": {
+    "A.java": "class A { String s = \"é\"; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "${workspace_path:A.java}"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "start": 0,
+          "end": 29,
+          "kind": "SOURCE_FILE"
+        }
+      },
+      "stderr": {
+        "exact": ""
+      }
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "text"
+      ],
+      "exit": 1,
+      "stdin": "class A { int x = \"s\"; }\n",
+      "stdout": {
+        "contains": [
+          "<stdin>"
+        ],
+        "excludes": [
+          "/<stdin>",
+          "%3Cstdin"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "compact"
+      ],
+      "exit": 1,
+      "stdin": "class A { int x = \"s\"; }\n",
+      "stdout": {
+        "contains": [
+          "<stdin>"
+        ],
+        "excludes": [
+          "/<stdin>",
+          "%3Cstdin"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 1,
+      "stdin": "class A { int x = \"s\"; }\n",
+      "stdout": {
+        "contains": [
+          "<stdin>"
+        ],
+        "excludes": [
+          "/<stdin>",
+          "%3Cstdin"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "sarif"
+      ],
+      "exit": 1,
+      "stdin": "class A { int x = \"s\"; }\n",
+      "stdout": {
+        "contains": [
+          "<stdin>"
+        ],
+        "excludes": [
+          "/<stdin>",
+          "%3Cstdin"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "agent"
+      ],
+      "exit": 1,
+      "stdin": "class A { int x = \"s\"; }\n",
+      "stdout": {
+        "contains": [
+          "<stdin>"
+        ],
+        "excludes": [
+          "/<stdin>",
+          "%3Cstdin"
+        ]
+      }
+    }
+  ]
+}

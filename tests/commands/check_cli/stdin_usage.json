@@ -1,0 +1,78 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--language",
+        "java"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "scala"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--watch"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--file",
+        "A.java"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--output",
+        "o"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      }
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "files": {
+    "src/p/Color.java": "package p;\npublic class Color {}\n",
+    "src/p/Use.kt": "package p\nfun make() = Color()\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "rename",
+          "src/p/Color.java::Color",
+          "Hue",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "rename to src/p/Hue.java"
+          ]
+        },
+        "expected_files": {
+          "src/p/Color.java": {
+            "content": {
+              "exact": "package p;\npublic class Color {}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "rename",
+          "src/p/Color.java:2:14",
+          "Hue",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "rename to src/p/Hue.java"
+          ]
+        },
+        "expected_files": {
+          "src/p/Color.java": {
+            "content": {
+              "exact": "package p;\npublic class Color {}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "rename",
+          "src/p/Color.java::Color",
+          "Hue",
+          "--apply",
+          "--allow-dirty",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/p/Color.java": {
+            "absent": true
+          },
+          "src/p/Hue.java": {
+            "content": {
+              "exact": "package p;\npublic class Hue {}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "rename",
+          "src/p/Use.kt:2:5",
+          "create",
+          "--apply",
+          "--allow-dirty",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/p/Use.kt": {
+            "content": {
+              "exact": "package p\nfun create() = Hue()\n"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

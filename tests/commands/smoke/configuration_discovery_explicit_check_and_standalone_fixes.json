@@ -1,0 +1,87 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    ".vlie.toml": "[format]\nindent_width = 2\nstatic_imports = \"last\"\n",
+    "p/Single.java": "package p;\npublic class Single { public static final int VALUE = 1; }\n",
+    "A.java": "import static p.Single.VALUE;\n\nclass A { Single s; int n = VALUE; }\n",
+    "explicit.toml": "[format]\nindent_width = 5\nstatic_imports = \"first\"\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--config",
+        "${workspace_path:explicit.toml}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "A.java",
+            "codeActions": [
+              {
+                "title": "Import 'p.Single'"
+              }
+            ]
+          }
+        ],
+        "json_field_values": {
+          "/0/codeActions/0/title": "Import 'p.Single'"
+        },
+        "json_field_serialized_contains": {
+          "/0/codeActions/0/edit": "\\n\\nimport p.Single;"
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--allow-dirty",
+        "--config",
+        "${workspace_path:explicit.toml}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "contains": [
+              "import static p.Single.VALUE;\n\nimport p.Single;"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fix",
+        "${workspace_path:A.java}:3:11",
+        "--fix",
+        "add-import:p.Single",
+        "--apply",
+        "--allow-dirty",
+        "--project-dir",
+        "${workspace}",
+        "--config",
+        "${workspace_path:explicit.toml}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "contains": [
+              "import static p.Single.VALUE;\n\nimport p.Single;"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

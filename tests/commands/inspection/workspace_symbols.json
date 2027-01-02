@@ -1,0 +1,219 @@
+{
+  "files": {
+    "j/Shape885.java": "package p;\n/** A <b>shape</b> with an {@code area}. */\npublic class Shape885 {\n    int sides885;\n    public Shape885() {}\n    public double area885(int scale) { var half = scale / 2.0; return half; }\n    static class Inner885 {}\n    record Point885(int x) {}\n}\n",
+    "k/Use885.kt": "package p\nclass Use885 {\n    val names885 = listOf(\"a\")\n    companion object\n    fun count885(): Int {\n        val total885 = names885.size + 1\n        val ints885 = intArrayOf(total885)\n        return total885\n    }\n}\nfun top885(shape: Shape885) = shape.area885(2)\ntypealias Alias885 = Shape885\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout_file": "symbols.jsonl",
+        "stdout": {
+          "json_line_field_contains": [
+            {
+              "matches": {
+                "name": "Shape885",
+                "kind": "class"
+              },
+              "pointer": "/target",
+              "contains": ""
+            },
+            {
+              "matches": {
+                "name": "area885",
+                "kind": "method"
+              },
+              "pointer": "/target",
+              "contains": ""
+            },
+            {
+              "matches": {
+                "name": "sides885",
+                "kind": "field"
+              },
+              "pointer": "/target",
+              "contains": ""
+            },
+            {
+              "matches": {
+                "name": "names885",
+                "kind": "property"
+              },
+              "pointer": "/target",
+              "contains": ""
+            },
+            {
+              "matches": {
+                "name": "top885",
+                "kind": "function"
+              },
+              "pointer": "/target",
+              "contains": ""
+            },
+            {
+              "matches": {
+                "name": "Alias885",
+                "kind": "type-alias"
+              },
+              "pointer": "/target",
+              "contains": ""
+            },
+            {
+              "matches": {
+                "name": "Point885",
+                "kind": "record"
+              },
+              "pointer": "/target",
+              "contains": ""
+            }
+          ]
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "same_as": "symbols.jsonl"
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--kind",
+          "method",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "json_lines_every": {
+            "kind": "method"
+          },
+          "min_length": 1
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--scope",
+          "source-root",
+          "--source-root",
+          "j",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "json_lines_every": {
+            "path": "j/Shape885.java"
+          },
+          "min_length": 1
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--limit",
+          "2",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "more results in 2 files not shown"
+          ]
+        },
+        "stdout": {
+          "reference_lines": {
+            "file": "symbols.jsonl",
+            "take": 2
+          }
+        }
+      },
+      {
+        "args": [
+          "symbols",
+          "Shape885",
+          "--kind",
+          "class",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": "j/Shape885.java:3:14 class p.Shape885\n"
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "zzzzzzzzzzzzzzzzzzzz",
+          "--no-sync"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--scope",
+          "source-root",
+          "--no-sync"
+        ],
+        "exit": 2
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--source-root",
+          "j",
+          "--no-sync"
+        ],
+        "exit": 2
+      },
+      {
+        "args": [
+          "--format",
+          "json",
+          "symbols",
+          "885",
+          "--scope",
+          "source-root",
+          "--source-root",
+          "missing",
+          "--no-sync"
+        ],
+        "exit": 2
+      }
+    ]
+  ]
+}

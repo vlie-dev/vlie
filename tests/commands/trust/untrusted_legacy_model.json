@@ -1,0 +1,69 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "settings.gradle.kts": "rootProject.name = \"demo\"\n",
+          "build.gradle.kts": "plugins { java }\n",
+          "src/main/java/Good.java": "class Good {}\n"
+        },
+        "expected_files": {
+          ".vlie/project.json": {
+            "absent": true
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "files": {
+          ".vlie/project.json": "{\"version\":2,\"build_system\":\"gradle\",\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"src/main/java\",\"kind\":\"source\",\"language\":\"java\"}]}]}"
+        },
+        "stderr": {
+          "exact": "vlie: this workspace isn't trusted, so its Gradle build won't run; run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model\n"
+        },
+        "expected_files": {
+          ".vlie/project.json": {
+            "content": {
+              "exact": "{\"version\":2,\"build_system\":\"gradle\",\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"src/main/java\",\"kind\":\"source\",\"language\":\"java\"}]}]}"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "Project model is stale"
+          ]
+        },
+        "expected_files": {
+          ".vlie/project.json": {
+            "content": {
+              "exact": "{\"version\":2,\"build_system\":\"gradle\",\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"src/main/java\",\"kind\":\"source\",\"language\":\"java\"}]}]}"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

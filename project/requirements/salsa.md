@@ -400,14 +400,15 @@ once per session.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
-  tests/crates/vlied-tests/tests/it/worktrees.rs]
+  tests/crates/vlied-tests/tests/it/worktrees.rs,
+  tests/commands/smoke/stored_and_uncached_checks_agree_across_an_edit.json]
 
 Analysis results MUST NOT depend on whether a previous session warmed a
 persisted index.
@@ -416,7 +417,7 @@ persisted index.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
@@ -429,7 +430,8 @@ persisted index.
   tests/crates/vlie-ide-tests/tests/it/dependency_condensation.rs,
   crates/frontend/vlie-class-file/src/class_references.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/commands/smoke/stored_and_uncached_checks_agree_across_an_edit.json]
 
 When a file changes, a persisted index MUST invalidate every entry that
 depends on it, including entries in other files, such as subtypes of a

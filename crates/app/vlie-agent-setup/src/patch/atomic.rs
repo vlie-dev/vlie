@@ -12,6 +12,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use crate::atomic_output::AtomicFileOps;
+
 use super::FilePatchResult;
 use super::PatchError;
 use super::PatchResult;
@@ -127,6 +129,7 @@ pub fn resolve_dangling_symlink(path: &Path) -> Result<PathBuf, PatchError> {
 /// no concurrent replacement occurred, and publishing `.bak` without clobber.
 pub(super) fn apply_file_write<P, H>(
     target: &ResolvedTarget,
+    operations: &dyn AtomicFileOps,
     diff_label: &str,
     backup: bool,
     patch_fn: P,
@@ -137,14 +140,28 @@ where
     H: FnOnce(&Path) -> std::io::Result<()>,
 {
     if target.existed {
-        apply_existing_file(&target.path, diff_label, backup, patch_fn, before_persist)
+        apply_existing_file(
+            &target.path,
+            operations,
+            diff_label,
+            backup,
+            patch_fn,
+            before_persist,
+        )
     } else {
-        apply_new_file(&target.path, diff_label, patch_fn, before_persist)
+        apply_new_file(
+            &target.path,
+            operations,
+            diff_label,
+            patch_fn,
+            before_persist,
+        )
     }
 }
 
 fn apply_existing_file<P, H>(
     path: &Path,
+    operations: &dyn AtomicFileOps,
     diff_label: &str,
     backup: bool,
     patch_fn: P,
@@ -217,16 +234,9 @@ where
         path: temp.path().to_path_buf(),
         source,
     })?;
-    #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| {
-        PatchError::Io {
-            path: temp.path().to_path_buf(),
-            source,
-        }
-    })?;
 
     // Reject if another writer replaced or modified the path concurrently.
-    let current_meta = match std::fs::symlink_metadata(path) {
+    let current_meta = match operations.current_metadata(path) {
         Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             return Err(PatchError::Conflict {
@@ -248,15 +258,23 @@ where
 
     let backup_created = if backup {
         let bak = backup_path(path);
-        write_backup_noclobber(&bak, before.as_bytes(), &locked_meta.permissions(), parent)?
+        write_backup_noclobber(
+            &bak,
+            before.as_bytes(),
+            &locked_meta.permissions(),
+            parent,
+            operations,
+        )?
     } else {
         None
     };
 
-    crate::atomic_output::publish(temp, path).map_err(|source| PatchError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    operations
+        .publish(temp, path)
+        .map_err(|source| PatchError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
     sync_dir(parent);
 
     drop(guard);
@@ -269,6 +287,7 @@ where
 
 fn apply_new_file<P, H>(
     path: &Path,
+    operations: &dyn AtomicFileOps,
     diff_label: &str,
     patch_fn: P,
     before_persist: H,
@@ -311,15 +330,8 @@ where
         path: temp.path().to_path_buf(),
         source,
     })?;
-    #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| {
-        PatchError::Io {
-            path: temp.path().to_path_buf(),
-            source,
-        }
-    })?;
 
-    match temp.persist_noclobber(path) {
+    match operations.publish_new(temp, path) {
         Ok(_) => {
             sync_dir(parent);
             Ok(FilePatchResult {
@@ -328,14 +340,12 @@ where
                 backup_created: None,
             })
         }
-        Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            Err(PatchError::Conflict {
-                path: path.to_path_buf(),
-            })
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Err(PatchError::Conflict {
+            path: path.to_path_buf(),
+        }),
         Err(err) => Err(PatchError::Io {
             path: path.to_path_buf(),
-            source: err.error,
+            source: err,
         }),
     }
 }
@@ -343,7 +353,11 @@ where
 /// Deletes an existing file under an exclusive advisory lock only if its
 /// bytes still equal `expected_before` and its metadata snapshot has not
 /// changed concurrently.
-pub(super) fn delete_existing_file(path: &Path, expected_before: &str) -> Result<(), PatchError> {
+pub(super) fn delete_existing_file(
+    path: &Path,
+    expected_before: &str,
+    operations: &dyn AtomicFileOps,
+) -> Result<(), PatchError> {
     let file = File::open(path).map_err(|source| PatchError::Io {
         path: path.to_path_buf(),
         source,
@@ -377,15 +391,7 @@ pub(super) fn delete_existing_file(path: &Path, expected_before: &str) -> Result
         });
     }
 
-    #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforeRemove, path).map_err(|source| {
-        PatchError::Io {
-            path: path.to_path_buf(),
-            source,
-        }
-    })?;
-
-    let current_meta = match std::fs::symlink_metadata(path) {
+    let current_meta = match operations.current_metadata(path) {
         Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             return Err(PatchError::Conflict {
@@ -405,7 +411,7 @@ pub(super) fn delete_existing_file(path: &Path, expected_before: &str) -> Result
         });
     }
 
-    std::fs::remove_file(path).map_err(|source| PatchError::Io {
+    operations.remove(path).map_err(|source| PatchError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -418,6 +424,7 @@ fn write_backup_noclobber(
     original_bytes: &[u8],
     permissions: &std::fs::Permissions,
     parent: &Path,
+    operations: &dyn AtomicFileOps,
 ) -> Result<Option<PathBuf>, PatchError> {
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|source| PatchError::Io {
         path: parent.to_path_buf(),
@@ -439,12 +446,12 @@ fn write_backup_noclobber(
         source,
     })?;
 
-    match temp.persist_noclobber(bak) {
+    match operations.publish_new(temp, bak) {
         Ok(_) => Ok(Some(bak.to_path_buf())),
-        Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
-        Err(err) => Err(PatchError::Io {
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+        Err(source) => Err(PatchError::Io {
             path: bak.to_path_buf(),
-            source: err.error,
+            source,
         }),
     }
 }

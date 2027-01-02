@@ -4,7 +4,9 @@
 //! What `vlie agent` wrote into agent configuration files, so `uninstall`
 //! reverses only its own writes (`REQ-6225`).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -126,7 +128,7 @@ impl Records {
         had_entry: bool,
         backed_up: bool,
     ) {
-        let key = path.to_string_lossy().into_owned();
+        let key = path_key(path).into_owned();
         let previous = self.configs.remove(&key);
         let before_digest = before.map(digest);
         let backup = before_digest.clone().filter(|_| backed_up);
@@ -152,13 +154,13 @@ impl Records {
 
     /// Whether setup added an entry to this file.
     pub fn contains(&self, path: &Path) -> bool {
-        self.configs.contains_key(path.to_string_lossy().as_ref())
+        self.configs.contains_key(path_key(path).as_ref())
     }
 
     /// Whether the current bytes match the version Vlie last wrote.
     pub fn matches(&self, path: &Path, text: Option<&str>) -> bool {
         self.configs
-            .get(path.to_string_lossy().as_ref())
+            .get(path_key(path).as_ref())
             .is_some_and(|record| text.is_some_and(|text| record.written == digest(text)))
     }
 
@@ -197,7 +199,7 @@ impl Records {
 
     /// Drops what is known about `path`.
     pub fn forget(&mut self, path: &Path) {
-        self.configs.remove(path.to_string_lossy().as_ref());
+        self.configs.remove(path_key(path).as_ref());
     }
 
     /// Decides how to remove the entry from `path`, which holds `current`;
@@ -212,7 +214,7 @@ impl Records {
     ) -> Removal {
         let record = self
             .configs
-            .get(path.to_string_lossy().as_ref())
+            .get(path_key(path).as_ref())
             .filter(|record| record.written == digest(current));
         let Some(record) = record else {
             return Removal {
@@ -245,4 +247,44 @@ impl Records {
 
 fn digest(text: &str) -> String {
     sha256_hex(text.as_bytes())
+}
+
+// Keep ordinary UTF-8 keys compatible with existing records. A NUL-prefixed
+// native key cannot collide with an actual filesystem path. A replacement
+// character in an older record is ambiguous because it might have been
+// produced by a lossy conversion; do not allow it to claim a different file.
+fn path_key(path: &Path) -> Cow<'_, str> {
+    if let Some(text) = path.to_str()
+        && !text.contains(['\0', '\u{fffd}'])
+    {
+        return Cow::Borrowed(text);
+    }
+
+    #[cfg(unix)]
+    let encoded = {
+        use std::os::unix::ffi::OsStrExt as _;
+        let mut encoded = String::from("\0unix:");
+        for byte in path.as_os_str().as_bytes() {
+            write!(encoded, "{byte:02x}").expect("invariant: writing to String succeeds");
+        }
+        encoded
+    };
+    #[cfg(windows)]
+    let encoded = {
+        use std::os::windows::ffi::OsStrExt as _;
+        let mut encoded = String::from("\0windows:");
+        for unit in path.as_os_str().encode_wide() {
+            write!(encoded, "{unit:04x}").expect("invariant: writing to String succeeds");
+        }
+        encoded
+    };
+    #[cfg(not(any(unix, windows)))]
+    let encoded = {
+        let mut encoded = String::from("\0native:");
+        for byte in path.as_os_str().as_encoded_bytes() {
+            write!(encoded, "{byte:02x}").expect("invariant: writing to String succeeds");
+        }
+        encoded
+    };
+    Cow::Owned(encoded)
 }

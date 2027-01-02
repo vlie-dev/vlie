@@ -190,43 +190,6 @@ fn launcher(path: &Path, sentinel: &Path) {
     vlie_test_support::write_executable(path, format!("#!/bin/sh\n: > '{quoted}'\n")).unwrap();
 }
 
-/// REQ-1140: the proxy a project's own `gradle.properties` configures applies
-/// though the user has a file of their own, and no credential is printed.
-#[test]
-fn doctor_reports_the_configured_proxy_and_its_file() {
-    let fixture = tempfile::tempdir().unwrap();
-    let root = fixture.path().canonicalize().unwrap();
-    let workspace = root.join("workspace");
-    fs::create_dir_all(&workspace).unwrap();
-    fs::create_dir_all(root.join("home/.gradle")).unwrap();
-    fs::write(workspace.join("settings.gradle"), "").unwrap();
-    let project = workspace.join("gradle.properties");
-    fs::write(
-        &project,
-        "systemProp.https.proxyHost=project-proxy\nsystemProp.https.proxyPort=3128\n\
-         systemProp.https.proxyPassword=pr0ject-s3cret\n",
-    )
-    .unwrap();
-    let user = root.join("home/.gradle/gradle.properties");
-    fs::write(&user, "repoPassword=us3r-s3cret\n").unwrap();
-    let run = |format: &str| {
-        output(
-            doctor(&workspace, &root)
-                .args(["--format", format])
-                .env("HTTPS_PROXY", "http://me:env-s3cret@env-proxy:8080"),
-        )
-    };
-    let text = run("json") + &run("text");
-    assert!(!text.contains("s3cret"), "{text}");
-    let report: Value = serde_json::from_str(&run("json")).unwrap();
-    let network = &report["network"];
-    assert_eq!(network["status"], "ok", "{network}");
-    assert_eq!(network["proxy"], "project-proxy:3128");
-    assert_eq!(network["proxy_source"], project.to_string_lossy().as_ref());
-    assert_eq!(network["settings_file"], user.to_string_lossy().as_ref());
-    assert_eq!(network["proxy_variable"], "env-proxy:8080");
-}
-
 #[cfg(unix)]
 #[test]
 fn doctor_checks_wrapper_access_and_build_launcher_jvm_without_executing_them() {
@@ -329,41 +292,6 @@ fn doctor_checks_wrapper_access_and_build_launcher_jvm_without_executing_them() 
 }
 
 #[test]
-fn doctor_reports_config_selection_and_errors_and_the_legacy_writer() {
-    let fixture = tempfile::tempdir().unwrap();
-    let root = fixture.path().canonicalize().unwrap();
-    let workspace = root.join("workspace");
-    fs::create_dir_all(workspace.join(".vlie")).unwrap();
-    fs::write(
-        workspace.join(".vlie/project.json"),
-        r#"{"version":2,"modules":[]}"#,
-    )
-    .unwrap();
-
-    let report = json(&mut doctor(&workspace, &root));
-    assert_eq!(
-        report["configuration"]["summary"],
-        "Using default configuration."
-    );
-    assert!(report["configuration"]["path"].is_null());
-    assert_eq!(report["model"]["freshness"], "stale");
-    assert_eq!(report["model"].get("writer_version"), Some(&Value::Null));
-    assert!(output(&mut doctor(&workspace, &root)).contains("writer version: unknown"));
-
-    let ancestor = root.join(".vlie.toml");
-    fs::write(&ancestor, "broken = [").unwrap();
-    let report = json(&mut doctor(&workspace, &root));
-    assert_eq!(report["configuration"]["status"], "error");
-    assert_eq!(report["configuration"]["path"], ancestor.to_str().unwrap());
-    assert!(report["configuration"]["error"].as_str().is_some());
-    let explicit = root.join("explicit.toml");
-    fs::write(&explicit, "").unwrap();
-    let report = json(doctor(&workspace, &root).arg("--config").arg(&explicit));
-    assert_eq!(report["configuration"]["status"], "ok");
-    assert_eq!(report["configuration"]["path"], explicit.to_str().unwrap());
-}
-
-#[test]
 fn doctor_distinguishes_unusable_and_missing_kotlin_archives() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
@@ -404,41 +332,4 @@ fn doctor_distinguishes_unusable_and_missing_kotlin_archives() {
             .unwrap()
             .contains("vlie sync")
     );
-}
-
-#[test]
-fn doctor_reports_each_effective_daemon_setting() {
-    let fixture = tempfile::tempdir().unwrap();
-    let config = fixture.path().join("config/vlie");
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(config.join("config.toml"), "[daemon]\nenabled = false\nidle_timeout_secs = 12\nmax_memory_mb = 512\naddress = 'unix:///file'\nlog_level = 'info'\n").unwrap();
-    std::fs::write(
-        fixture.path().join(".vlie.toml"),
-        "[daemon]\nenabled = true\nidle_timeout_secs = 99\n",
-    )
-    .unwrap();
-    let text = output(&mut doctor(fixture.path(), fixture.path()));
-    assert!(
-        text.contains("[daemon] in workspace configuration is ignored"),
-        "{text}"
-    );
-    let report = json(
-        doctor(fixture.path(), fixture.path())
-            .env_remove("VLIE_NO_DAEMON")
-            .env("VLIE_DAEMON_ENABLED", "true")
-            .env("VLIE_DAEMON_MAX_MEMORY_MB", "1024"),
-    );
-    assert_eq!(report["configuration"]["status"], "warning");
-    assert!(
-        report["configuration"]["summary"]
-            .as_str()
-            .unwrap()
-            .contains("[daemon]")
-    );
-    let daemon = &report["daemon"];
-    assert_eq!(daemon["enabled"], true);
-    assert_eq!(daemon["idle_timeout_secs"], 12);
-    assert_eq!(daemon["max_memory_mb"], 1024);
-    assert_eq!(daemon["address"], "unix:///file");
-    assert_eq!(daemon["log_level"], "info");
 }

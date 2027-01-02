@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-3212,
@@ -381,19 +381,20 @@ One compact JSON object per line (`format_json` in
 `vlie mcp` returns this same object for each diagnostic a script's
 result holds. The session carries it unchanged in
 `structuredContent.diagnostics` and presents the line of the `text`
-format (`output::text_of_json`) in a corresponding content block. The
-script's own result, which the first block holds, shows a diagnostic
-without `codeActions` (`SPC-0330`). Its output bound retains or omits
-each pair as a unit (`REQ-0746`, `SPC-0750`). When an editor holds a
-file of the workspace unsaved, the diagnostics of that file carry
-`text_source`, `overlay` or `disk`, and the last content block holds one
-line `{"file": ..., "text_source": ...}` for each such file, a file
-without diagnostics included (`REQ-0767`). The output bound never omits
-or cuts that block: it omits other items first, and a bound too small
-for the block makes the result an error. An oversized script value does
-not discard fitting provenance. When the metadata and required
-provenance cannot fit together, the tool and the shared evaluation both
-report an error.
+format (`output::text_of_json`) in a corresponding content block. Host
+evaluation metadata cannot replace that diagnostic array. The script's
+own result, which the first block holds, shows a diagnostic without
+`codeActions` (`SPC-0330`). Its output bound retains or omits each pair
+as a unit (`REQ-0746`, `SPC-0750`). When an editor holds a file of the
+workspace unsaved, the diagnostics of that file carry `text_source`,
+`overlay` or `disk`, and the last content block holds one line
+`{"file": ..., "text_source": ...}` for each such file, a file without
+diagnostics included (`REQ-0767`). The output bound never omits or cuts
+that block: it omits other items first, and a bound too small for the
+block makes the result an error. An oversized script value does not
+discard fitting provenance. When the metadata and required provenance
+cannot fit together, the tool and the shared evaluation both report an
+error.
 
 Daemon-hosted CLI commits from `vlie run` and `vlie eval` report each
 file whose editor text differs from disk on stderr as
@@ -411,7 +412,8 @@ lengths, preserving the order of the surviving prefix. If the MCP
 envelope and remaining metadata exhaust the byte limit, the output omits
 empty lists and optional statistics as needed. A metadata-only overflow
 yields a compact error report preserving the transaction status and
-counts as described in SPC-0750.
+counts as described in SPC-0750. The compact error retains complete
+text-source provenance whenever it fits with the mandatory counts.
 
 Check JSON output consists of diagnostic objects and, when workspace
 extensions are skipped for lack of trust, one notice object with

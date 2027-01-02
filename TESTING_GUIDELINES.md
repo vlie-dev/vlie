@@ -32,6 +32,7 @@ source input, including boundaries and near misses, with small inputs.
 | Kind            | Location                                                                       |
 | --------------- | ------------------------------------------------------------------------------ |
 | Gold fixture    | `tests/diagnostics/` or `tests/layers/` at the workspace                       |
+| Command gold    | `tests/commands/<subject>/` with the shared command runner                     |
 | Unit test       | `tests/crates/<crate>-tests/`                                                  |
 | Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                 |
 | Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests |
@@ -49,6 +50,43 @@ its own, and says why in its comment, only when another test in its
 process would change its result: it reads process-wide counters, sets a
 process-wide hook or policy, has its own global allocator, or runs its
 own harness.
+
+Stable CLI integration scenarios use command gold fixtures under
+`tests/commands/<subject>/`. Each JSON file records common `files`,
+independent `cases`, and optional `scenarios` sharing a sandbox across
+ordered invocations. Each case records `args`, `exit`, optional `stdin`,
+and output expectations. Streams can specify exact text, line prefixes
+with exact line count, complete line membership, required and forbidden
+text, absence of diagnostic codes, parsed JSON subsets, or parsed JSON
+lines. Empty expected JSON arrays require empty actual arrays. Use
+counts, JSON pointer fields, saved-output comparisons, or structured
+record membership when the invariant requires more than a subset.
+`json_array_string_fields` checks string fields in every member of a
+nonempty array. Case-local files can populate the workspace, home, and
+configuration roots. Cases can also generate repeated text, serialize
+JSON or text with substitutions, supply raw bytes, create hard links,
+and prepare a Git repository with isolated Git configuration. Cases can
+copy configuration files, remove workspace files, and install fake
+executable wrappers. Set `unix_only` for a native Unix wrapper contract.
+Mixed text and JSON records can be checked together. File expectations
+check presence, absence, text, structured values, or TOML keys.
+`unchanged` compares the three trees before and after the command.
+`files_exclude` checks forbidden text in those trees. Case `env` values
+set or remove environment variables, with inherited daemon, log,
+measurement, and color settings cleared by default. `stdout_file`
+records output for a later step. The runner substitutes `${workspace}`,
+`${home}`, `${config}` and `${version}` in arguments, environment values
+and text or JSON string expectations. `${workspace_path:relative/file}`
+and the corresponding home and configuration forms join paths natively.
+The slash-path workspace form follows the normalized paths in structured
+output. Run a named subject with
+`cargo test --workspace --test commands -- <subject>`.
+
+The `Gold commands` CI job measures these fixtures separately from the
+unit tests. Use unit tests with mocked ports for the decisions behind
+these command scenarios. Tests of real process termination or filesystem
+races retain their platform contract until a dedicated platform harness
+holds it.
 
 ## What a fixture states
 

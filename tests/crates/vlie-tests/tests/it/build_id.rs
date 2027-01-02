@@ -13,7 +13,11 @@ use vlie_store::STORE_FORMAT_VERSION;
 fn scratch_package() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for file in ["build.rs", "crates/base/vlie-store/src/format_version.rs"] {
+    for file in [
+        "build.rs",
+        "src/build_identity.rs",
+        "crates/base/vlie-store/src/format_version.rs",
+    ] {
         let copy = dir.path().join(file);
         std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
         std::fs::copy(workspace.join(file), copy).unwrap();
@@ -252,4 +256,78 @@ fn a_linked_worktree_resolves_head_when_git_subprocess_fails() {
         String::from_utf8(output.stdout).unwrap(),
         expected_identity(&head)
     );
+}
+
+#[test]
+fn revision_fallback_handles_detached_and_linked_worktree_refs_and_ceilings() {
+    use vlie::build_identity::repository_revision;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = root.join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    let oid = "a".repeat(40);
+    let other = "b".repeat(64);
+    let head = git.join("HEAD");
+    std::fs::write(&head, &oid).unwrap();
+    let revision = repository_revision(root, None, &[]).unwrap();
+    assert_eq!(revision.commit, oid);
+    assert_eq!(revision.watch_paths.as_slice(), std::slice::from_ref(&head));
+    assert!(repository_revision(root, None, &[root.to_owned()]).is_none());
+    let override_dir =
+        repository_revision(root, Some(Path::new(".git")), &[root.to_owned()]).unwrap();
+    assert_eq!(override_dir.commit, oid);
+    std::fs::write(&head, "not an oid").unwrap();
+    assert!(repository_revision(root, None, &[]).is_none());
+
+    let worktree = root.join("linked");
+    let linked_git = git.join("worktrees/linked");
+    std::fs::create_dir_all(&worktree).unwrap();
+    std::fs::create_dir_all(&linked_git).unwrap();
+    std::fs::write(worktree.join(".git"), "gitdir: ../.git/worktrees/linked\n").unwrap();
+    std::fs::write(linked_git.join("commondir"), "../..\n").unwrap();
+    std::fs::write(linked_git.join("HEAD"), "ref: refs/heads/test\n").unwrap();
+    let refs = git.join("refs/heads");
+    std::fs::create_dir_all(&refs).unwrap();
+    std::fs::write(
+        git.join("packed-refs"),
+        format!("# comment\n{oid} refs/heads/test\n^{other}\n"),
+    )
+    .unwrap();
+    let revision = repository_revision(&worktree, None, &[]).unwrap();
+    assert_eq!(revision.commit, oid);
+    assert!(
+        revision
+            .watch_paths
+            .iter()
+            .any(|path| path.ends_with("packed-refs"))
+    );
+    std::fs::write(refs.join("test"), &other).unwrap();
+    let revision = repository_revision(&worktree, None, &[]).unwrap();
+    assert_eq!(revision.commit, other);
+    assert!(
+        revision
+            .watch_paths
+            .iter()
+            .any(|path| path.ends_with("refs/heads/test"))
+    );
+    std::fs::remove_file(refs.join("test")).unwrap();
+    std::fs::write(git.join("packed-refs"), "malformed refs/heads/test").unwrap();
+    assert!(repository_revision(&worktree, None, &[]).is_none());
+}
+
+#[test]
+fn revision_override_and_cargo_profile_handle_absent_and_invalid_values() {
+    use vlie::build_identity::{profile, stated_commit};
+    assert_eq!(
+        stated_commit(Some("  source commit \n")),
+        Some("source commit".to_owned())
+    );
+    assert!(stated_commit(Some(" ")).is_none());
+    assert!(stated_commit(None).is_none());
+    assert_eq!(
+        profile(Path::new("target/dist/build/vlie-id/out")),
+        Some("dist".to_owned())
+    );
+    assert!(profile(Path::new("target/dist/output")).is_none());
+    assert!(profile(Path::new("build/output")).is_none());
 }

@@ -1,0 +1,28 @@
+{
+  "files": {
+    "B.java": "class B { int x = \"s\"; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 1,
+      "stdin": "class A { B b; }\n",
+      "stdout": {
+        "json_lines": [
+          {
+            "file": "<stdin>",
+            "severity": "error",
+            "message": "Cannot resolve type 'B'. Import it, add the dependency, or correct the name."
+          }
+        ]
+      }
+    }
+  ]
+}

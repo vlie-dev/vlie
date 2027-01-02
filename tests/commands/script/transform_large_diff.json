@@ -1,0 +1,71 @@
+{
+  "files": {
+    "A.java": "class A {}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "run",
+          "${config_path:large.star}",
+          "--no-sync"
+        ],
+        "exit": 2,
+        "config_files": {
+          "large.star": "ctx.edits.replace(ctx.find('A').items[0].location, '/*' + 'x' * 61000 + '*/A')\nctx.edits"
+        },
+        "generated_files": {
+          "expected.txt": {
+            "repeat": "x",
+            "count": 61000
+          }
+        },
+        "stdout": {
+          "exact": ""
+        },
+        "stderr": {
+          "contains": [
+            "--diff FILE"
+          ]
+        }
+      },
+      {
+        "args": [
+          "run",
+          "${config_path:large.star}",
+          "--no-sync",
+          "--diff",
+          "preview.patch"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        },
+        "expected_files": {
+          "preview.patch": {
+            "content": {
+              "contains_file": "expected.txt"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "run",
+          "${config_path:large.star}",
+          "--no-sync",
+          "--diff",
+          "A.java"
+        ],
+        "exit": 2,
+        "expected_files": {
+          "A.java": {
+            "content": {
+              "exact": "class A {}\n"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

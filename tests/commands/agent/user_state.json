@@ -1,0 +1,201 @@
+{
+  "cases": [
+    {
+      "args": [
+        "agent",
+        "update",
+        "--yes"
+      ],
+      "exit": 0,
+      "path": "client",
+      "config_files": {
+        "opencode/opencode.json": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}"
+      },
+      "expected_config_files": {
+        "opencode/opencode.json": {
+          "content": {
+            "json_contains": {
+              "mcp": {
+                "vlie": {
+                  "type": "local",
+                  "command": [
+                    "vlie",
+                    "mcp"
+                  ]
+                }
+              }
+            },
+            "excludes": [
+              "/gone/vlie"
+            ]
+          }
+        },
+        "opencode/skills": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "agent",
+        "update",
+        "--yes"
+      ],
+      "exit": 0,
+      "path": "client",
+      "home_files": {
+        ".copilot/mcp-config.json": "{\"mcpServers\":{\"vlie\":{\"command\":\"vlie\",\"args\":[\"mcp\",\"--root\",\"w\"],\"timeout\":5}}}"
+      },
+      "expected_home_files": {
+        ".copilot/mcp-config.json": {
+          "content": {
+            "json_contains": {
+              "mcpServers": {
+                "vlie": {
+                  "type": "local",
+                  "command": "vlie",
+                  "args": [
+                    "mcp",
+                    "--root",
+                    "w"
+                  ],
+                  "tools": [
+                    "*"
+                  ],
+                  "timeout": 5
+                }
+              }
+            }
+          }
+        },
+        ".copilot/skills": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--yes"
+      ],
+      "exit": 2,
+      "path": "client",
+      "home_files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+        ".claude.json": "{ not json",
+        ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+        ".continue/keep": "",
+        ".cursor/skills/mine/SKILL.md": "mine\n"
+      },
+      "stderr": {
+        "contains": [
+          ".claude.json"
+        ]
+      },
+      "expected_home_files": {
+        ".claude.json": {
+          "content": {
+            "exact": "{ not json"
+          }
+        },
+        ".cursor/mcp.json": {
+          "content": {
+            "json_contains": {
+              "mcpServers": {
+                "other": {
+                  "command": "x"
+                },
+                "vlie": {
+                  "command": "vlie",
+                  "args": [
+                    "mcp"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"x\"}}}\n",
+          ".claude.json": "{\"theme\":\"dark\"}\n",
+          ".codex/config.toml": "# mine\nmodel = \"m\"\n",
+          ".continue/keep": "",
+          ".cursor/skills/mine/SKILL.md": "mine\n"
+        },
+        "expected_home_files": {
+          ".cursor/skills/vlie-cli/SKILL.md": {}
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "detect"
+        ],
+        "exit": 0,
+        "path": "client",
+        "stdout": {
+          "contains": [
+            "cursor (Cursor)\n  user: MCP entry current, skills current, post-edit hook missing\n  project: MCP entry missing, skills missing, post-edit hook missing\n",
+            "codex (OpenAI Codex CLI)\n  user: MCP entry missing, skills missing, post-edit hook missing\n"
+          ],
+          "excludes": [
+            "goose"
+          ]
+        },
+        "unchanged": true
+      }
+    ],
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--skills-only",
+          "--hooks",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "expected_home_files": {
+          ".cursor/skills/vlie-cli/SKILL.md": {},
+          ".cursor/hooks.json": {}
+        }
+      },
+      {
+        "args": [
+          "agent",
+          "status",
+          "--agent",
+          "cursor"
+        ],
+        "exit": 1,
+        "path": "empty",
+        "stdout": {
+          "contains": [
+            "post-edit hook",
+            "can't start"
+          ]
+        },
+        "unchanged": true
+      }
+    ]
+  ]
+}

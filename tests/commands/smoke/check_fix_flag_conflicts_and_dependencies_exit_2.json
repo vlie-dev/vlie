@@ -1,0 +1,79 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--watch",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--stdin",
+        "--language",
+        "java",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--dump-cst",
+        "--file",
+        "A.java",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--dry-run",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--include",
+        "*.java",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--exclude",
+        "*.java",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "check",
+        "--allow-dirty",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    }
+  ]
+}

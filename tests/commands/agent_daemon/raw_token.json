@@ -1,0 +1,242 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--dry-run"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_TOKEN": "ephemeral-shell-secret-999"
+        },
+        "stderr": {
+          "contains": [
+            "VLIE_DAEMON_TOKEN is never written"
+          ],
+          "excludes": [
+            "ephemeral-shell-secret-999"
+          ]
+        },
+        "unchanged": true,
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "absent": true
+          }
+        },
+        "files_exclude": [
+          "ephemeral-shell-secret-999"
+        ]
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_TOKEN": "ephemeral-shell-secret-999"
+        },
+        "stderr": {
+          "contains": [
+            "VLIE_DAEMON_TOKEN is never written"
+          ],
+          "excludes": [
+            "ephemeral-shell-secret-999"
+          ]
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "ephemeral-shell-secret-999",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          }
+        },
+        "files_exclude": [
+          "ephemeral-shell-secret-999"
+        ]
+      },
+      {
+        "args": [
+          "agent",
+          "setup",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234",
+          "VLIE_DAEMON_TOKEN": "ephemeral-shell-secret-999"
+        },
+        "stderr": {
+          "contains": [
+            "VLIE_DAEMON_TOKEN is never written"
+          ],
+          "excludes": [
+            "ephemeral-shell-secret-999"
+          ]
+        },
+        "stdout": {
+          "contains": [
+            "Nothing to change."
+          ]
+        },
+        "unchanged": true,
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "ephemeral-shell-secret-999",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          }
+        },
+        "files_exclude": [
+          "ephemeral-shell-secret-999"
+        ]
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "cursor",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "env": {
+          "VLIE_DAEMON_TOKEN": "ephemeral-shell-secret-999"
+        },
+        "stderr": {
+          "contains": [
+            "VLIE_DAEMON_TOKEN is never written"
+          ],
+          "excludes": [
+            "ephemeral-shell-secret-999"
+          ]
+        },
+        "unchanged": true,
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "ephemeral-shell-secret-999",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          }
+        },
+        "files_exclude": [
+          "ephemeral-shell-secret-999"
+        ]
+      },
+      {
+        "args": [
+          "agent",
+          "update",
+          "--agent",
+          "claude-code",
+          "--yes"
+        ],
+        "exit": 0,
+        "path": "client",
+        "home_files": {
+          ".claude.json": "{\"mcpServers\": {\"vlie\": {\"command\": \"vlie\", \"args\": [\"mcp\"], \"env\": {\"VLIE_DAEMON_ADDR\": \"tcp://127.0.0.1:41234\", \"VLIE_DAEMON_TOKEN\": \"legacy-handwritten-secret-777\"}}}}\n"
+        },
+        "stderr": {
+          "contains": [
+            "skipped backup"
+          ]
+        },
+        "expected_home_files": {
+          ".cursor/mcp.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "ephemeral-shell-secret-999",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          },
+          ".claude.json": {
+            "content": {
+              "json_contains": {
+                "mcpServers": {
+                  "vlie": {
+                    "env": {
+                      "VLIE_DAEMON_ADDR": "tcp://127.0.0.1:41234"
+                    }
+                  }
+                }
+              },
+              "excludes": [
+                "ephemeral-shell-secret-999",
+                "legacy-handwritten-secret-777",
+                "\"VLIE_DAEMON_TOKEN\""
+              ]
+            }
+          },
+          ".claude.json.bak": {
+            "absent": true
+          }
+        },
+        "files_exclude": [
+          "ephemeral-shell-secret-999",
+          "legacy-handwritten-secret-777"
+        ]
+      }
+    ]
+  ]
+}

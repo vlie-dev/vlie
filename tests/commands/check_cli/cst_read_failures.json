@@ -1,0 +1,59 @@
+{
+  "files": {
+    "Binary.java": "class A { }\u0000",
+    "notes.txt": "text"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "Missing.java"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "line_prefixes": [
+          "Error: "
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "Binary.java"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "line_prefixes": [
+          "Error: "
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--dump-cst",
+        "--file",
+        "notes.txt"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "line_prefixes": [
+          "Error: "
+        ]
+      }
+    }
+  ]
+}

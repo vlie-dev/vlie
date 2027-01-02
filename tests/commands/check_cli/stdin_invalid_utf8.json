@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java"
+      ],
+      "exit": 2,
+      "stdin_bytes": [
+        99,
+        108,
+        97,
+        115,
+        115,
+        32,
+        255
+      ]
+    }
+  ]
+}

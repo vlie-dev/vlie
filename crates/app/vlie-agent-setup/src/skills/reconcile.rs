@@ -6,35 +6,29 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::io;
-use std::path::Path;
 use std::path::PathBuf;
+
+use crate::patch::ApplyMode;
 
 use super::FileDiff;
 use super::MANIFEST_SCHEMA_VERSION;
 use super::ManifestFileEntry;
+use super::ReplaceOutcome;
 use super::SkillBundle;
+use super::SkillStore;
 use super::SkillWarning;
 use super::SkillsError;
 use super::SkillsManifest;
 use super::UninstallReport;
 use super::UpdateReport;
-use super::fs::ReplaceOutcome;
-use super::fs::classify_replacement;
-use super::fs::create_confined_file;
-use super::fs::inspect_confined_target;
-use super::fs::read_confined_regular_file_if_exists;
-use super::fs::remove_confined_file;
-use super::fs::replace_confined_file;
-use super::fs::resolve_confined_path;
 use super::manifest::manifest_path;
-use super::manifest::read_manifest;
+use super::manifest::read_store_manifest;
 use super::manifest::render_manifest;
 use super::manifest::sha256_hex;
+use super::manifest::target_path;
 use super::manifest::validate_relative_path;
 use super::manifest::write_manifest;
 use super::stamp_skill_version;
-use crate::patch::ApplyMode;
 
 /// How [`reconcile`] treats a directory.
 #[derive(Copy, Clone)]
@@ -53,7 +47,7 @@ pub(super) struct Reconcile<'a> {
 
 /// Brings `dir` to `bundle`. The caller holds the directory lock to write.
 pub(super) fn reconcile(
-    dir: &Path,
+    store: &impl SkillStore,
     bundle: &SkillBundle<'_>,
     options: Reconcile<'_>,
 ) -> Result<UpdateReport, SkillsError> {
@@ -68,7 +62,8 @@ pub(super) fn reconcile(
         approved_digests,
     } = options;
     let write = mode == ApplyMode::Write;
-    let existing_manifest = read_manifest(dir)?;
+    let dir = store.root();
+    let existing_manifest = read_store_manifest(store)?;
     let mut working_manifest = existing_manifest.clone().unwrap_or_else(|| SkillsManifest {
         schema_version: MANIFEST_SCHEMA_VERSION,
         version: bundle.version.to_owned(),
@@ -91,11 +86,12 @@ pub(super) fn reconcile(
             .as_ref()
             .and_then(|manifest| manifest.files.get(file.path));
 
-        let (target, exists) = inspect_confined_target(dir, file.path)?;
+        let target = target_path(dir, file.path);
+        let exists = store.exists(file.path)?;
 
         if !exists {
             if write {
-                create_confined_file(dir, file.path, stamped.as_bytes())?;
+                store.create(file.path, stamped.as_bytes())?;
             } else {
                 report.changes.push(FileDiff {
                     path: target,
@@ -112,7 +108,7 @@ pub(super) fn reconcile(
                 },
             );
             if write {
-                write_manifest(dir, &working_manifest)?;
+                write_manifest(store, &working_manifest)?;
             }
             report.manifest_written = true;
             continue;
@@ -140,10 +136,10 @@ pub(super) fn reconcile(
             (None, false) => Some(old_entry.sha256.as_str()),
         };
         let outcome = if write {
-            replace_confined_file(dir, file.path, expected_sha, stamped.as_bytes())?
+            store.replace(file.path, expected_sha, stamped.as_bytes())?
         } else {
-            let current = read_confined_regular_file_if_exists(dir, &target)?.unwrap_or_default();
-            let outcome = classify_replacement(&current, expected_sha, stamped.as_bytes());
+            let current = store.read(file.path)?.unwrap_or_default();
+            let outcome = ReplaceOutcome::classify(&current, expected_sha, stamped.as_bytes());
             if outcome == ReplaceOutcome::Replaced {
                 report
                     .before_digests
@@ -179,7 +175,7 @@ pub(super) fn reconcile(
                     },
                 );
                 if write {
-                    write_manifest(dir, &working_manifest)?;
+                    write_manifest(store, &working_manifest)?;
                 }
                 report.manifest_written = true;
             }
@@ -201,9 +197,12 @@ pub(super) fn reconcile(
             if desired_paths.contains(old_path.as_str()) {
                 continue;
             }
-            let target = resolve_confined_path(dir, old_path)?;
-            match read_confined_regular_file_if_exists(dir, &target)? {
+            let target = target_path(dir, old_path);
+            match store.read(old_path)? {
                 None => {
+                    if write {
+                        store.prune_empty_parents(old_path)?;
+                    }
                     working_manifest.files.remove(old_path);
                 }
                 Some(disk_bytes) => {
@@ -224,12 +223,12 @@ pub(super) fn reconcile(
                                 after: None,
                             });
                             report.removed.push(old_path.clone());
-                        } else if remove_confined_file(dir, old_path, Some(disk_sha.as_str()))? {
+                        } else if store.remove(old_path, Some(disk_sha.as_str()))? {
                             report.removed.push(old_path.clone());
                         }
                         working_manifest.files.remove(old_path);
                         if write {
-                            write_manifest(dir, &working_manifest)?;
+                            write_manifest(store, &working_manifest)?;
                         }
                         report.manifest_written = true;
                     } else {
@@ -260,14 +259,14 @@ pub(super) fn reconcile(
     };
     if should_write_final_manifest {
         if write {
-            write_manifest(dir, &working_manifest)?;
+            write_manifest(store, &working_manifest)?;
         }
         report.manifest_written = true;
     }
     if !write && report.manifest_written {
         report
             .changes
-            .extend(manifest_change(dir, Some(&working_manifest))?);
+            .extend(manifest_change(store, Some(&working_manifest))?);
     }
 
     Ok(report)
@@ -277,12 +276,13 @@ pub(super) fn reconcile(
 /// agent is left, removes the installed files and the manifest. The caller
 /// holds the directory lock to write.
 pub(super) fn remove_installed(
-    dir: &Path,
+    store: &impl SkillStore,
     owners: Option<&[&str]>,
     mode: ApplyMode,
 ) -> Result<UninstallReport, SkillsError> {
     let write = mode == ApplyMode::Write;
-    let Some(mut manifest) = read_manifest(dir)? else {
+    let dir = store.root();
+    let Some(mut manifest) = read_store_manifest(store)? else {
         return Ok(UninstallReport::default());
     };
 
@@ -296,11 +296,11 @@ pub(super) fn remove_installed(
             report.owners_left = remaining.agents.iter().cloned().collect();
             if remaining != manifest {
                 if write {
-                    write_manifest(dir, &remaining)?;
+                    write_manifest(store, &remaining)?;
                 } else {
                     report
                         .changes
-                        .extend(manifest_change(dir, Some(&remaining))?);
+                        .extend(manifest_change(store, Some(&remaining))?);
                 }
             }
             return Ok(report);
@@ -313,24 +313,24 @@ pub(super) fn remove_installed(
         .collect();
 
     for (rel_path, entry) in entries {
-        let target = resolve_confined_path(dir, &rel_path)?;
-        match read_confined_regular_file_if_exists(dir, &target)? {
+        let target = target_path(dir, &rel_path);
+        match store.read(&rel_path)? {
             None => {
                 if write {
-                    let _ = remove_confined_file(dir, &rel_path, None)?;
+                    store.prune_empty_parents(&rel_path)?;
                     manifest.files.remove(&rel_path);
-                    write_manifest(dir, &manifest)?;
+                    write_manifest(store, &manifest)?;
                 }
             }
             Some(disk_bytes) => {
                 let disk_sha = sha256_hex(&disk_bytes);
                 if disk_sha == entry.sha256 {
                     if write {
-                        if remove_confined_file(dir, &rel_path, Some(entry.sha256.as_str()))? {
+                        if store.remove(&rel_path, Some(entry.sha256.as_str()))? {
                             report.removed.push(rel_path.clone());
                         }
                         manifest.files.remove(&rel_path);
-                        write_manifest(dir, &manifest)?;
+                        write_manifest(store, &manifest)?;
                     } else {
                         report.before_digests.insert(target.clone(), disk_sha);
                         report.changes.push(FileDiff {
@@ -351,35 +351,24 @@ pub(super) fn remove_installed(
         }
     }
 
-    let manifest_file = manifest_path(dir);
     if !write {
-        report.changes.extend(manifest_change(dir, None)?);
+        report.changes.extend(manifest_change(store, None)?);
         report.manifest_removed = true;
         return Ok(report);
     }
-    match std::fs::remove_file(&manifest_file) {
-        Ok(()) => {
-            report.manifest_removed = true;
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(SkillsError::Io {
-                path: manifest_file,
-                source,
-            });
-        }
-    }
+    report.manifest_removed = store.remove_manifest()?;
 
     Ok(report)
 }
 
 /// The manifest's change to `after`, unless it already reads so.
 fn manifest_change(
-    dir: &Path,
+    store: &impl SkillStore,
     after: Option<&SkillsManifest>,
 ) -> Result<Option<FileDiff>, SkillsError> {
-    let path: PathBuf = manifest_path(dir);
-    let before = read_confined_regular_file_if_exists(dir, &path)?
+    let path: PathBuf = manifest_path(store.root());
+    let before = store
+        .manifest()?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     let after = after.map(render_manifest);
     Ok((before != after).then_some(FileDiff {

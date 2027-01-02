@@ -49,6 +49,7 @@ fn maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents() {
         &graph,
         &Environment {
             jobs: 1,
+            commands_available: true,
             has_nextest: true,
             java_home: None,
             kotlin_stdlib: None,

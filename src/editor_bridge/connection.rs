@@ -5,16 +5,17 @@
 
 use std::collections::VecDeque;
 
-use crate::daemon::{CALL_ID, CHUNK, Method};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use vlie_ipc::jsonrpc::FrameDecoder;
-use vlie_ipc::{Message, Sender, StreamKind};
+use vlie_ipc::{Message, StreamKind};
+
+use crate::daemon::{CALL_ID, CHUNK, InputCredit, Method};
+use crate::editor_replay::frame;
 
 use super::Chunk;
 use super::{REPLAY_TIMEOUT, RETRY_LIMIT, RETRY_WINDOW};
-use crate::editor_replay::frame;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 /// The stages of initializing a replacement and carrying live traffic.
@@ -33,7 +34,7 @@ pub enum Phase {
 pub struct Connection {
     pub(super) phase: Phase,
     pub(super) deadline: Instant,
-    pub(super) credit: usize,
+    pub(super) credit: InputCredit,
     pub(super) frames: FrameDecoder,
     pub(super) outgoing: VecDeque<Vec<u8>>,
     offset: usize,
@@ -49,7 +50,7 @@ impl Connection {
                 Phase::Live
             },
             deadline: Instant::now() + REPLAY_TIMEOUT,
-            credit: 0,
+            credit: InputCredit::default(),
             frames: FrameDecoder::default(),
             outgoing: VecDeque::new(),
             offset: 0,
@@ -62,8 +63,11 @@ impl Connection {
     }
 
     /// Record the daemon's input credit.
-    pub fn grant(&mut self, credit: usize) {
-        self.credit += credit;
+    ///
+    /// # Errors
+    /// Rejects grants exceeding the fixed input window.
+    pub fn grant(&mut self, credit: usize) -> Result<(), vlie_ipc::Error> {
+        self.credit.grant(credit)
     }
 
     /// Advance the dialogue after a replay handshake response.
@@ -71,37 +75,28 @@ impl Connection {
         self.phase = phase;
     }
 
-    /// Observe the decoded outbound messages awaiting the daemon.
-    #[cfg(feature = "test-utils")]
-    pub fn outgoing(&self) -> &VecDeque<Vec<u8>> {
-        &self.outgoing
-    }
-
     pub(super) fn queue(&mut self, message: &Value) {
         self.outgoing.push_back(frame(message));
     }
 
-    pub(super) async fn send(&mut self, sender: &mut Sender) {
-        if let Some(frame) = self.outgoing.front() {
-            let end = (self.offset + CHUNK).min(frame.len());
-            // A response may already be queued behind a closed input pipe.
-            // Receiving the response or EOF determines the call outcome.
-            drop(
-                sender
-                    .send(&Message::Stream {
-                        id: CALL_ID,
-                        kind: StreamKind::Stdin,
-                        bytes: frame[self.offset..end].to_vec(),
-                    })
-                    .await,
-            );
-            self.credit -= 1;
-            self.offset = end;
-            if end == frame.len() {
-                self.outgoing.pop_front();
-                self.offset = 0;
-            }
+    /// Take one daemon input chunk when the daemon has granted credit.
+    pub fn next_input_chunk(&mut self) -> Option<Message> {
+        let frame = self.outgoing.front()?;
+        if !self.credit.take() {
+            return None;
         }
+        let end = (self.offset + CHUNK).min(frame.len());
+        let message = Message::Stream {
+            id: CALL_ID,
+            kind: StreamKind::Stdin,
+            bytes: frame[self.offset..end].to_vec(),
+        };
+        self.offset = end;
+        if end == frame.len() {
+            self.outgoing.pop_front();
+            self.offset = 0;
+        }
+        Some(message)
     }
 }
 

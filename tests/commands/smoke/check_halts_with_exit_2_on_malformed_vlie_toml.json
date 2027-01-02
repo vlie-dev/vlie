@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Good.java": "class Good {}",
+    ".vlie.toml": "this is not valid toml [[["
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stderr": {
+        "starts_with": "Error:"
+      }
+    }
+  ]
+}

@@ -190,9 +190,18 @@ fn base_flag_is_rejected_on_navigation_and_rename_but_accepted_on_scripts() {
     let terminal = TerminalState::new(false, None);
     for argv in [
         &["vlie", "def", "Foo", "--base", "HEAD"][..],
+        &["vlie", "type-def", "Foo", "--base", "HEAD"][..],
+        &["vlie", "impls", "Foo", "--base", "HEAD"][..],
+        &["vlie", "refs", "Foo", "--base", "HEAD"][..],
+        &["vlie", "hierarchy", "Foo", "--type", "--base", "HEAD"][..],
+        &["vlie", "symbols", "Foo", "--base", "HEAD"][..],
+        &["vlie", "outline", "A.java", "--base", "HEAD"][..],
+        &["vlie", "hover", "A.java:1:1", "--base", "HEAD"][..],
+        &["vlie", "type-at", "A.java:1:1", "--base", "HEAD"][..],
         &["vlie", "rename", "Foo", "Bar", "--base", "HEAD"][..],
     ] {
         let args: Vec<OsString> = argv.iter().map(OsString::from).collect();
+        assert!(parse(&args[..args.len() - 2], terminal).is_ok(), "{argv:?}");
         assert_eq!(parse(&args, terminal).err(), Some(2), "{argv:?}");
     }
     for argv in [

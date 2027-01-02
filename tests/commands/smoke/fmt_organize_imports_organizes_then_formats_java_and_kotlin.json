@@ -1,0 +1,87 @@
+{
+  "files": {
+    "p/Alpha.java": "package p;\n\npublic class Alpha {}\n",
+    "p/Beta.java": "package p;\n\npublic class Beta {}\n",
+    "p/Dead.java": "package p;\n\npublic class Dead {}\n",
+    "a/A.kt": "package a\n\nclass A\n",
+    "b/B.kt": "package b\n\nclass B\n",
+    "c/Dead.kt": "package c\n\nclass Gone\n",
+    "q/User.java": "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n",
+    "k/Use.kt": "package k\n\nimport b.B\nimport c.Gone\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "${workspace}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 1
+      },
+      {
+        "args": [
+          "fmt",
+          "--diff",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "-import p.Dead;",
+            "User.java",
+            "Use.kt"
+          ]
+        },
+        "expected_files": {
+          "q/User.java": {
+            "content": {
+              "contains": [
+                "p.Dead"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "q/User.java": {
+            "content": {
+              "exact": "package q;\n\nimport p.Alpha;\nimport p.Beta;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n"
+            }
+          },
+          "k/Use.kt": {
+            "content": {
+              "exact": "package k\n\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "--organize-imports",
+          "${workspace}"
+        ],
+        "exit": 0
+      }
+    ]
+  ]
+}

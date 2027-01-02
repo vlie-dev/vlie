@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-29
+revised: 2027-01-02
 ---
 
 # CLI requirements
@@ -47,7 +47,8 @@ with future protocol meanings.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-mcp-tests/tests/it/conformance.rs]
+- tests: [tests/crates/vlie-mcp-tests/tests/it/wire_metadata.rs,
+  tests/crates/vlie-mcp-tests/tests/it/conformance.rs]
 
 When a tool call fails for a reason the model can correct, such as a
 target that matches no declaration or an invalid script argument, the
@@ -94,17 +95,24 @@ how long and for whom each result may be cached.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
+- tests: [tests/commands/check_cli/overlay_dependents.json,
+  tests/commands/check_cli/overlay_excluded_discovery.json,
+  tests/commands/check_cli/overlay_invalid_inputs.json,
+  tests/commands/check_cli/overlay_oversize.json,
+  tests/commands/check_cli/overlay_repeated_proposals.json,
+  tests/commands/check_cli/overlay_working_set.json,
+  tests/commands/check_cli/stdin_invalid_utf8.json,
+  tests/commands/check_cli/stdin_module_compilation.json,
+  tests/commands/check_cli/stdin_relative_workspace.json,
+  tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
   tests/crates/vlie-script-execution-tests/tests/it/run.rs,
   tests/crates/vlie-script-execution-tests/tests/it/snapshot.rs,
   tests/crates/vlie-script-execution-tests/tests/it/staged_contracts.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
-  tests/crates/vlie-tests/tests/it/check_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
@@ -127,9 +135,11 @@ edited files on disk when a candidate change introduces errors.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_limit.rs]
+- tests:
+  [tests/commands/check_limit/no_limit_changes_the_exit_code.json,
+  tests/commands/check_limit/the_default_limit_keeps_the_most_severe_in_report_order.json]
 
 A command's exit code MUST reflect every diagnostic found at or above
 the configured failure threshold, including diagnostics omitted from
@@ -163,9 +173,10 @@ consistent with CLI usage errors (exit code 2).
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/check_all_and_dot_report_same_whole_workspace_diagnostics.json]
 - imposed: the owner's instruction of 2026-12-06
 
 `vlie check` MUST check the entire workspace when the caller passes
@@ -179,11 +190,26 @@ regardless of the default check scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/navigation_cli.rs,
-  tests/crates/vlie-tests/tests/it/inspection_cli.rs,
-  tests/crates/vlie-tests/tests/it/rename_cli.rs]
+- tests: [tests/commands/inspection/hover.json,
+  tests/commands/inspection/library_declarations.json,
+  tests/commands/inspection/listing_limits.json,
+  tests/commands/inspection/outline_commands.json,
+  tests/commands/inspection/parent_paths.json,
+  tests/commands/inspection/shared_sources.json,
+  tests/commands/inspection/type_at.json,
+  tests/commands/inspection/unnamed_companion.json,
+  tests/commands/inspection/workspace_symbols.json,
+  tests/commands/navigation/implicit_and_anonymous.json,
+  tests/commands/navigation/mixed_workspace.json,
+  tests/commands/rename/git_dirty_cross_language.json,
+  tests/commands/rename/path_targets.json,
+  tests/commands/rename/record_members.json,
+  tests/commands/rename/refused_targets.json,
+  tests/commands/rename/relative_candidates.json,
+  tests/crates/vlie-tests/tests/it/navigation_cli.rs,
+  tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 Every service-layer query for definitions, references, implementations,
@@ -199,10 +225,10 @@ language server.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs]
+- tests:
+  [tests/commands/smoke/top_level_help_fits_within_1200_characters.json]
 
 `vlie --help` MUST print at most 1,200 characters.
 
@@ -245,9 +271,12 @@ reflects disk text rather than silently diverging.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
+- tests: [tests/commands/inspection/ambiguous.json,
+  tests/commands/navigation/mixed_workspace.json,
+  tests/commands/rename/relative_candidates.json,
+  tests/crates/vlie-ide-tests/tests/it/target.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
@@ -264,9 +293,13 @@ declaration.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
+- tests: [tests/commands/inspection/parent_paths.json,
+  tests/commands/navigation/implicit_and_anonymous.json,
+  tests/commands/navigation/mixed_workspace.json,
+  tests/commands/rename/path_targets.json,
+  tests/crates/vlie-ide-tests/tests/it/target.rs,
   tests/crates/vlied-tests/tests/it/navigation_locations_contract.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlied-tests/tests/it/navigation_inspection_contract.rs,
@@ -320,9 +353,19 @@ or Kotlin reach the same declaration.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_limit.rs,
+- tests: [tests/commands/check/limit_usage.json,
+  tests/commands/check_limit/a_cut_keeps_the_fixes_of_what_it_keeps.json,
+  tests/commands/check_limit/an_output_file_holds_the_cut_report.json,
+  tests/commands/check_limit/code_scanning_formats_are_cut_only_by_an_explicit_limit.json,
+  tests/commands/check_limit/the_default_limit_keeps_the_most_severe_in_report_order.json,
+  tests/commands/inspection/library_declarations.json,
+  tests/commands/inspection/listing_limits.json,
+  tests/commands/inspection/outline_commands.json,
+  tests/commands/inspection/shared_sources.json,
+  tests/commands/inspection/workspace_symbols.json,
+  tests/crates/vlie-tests/tests/it/check_limit.rs,
   tests/crates/vlied-tests/tests/it/output_limit_property.rs,
   tests/crates/vlied-tests/tests/it/output_limit.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
@@ -346,9 +389,11 @@ must not alter the command's exit code.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_limit.rs,
+- tests:
+  [tests/commands/check_limit/no_limit_changes_the_exit_code.json,
+  tests/commands/check_limit/the_default_limit_keeps_the_most_severe_in_report_order.json,
   tests/crates/vlied-tests/tests/it/output_limit_property.rs,
   tests/crates/vlied-tests/tests/it/output_limit.rs]
 - imposed: the owner's instruction of 2026-12-06
@@ -367,11 +412,44 @@ deterministic file-position order preserves reproducible output.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-tests/tests/it/trust_cli.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs,
+- tests: [tests/commands/exit_codes/check_project_path.json,
+  tests/commands/exit_codes/format_usage.json,
+  tests/commands/exit_codes/panic_and_version.json,
+  tests/commands/inspection/ambiguous.json,
+  tests/commands/inspection/hover.json,
+  tests/commands/inspection/outline_commands.json,
+  tests/commands/inspection/type_at.json,
+  tests/commands/inspection/workspace_symbols.json,
+  tests/commands/navigation/mixed_workspace.json,
+  tests/commands/script/eval_output.json,
+  tests/commands/smoke/check_config_flag_reports_exit_2_for_a_missing_file.json,
+  tests/commands/smoke/check_fix_flag_conflicts_and_dependencies_exit_2.json,
+  tests/commands/smoke/check_halts_with_exit_2_on_a_newer_schema_version.json,
+  tests/commands/smoke/check_halts_with_exit_2_on_malformed_vlie_toml.json,
+  tests/commands/smoke/check_output_flag_writes_file_and_exits_2_on_unwritable_path.json,
+  tests/commands/smoke/check_rejects_an_unknown_format_value.json,
+  tests/commands/smoke/check_scope_option_pairs_exit_2.json,
+  tests/commands/smoke/check_watch_exits_2_when_output_path_is_unwritable.json,
+  tests/commands/smoke/check_watch_rejects_fail_on.json,
+  tests/commands/sync/missing_or_invalid_model.json,
+  tests/commands/sync/settings_gradle.json,
+  tests/commands/sync/settings_maven.json,
+  tests/commands/sync/usage.json,
+  tests/commands/sync/usage_does_not_run_wrapper.json,
+  tests/commands/sync/wrapper_failure_exit.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/cached_build_failure.json,
+  tests/commands/trust/errors.json, tests/commands/trust/lifecycle.json,
+  tests/commands/trust/listing_config.json,
+  tests/commands/trust/nested_clone_wrapper.json,
+  tests/commands/trust/piped_sync_output.json,
+  tests/commands/trust/refuse_real_wrappers.json,
+  tests/commands/trust/stale_model_diagnostic.json,
+  tests/commands/trust/untrusted_sync.json,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/exit_codes.rs,
   tests/crates/vlie-tests/tests/it/usage_public.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
@@ -397,9 +475,17 @@ the caller can refine its target.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
+- tests:
+  [tests/commands/check_limit/an_output_file_holds_the_cut_report.json,
+  tests/commands/check_limit/the_default_limit_keeps_the_most_severe_in_report_order.json,
+  tests/commands/inspection/library_declarations.json,
+  tests/commands/inspection/listing_limits.json,
+  tests/commands/inspection/outline_commands.json,
+  tests/commands/inspection/shared_sources.json,
+  tests/commands/inspection/workspace_symbols.json,
+  tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlied-tests/tests/it/navigation_locations_contract.rs,
   tests/crates/vlied-tests/tests/it/navigation_listing_contract.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs,
@@ -423,9 +509,14 @@ formats.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/exit_codes.rs,
+- tests: [tests/commands/exit_codes/format_usage.json,
+  tests/commands/smoke/check_fix_flag_conflicts_and_dependencies_exit_2.json,
+  tests/commands/smoke/check_rejects_an_unknown_format_value.json,
+  tests/commands/smoke/check_scope_option_pairs_exit_2.json,
+  tests/commands/smoke/global_flags_work_before_and_after_subcommand.json,
+  tests/crates/vlie-tests/tests/it/exit_codes.rs,
   tests/crates/vlie-tests/tests/it/usage_public.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlied-tests/tests/it/main.rs]
@@ -446,12 +537,17 @@ diagnostic code space reserved for source diagnostics.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
+- tests: [tests/commands/fix/add_import.json,
+  tests/commands/fix/missing_fix.json,
+  tests/commands/fix/no_auto_sync.json,
+  tests/commands/fix/organize_and_fix_all.json,
+  tests/commands/smoke/check_fixes_carry_stable_identifiers_in_json_and_agent.json,
+  tests/commands/smoke/script_fixes_carry_stable_identifiers.json,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
   tests/crates/vlied-tests/tests/it/fix_selection_contract.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlied-tests/tests/it/fix_edit_commands_contract.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
 
@@ -470,7 +566,8 @@ changes from breaking fix application.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+- tests: [tests/commands/fix/add_import.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/output_rendering_contract.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
@@ -489,16 +586,18 @@ without an extra round trip to discover available fixes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-workspace-git-tests/tests/it/git_scope_command_recovery.rs,
+  [tests/commands/smoke/check_default_scope_checks_changed_files_and_dependents.json,
+  tests/commands/smoke/check_whole_workspace_fallbacks_print_reason_on_stderr.json,
+  tests/commands/trust/bare_check_sync_fallback.json,
+  tests/crates/vlie-workspace-git-tests/tests/it/git_scope_command_recovery.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
   tests/crates/vlie-ide-tests/tests/it/core_each_declaration.rs,
   tests/crates/vlie-ide-tests/tests/it/core_dependents.rs,
   tests/crates/vlie-ide-tests/tests/it/core_dependents/spellings.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When `vlie check` is invoked with no path arguments and no scope option,
@@ -527,13 +626,17 @@ transitively and terminate even on cyclic declarations.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+- tests: [tests/commands/check_cli/stdin_invalid_utf8.json,
+  tests/commands/check_cli/stdin_module_compilation.json,
+  tests/commands/check_cli/stdin_relative_workspace.json,
+  tests/commands/check_cli/stdin_usage.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/refuse_real_wrappers.json,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/terminal_public.rs,
-  tests/crates/vlie-tests/tests/it/cli_public.rs,
-  tests/crates/vlie-tests/tests/it/check_cli.rs]
+  tests/crates/vlie-tests/tests/it/cli_public.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When its standard input or output is not a terminal, a command MUST NOT
@@ -547,10 +650,13 @@ prompt hangs its session until a timeout (the owner's instruction of
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+- tests:
+  [tests/commands/smoke/check_output_file_is_colored_only_on_request.json,
+  tests/commands/smoke/color_flag_and_no_color_control_piped_check_output.json,
+  tests/commands/smoke/piped_commands_write_no_escape_sequences.json,
+  tests/commands/trust/piped_sync_output.json,
   tests/crates/vlie-tests/tests/it/terminal_public.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -639,6 +745,7 @@ explicit server configuration or per-call directory arguments.
 - verification: behavioural
 - tests: [tests/crates/vlie-mcp-tests/tests/it/bounded_results.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
+  tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs]
 
@@ -694,6 +801,7 @@ them.
   tests/crates/vlie-mcp-tests/tests/it/session_admission.rs,
   tests/crates/vlie-mcp-tests/tests/it/call_lifecycle.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
+  tests/crates/vlie-mcp-tests/tests/it/eval_context.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs]
 
 When a client cancels an MCP request, the server MUST stop that
@@ -712,6 +820,7 @@ conforms to MCP cancellation semantics.
 - tests: [tests/crates/vlie-mcp-tests/tests/it/rate_limits.rs,
   tests/crates/vlie-mcp-tests/tests/it/session_admission.rs,
   tests/crates/vlie-mcp-tests/tests/it/call_lifecycle.rs,
+  tests/crates/vlie-mcp-tests/tests/it/eval_context.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs]
 
 A long-running MCP tool MUST send progress notifications only for a
@@ -829,10 +938,12 @@ without a JVM.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff.json,
+  tests/commands/smoke/fmt_stdin_formats_java_and_kotlin_and_exits_2_on_usage_error.json,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs]
 
 `vlie fmt` MUST exit with `0` on success or when check mode finds
 nothing to change, `1` when `--check` finds unformatted files, and `2`
@@ -842,11 +953,10 @@ on an error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests: [tests/commands/smoke/sync_without_a_build.json,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 When `vlie sync` fails to extract the project model, it MUST exit with a
 non-zero code; on success it writes `.vlie/project.json`.
@@ -924,10 +1034,11 @@ it, for example `analysis: 8 jobs (--jobs)`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  [tests/commands/smoke/check_paths_filters_subtree_and_rejects_missing_or_outside_paths.json,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie check` receives `--file <PATH>`, it MUST index the whole
@@ -937,10 +1048,12 @@ workspace and run analysis only for the file `<PATH>` names.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  [tests/commands/check_limit/no_limit_changes_the_exit_code.json,
+  tests/commands/check_limit/the_counts_by_severity_precede_the_floor_and_the_limit.json,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlied-tests/tests/it/output_severity_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -952,12 +1065,14 @@ the floor is serialized or written.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
+- tests:
+  [tests/commands/smoke/check_format_json_emits_one_valid_ndjson_object_per_diagnostic.json,
+  tests/commands/trust/workspace_extensions.json,
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The `json` output format MUST keep its diagnostic object schema
 unchanged across minor versions, with one diagnostic object per line.
@@ -970,9 +1085,12 @@ paths and a `message`. Consumers MUST recognize the notice by the
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+- tests:
+  [tests/commands/smoke/check_format_json_relates_a_redeclaration_to_the_first_declaration.json,
+  tests/commands/smoke/check_format_json_relates_an_override_to_the_overridden_method.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/agent_output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -983,11 +1101,12 @@ character offsets, following the LSP convention.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
-  tests/crates/vlied-tests/tests/it/output_cli_surface_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/check_format_compact_emits_one_indexed_plain_lines.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
+  tests/crates/vlied-tests/tests/it/output_cli_surface_contract.rs]
 
 The `compact` output format MUST print one diagnostic per line as
 `file:startLine:startCol:endLine:endCol: severity: code: message`, with
@@ -997,9 +1116,11 @@ The `compact` output format MUST print one diagnostic per line as
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+- tests:
+  [tests/commands/smoke/check_two_runs_are_byte_identical_across_all_formats.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Every output format MUST be deterministic: no timestamps, diagnostics
@@ -1024,10 +1145,11 @@ or as `<stdin>` in stdin mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/agent_output.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/check_format_agent_emits_one_valid_object_per_diagnostic.json,
+  tests/crates/vlied-tests/tests/it/agent_output.rs]
 
 Every line of the `agent` output format MUST carry
 `"schema_version": 1`, so a consumer can detect a breaking change
@@ -1048,10 +1170,14 @@ mark a node at the cap with `"truncated": true` and no children.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/cst_dump_engine.rs,
-  tests/crates/vlie-tests/tests/it/check_cli.rs]
+- tests: [tests/commands/check_cli/cst_deep_chain.json,
+  tests/commands/check_cli/cst_error_nodes.json,
+  tests/commands/check_cli/cst_read_failures.json,
+  tests/commands/check_cli/cst_root.json,
+  tests/commands/check_cli/cst_usage.json,
+  tests/crates/vlied-tests/tests/it/cst_dump_engine.rs]
 
 When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON
 tree of node kinds and byte ranges, run no analysis, and exit with `0`.
@@ -1060,10 +1186,13 @@ tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-workspace-tests/tests/it/workspace_baseline_reads.rs,
+- tests: [tests/commands/baseline/captured_across_checkouts.json,
+  tests/commands/baseline/checkout_occurrences.json,
+  tests/commands/baseline/safe_fix.json,
+  tests/commands/check/baseline_errors.json,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_baseline_reads.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/baseline.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs]
@@ -1078,10 +1207,11 @@ under the project root MUST be matched by project-relative paths.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/check_changed_since_checks_only_merge_base_changes.json,
+  tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs]
 
 When `vlie check` receives `--changed-since <REF>`, it MUST analyze only
 the `.java` and `.kt` files changed between `git merge-base HEAD <REF>`
@@ -1091,11 +1221,11 @@ and `HEAD`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  [tests/commands/smoke/fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff.json,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 When no paths are given, file discovery MUST skip files that a
 `.gitignore` excludes.
@@ -1104,9 +1234,11 @@ When no paths are given, file discovery MUST skip files that a
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests: [tests/commands/check/severity.json,
+  tests/commands/check_limit/no_limit_changes_the_exit_code.json,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --fail-on <SEVERITY>` MUST exit non-zero exactly when a
 diagnostic at or above that severity is reported, with `error` as the
@@ -1116,9 +1248,13 @@ default threshold.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs]
+- tests: [tests/commands/check_cli/stdin_code_actions.json,
+  tests/commands/check_cli/stdin_errors.json,
+  tests/commands/check_cli/stdin_formats.json,
+  tests/commands/check_cli/stdin_isolation.json,
+  tests/commands/check_cli/stdin_relative_workspace.json]
 
 In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report
 `"<stdin>"` as the `file` field of every diagnostic.
@@ -1127,9 +1263,13 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs]
+- tests: [tests/commands/check_cli/stdin_exit_codes.json,
+  tests/commands/check_cli/stdin_invalid_utf8.json,
+  tests/commands/check_cli/stdin_language_level.json,
+  tests/commands/check_cli/stdin_module_compilation.json,
+  tests/commands/check_cli/stdin_relative_workspace.json]
 
 In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the
 exit codes of file-based mode.
@@ -1138,9 +1278,20 @@ exit codes of file-based mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/commands/check_cli/cst_read_failures.json,
+  tests/commands/exit_codes/check_project_path.json,
+  tests/commands/smoke/check_config_flag_reports_exit_2_for_a_missing_file.json,
+  tests/commands/smoke/check_fix_flag_conflicts_and_dependencies_exit_2.json,
+  tests/commands/smoke/check_halts_with_exit_2_on_a_newer_schema_version.json,
+  tests/commands/smoke/check_halts_with_exit_2_on_malformed_vlie_toml.json,
+  tests/commands/smoke/check_output_flag_writes_file_and_exits_2_on_unwritable_path.json,
+  tests/commands/smoke/check_rejects_an_unknown_format_value.json,
+  tests/commands/smoke/check_scope_option_pairs_exit_2.json,
+  tests/commands/smoke/check_stops_on_an_invalid_format_setting.json,
+  tests/commands/smoke/check_watch_exits_2_when_output_path_is_unwritable.json,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_command_contract.rs,
@@ -1170,9 +1321,11 @@ workspace.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+- tests:
+  [tests/commands/smoke/check_format_sarif_emits_a_valid_sarif_log.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule
@@ -1184,12 +1337,13 @@ severity `error` to level `error`, `warning` to `warning`, and both
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+- tests:
+  [tests/commands/smoke/check_format_agent_emits_one_valid_object_per_diagnostic.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/output_agent_index.rs,
-  tests/crates/vlied-tests/tests/it/agent_output.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlied-tests/tests/it/agent_output.rs]
 
 `vlie check --format agent` MUST write the `agent` output format, one
 JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
@@ -1199,9 +1353,41 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/path.rs,
+  tests/commands/refactor/change_signature.json,
+  tests/commands/refactor/extract_list_and_unknown_kind.json,
+  tests/commands/refactor/extract_options.json,
+  tests/commands/refactor/extract_preview_apply.json,
+  tests/commands/refactor/quoted_list_commands.json,
+  tests/commands/rename/generated_references.json,
+  tests/commands/rename/git_dirty_cross_language.json,
+  tests/commands/rename/missing_platform_library.json,
+  tests/commands/rename/path_targets.json,
+  tests/commands/rename/relative_candidates.json,
+  tests/commands/rename/script_synthetic.json,
+  tests/commands/rename/synthetic_members.json,
+  tests/commands/script/staging_modes.json,
+  tests/commands/script/transform_cross_language.json,
+  tests/commands/script/transform_large_diff.json,
+  tests/commands/script/transform_library_edit.json,
+  tests/commands/script/transform_refusals.json,
+  tests/commands/smoke/check_fix_applies_safe_fixes_and_second_run_changes_nothing.json,
+  tests/commands/smoke/check_fix_defers_overlapping_site_fixes_and_second_run_changes_nothing.json,
+  tests/commands/smoke/check_fix_dirty_tracked_git_file_requires_allow_dirty.json,
+  tests/commands/smoke/check_fix_dry_run_prints_diff_and_exits_nonzero_without_writing.json,
+  tests/commands/smoke/check_fix_flag_conflicts_and_dependencies_exit_2.json,
+  tests/commands/smoke/check_fix_honors_include_and_exclude_globs.json,
+  tests/commands/smoke/check_fix_include_exclude_precedence_repeatability_and_literal_separator.json,
+  tests/commands/smoke/check_fix_quiet_output_formats_dry_run_threshold_and_config_error.json,
+  tests/commands/smoke/check_fix_skips_generated_and_syntax_error_files_and_guards_dirty_tree.json,
+  tests/commands/smoke/check_fix_summary_and_exit_code_distinguish_all_fixed_from_remaining.json,
+  tests/commands/smoke/fmt_organize_imports_ignores_lint_rules_and_refuses_stdin.json,
+  tests/commands/smoke/fmt_organize_imports_keeps_the_imports_of_files_with_unresolved_names.json,
+  tests/commands/smoke/fmt_organize_imports_organizes_copies_and_resources.json,
+  tests/commands/smoke/fmt_organize_imports_organizes_then_formats_java_and_kotlin.json,
+  tests/commands/smoke/fmt_organize_imports_skips_files_that_do_not_parse.json,
   tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
@@ -1212,7 +1398,6 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
   tests/crates/vlie-tests/tests/it/refactor_cli.rs,
-  tests/crates/vlie-tests/tests/it/rename_cli.rs,
   tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
   tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs,
@@ -1248,22 +1433,35 @@ changes under `--check` and `--diff`.
 
 - class: usability
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
+- tests: [tests/commands/agent/dry_run_refusal.json,
+  tests/commands/agent/manual_entry_and_hooks.json,
+  tests/commands/agent/project_changed_entries.json,
+  tests/commands/agent/project_setup.json,
+  tests/commands/agent/setup_lifecycle.json,
+  tests/commands/agent/shared_skills.json,
+  tests/commands/agent/usage.json, tests/commands/agent/user_state.json,
+  tests/commands/agent_daemon/empty_primary.json,
+  tests/commands/agent_daemon/passthrough_shapes.json,
+  tests/commands/agent_daemon/raw_token.json,
+  tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_faults.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/skill_store.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/adapter_contract.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/command_lifecycle.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/daemon_passthrough.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/skills_faults.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_patch.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_agents.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_skills.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/command_branches.rs,
   tests/crates/vlie-tests/tests/it/agent_cli.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon_status.rs,
@@ -1341,13 +1539,17 @@ binary can report.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/check_cli.rs]
+- tests: [tests/commands/check_cli/stdin_errors.json,
+  tests/commands/check_cli/stdin_exit_codes.json,
+  tests/commands/check_cli/stdin_formats.json,
+  tests/commands/check_cli/stdin_invalid_utf8.json,
+  tests/commands/check_cli/stdin_module_compilation.json,
+  tests/commands/check_cli/stdin_relative_workspace.json,
+  tests/commands/smoke/fmt_stdin_formats_java_and_kotlin_and_exits_2_on_usage_error.json,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs]
 
 Every CLI command SHOULD accept source on stdin with
 `--stdin --language <lang>` and write results to stdout, so agents need
@@ -1360,12 +1562,12 @@ for a file on disk and taking the language from its extension unless
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  [tests/commands/smoke/fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff.json,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs]
 
 CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 
@@ -1373,9 +1575,16 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests:
+  [tests/commands/smoke/check_config_flag_loads_an_explicit_vlie_toml_path.json,
+  tests/commands/smoke/check_config_flag_reports_exit_2_for_a_missing_file.json,
+  tests/commands/smoke/check_halts_with_exit_2_on_a_newer_schema_version.json,
+  tests/commands/smoke/check_halts_with_exit_2_on_malformed_vlie_toml.json,
+  tests/commands/smoke/configuration_discovery_check_precedence.json,
+  tests/commands/smoke/configuration_discovery_explicit_check_and_standalone_fixes.json,
+  tests/commands/smoke/configuration_discovery_fmt_precedence.json,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
@@ -1396,10 +1605,12 @@ each target's directory. For `vlie check` and `vlie fmt`,
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/check_changed_since_checks_only_merge_base_changes.json,
+  tests/commands/smoke/fmt_changed_since_only_formats_files_changed_since_ref.json,
+  tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs]
 
 `vlie check --changed-since <ref>` and `vlie fmt --changed-since <ref>`
 SHOULD process only the files changed since the git ref.
@@ -1408,9 +1619,12 @@ SHOULD process only the files changed since the git ref.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_github_property.rs,
+- tests:
+  [tests/commands/smoke/check_format_github_emits_workflow_commands.json,
+  tests/commands/smoke/check_format_gitlab_emits_code_quality_json_array.json,
+  tests/crates/vlied-tests/tests/it/output_github_property.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/output_formats/ci_formats.rs,
   tests/crates/vlied-tests/tests/it/gitlab_output.rs,
@@ -1435,9 +1649,10 @@ downstream consumers do not break.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff.json]
 
 `vlie fmt <path>` MUST recursively discover and format every `.java` and
 `.kt` file under `<path>`.
@@ -1446,9 +1661,10 @@ downstream consumers do not break.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/init_output.rs,
+- tests: [tests/commands/init/configuration.json,
+  tests/crates/vlied-tests/tests/it/init_output.rs,
   tests/crates/vlie-tests/tests/it/init_cli.rs]
 
 `vlie init` MUST write a commented default `.vlie.toml` in the current
@@ -1470,10 +1686,13 @@ directory.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests:
+  [tests/commands/smoke/check_output_file_is_colored_only_on_request.json,
+  tests/commands/smoke/color_flag_and_no_color_control_piped_check_output.json,
+  tests/commands/smoke/piped_commands_write_no_escape_sequences.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 The default text output MUST use colors on a terminal and plain text
 when piped, with 1-indexed positions.
@@ -1482,9 +1701,11 @@ when piped, with 1-indexed positions.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+- tests:
+  [tests/commands/smoke/check_format_json_emits_one_valid_ndjson_object_per_diagnostic.json,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --format text|json|sarif` MUST select the output format,
@@ -1520,14 +1741,20 @@ GitHub into cache directories under the workspace root.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+- tests:
+  [tests/commands/smoke/fmt_applies_language_tables_and_editorconfig_per_file.json,
+  tests/commands/smoke/fmt_reports_invalid_format_settings_and_falls_back_to_defaults.json,
+  tests/commands/smoke/fmt_resolves_settings_for_parent_directory_operands.json,
+  tests/commands/smoke/fmt_resolves_the_nearest_config_per_file.json,
+  tests/commands/smoke/fmt_stdin_filepath_resolves_settings_for_the_logical_path.json,
+  tests/commands/smoke/fmt_stdin_uses_the_working_directory_settings.json,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-project-tests/tests/it/editorconfig_parser_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -1630,16 +1857,17 @@ context MUST NOT change the output or performance of the other formats.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
+  [tests/commands/smoke/check_fix_applies_safe_fixes_and_second_run_changes_nothing.json,
+  tests/commands/smoke/check_fix_defers_overlapping_site_fixes_and_second_run_changes_nothing.json,
+  tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
-  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 `vlie check --fix` SHOULD apply every available fix for enabled,
 non-suppressed diagnostics and rewrite the affected files, reporting
@@ -1652,16 +1880,17 @@ none.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
+  [tests/commands/smoke/check_fix_applies_safe_fixes_and_second_run_changes_nothing.json,
+  tests/commands/smoke/check_fix_defers_overlapping_site_fixes_and_second_run_changes_nothing.json,
+  tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
-  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 `vlie check --fix` MUST NOT apply overlapping or conflicting edits in
 one pass; it defers or reports the conflicts, and a second run on its
@@ -1671,14 +1900,14 @@ output changes nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
+  [tests/commands/smoke/check_fix_summary_and_exit_code_distinguish_all_fixed_from_remaining.json,
+  tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
-  tests/crates/vlied-tests/tests/it/fix_edit_commands_contract.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlied-tests/tests/it/fix_edit_commands_contract.rs]
 
 The exit code and summary of `vlie check --fix` SHOULD distinguish the
 number of diagnostics fixed from the number remaining without a fix.
@@ -1710,9 +1939,12 @@ before analysis.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/commands/smoke/check_fix_quiet_output_formats_dry_run_threshold_and_config_error.json,
+  tests/commands/smoke/check_output_flag_writes_file_and_exits_2_on_unwritable_path.json,
+  tests/commands/smoke/check_watch_exits_2_when_output_path_is_unwritable.json,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
@@ -1729,9 +1961,10 @@ terminated by a newline.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests:
+  [tests/commands/smoke/lsp_prints_its_settings_schema_and_exits.json,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
@@ -1748,9 +1981,10 @@ schema without launching an editor or an LSP session.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests: [tests/commands/exit_codes/panic_and_version.json,
+  tests/commands/smoke/version_json_emits_machine_readable_version.json,
   tests/crates/vlie-xtask-release-tests/tests/release_contracts/installer_smoke.rs,
   tests/crates/vlie-xtask-release-tests/tests/release_contracts/pair.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
@@ -1787,12 +2021,15 @@ so the descriptor is the file the user edits to fix them.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/doctor_cli.rs,
   tests/crates/vlied-tests/tests/it/output_cli_surface_contract.rs,
   tests/crates/vlied-tests/tests/it/output_doctor_project_contract.rs,
   crates/app/vlied-output/src/doctor.rs,
+  tests/commands/doctor/configuration_selection.json,
+  tests/commands/doctor/configured_proxy.json,
+  tests/commands/doctor/effective_daemon_settings.json,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/inspection.rs]
 
 The CLI MUST provide a read-only workspace report covering the analysis
@@ -1817,6 +2054,7 @@ builds or filesystem writes.
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/windows_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
+  tests/crates/vlie-tests/tests/it/environment_public.rs,
   editors/vscode/test/activation.test.ts,
   editors/vim/coc-vlie/test/client.test.ts,
   editors/neovim/test/spec/unit.lua, editors/zed/src/settings.rs]

@@ -1,0 +1,37 @@
+{
+  "files": {
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "sarif",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_contains": {
+          "version": "2.1.0"
+        },
+        "json_array_lengths": {
+          "/runs/0/results": 2
+        },
+        "json_fields_absent": [
+          "/runs/0/results/0/resultId",
+          "/runs/0/results/1/resultId"
+        ],
+        "json_field_str_lengths": {
+          "/runs/0/results/0/partialFingerprints/vlie~1v1": 16,
+          "/runs/0/results/1/partialFingerprints/vlie~1v1": 16
+        },
+        "contains": [
+          "\n  "
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Unused.java": "package p;\npublic class Unused {}\n",
+    "a/A.java": "package a;\nimport p.Unused;\nclass A {}\n",
+    "b/B.java": "package b;\nimport p.Unused;\nclass B {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--allow-dirty",
+        "--include",
+        "a/*.java",
+        "--exclude",
+        "b/*.java",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "a/A.java": {
+          "content": {
+            "excludes": [
+              "import p.Unused;"
+            ]
+          }
+        },
+        "b/B.java": {
+          "content": {
+            "exact": "package b;\nimport p.Unused;\nclass B {}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--fix",
+        "--include",
+        "[unclosed",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    }
+  ]
+}

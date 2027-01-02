@@ -129,6 +129,15 @@ mod cases {
                     && value == Some(path.as_os_str()))
         );
     }
+
+    #[test]
+    fn fixture_programs_forbid_building_an_unplanned_executable() {
+        let mut command = std::process::Command::new("fixture");
+        test_program_environment(&mut command, &BTreeMap::new());
+        assert!(command.get_envs().any(|(name, value)| {
+            name == "VLIE_TEST_EXACT_BUILD" && value == Some(std::ffi::OsStr::new("1"))
+        }));
+    }
 }
 
 #[test]
@@ -334,6 +343,27 @@ fn gold_fixture_shares_validate_shards_and_exact_planned_identities() {
     assert!(gold_share(&explicit, inventory).is_err());
     explicit.gold_fixtures = vec!["unknown".to_owned()];
     assert!(gold_share(&explicit, inventory).is_err());
+}
+
+#[test]
+fn command_gold_fixture_shares_require_the_independent_language() {
+    use vlie_xtask::ci::coverage::measure::gold_share;
+    use vlie_xtask_verify::verify::coverage_plan::{Suite, Work};
+    let mut job = gold_job(Suite::Commands, 1, 1);
+    assert!(gold_share(&job, |_, _| Ok(vec!["fixture.json".to_owned()])).is_err());
+    let Work::Gold { language, .. } = &mut job.work else {
+        unreachable!()
+    };
+    *language = "independent".to_owned();
+    assert_eq!(
+        gold_share(&job, |suite, language| {
+            assert_eq!(suite, Suite::Commands);
+            assert_eq!(language, "independent");
+            Ok(vec!["fixture.json".to_owned()])
+        })
+        .unwrap(),
+        ["fixture.json"]
+    );
 }
 
 #[test]
@@ -650,5 +680,78 @@ mod workflow {
             assert!(runner.get_envs().any(|(key, value)| key == "VLIE_GOLD_ONLY"
                 && value == Some(Path::new("repo/scratch/fixtures.txt").as_os_str())));
         }
+    }
+
+    #[test]
+    fn command_gold_measures_the_instrumented_client_and_engine() {
+        let artifact = |name: &str, kind: &str, executable: &str| {
+            json!({"reason":"compiler-artifact","package_id":"path+file:///repo#root",
+                "target":{"name":name,"kind":[kind]},"profile":{"test":kind == "test"},
+                "executable":executable})
+            .to_string()
+        };
+        let mut run = step("");
+        run.writes
+            .push(("repo/profiles/run.profraw", "profile".to_owned()));
+        let mut responses = vec![
+            step(b"LLVM_PROFILE_FILE=profiles/%p.profraw\0"),
+            step(""),
+            step(artifact("commands", "test", "runner")),
+            step(artifact("vlie", "bin", "target/debug/vlie")),
+            step(artifact("vlied", "bin", "target/debug/vlied")),
+            run,
+        ];
+        responses.extend(exports());
+        let (mut plan, mut script) = fixture(
+            Work::Gold {
+                suite: Suite::Commands,
+                language: "independent".to_owned(),
+                shard: 1,
+                shards: 1,
+            },
+            responses,
+        );
+        let fixture = "tests/commands/check/example.json";
+        plan.jobs[0].gold_fixtures = vec![fixture.to_owned()];
+        script.files.put_file("repo/Cargo.toml", "[package]\nname='vlie'\n[workspace]\nmembers=['crates/vlied','tests/crates/vlie-tests']\n[[bin]]\nname='vlie'\n");
+        script.files.put_file(
+            "repo/crates/vlied/Cargo.toml",
+            "[package]\nname='vlied'\n[[bin]]\nname='vlied'\n",
+        );
+        script.files.put_file("repo/tests/crates/vlie-tests/Cargo.toml", "[package]\nname='vlie-tests'\n[package.metadata.vlie]\ntest-binaries=['vlie','vlied']\n");
+        measurement(&plan, &Counted::default())
+            .gold(&mut script, &[fixture.to_owned()])
+            .unwrap();
+        let calls = script.calls.calls();
+        assert!(calls[2].0.get_args().any(|arg| arg == "commands"));
+        let runner = &calls[5].0;
+        for (name, value) in [
+            ("VLIE_TEST_EXACT_BUILD", "1"),
+            ("CARGO_BIN_EXE_vlie", "target/debug/vlie"),
+            ("CARGO_BIN_EXE_vlied", "target/debug/vlied"),
+        ] {
+            assert!(
+                runner.get_envs().any(
+                    |(key, actual)| key == name && actual.is_some_and(|actual| actual == value)
+                )
+            );
+        }
+        assert_eq!(
+            script
+                .files
+                .read_text(Path::new("repo/scratch/fixtures.txt"))
+                .unwrap(),
+            format!("{fixture}\n")
+        );
+        for (command, _) in &calls[6..] {
+            let args: Vec<_> = command.get_args().collect();
+            for object in ["runner", "target/debug/vlie", "target/debug/vlied"] {
+                assert!(
+                    args.windows(2)
+                        .any(|pair| pair[0] == "--object" && pair[1] == object)
+                );
+            }
+        }
+        assert_eq!(parts(&script).len(), 1);
     }
 }

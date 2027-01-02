@@ -231,3 +231,101 @@ fn coverage_rejects_unavailable_git_and_unowned_fixture_topics() {
             .unwrap_err();
     assert!(error.to_string().contains("has no gold subject"));
 }
+
+#[test]
+fn command_gold_fixture_changes_have_one_separate_coverage_subject() {
+    let root = Path::new("workspace");
+    let mut fs = MemoryFileSystem::default();
+    write(
+        &mut fs,
+        root,
+        "Cargo.toml",
+        "[package]\nname = 'vlie'\n[workspace]\nmembers = ['tests/crates/vlie-tests', 'tests/crates/vlie-testsuite']\n",
+    );
+    write(
+        &mut fs,
+        root,
+        "tests/crates/vlie-tests/Cargo.toml",
+        "[package]\nname = 'vlie-tests'\n",
+    );
+    write(
+        &mut fs,
+        root,
+        "tests/crates/vlie-testsuite/Cargo.toml",
+        "[package]\nname = 'vlie-testsuite'\n[[test]]\nname = 'commands'\nharness = false\n",
+    );
+    write(
+        &mut fs,
+        root,
+        ".config/test-jobs.toml",
+        "command_gold = 'Gold commands'\ngold = []\n[[group]]\nname = 'Client'\npackages = ['vlie', 'vlie-tests', 'vlie-testsuite']\n",
+    );
+    for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] {
+        fs.put_directory(root.join(tree));
+    }
+    let fixture = "tests/commands/exit_codes/example.json";
+    write(&mut fs, root, fixture, "{}");
+    write(
+        &mut fs,
+        root,
+        "tests/commands/exit_codes/readme.txt",
+        "not a fixture",
+    );
+    let identities = BTreeSet::from([format!("commands:independent:{fixture}")]);
+    let inventory = coverage_plan::gold_inventory_with(root, &fs).unwrap();
+    assert_eq!(inventory["kind:commands"], identities);
+    assert_eq!(inventory["language:independent"], identities);
+    for mode in [Mode::Full, Mode::Changed] {
+        let planned = plan(root, &fs, mode, &format!("{fixture}\0"));
+        let gold: Vec<_> = planned["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|job| job["kind"] == "gold")
+            .collect();
+        assert_eq!(gold.len(), 1);
+        assert_eq!(gold[0]["name"], "Gold commands");
+        assert_eq!(gold[0]["suite"], "commands");
+        assert_eq!(gold[0]["language"], "independent");
+        assert_eq!(gold[0]["gold_fixtures"], json!([fixture]));
+        assert_eq!(gold[0]["tools"], json!(["jdk"]));
+        if mode == Mode::Changed {
+            assert!(unit_packages(&planned).is_empty());
+        }
+        assert_eq!(
+            planned["crates"]["vlie-testsuite"]["integration_targets"],
+            json!([])
+        );
+    }
+    write(&mut fs, root, "src/lib.rs", "// client changed");
+    let changed = plan(root, &fs, Mode::Changed, "src/lib.rs\0");
+    assert!(unit_packages(&changed).contains("vlie"));
+    assert!(
+        changed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|job| job["name"] == "Gold commands")
+    );
+    write(&mut fs, root, "README.md", "Unrelated prose");
+    let changed = plan(root, &fs, Mode::Changed, "README.md\0");
+    assert!(
+        changed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|job| job["name"] != "Gold commands")
+    );
+    let config = fs.read_text(&root.join(".config/test-jobs.toml")).unwrap();
+    write(
+        &mut fs,
+        root,
+        ".config/test-jobs.toml",
+        &config.replace("Gold commands", "Client"),
+    );
+    let error = coverage_plan::from_workspace_with(root, Mode::Full, &fs, "", |_| {
+        panic!("a duplicate subject must fail before reading Git")
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("duplicate job name Client"));
+}

@@ -1,0 +1,18 @@
+{
+  "files": {
+    "Good.java": "class Good {}"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--config",
+        "${workspace_path:nope.toml}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "scenarios": [
+    [
+      {
+        "files": {
+          "Calc.java": "class Calc {\n    int compute() {\n        return 12 + 30;\n    }\n}\n"
+        },
+        "args": [
+          "refactor",
+          "refactor.extract",
+          "Calc.java:3:16-3:23"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "--- ",
+            "+++ ",
+            "final int value = 12 + 30;"
+          ]
+        },
+        "expected_files": {
+          "Calc.java": {
+            "content": {
+              "exact": "class Calc {\n    int compute() {\n        return 12 + 30;\n    }\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "refactor",
+          "extract-local-variable",
+          "Calc.java:3:16-3:23",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "Calc.java": {
+            "content": {
+              "contains": [
+                "final int value = 12 + 30;",
+                "return value;"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "files": {
+          "Calc.kt": "fun compute(): Int {\n    return 12 + 30\n}\n"
+        },
+        "args": [
+          "refactor",
+          "refactor.extract",
+          "Calc.kt:2:12-2:19"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "--- ",
+            "+++ ",
+            "val int = 12 + 30"
+          ]
+        },
+        "expected_files": {
+          "Calc.kt": {
+            "content": {
+              "exact": "fun compute(): Int {\n    return 12 + 30\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "refactor",
+          "extract-local-variable",
+          "Calc.kt:2:12-2:19",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "Calc.kt": {
+            "content": {
+              "contains": [
+                "val int = 12 + 30",
+                "return int"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

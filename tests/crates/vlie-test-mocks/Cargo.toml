@@ -19,6 +19,7 @@ workspace = true
 vfs = ["dep:vlie-vfs", "dep:notify"]
 workspace-writes = ["dep:vlie-workspace-writes"]
 default = ["analysis", "ide", "mcp", "script", "inference"]
+agent-setup = ["dep:vlie-agent-setup"]
 analysis = ["dep:vlie-analysis"]
 ide = ["dep:vlie-ide-declaration-rendering"]
 mcp = ["dep:vlie-mcp", "dep:serde_json"]
@@ -47,6 +48,7 @@ rustc-hash = { workspace = true }
 semver = "1"
 serde_json = { workspace = true, optional = true }
 smol_str = { workspace = true }
+vlie-agent-setup = { path = "../../../crates/app/vlie-agent-setup", optional = true }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", optional = true }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }

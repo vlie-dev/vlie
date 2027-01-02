@@ -1,0 +1,62 @@
+{
+  "files": {
+    ".vlie.toml": "[format.java]\nindent_width = 2\n\n[format.kotlin]\nindent_width = 3\n",
+    ".editorconfig": "root = true\n\n[*]\nindent_size = 8\nmax_line_length = 60\n\n[*.kts]\nindent_size = 5\n",
+    "src/A.java": "class A{ // keep\nvoid f(){int x=1; /* inline */}}\n",
+    "src/B.kt": "class B{ // keep\nfun f(){val x=1 /* inline */}}\n",
+    "src/build.kts": "fun f(){println(1) // keep\n}\n",
+    "src/W.java": "class W{void f(){call(alphaaaaaaaa,betaaaaaaaaa,gammaaaaaaaa,deltaaaaaaaaa);}}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "fmt",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/A.java": {
+            "content": {
+              "contains": [
+                "\n  void f() {\n    int x = 1;",
+                "class A { // keep",
+                "/* inline */"
+              ]
+            }
+          },
+          "src/B.kt": {
+            "content": {
+              "contains": [
+                "\n   fun f() {\n      val x = 1",
+                "// keep",
+                "/* inline */"
+              ]
+            }
+          },
+          "src/build.kts": {
+            "content": {
+              "contains": [
+                "{\n   println(1)",
+                "// keep"
+              ]
+            }
+          },
+          "src/W.java": {
+            "content": {
+              "exact": "class W {\n  void f() {\n    call(\n      alphaaaaaaaa,\n      betaaaaaaaaa,\n      gammaaaaaaaa,\n      deltaaaaaaaaa\n    );\n  }\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "${workspace}"
+        ],
+        "exit": 0
+      }
+    ]
+  ]
+}

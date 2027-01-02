@@ -1,0 +1,200 @@
+{
+  "files": {
+    "src/A.java": "class A {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "schema_version 999"
+        ]
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[compiler.java]\nargs = ['--release=21']"
+      },
+      "stderr": {
+        "contains": [
+          "invalid compiler.java.args:"
+        ]
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[compiler.kotlin]\nprogressive = 'yes'"
+      },
+      "stderr": {
+        "contains": [
+          "invalid compiler.kotlin.progressive:"
+        ]
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[compiler.java]\nargs = [\n  '-Werror',\n  1,\n]"
+      },
+      "stderr": {
+        "contains": [
+          "invalid compiler.java.args:"
+        ]
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[compiler.kotlin]\nargs = [\n  '-Wextra',\n  1,\n]"
+      },
+      "stderr": {
+        "contains": [
+          "invalid compiler.kotlin.args:"
+        ]
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 0,
+      "files": {
+        ".vlie.toml": "[project]\njava_version = 21\n"
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        ".",
+        "--config",
+        "explicit.toml"
+      ],
+      "exit": 0,
+      "files": {
+        ".vlie.toml": "schema_version = 999\n",
+        "src/explicit.toml": "[project]\njava_version = 21\n"
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        ".",
+        "--config",
+        "missing.toml"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "schema_version = 999\n",
+        "src/explicit.toml": "[project]\njava_version = 21\n"
+      },
+      "home_files": {
+        ".config/vlie/config.toml": "schema_version = 999\n"
+      },
+      "env": {
+        "XDG_CONFIG_HOME": null
+      },
+      "cwd": "src"
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--project",
+        "."
+      ],
+      "exit": 0,
+      "cwd": "src",
+      "env": {
+        "XDG_CONFIG_HOME": null
+      }
+    }
+  ]
+}

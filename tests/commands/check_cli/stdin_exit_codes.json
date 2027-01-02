@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java"
+      ],
+      "exit": 0,
+      "stdin": "public class Anything {}\n",
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "kotlin"
+      ],
+      "exit": 0,
+      "stdin": "class Anything\n",
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdin": "import java.util.List;\nclass A {}\n",
+      "stdout": {
+        "json_lines": [
+          {
+            "severity": "information"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--fail-on",
+        "information"
+      ],
+      "exit": 1,
+      "stdin": "import java.util.List;\nclass A {}\n"
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--min-severity",
+        "error"
+      ],
+      "exit": 0,
+      "stdin": "import java.util.List;\nclass A {}\n",
+      "stdout": {
+        "exact": ""
+      }
+    }
+  ]
+}

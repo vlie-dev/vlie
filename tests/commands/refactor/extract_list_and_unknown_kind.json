@@ -1,0 +1,45 @@
+{
+  "files": {
+    "Calc.java": "class Calc {\n    int compute() {\n        int a = 12 + 30;\n        return 12 + 30;\n    }\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "refactor",
+        "--list",
+        "Calc.java:3:17-3:24"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "vlie refactor extract-local-variable Calc.java:3:17-3:24\nvlie refactor extract-local-variable:all Calc.java:3:17-3:24\n"
+      }
+    },
+    {
+      "args": [
+        "refactor",
+        "refactor.inline",
+        "Calc.java:3:17-3:24"
+      ],
+      "exit": 3,
+      "stderr": {
+        "contains": [
+          "vlie refactor extract-local-variable Calc.java:3:17-3:24",
+          "vlie refactor extract-local-variable:all Calc.java:3:17-3:24"
+        ]
+      }
+    },
+    {
+      "args": [
+        "refactor",
+        "refactor.extract",
+        "Calc.java:3:17-3:24"
+      ],
+      "exit": 3,
+      "stderr": {
+        "contains": [
+          "vlie refactor extract-local-variable Calc.java:3:17-3:24"
+        ]
+      }
+    }
+  ]
+}

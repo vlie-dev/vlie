@@ -16,6 +16,7 @@ use crate::verify::graph::WorkspaceGraph;
 
 #[derive(Deserialize)]
 pub struct Subjects {
+    command_gold: Option<String>,
     group: Vec<Group>,
     gold: Vec<GoldTopic>,
 }
@@ -112,6 +113,10 @@ impl Group {
 impl Subjects {
     fn validate(&self, graph: &WorkspaceGraph) -> Result<()> {
         let mut names = BTreeSet::new();
+        if let Some(name) = &self.command_gold {
+            ensure!(!name.is_empty(), "empty command gold job name");
+            names.insert(name.as_str());
+        }
         let mut whole = BTreeSet::new();
         let mut split = BTreeSet::new();
         for group in &self.group {
@@ -364,4 +369,26 @@ pub fn topic_for<'a>(topics: &'a BTreeMap<u32, String>, path: &str) -> Result<&'
 /// subject.
 pub fn gold_topic(root: &Path, path: &str) -> Result<String> {
     Ok(topic_for(&gold_topics(root)?, path)?.to_owned())
+}
+
+impl Subjects {
+    /// The subject for the language-independent command-line gold fixtures.
+    ///
+    /// # Errors
+    /// Reports an absent command gold subject.
+    pub fn command_gold_name(&self) -> Result<&str> {
+        self.command_gold
+            .as_deref()
+            .context("command fixtures have no gold subject")
+    }
+}
+
+/// The subject for the language-independent command-line gold fixtures.
+///
+/// # Errors
+/// Reports an unreadable configuration or an absent command gold subject.
+pub fn command_gold_name(root: &Path) -> Result<String> {
+    Ok(Subjects::read(root, &OsFiles)?
+        .command_gold_name()?
+        .to_owned())
 }

@@ -1,0 +1,87 @@
+{
+  "files": {
+    "one/Box.java": "package p; class Box {}\n",
+    "two/Box.java": "package p; class Box { int value; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "rename",
+        "p.Box",
+        "New",
+        "--no-sync"
+      ],
+      "exit": 3,
+      "stderr": {
+        "contains": [
+          "one/Box.java::Box",
+          "two/Box.java::Box"
+        ],
+        "excludes": [
+          "${workspace}"
+        ]
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "one/Box.java::Box",
+        "New",
+        "--no-sync"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "rename",
+        "two/Box.java::Box",
+        "New",
+        "--no-sync"
+      ],
+      "exit": 0
+    },
+    {
+      "args": [
+        "rename",
+        "::Box",
+        "New",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "invalid declaration target"
+        ]
+      }
+    },
+    {
+      "args": [
+        "rename",
+        ":1:1",
+        "New",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "invalid declaration target"
+        ]
+      }
+    },
+    {
+      "args": [
+        "rename",
+        "p.Box",
+        "New",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "--apply"
+        ]
+      }
+    }
+  ]
+}

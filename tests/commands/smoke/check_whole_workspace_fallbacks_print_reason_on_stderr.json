@@ -1,0 +1,136 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "files": {
+          ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+          "Bad.java": "class Bad { int x = true; }\n"
+        },
+        "stdout": {
+          "contains": [
+            "Bad.java"
+          ]
+        },
+        "stderr": {
+          "contains": [
+            "not in a git work tree"
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+          ".gitignore": ".vlie/\n",
+          "Bad.java": "class Bad { int x = true; }\n"
+        },
+        "git_before": [
+          [
+            "init",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "."
+          ],
+          [
+            "commit",
+            "-m",
+            "initial"
+          ]
+        ],
+        "env": {
+          "XDG_CONFIG_HOME": "${home_path:other-config}"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "stdout": {
+          "contains": [
+            "Bad.java"
+          ]
+        },
+        "stderr": {
+          "contains": [
+            "not trusted"
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}",
+          ".gitignore": ".vlie/\n",
+          "Op.kt": "class Box { operator fun plus(x: Int): Int = x }\n",
+          "Unrelated.kt": "class Unrelated {\n"
+        },
+        "git_before": [
+          [
+            "init",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "."
+          ],
+          [
+            "commit",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 1,
+        "files": {
+          "Op.kt": "class Box { operator fun plus(x: String): Int = 0 }\n"
+        },
+        "stdout": {
+          "contains": [
+            "Unrelated.kt"
+          ]
+        },
+        "stderr": {
+          "contains": [
+            "operator"
+          ]
+        }
+      }
+    ]
+  ]
+}

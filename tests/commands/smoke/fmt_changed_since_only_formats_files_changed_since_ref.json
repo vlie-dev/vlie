@@ -1,0 +1,117 @@
+{
+  "files": {
+    "Old.java": "class Old{int a=1;}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "version"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "init",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "Old.java"
+          ],
+          [
+            "commit",
+            "--no-gpg-sign",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "fmt",
+          "--changed-since",
+          "main",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "files": {
+          "Old.java": "class Old{int a=3;}\n",
+          "Été.java": "class Été{int x=1;}\n",
+          "New.kt": "class New{val b=2}\n",
+          ".vlie.toml": "# uncommitted format settings\n",
+          "build.gradle.kts": "// uncommitted build settings\n"
+        },
+        "git_before": [
+          [
+            "checkout",
+            "-b",
+            "feature"
+          ],
+          [
+            "add",
+            "Été.java"
+          ],
+          [
+            "add",
+            "New.kt"
+          ],
+          [
+            "commit",
+            "--no-gpg-sign",
+            "-m",
+            "add kotlin"
+          ]
+        ],
+        "stderr": {
+          "contains": [
+            "workspace is not trusted"
+          ]
+        }
+      },
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "fmt",
+          "--changed-since",
+          "main",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "Old.java": {
+            "content": {
+              "exact": "class Old{int a=3;}\n"
+            }
+          },
+          "New.kt": {
+            "content": {
+              "exact": "class New {\n    val b = 2\n}\n"
+            }
+          },
+          "Été.java": {
+            "content": {
+              "exact": "class Été {\n    int x = 1;\n}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--changed-since",
+          "no-such-ref",
+          "${workspace}"
+        ],
+        "exit": 2
+      }
+    ]
+  ]
+}

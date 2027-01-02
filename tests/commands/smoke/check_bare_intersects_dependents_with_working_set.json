@@ -1,0 +1,53 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"working_set\": [\":a\"], \"modules\": [{\"id\": \":a\", \"path\": \"a\", \"source_roots\": [{\"path\": \"a\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}, {\"id\": \":b\", \"path\": \"b\", \"source_roots\": [{\"path\": \"b\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": [], \"module_dependencies\": [\":a\"]}]}",
+    ".gitignore": ".vlie/\n",
+    "a/Callee.java": "class Callee { int greet() { return 1; } }\n",
+    "b/Caller.java": "class Caller { int run(Callee c) { return c.greet(); } }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "git_before": [
+          [
+            "init",
+            "-b",
+            "main"
+          ],
+          [
+            "add",
+            "."
+          ],
+          [
+            "commit",
+            "-m",
+            "initial"
+          ]
+        ]
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "files": {
+          "a/Callee.java": "class Callee { int greet(int x) { return x; } }\n"
+        },
+        "stdout": {
+          "excludes": [
+            "Caller.java"
+          ]
+        }
+      }
+    ]
+  ]
+}

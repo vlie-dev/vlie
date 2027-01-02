@@ -12,14 +12,15 @@ use tokio::time::Instant;
 const EDITOR_EXIT_BOUND: Duration = Duration::from_secs(5);
 
 /// Independent lifetime signals also observed while connecting or draining output.
+#[derive(Clone)]
 pub struct Signals {
     dead: watch::Sender<bool>,
     /// When the input reader encountered the end of the editor stream.
-    pub(super) closed: watch::Sender<Option<Instant>>,
+    closed: watch::Sender<Option<Instant>>,
     /// Whether a replacement daemon is still being established.
-    pub(super) recovering: watch::Sender<bool>,
+    recovering: watch::Sender<bool>,
     /// Whether the editor has requested a normal exit.
-    pub(super) exiting: watch::Sender<bool>,
+    exiting: watch::Sender<bool>,
 }
 
 impl Default for Signals {
@@ -39,20 +40,45 @@ impl Signals {
         }
     }
 
+    /// The process monitor has confirmed that the editor died.
+    pub fn process_gone(&self) {
+        self.dead.send_replace(true);
+    }
+
+    /// The input reader reached EOF at this instant.
+    pub fn input_closed(&self, at: Instant) {
+        self.closed.send_replace(Some(at));
+    }
+
+    /// The bridge began recovering a lost daemon connection.
+    pub fn recovery_started(&self) {
+        self.recovering.send_replace(true);
+    }
+
+    /// The replacement is live and no longer recovering.
+    pub fn recovery_completed(&self) {
+        self.recovering.send_replace(false);
+    }
+
+    /// The editor sent the normal exit notification.
+    pub fn exiting(&self) {
+        self.exiting.send_replace(true);
+    }
+
     /// Open a process handle once, so PID reuse cannot mask editor death.
     pub(super) fn monitor(&self, pid: i32) {
-        let dead = self.dead.clone();
+        let signals = self.clone();
         match waitpid_any::WaitHandle::open(pid) {
             Ok(mut handle) => {
                 std::thread::spawn(move || {
                     if handle.wait().is_ok() {
-                        dead.send_replace(true);
+                        signals.process_gone();
                     }
                 });
             }
             #[cfg(unix)]
             Err(error) if error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) => {
-                dead.send_replace(true);
+                self.process_gone();
             }
             Err(_) => {}
         }

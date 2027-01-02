@@ -19,6 +19,7 @@ revised: 2026-12-31
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,
+  tests/crates/vlie-tests/tests/it/engine_installation.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/editor_protocol.rs,
   tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/editor_protocol_api.rs,

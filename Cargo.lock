@@ -4560,10 +4560,12 @@ dependencies = [
 name = "vlie-agent-setup-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "clap",
  "same-file",
  "serde_json",
  "tempfile",
  "vlie-agent-setup",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -5940,8 +5942,11 @@ dependencies = [
  "parking_lot 0.13.0",
  "rowan",
  "salsa",
+ "serde",
  "serde_json",
  "smol_str",
+ "tempfile",
+ "toml",
  "vlie-binary-archives",
  "vlie-core",
  "vlie-declaration-index",
@@ -5960,6 +5965,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-support",
  "vlie-type-model",
  "vlie-vfs",
 ]
@@ -8449,6 +8455,7 @@ name = "vlie-mcp-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
+ "proptest",
  "serde_json",
  "thiserror",
  "tracing",
@@ -9361,6 +9368,7 @@ dependencies = [
  "semver",
  "serde_json",
  "smol_str",
+ "vlie-agent-setup",
  "vlie-analysis",
  "vlie-binary-archives",
  "vlie-compiler-options",

@@ -2418,10 +2418,13 @@ LSP 3.18 sections:
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/check_cli.rs,
+- tests: [tests/commands/check_cli/overlay_working_set.json,
+  tests/commands/smoke/check_bare_intersects_dependents_with_working_set.json,
+  tests/commands/smoke/check_compilation_diagnostics_respect_working_set.json,
+  tests/commands/smoke/check_reports_only_the_working_set_and_resolves_past_it.json,
+  tests/commands/sync/resync.json,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/working_set.rs,
   tests/crates/vlied-tests/tests/it/check_core_contract.rs,
   tests/crates/vlied-tests/tests/it/load_scope_contract.rs,
@@ -2852,9 +2855,11 @@ LSP 3.18 sections:
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+- tests:
+  [tests/commands/smoke/fmt_organize_imports_organizes_then_formats_java_and_kotlin.json,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/layers/semantic/kotlin/ReferencesByConvention.kt,
@@ -2877,9 +2882,16 @@ LSP 3.18 sections:
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/commands/smoke/fmt_organize_imports_applies_the_on_demand_thresholds.json,
+  tests/commands/smoke/fmt_organize_imports_ignores_lint_rules_and_refuses_stdin.json,
+  tests/commands/smoke/fmt_organize_imports_keeps_the_imports_of_files_with_unresolved_names.json,
+  tests/commands/smoke/fmt_organize_imports_organizes_copies_and_resources.json,
+  tests/commands/smoke/fmt_organize_imports_organizes_then_formats_java_and_kotlin.json,
+  tests/commands/smoke/fmt_organize_imports_skips_files_that_do_not_parse.json,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,

@@ -1,0 +1,42 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "-f",
+        "gitlab",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_contains": [
+          {
+            "severity": "major",
+            "location": {
+              "path": "Bad.java",
+              "lines": {
+                "begin": 1
+              }
+            }
+          }
+        ],
+        "json_array_lengths": {
+          "": 1
+        },
+        "json_field_str_lengths": {
+          "/0/fingerprint": 16
+        },
+        "json_field_contains": {
+          "/0/check_name": "",
+          "/0/description": ""
+        }
+      }
+    }
+  ]
+}

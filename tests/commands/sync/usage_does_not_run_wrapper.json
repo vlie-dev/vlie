@@ -1,0 +1,408 @@
+{
+  "cases": [
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--build-system",
+        "invalid"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "stderr": {
+        "contains": [
+          "--build-system"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--capture",
+        "sometimes"
+      ],
+      "exit": 2,
+      "stderr": {
+        "lines_contain": [
+          "vlie: invalid value 'sometimes' for '--capture <CAPTURE>': expected one of: on, off"
+        ],
+        "line_prefixes": [
+          "vlie: invalid value 'sometimes' for '--capture <CAPTURE>': expected one of: on, off",
+          "usage: vlie sync"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "files": {
+        "settings.gradle": ""
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}",
+        "--maven-profile",
+        "a,b"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "stderr": {
+        "contains": [
+          "--maven-profile"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}",
+        "--maven-property",
+        "bad name=value"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "stderr": {
+        "contains": [
+          "--maven-property"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}",
+        "--gradle-property",
+        "bad name=value"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "stderr": {
+        "contains": [
+          "--gradle-property"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}",
+        "--gradle-init-script",
+        "../escape.gradle"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "stderr": {
+        "contains": [
+          "--gradle-init-script"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--offline"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--online"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--timeout-secs",
+        "5"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--maven-profile",
+        "extra"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--maven-property",
+        "feature=enabled"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--gradle-property",
+        "feature=enabled"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--if-stale",
+        "--gradle-init-script",
+        "setup.gradle"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        },
+        "calls.log": {
+          "absent": true
+        }
+      },
+      "executable_files": {
+        "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+      }
+    }
+  ],
+  "unix_only": true
+}

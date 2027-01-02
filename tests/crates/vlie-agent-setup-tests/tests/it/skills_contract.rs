@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 use vlie_agent_setup::skills::*;
+use vlie_test_mocks::agent_setup::MemoryStore;
 
 #[test]
 fn embedded_bundle_includes_canonical_skills_with_binary_version() {
@@ -165,38 +166,34 @@ fn non_directory_skills_root_returns_io_error() {
 // The installed manifest is the public boundary where skill path validity
 // and version precedence affect behavior.
 fn validate_relative_path(path: &str) -> Result<(), SkillsError> {
-    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
     let bundle = SkillBundle {
         version: "1.0.0",
         files: vec![EmbeddedSkillFile {
-            // Embedded bundles retain static file paths. The generated
-            // cases are bounded to this test process.
-            path: Box::leak(path.to_owned().into_boxed_str()),
+            path,
             contents: "reference",
         }],
     };
-    install_bundle(dir.path(), &bundle).map(|_| ())
+    installation.preview_update(&bundle, false, &[]).map(|_| ())
 }
 
 fn compare_versions(installed: &str, binary: &str) -> Ordering {
-    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
     // An empty bundle isolates version comparison from content differences.
-    install_bundle(
-        dir.path(),
-        &SkillBundle {
+    installation
+        .install(&SkillBundle {
             version: installed,
             files: Vec::new(),
-        },
-    )
-    .unwrap();
-    match status_bundle(
-        dir.path(),
-        &SkillBundle {
+        })
+        .unwrap();
+    match installation
+        .status(&SkillBundle {
             version: binary,
             files: Vec::new(),
-        },
-    )
-    .unwrap()
+        })
+        .unwrap()
     {
         SkillsStatus::Outdated { .. } => Ordering::Less,
         SkillsStatus::Current { .. } => Ordering::Equal,
@@ -351,4 +348,273 @@ fn compare_versions_handles_prerelease_lengths_types_and_lexical_fallback() {
         Ordering::Less
     );
     assert_eq!(compare_versions("1.0.0-01", "1.0.0-1"), Ordering::Less);
+}
+
+#[test]
+fn malformed_manifest_version_does_not_hide_locally_modified_files() {
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
+    let file = EmbeddedSkillFile {
+        path: "skill/body.md",
+        contents: "contents",
+    };
+    installation
+        .install(&SkillBundle {
+            version: "custom-z",
+            files: vec![file],
+        })
+        .unwrap();
+    let bundle = SkillBundle {
+        version: "custom-a",
+        files: vec![file],
+    };
+    assert_eq!(
+        installation.status(&bundle).unwrap(),
+        SkillsStatus::Newer {
+            installed_version: "custom-z".to_owned(),
+            binary_version: "custom-a".to_owned()
+        }
+    );
+    store.set_file(file.path, b"modified");
+    assert_eq!(
+        installation.status(&bundle).unwrap(),
+        SkillsStatus::Modified {
+            installed_version: "custom-z".to_owned(),
+            binary_version: "custom-a".to_owned(),
+            modified_files: vec![file.path.to_owned()]
+        }
+    );
+}
+
+#[test]
+fn failed_second_skill_creation_checkpoints_only_completed_changes() {
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
+    let bundle = SkillBundle {
+        version: "1.0.0",
+        files: vec![
+            EmbeddedSkillFile {
+                path: "skill/first.md",
+                contents: "first",
+            },
+            EmbeddedSkillFile {
+                path: "skill/second.md",
+                contents: "second",
+            },
+        ],
+    };
+    store.fail_create("skill/second.md");
+    assert!(matches!(
+        installation.install(&bundle),
+        Err(SkillsError::Io { .. })
+    ));
+    let manifest: SkillsManifest =
+        serde_json::from_slice(&store.manifest().unwrap().unwrap()).unwrap();
+    assert_eq!(
+        manifest
+            .files
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["skill/first.md"]
+    );
+    assert_eq!(
+        manifest.files["skill/first.md"].sha256,
+        sha256_hex(b"first")
+    );
+    assert_eq!(store.read("skill/second.md").unwrap(), None);
+    let report = installation.install(&bundle).unwrap();
+    assert_eq!(report.written, ["skill/second.md"]);
+    assert_eq!(report.unchanged, ["skill/first.md"]);
+    assert_eq!(
+        installation.status(&bundle).unwrap(),
+        SkillsStatus::Current {
+            version: "1.0.0".into()
+        }
+    );
+}
+
+#[test]
+fn in_memory_update_and_uninstall_preserve_unmanaged_and_modified_files() {
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
+    let original = EmbeddedSkillFile {
+        path: "skill/old.md",
+        contents: "old",
+    };
+    let retained = EmbeddedSkillFile {
+        path: "skill/retained.md",
+        contents: "retained",
+    };
+    let untracked = EmbeddedSkillFile {
+        path: "skill/untracked.md",
+        contents: "owned by caller",
+    };
+    let first = SkillBundle {
+        version: "1.0.0",
+        files: vec![original, retained, untracked],
+    };
+    store.set_file(untracked.path, untracked.contents.as_bytes());
+    let report = installation.install(&first).unwrap();
+    assert_eq!(report.written, [original.path, retained.path]);
+    assert_eq!(report.skipped, [untracked.path]);
+    let second = SkillBundle {
+        version: "2.0.0",
+        files: vec![retained, untracked],
+    };
+    store.set_file(retained.path, b"user edit");
+    let preview = installation
+        .preview_update(&second, false, &["one", "two"])
+        .unwrap();
+    assert_eq!(preview.removed, [original.path]);
+    assert_eq!(preview.skipped, [retained.path, untracked.path]);
+    assert_eq!(
+        store.read(original.path).unwrap().as_deref(),
+        Some(b"old".as_slice())
+    );
+    installation
+        .apply_update(&second, false, &["one", "two"], &preview)
+        .unwrap();
+    assert_eq!(store.read(original.path).unwrap(), None);
+    let release_one = installation.preview_uninstall(Some(&["one"])).unwrap();
+    assert_eq!(release_one.owners_left, ["two"]);
+    installation
+        .apply_uninstall(Some(&["one"]), &release_one)
+        .unwrap();
+    let release_two = installation.preview_uninstall(Some(&["two"])).unwrap();
+    assert!(release_two.owners_left.is_empty());
+    assert_eq!(release_two.skipped, [retained.path]);
+    installation
+        .apply_uninstall(Some(&["two"]), &release_two)
+        .unwrap();
+    assert_eq!(
+        store.read(retained.path).unwrap().as_deref(),
+        Some(b"user edit".as_slice())
+    );
+    assert_eq!(
+        store.read(untracked.path).unwrap().as_deref(),
+        Some(untracked.contents.as_bytes())
+    );
+    assert_eq!(store.manifest().unwrap(), None);
+}
+
+#[test]
+fn approved_skill_update_propagates_post_write_read_errors() {
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
+    let path = "skill/references/body.md";
+    let original = SkillBundle {
+        version: "1.0.0",
+        files: vec![EmbeddedSkillFile {
+            path,
+            contents: "old",
+        }],
+    };
+    let next = SkillBundle {
+        version: "2.0.0",
+        files: vec![EmbeddedSkillFile {
+            path,
+            contents: "new",
+        }],
+    };
+    installation.install(&original).unwrap();
+    let preview = installation.preview_update(&next, false, &[]).unwrap();
+    let mut native = store.root().to_path_buf();
+    native.extend(path.split('/'));
+    assert!(
+        preview
+            .changes
+            .iter()
+            .any(|change| change.path.as_os_str() == native.as_os_str())
+    );
+    store.fail_read_after_replace(path);
+    let error = installation
+        .apply_update(&next, false, &[], &preview)
+        .unwrap_err();
+    assert!(matches!(error, SkillsError::Io { path, .. } if path == native));
+    assert_eq!(
+        store.read(path).unwrap().as_deref(),
+        Some(b"new".as_slice())
+    );
+}
+
+#[test]
+fn uninstall_keeps_file_created_after_absence_was_observed() {
+    let store = MemoryStore::default();
+    let installation = SkillInstallation::new(&store);
+    let path = "skill/body.md";
+    let bundle = SkillBundle {
+        version: "1.0.0",
+        files: vec![EmbeddedSkillFile {
+            path,
+            contents: "old",
+        }],
+    };
+    installation.install(&bundle).unwrap();
+    store.remove(path, None).unwrap();
+    store.replace_after_read(path, b"new user file");
+    installation.uninstall().unwrap();
+    assert_eq!(
+        store.read(path).unwrap().as_deref(),
+        Some(b"new user file".as_slice())
+    );
+}
+
+#[test]
+fn uninstall_prunes_empty_parents_of_missing_tracked_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = SkillBundle {
+        version: "1.0.0",
+        files: vec![EmbeddedSkillFile {
+            path: "skill/references/body.md",
+            contents: "old",
+        }],
+    };
+    install_bundle(dir.path(), &bundle).unwrap();
+    std::fs::remove_file(dir.path().join("skill/references/body.md")).unwrap();
+    uninstall(dir.path()).unwrap();
+    assert!(!dir.path().join("skill").exists());
+    assert!(dir.path().join(LOCK_FILE_NAME).is_file());
+}
+
+#[test]
+fn update_prunes_empty_parents_of_missing_obsolete_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let retained = EmbeddedSkillFile {
+        path: "current/body.md",
+        contents: "current",
+    };
+    let old = SkillBundle {
+        version: "1.0.0",
+        files: vec![
+            retained,
+            EmbeddedSkillFile {
+                path: "obsolete/references/body.md",
+                contents: "old",
+            },
+        ],
+    };
+    let new = SkillBundle {
+        version: "2.0.0",
+        files: vec![retained],
+    };
+    install_bundle(dir.path(), &old).unwrap();
+    std::fs::remove_file(dir.path().join("obsolete/references/body.md")).unwrap();
+    let preview = preview_bundle_update(dir.path(), &new, false, &[]).unwrap();
+    assert!(dir.path().join("obsolete/references").is_dir());
+    apply_bundle_update(dir.path(), &new, false, &[], &preview).unwrap();
+    assert!(!dir.path().join("obsolete").exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(retained.path)).unwrap(),
+        retained.contents
+    );
+    let manifest = read_manifest(dir.path()).unwrap().unwrap();
+    assert_eq!(
+        manifest
+            .files
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        [retained.path]
+    );
 }

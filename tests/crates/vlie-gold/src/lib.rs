@@ -37,6 +37,20 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Command golds preserve exit codes and stream expectations for each invocation | configuration, project-model or command-line parsing | REQ-0729 | `tests/commands/exit_codes/` |
+//! | Command stream checks reject incorrect text, line counts, diagnostic codes and versions | configuration, project-model or command-line parsing | — | `command::tests::output_expectations_reject_mismatches` |
+//! | JSON and complete-line expectations reject missing or incorrect members | a pure data structure or algorithm | — | `command::tests::structured_stream_expectations_check_members_and_exact_lines` |
+//! | Empty JSON arrays require an empty actual array | a pure data structure or algorithm | — | `command::tests::empty_json_arrays_require_empty_results` |
+//! | Every member of a nonempty JSON array has the specified string fields | a pure data structure or algorithm | — | `command::tests::json_array_string_fields_require_every_member` |
+//! | Extended text and JSON field observations reject changed values, counts and references | a pure data structure or algorithm | — | `command::tests::extended_stream_expectations_reject_changed_observations` |
+//! | Mixed text streams verify structured records and reject malformed record lines | a pure data structure or algorithm | — | `command::tests::mixed_json_records_keep_structured_checks_among_text_lines` |
+//! | JSON line checks preserve order, count and membership | a pure data structure or algorithm | — | `command::tests::json_line_expectations_check_order_count_and_members` |
+//! | File checks enforce presence, text and TOML field expectations | a port contract or isolated crate boundary | — | `command::tests::file_expectations_check_presence_content_and_toml_fields` |
+//! | Sandbox tree snapshots detect content and directory changes | a port contract or isolated crate boundary | — | `command::tests::sandbox_snapshots_distinguish_file_and_directory_changes` |
+//! | Fixture selection rejects duplicates, unknown paths and invalid relative paths | an error path that no source file can reach | — | `command::tests::fixture_discovery_rejects_unknown_and_duplicate_selections` |
+//! | Fixture paths refuse symlinks out of the sandbox | an error path that no source file can reach | — | `command::tests::fixture_paths_cannot_follow_links_outside_the_sandbox` |
+//! | Command fixtures isolate daemon variables and expand native paths in environment and result strings | a port contract or isolated crate boundary | — | `command::tests::command_environment_isolates_daemon_settings_and_expands_fixture_values` |
+//! | Forbidden file text is rejected in each of the isolated trees | an error path that no source file can reach | — | `command::tests::file_exclusions_scan_every_sandbox_tree` |
 //! | Lexer dump printer renders aligned, lossless token rows and lexical diagnostics. | a pure data structure or algorithm | REQ-8931 | `tests/layers/lexer/` |
 //! | CST dump printer renders full and diet parse trees and parser diagnostics. | a pure data structure or algorithm | REQ-9407 | `tests/layers/cst/` |
 //! | Item-tree layer trials render per-file `ItemTree` dumps through `layer_trials`. | a pure data structure or algorithm | REQ-9407 | `tests/layers/items/` |
@@ -76,8 +90,12 @@
 //! | A timed-out fixture fails its trial and spawns a fresh worker so the next trial cannot be blocked. | concurrency or cancellation | REQ-9431 | `tests/it/layer_and_worker.rs::a_timed_out_fixture_cannot_block_the_next_trial` |
 //! | Strict compiler type-record comparison rejects missing, stale, legacy, and differing snapshots. | a pure data structure or algorithm | REQ-9423 | `tests/it/type_records.rs::type_records_fail_on_a_type_only_difference` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod agreement;
 pub mod annotations;
+pub mod command;
 mod config;
 pub mod diag;
 pub mod header;

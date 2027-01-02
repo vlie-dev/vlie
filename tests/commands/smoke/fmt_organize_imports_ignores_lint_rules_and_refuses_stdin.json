@@ -1,0 +1,36 @@
+{
+  "files": {
+    "p/Alpha.java": "package p;\n\npublic class Alpha {}\n",
+    "p/Beta.java": "package p;\n\npublic class Beta {}\n",
+    "p/Dead.java": "package p;\n\npublic class Dead {}\n",
+    ".vlie.toml": "[lint.rules]\n\"J50001\" = \"off\"\n",
+    "q/User.java": "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--organize-imports",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "q/User.java": {
+          "content": {
+            "exact": "package q;\n\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--language",
+        "java",
+        "--organize-imports"
+      ],
+      "exit": 2
+    }
+  ]
+}

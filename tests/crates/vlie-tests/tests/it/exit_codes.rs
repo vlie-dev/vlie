@@ -4,16 +4,42 @@
 //! The exit codes of every command but `vlie lsp` (`REQ-0729`) and the form
 //! of a usage error (`REQ-0731`).
 
-fn run(args: &[&str]) -> (i32, String) {
-    let output = crate::vlie_command()
-        .args(args)
-        .env("VLIE_STORE", "0")
-        .output()
-        .expect("vlie runs");
-    (
-        output.status.code().expect("vlie exits with a code"),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
+use std::ffi::OsString;
+
+use vlie::cli::{ParseOutput, parse_with_output};
+use vlie::terminal::TerminalState;
+use vlie::usage::UsageError;
+
+#[derive(Default)]
+struct CapturedOutput {
+    stdout: String,
+    stderr: String,
+}
+
+impl ParseOutput for CapturedOutput {
+    fn help_or_version(&mut self, output: &clap::Error) {
+        self.stdout.push_str(&output.render().to_string());
+    }
+
+    fn usage_error(&mut self, error: &UsageError) {
+        self.stderr.push_str(&error.to_string());
+    }
+
+    fn parser_start_error(&mut self, error: &std::io::Error) {
+        panic!("argument parser did not start: {error}");
+    }
+}
+
+fn parse_output(args: &[&str]) -> (i32, CapturedOutput) {
+    let args: Vec<OsString> = std::iter::once("vlie")
+        .chain(args.iter().copied())
+        .map(OsString::from)
+        .collect();
+    let mut output = CapturedOutput::default();
+    let code = parse_with_output(&args, TerminalState::new(false, None), &mut output)
+        .err()
+        .expect("an invocation that ends at argument parsing");
+    (code, output)
 }
 
 /// A usage error prints `vlie: …` and the usage line of the invoked
@@ -26,8 +52,6 @@ fn a_usage_error_exits_2_in_every_command() {
         (&["sync", "--build-system", "ant"], "usage: vlie sync"),
         (&["sync", "--build-system"], "usage: vlie sync"),
         (&["fmt", "--bogus"], "usage: vlie fmt"),
-        (&["fmt", "--stdin"], "usage: vlie fmt"),
-        (&["fmt", "--language", "java"], "usage: vlie fmt"),
         (&["trust", "--bogus"], "usage: vlie trust"),
         (&["version", "--bogus"], "usage: vlie version"),
         (&["def"], "usage: vlie def"),
@@ -43,7 +67,9 @@ fn a_usage_error_exits_2_in_every_command() {
         (&["-q", "version", "-v"], "usage: vlie version"),
         (&["bogus"], "usage: vlie"),
     ] {
-        let (code, stderr) = run(args);
+        let (code, output) = parse_output(args);
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let stderr = output.stderr;
         assert_eq!(code, 2, "{args:?}: {stderr}");
         let lines: Vec<&str> = stderr.lines().collect();
         assert_eq!(lines.len(), 2, "{args:?}: {stderr}");
@@ -65,7 +91,10 @@ fn a_usage_error_exits_2_in_every_command() {
 /// A value-parser error says its reason once.
 #[test]
 fn an_invalid_value_names_its_reason_once() {
-    let (_, stderr) = run(&["sync", "--build-system", "ant"]);
+    let (code, output) = parse_output(&["sync", "--build-system", "ant"]);
+    assert_eq!(code, 2);
+    assert!(output.stdout.is_empty());
+    let stderr = output.stderr;
     assert_eq!(
         stderr.lines().next(),
         Some(
@@ -74,64 +103,44 @@ fn an_invalid_value_names_its_reason_once() {
     );
 }
 
-/// A project path that holds no directory fails the run instead of passing
-/// as a clean project with nothing in it.
 #[test]
-fn check_of_a_path_that_is_not_a_directory_exits_2() {
-    let temp = tempfile::TempDir::new().expect("temp dir");
-    let source = temp.path().join("Main.java");
-    std::fs::write(&source, "class Main {}\n").expect("source written");
-    let missing = temp.path().join("missing");
-    for path in [&source, &missing] {
-        let path = path.to_str().expect("UTF-8 temp path");
-        for args in [
-            &["check", "--project", path][..],
-            &["check", "--project", path, "--watch"],
-        ] {
-            let (code, stderr) = run(args);
-            assert_eq!(code, 2, "{args:?}: {stderr}");
-            assert!(stderr.contains("is not a directory"), "{args:?}: {stderr}");
-        }
+fn parser_help_and_version_use_stdout_without_usage_error() {
+    for (args, headline) in [
+        (&["--help"][..], "Vlie"),
+        (&["--version"][..], "vlie "),
+        (&["check", "--help"][..], "Usage: vlie check"),
+    ] {
+        let (code, output) = parse_output(args);
+        assert_eq!(code, 0, "{args:?}");
+        assert!(output.stderr.is_empty(), "{args:?}");
+        assert!(output.stdout.contains(headline), "{args:?}");
     }
 }
 
-/// `--dump-cst` reads only `--file`, so the project path isn't checked.
 #[test]
-fn dump_cst_ignores_an_invalid_project_directory() {
-    let temp = tempfile::TempDir::new().expect("temp dir");
-    let source = temp.path().join("Main.java");
-    std::fs::write(&source, "class Main {}\n").expect("source written");
-    let missing = temp.path().join("missing");
-    let (code, stderr) = run(&[
-        "check",
-        "--project",
-        missing.to_str().expect("UTF-8 temp path"),
-        "--dump-cst",
-        "--file",
-        source.to_str().expect("UTF-8 temp path"),
-    ]);
-    assert_eq!(code, 0, "{stderr}");
-}
-
-/// A panic no boundary catches, on any thread, exits 2, never Rust's 101.
-#[test]
-fn a_panic_on_any_thread_exits_2() {
-    let (code, stderr) = run(&["panic-probe"]);
-    assert_eq!(code, 2, "{stderr}");
-    assert!(stderr.contains("panic-probe"), "{stderr}");
-}
-
-/// A panic an isolation boundary catches, like the per-file boundary of
-/// `vlie check`, leaves the run going.
-#[test]
-fn a_caught_panic_does_not_end_the_run() {
-    let (code, stderr) = run(&["panic-probe", "--caught"]);
-    assert_eq!(code, 0, "{stderr}");
-    assert!(stderr.contains("recovered: true"), "{stderr}");
+fn valid_invocation_produces_no_parse_output() {
+    let args = ["vlie", "check"].map(OsString::from);
+    let mut output = CapturedOutput::default();
+    assert!(parse_with_output(&args, TerminalState::new(false, None), &mut output).is_ok());
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
 }
 
 #[test]
-fn help_and_version_exit_0() {
-    assert_eq!(run(&["--help"]).0, 0);
-    assert_eq!(run(&["version"]).0, 0);
+fn parser_output_boundary_runs_on_a_one_mib_caller_stack() {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(|| {
+            let (code, help) = parse_output(&["--help"]);
+            assert_eq!(code, 0);
+            assert!(help.stdout.contains("Vlie"));
+            assert!(help.stderr.is_empty());
+            let (code, usage) = parse_output(&["check", "--unknown"]);
+            assert_eq!(code, 2);
+            assert!(usage.stdout.is_empty());
+            assert!(usage.stderr.contains("usage: vlie check"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }

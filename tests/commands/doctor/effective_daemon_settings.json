@@ -1,0 +1,102 @@
+{
+  "files": {
+    ".vlie.toml": "[daemon]\nenabled = true\nidle_timeout_secs = 99\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "doctor"
+      ],
+      "exit": 0,
+      "stdout": {
+        "contains": [
+          "[daemon] in workspace configuration is ignored"
+        ]
+      },
+      "stderr": {
+        "exact": ""
+      },
+      "env": {
+        "VLIE_DAEMON_ENABLED": null,
+        "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+        "VLIE_DAEMON_IDLE_SECS": null,
+        "VLIE_DAEMON_MAX_MEMORY_MB": null,
+        "VLIE_DAEMON_ADDRESS": null,
+        "VLIE_DAEMON_ADDR": null,
+        "VLIE_DAEMON_LOG_LEVEL": null,
+        "VLIE_LOG": null,
+        "RUST_LOG": null,
+        "MAVEN_OPTS": null,
+        "MAVEN_ARGS": null,
+        "JAVA_TOOL_OPTIONS": null,
+        "GRADLE_USER_HOME": null,
+        "GRADLE_OPTS": null,
+        "GRADLE_HOME": null,
+        "JAVA_OPTS": null,
+        "HTTP_PROXY": null,
+        "HTTPS_PROXY": null,
+        "ALL_PROXY": null,
+        "http_proxy": null,
+        "https_proxy": null,
+        "all_proxy": null
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\nidle_timeout_secs = 12\nmax_memory_mb = 512\naddress = 'unix:///file'\nlog_level = 'info'\n"
+      }
+    },
+    {
+      "args": [
+        "doctor",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout": {
+        "json_contains": {
+          "configuration": {
+            "status": "warning",
+            "summary": "[daemon] in workspace configuration is ignored."
+          },
+          "daemon": {
+            "enabled": true,
+            "idle_timeout_secs": 12,
+            "max_memory_mb": 1024,
+            "address": "unix:///file",
+            "log_level": "info"
+          }
+        }
+      },
+      "stderr": {
+        "exact": ""
+      },
+      "env": {
+        "VLIE_DAEMON_ENABLED": "true",
+        "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+        "VLIE_DAEMON_IDLE_SECS": null,
+        "VLIE_DAEMON_MAX_MEMORY_MB": "1024",
+        "VLIE_DAEMON_ADDRESS": null,
+        "VLIE_DAEMON_ADDR": null,
+        "VLIE_DAEMON_LOG_LEVEL": null,
+        "VLIE_LOG": null,
+        "RUST_LOG": null,
+        "MAVEN_OPTS": null,
+        "MAVEN_ARGS": null,
+        "JAVA_TOOL_OPTIONS": null,
+        "GRADLE_USER_HOME": null,
+        "GRADLE_OPTS": null,
+        "GRADLE_HOME": null,
+        "JAVA_OPTS": null,
+        "HTTP_PROXY": null,
+        "HTTPS_PROXY": null,
+        "ALL_PROXY": null,
+        "http_proxy": null,
+        "https_proxy": null,
+        "all_proxy": null,
+        "VLIE_NO_DAEMON": null
+      },
+      "config_files": {
+        "vlie/config.toml": "[daemon]\nenabled = false\nidle_timeout_secs = 12\nmax_memory_mb = 512\naddress = 'unix:///file'\nlog_level = 'info'\n"
+      }
+    }
+  ]
+}

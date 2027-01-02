@@ -4,17 +4,20 @@
 //! A persistent editor connection over replaceable daemon calls.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::daemon::{self, CALL_ID, Call, Method, Outcome};
+use rustc_hash::FxHashMap;
 use serde_json::{Value, json, value::RawValue};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use vlie_ipc::jsonrpc::{Envelope, Frame, FrameDecoder, INTERNAL_ERROR, Rejection, encode};
 use vlie_ipc::{Channel, Message, StreamKind};
 
+use crate::daemon::{self, CALL_ID, Call, Method, Outcome};
 use crate::editor_replay::{ActiveIds, Mirror, frame, with_id};
 
 mod connection;
@@ -56,8 +59,7 @@ const INPUT_END: Message = Message::StreamEnd {
 };
 
 /// The host opens input after the daemon grants its first credit.
-pub type InputReader =
-    dyn Fn(Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> + Send + Sync;
+pub type InputReader = dyn Fn(Option<Signals>) -> mpsc::Receiver<Vec<u8>> + Send + Sync;
 
 /// The resources shared across the original and replacement connections.
 pub struct Conversation<'a> {
@@ -85,7 +87,7 @@ pub struct Bridge {
     // Server request IDs belong to one daemon call. The editor sees unique
     // IDs across calls so late responses can't answer a replacement's request.
     next_id: u64,
-    server_requests: BTreeMap<String, ServerRequest>,
+    server_requests: ServerRequests,
     configuration: Option<(Value, Box<RawValue>)>,
     failures: Failures,
     configuration_version: u64,
@@ -96,6 +98,46 @@ pub struct Bridge {
 struct ServerRequest {
     id: Value,
     configuration: Option<(u64, Value)>,
+}
+
+/// Server requests have unique external identities, and cancellation looks
+/// them up by their original IDs. Both indexes share ownership of the
+/// external identity and retire it together.
+#[derive(Default)]
+struct ServerRequests {
+    by_external: BTreeMap<Arc<str>, ServerRequest>,
+    by_original: FxHashMap<Value, BTreeSet<Arc<str>>>,
+}
+
+impl ServerRequests {
+    fn insert(&mut self, external: String, request: ServerRequest) {
+        let external: Arc<str> = external.into();
+        self.by_original
+            .entry(request.id.clone())
+            .or_default()
+            .insert(external.clone());
+        self.by_external.insert(external, request);
+    }
+
+    fn remove(&mut self, external: &str) -> Option<ServerRequest> {
+        let request = self.by_external.remove(external)?;
+        if let Some(keys) = self.by_original.get_mut(&request.id) {
+            keys.remove(external);
+            if keys.is_empty() {
+                self.by_original.remove(&request.id);
+            }
+        }
+        Some(request)
+    }
+
+    fn external(&self, original: &Value) -> Option<&str> {
+        self.by_original.get(original)?.first().map(AsRef::as_ref)
+    }
+
+    fn retire(&mut self) -> impl Iterator<Item = Arc<str>> + use<> {
+        self.by_original.clear();
+        std::mem::take(&mut self.by_external).into_keys()
+    }
 }
 
 /// Why one daemon call ended.
@@ -142,12 +184,6 @@ impl Bridge {
         self.failures.begin_attempt();
     }
 
-    /// Observe the exact replay state retained by the bridge.
-    #[cfg(feature = "test-utils")]
-    pub fn mirror(&self) -> &Mirror {
-        &self.mirror
-    }
-
     /// Cancel all outstanding editor requests, producing their replies.
     pub fn cancel_pending(&mut self) -> Vec<Value> {
         self.mirror.cancel_pending()
@@ -166,18 +202,6 @@ impl Bridge {
     /// Observe the output bytes still awaiting the editor.
     pub fn has_pending_output(&self) -> bool {
         !self.unsent.is_empty()
-    }
-
-    /// Exact output and answer queue byte counts.
-    #[cfg(feature = "test-utils")]
-    pub fn queued_bytes(&self) -> (usize, usize) {
-        (self.unsent.output, self.unsent.answers)
-    }
-
-    /// Configuration cache revision observed after a decoded change.
-    #[cfg(feature = "test-utils")]
-    pub fn configuration_version(&self) -> u64 {
-        self.configuration_version
     }
 
     /// Relay through the initial and replacement connections. The host
@@ -259,7 +283,7 @@ impl Bridge {
                 CallEnd::Editor(reason) => return BridgeEnd::Failed(reason),
             };
             draining = false;
-            context.signals.recovering.send_replace(true);
+            context.signals.recovery_started();
             if self.reject_pending(context.output).await.is_err() {
                 return BridgeEnd::Failed("vlie: editor output closed".into());
             }
@@ -384,9 +408,9 @@ impl Bridge {
         &mut self,
         output: &mpsc::Sender<Chunk>,
     ) -> Result<(), vlie_ipc::Error> {
-        for (id, _) in std::mem::take(&mut self.server_requests) {
+        for id in self.server_requests.retire() {
             self.send_editor(
-                &json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":id}}),
+                &json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":id.as_ref()}}),
             );
         }
         if !self.registrations.is_empty() {
@@ -448,11 +472,7 @@ impl Bridge {
             }
             Some("$/cancelRequest") => {
                 let id = &message["params"]["id"];
-                if let Some((external, _)) = self
-                    .server_requests
-                    .iter()
-                    .find(|(_, request)| &request.id == id)
-                {
+                if let Some(external) = self.server_requests.external(id) {
                     message["params"]["id"] = json!(external);
                 }
             }
@@ -527,7 +547,7 @@ impl Bridge {
                 } else {
                     self.has_room()
                 };
-            let can_send = connection.credit > 0 && !connection.outgoing.is_empty();
+            let can_send = connection.credit.available() && !connection.outgoing.is_empty();
             let replaying = connection.phase != Phase::Live;
             tokio::select! {
                 message = receiver.receive(), if self.unsent.output < MAX_UNSENT => {
@@ -584,7 +604,11 @@ impl Bridge {
                     }
                 }
                 () = std::future::ready(()), if can_send => {
-                    connection.send(&mut sender).await;
+                    if let Some(message) = connection.next_input_chunk() {
+                        // A response may already be queued behind a closed input pipe.
+                        // Receiving the response or EOF determines the call outcome.
+                        drop(sender.send(&message).await);
+                    }
                 }
                 () = interrupted(&mut context.interrupt), if !cancelled => {
                     cancelled = true;
@@ -640,10 +664,10 @@ impl Bridge {
         payload: &[u8],
         context: &Conversation<'_>,
     ) -> Result<(), vlie_ipc::Error> {
-        connection.grant(daemon::from_payload::<usize>(payload)?);
+        connection.grant(daemon::from_payload::<usize>(payload)?)?;
         self.started = true;
         if self.input.is_none() && !self.eof {
-            self.input = Some((context.read_input)(Some(context.signals.closed.clone())));
+            self.input = Some((context.read_input)(Some(context.signals.clone())));
         }
         if connection.phase == Phase::Starting
             && let Some(initialize) = self.mirror.initialize()
@@ -728,7 +752,7 @@ impl Bridge {
         let initialized = connection.phase == Phase::Replaying;
         connection.set_phase(Phase::Live);
         self.failures.replayed(Instant::now());
-        context.signals.recovering.send_replace(false);
+        context.signals.recovery_completed();
         if !initialized {
             return;
         }
@@ -850,7 +874,7 @@ impl Bridge {
             Envelope::Report { .. } => return Some(encode(&message.body)),
         };
         if method == "exit" {
-            signals.exiting.send_replace(true);
+            signals.exiting();
         }
         let mirrored = matches!(
             method.as_str(),

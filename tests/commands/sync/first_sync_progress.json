@@ -1,0 +1,67 @@
+{
+  "unix_only": true,
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "settings.gradle": ""
+        },
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "vlie: syncing Gradle model\u2026",
+            "Synced 1 module(s) to .vlie/project.json."
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "files": {
+          "pom.xml": "<project/>"
+        },
+        "executable_files": {
+          "mvnw": "#!/bin/sh\ncase \"$*\" in *dependency:list*) mkdir -p .vlie && echo none > .vlie/dependencies.txt;; esac\ncase \"$1\" in help:effective-pom)\n  for arg in \"$@\"; do case \"$arg\" in -Doutput=*) out=\"${arg#-Doutput=}\";; esac; done\n  cat > \"$out\" <<EOF\n<projects><project><groupId>g</groupId><artifactId>a</artifactId><version>1</version><build><directory>$PWD/target</directory><sourceDirectory>$PWD/src/main/java</sourceDirectory></build></project></projects>\nEOF\n  ;;\nesac\nexit 0\n"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "vlie: syncing Maven model\u2026",
+            "Synced 1 module(s) to .vlie/project.json."
+          ]
+        }
+      }
+    ]
+  ]
+}

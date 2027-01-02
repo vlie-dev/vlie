@@ -1,0 +1,105 @@
+{
+  "files": {
+    "src/A.java": "class A{int x=1+2;}\n",
+    "src/B.kt": "class B{val x=1+2}\n",
+    "src/demo.kts": "val x=1+2\nprintln(x)\n",
+    "src/Ignored.java": "class Ignored{int y=1;}\n",
+    ".gitignore": "Ignored.java\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "--no-cache",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "expected_files": {
+          "src/A.java": {
+            "content": {
+              "exact": "class A{int x=1+2;}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--diff",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "int x = 1 + 2;",
+            "val x = 1 + 2"
+          ],
+          "excludes": [
+            "Ignored.java"
+          ]
+        },
+        "expected_files": {
+          "src/A.java": {
+            "content": {
+              "exact": "class A{int x=1+2;}\n"
+            }
+          },
+          "src/B.kt": {
+            "content": {
+              "exact": "class B{val x=1+2}\n"
+            }
+          },
+          "src/demo.kts": {
+            "content": {
+              "exact": "val x=1+2\nprintln(x)\n"
+            }
+          },
+          "src/Ignored.java": {
+            "content": {
+              "exact": "class Ignored{int y=1;}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "src/A.java": {
+            "content": {
+              "exact": "class A {\n    int x = 1 + 2;\n}\n"
+            }
+          },
+          "src/B.kt": {
+            "content": {
+              "exact": "class B {\n    val x = 1 + 2\n}\n"
+            }
+          },
+          "src/demo.kts": {
+            "content": {
+              "exact": "val x = 1 + 2\nprintln(x)\n"
+            }
+          },
+          "src/Ignored.java": {
+            "content": {
+              "exact": "class Ignored{int y=1;}\n"
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fmt",
+          "--check",
+          "${workspace}"
+        ],
+        "exit": 0
+      }
+    ]
+  ]
+}

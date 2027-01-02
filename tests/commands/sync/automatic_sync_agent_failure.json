@@ -1,0 +1,103 @@
+{
+  "unix_only": true,
+  "files": {
+    "settings.gradle": "// broken 1\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust",
+          "--grant",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "executable_files": {
+          "gradlew": "#!/bin/sh\necho 'BUILD FAILED: broken script' >&2\nexit 1\n"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "agent"
+        ],
+        "exit": 0,
+        "stderr": {
+          "json_lines_contain": [
+            {
+              "kind": "sync_started"
+            },
+            {
+              "kind": "sync_finished",
+              "schema_version": 1,
+              "status": "failed"
+            }
+          ],
+          "json_line_field_contains": [
+            {
+              "matches": {
+                "kind": "sync_finished",
+                "schema_version": 1,
+                "status": "failed"
+              },
+              "pointer": "/error",
+              "contains": "broken script"
+            }
+          ],
+          "contains": [
+            "\"message\":\"Warning: automatic sync failed ("
+          ],
+          "mixed_json_lines": true
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--format",
+          "agent",
+          "--quiet"
+        ],
+        "exit": 0,
+        "files": {
+          "settings.gradle": "// broken 2\n"
+        },
+        "stderr": {
+          "json_lines_contain": [
+            {
+              "kind": "sync_finished",
+              "schema_version": 1,
+              "status": "failed"
+            }
+          ],
+          "json_line_field_contains": [
+            {
+              "matches": {
+                "kind": "sync_finished",
+                "schema_version": 1,
+                "status": "failed"
+              },
+              "pointer": "/error",
+              "contains": "broken script"
+            }
+          ],
+          "contains": [
+            "\"message\":\"Warning: automatic sync failed ("
+          ],
+          "json_lines_exclude": [
+            {
+              "kind": "sync_started"
+            }
+          ],
+          "mixed_json_lines": true
+        }
+      }
+    ]
+  ]
+}

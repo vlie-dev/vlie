@@ -1,0 +1,37 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\"good\",\"path\":\"good\",\"dependencies\":[],\"source_roots\":[{\"path\":\"good/src\",\"kind\":\"source\",\"language\":\"java\"}],\"compiler\":{\"java_compiler_args\":[]}},{\"id\":\"bad\",\"path\":\"bad\",\"dependencies\":[],\"source_roots\":[{\"path\":\"bad/src\",\"kind\":\"source\",\"language\":\"java\"}],\"compiler\":{\"java_compiler_args\":[\"-encoding\",\"nosuch\"]}}]}",
+    "good/src/Good.java": "class Good {}\n",
+    "bad/src/Bad.java": "class Bad {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--no-sync",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdin": "class A {}\n",
+      "cwd": "good/src"
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--no-sync",
+        "--format",
+        "json"
+      ],
+      "exit": 1,
+      "stdin": "class A {}\n",
+      "cwd": "bad/src"
+    }
+  ]
+}

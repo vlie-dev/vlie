@@ -16,10 +16,10 @@ use serde::Serialize;
 use sha2::Digest as _;
 use sha2::Sha256;
 
+use super::DirectoryStore;
+use super::SkillStore;
 use super::SkillsError;
 use super::fs::LOCK_FILE_NAME;
-use super::fs::atomic_write_manifest_file;
-use super::fs::read_confined_regular_file_if_exists;
 
 /// Manifest file stored beside installed `vlie-*` skill directories.
 pub const MANIFEST_FILE_NAME: &str = ".vlie-skills.manifest.json";
@@ -82,8 +82,14 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// cannot be read, cannot be parsed, uses an unsupported schema version, or
 /// lists an invalid relative path.
 pub fn read_manifest(dir: &Path) -> Result<Option<SkillsManifest>, SkillsError> {
-    let path = manifest_path(dir);
-    let Some(bytes) = read_confined_regular_file_if_exists(dir, &path)? else {
+    read_store_manifest(&DirectoryStore::new(dir))
+}
+
+pub(super) fn read_store_manifest(
+    store: &impl SkillStore,
+) -> Result<Option<SkillsManifest>, SkillsError> {
+    let path = manifest_path(store.root());
+    let Some(bytes) = store.manifest()? else {
         return Ok(None);
     };
     let manifest: SkillsManifest =
@@ -103,9 +109,11 @@ pub fn read_manifest(dir: &Path) -> Result<Option<SkillsManifest>, SkillsError> 
     Ok(Some(manifest))
 }
 
-pub(super) fn write_manifest(dir: &Path, manifest: &SkillsManifest) -> Result<(), SkillsError> {
-    let path = manifest_path(dir);
-    atomic_write_manifest_file(dir, &path, render_manifest(manifest).as_bytes())
+pub(super) fn write_manifest(
+    store: &impl SkillStore,
+    manifest: &SkillsManifest,
+) -> Result<(), SkillsError> {
+    store.write_manifest(render_manifest(manifest).as_bytes())
 }
 
 /// The text of the manifest file.
@@ -121,7 +129,10 @@ pub(super) fn render_manifest(manifest: &SkillsManifest) -> String {
 /// Rejects empty paths, reserved metadata files, absolute paths, traversal
 /// segments, backslashes, NUL bytes, drive/ADS colons, trailing dots or spaces,
 /// and Windows reserved device names.
-pub(super) fn validate_relative_path(rel_path: &str) -> Result<(), SkillsError> {
+///
+/// # Errors
+/// Returns [`SkillsError::InvalidPath`] when the path is unsafe.
+pub fn validate_relative_path(rel_path: &str) -> Result<(), SkillsError> {
     if rel_path.is_empty()
         || rel_path == MANIFEST_FILE_NAME
         || rel_path == LOCK_FILE_NAME
@@ -163,4 +174,11 @@ fn is_safe_segment(segment: &str) -> bool {
     }
     let mut components = Path::new(segment).components();
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
+}
+
+/// Constructs a native path from a validated relative POSIX skill path.
+pub(super) fn target_path(root: &Path, relative_path: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    path.extend(relative_path.split('/'));
+    path
 }

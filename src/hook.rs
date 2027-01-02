@@ -10,16 +10,20 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+/// Maximum bytes read from an edited source to reconstruct its earlier text.
+const MAX_PRIOR_BYTES: usize = 8 * 1024 * 1024;
+
 /// Select edited Java and Kotlin source paths from an agent hook event.
 pub fn edited_paths(event: &Value) -> Vec<PathBuf> {
     let tool = event["tool_name"]
         .as_str()
         .or_else(|| event["toolName"].as_str())
         .or_else(|| event["toolCall"]["name"].as_str())
-        .or_else(|| event["postToolUse"]["toolName"].as_str());
-    if let Some(tool) = tool
+        .or_else(|| event["postToolUse"]["toolName"].as_str())
+        .map(str::to_ascii_lowercase);
+    if let Some(tool) = tool.as_deref()
         && !matches!(
-            tool.to_ascii_lowercase().as_str(),
+            tool,
             "edit"
                 | "write"
                 | "multiedit"
@@ -66,7 +70,7 @@ pub fn edited_paths(event: &Value) -> Vec<PathBuf> {
             paths.extend(files.iter().filter_map(Value::as_str).map(PathBuf::from));
         }
     }
-    if matches!(event["tool_name"].as_str(), Some("apply_patch" | "patch"))
+    if matches!(tool.as_deref(), Some("apply_patch" | "patch"))
         && let Some(patch) = event["tool_input"]["command"]
             .as_str()
             .or_else(|| event["tool_input"]["patchText"].as_str())
@@ -84,21 +88,56 @@ pub fn edited_paths(event: &Value) -> Vec<PathBuf> {
             }
         }
     }
-    paths.retain(|path| {
-        matches!(
-            path.extension().and_then(|ext| ext.to_str()),
-            Some("java" | "kt" | "kts")
-        )
-    });
+    paths.retain(|path| source_path(path));
     paths.sort();
     paths.dedup();
     paths
 }
 
+fn source_path(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("java" | "kt" | "kts")
+    )
+}
+
+/// Resolve each edited source path to its physical identity, retaining only
+/// Java and Kotlin files under the workspace. The resolver can also identify
+/// a deleted file by its canonical parent and original file name.
+pub fn edited_paths_in_workspace(
+    event: &Value,
+    cwd: &Path,
+    project: &Path,
+    mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = edited_paths(event)
+        .into_iter()
+        .filter_map(|path| resolve(&cwd.join(path)))
+        .filter(|path| path.starts_with(project) && source_path(path))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Read one JSON hook event, refusing invalid input or more than one MiB.
+pub fn read_event(input: impl Read) -> Option<Value> {
+    const LIMIT: usize = 1024 * 1024;
+    let mut bytes = Vec::new();
+    input
+        .take((LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > LIMIT {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
 // Reverse a reported replacement only when its new text occurs exactly once.
 // Otherwise no prior buffer is inferred from that event.
 /// Recover pre-edit source text from unambiguous reported replacements.
-pub fn prior_text(event: &Value, path: &Path) -> Option<String> {
+pub fn prior_text(event: &Value, current: impl Read) -> Option<String> {
     let input = if event["tool_input"].is_object() {
         &event["tool_input"]
     } else if event["tool_info"].is_object() {
@@ -106,22 +145,21 @@ pub fn prior_text(event: &Value, path: &Path) -> Option<String> {
     } else {
         event
     };
-    if !path.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(8 * 1024 * 1024 + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    if text.len() > 8 * 1024 * 1024 {
-        return None;
-    }
     let replacements = input["edits"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_else(|| std::slice::from_ref(input));
+    if replacements.is_empty() {
+        return None;
+    }
+    let mut text = String::new();
+    current
+        .take((MAX_PRIOR_BYTES + 1) as u64)
+        .read_to_string(&mut text)
+        .ok()?;
+    if text.len() > MAX_PRIOR_BYTES {
+        return None;
+    }
     for edit in replacements.iter().rev() {
         let old = edit["old_string"]
             .as_str()
@@ -131,10 +169,14 @@ pub fn prior_text(event: &Value, path: &Path) -> Option<String> {
             .as_str()
             .or_else(|| edit["newText"].as_str())
             .or_else(|| edit["newString"].as_str())?;
-        if new.is_empty() || text.find(new).is_none() || text.find(new) != text.rfind(new) {
+        if new.is_empty() {
             return None;
         }
-        text = text.replacen(new, old, 1);
+        let start = text.find(new)?;
+        if text.rfind(new) != Some(start) {
+            return None;
+        }
+        text.replace_range(start..start + new.len(), old);
     }
     Some(text)
 }
@@ -156,17 +198,11 @@ fn prepare(event: Value) -> Option<Prepared> {
     let project = cwd
         .ancestors()
         .find(|dir| dir.join(".vlie/project.json").is_file())?;
-    let paths: Vec<_> = edited_paths(&event)
-        .into_iter()
-        .filter_map(|path| {
-            let path = cwd.join(path);
-            let canonical = path
-                .canonicalize()
-                .ok()
-                .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))?;
-            canonical.starts_with(project).then_some(canonical)
-        })
-        .collect();
+    let paths = edited_paths_in_workspace(&event, &cwd, project, |path| {
+        path.canonicalize()
+            .ok()
+            .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+    });
     if paths.is_empty() {
         return None;
     }
@@ -198,7 +234,9 @@ fn prepare(event: Value) -> Option<Prepared> {
             paths[0].extension().and_then(|ext| ext.to_str()),
             Some("java" | "kt")
         )
-        && let Some(text) = prior_text(&event, &paths[0])
+        && paths[0].metadata().is_ok_and(|metadata| metadata.is_file())
+        && let Ok(current) = std::fs::File::open(&paths[0])
+        && let Some(text) = prior_text(&event, current)
         && let Ok(mut file) = tempfile::NamedTempFile::new()
         && let Some(path) = paths[0].to_str().filter(|path| !path.contains('='))
         && file.write_all(text.as_bytes()).is_ok()
@@ -248,18 +286,8 @@ pub fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
     // Input and filesystem preparation can block, even before a daemon call
     // exists. Wait for them only within the hook's deadline.
     let reader = std::thread::Builder::new().spawn(move || {
-        let mut bytes = Vec::new();
-        if std::io::stdin()
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .is_ok()
-            && bytes.len() <= 1024 * 1024
-        {
-            let prepared = serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .and_then(prepare);
-            let _ = send.send(prepared);
-        }
+        let prepared = read_event(std::io::stdin()).and_then(prepare);
+        let _ = send.send(prepared);
     });
     if reader.is_err() {
         return 0;

@@ -10,10 +10,15 @@ mod adapter_contract;
 mod agent_setup_agents;
 mod agent_setup_patch;
 mod agent_setup_skills;
+mod command_branches;
 mod command_contract;
+mod command_lifecycle;
+mod daemon_passthrough;
 mod patch_contract;
 mod setup_records;
 mod skills_contract;
 
 mod patch_faults;
 mod skills_faults;
+
+mod skill_store;

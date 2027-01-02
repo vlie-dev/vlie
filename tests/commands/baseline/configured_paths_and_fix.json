@@ -1,0 +1,124 @@
+{
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "files": {
+          "project/A.java": "class A { int x = \"s\"; }\n"
+        },
+        "cwd": "project",
+        "stdout_file": "ci-config/base.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "cwd": "project",
+        "stdout": {
+          "same_as": "ci-config/base.jsonl"
+        },
+        "stdout_file": "project/ancestor-base.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--config",
+          "${workspace_path:ci-config/.vlie.toml}"
+        ],
+        "exit": 0,
+        "cwd": "project",
+        "files": {
+          "ci-config/.vlie.toml": "[lint]\nbaseline = \"base.jsonl\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--file",
+          "A.java",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 0,
+        "cwd": "project/sub",
+        "files": {
+          "project/sub/A.java": "class A { int x = \"s\"; }\n",
+          "project/.vlie.toml": "[lint]\nbaseline = \"ancestor-base.jsonl\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0"
+        ],
+        "exit": 1,
+        "files": {
+          ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{},\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\".\",\"kind\":\"source\",\"language\":\"java\"}],\"dependencies\":[]}]}",
+          "p/Helper.java": "package p; public class Helper {}\n",
+          "Mixed.java": "import p.Helper;\nclass Mixed { Helper h; int bad = \"not an int\"; }\n"
+        },
+        "stdout_file": "baseline.jsonl"
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--fix",
+          "--allow-dirty",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "files": {
+          "Mixed.java": "class Mixed { Helper h; int bad = \"not an int\"; }\n",
+          ".vlie.toml": "[lint]\nbaseline = \"baseline.jsonl\"\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      }
+    ]
+  ]
+}

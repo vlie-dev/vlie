@@ -1,0 +1,47 @@
+{
+  "files": {
+    "Calc.java": "class Calc {\n    int compute() {\n        return 12 + 30;\n    }\n}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "refactor",
+          "extract-local-variable",
+          "Calc.java:3:16-3:23",
+          "--apply",
+          "--allow-dirty",
+          "--option",
+          "name=total",
+          "--option",
+          "declare_final=false"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "Calc.java": {
+            "content": {
+              "contains": [
+                "int total = 12 + 30;",
+                "return total;"
+              ],
+              "excludes": [
+                "final int total"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "refactor",
+          "extract-local-variable",
+          "Calc.java:3:21-3:28",
+          "--option",
+          "unknown_key=1"
+        ],
+        "exit": 2,
+        "unchanged": true
+      }
+    ]
+  ]
+}

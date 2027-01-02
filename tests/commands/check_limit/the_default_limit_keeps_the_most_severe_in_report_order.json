@@ -1,0 +1,269 @@
+{
+  "files": {
+    ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n",
+    "Types.kt": "class Consumer<in T>\nclass S\n",
+    "C00.kt": "fun w0_0(): Consumer<in S>? = null\nfun w0_1(): Consumer<in S>? = null\nval e0_0: Boolean = 1\nval e0_1: Boolean = 1\nval e0_2: Boolean = 1\nval e0_3: Boolean = 1\nval e0_4: Boolean = 1\nval e0_5: Boolean = 1\nval e0_6: Boolean = 1\nval e0_7: Boolean = 1\n",
+    "C01.kt": "fun w1_0(): Consumer<in S>? = null\nfun w1_1(): Consumer<in S>? = null\nval e1_0: Boolean = 1\nval e1_1: Boolean = 1\nval e1_2: Boolean = 1\nval e1_3: Boolean = 1\nval e1_4: Boolean = 1\nval e1_5: Boolean = 1\nval e1_6: Boolean = 1\nval e1_7: Boolean = 1\n",
+    "C02.kt": "fun w2_0(): Consumer<in S>? = null\nfun w2_1(): Consumer<in S>? = null\nval e2_0: Boolean = 1\nval e2_1: Boolean = 1\nval e2_2: Boolean = 1\nval e2_3: Boolean = 1\nval e2_4: Boolean = 1\nval e2_5: Boolean = 1\nval e2_6: Boolean = 1\nval e2_7: Boolean = 1\n",
+    "C03.kt": "fun w3_0(): Consumer<in S>? = null\nfun w3_1(): Consumer<in S>? = null\nval e3_0: Boolean = 1\nval e3_1: Boolean = 1\nval e3_2: Boolean = 1\nval e3_3: Boolean = 1\nval e3_4: Boolean = 1\nval e3_5: Boolean = 1\nval e3_6: Boolean = 1\nval e3_7: Boolean = 1\n",
+    "C04.kt": "fun w4_0(): Consumer<in S>? = null\nfun w4_1(): Consumer<in S>? = null\nval e4_0: Boolean = 1\nval e4_1: Boolean = 1\nval e4_2: Boolean = 1\nval e4_3: Boolean = 1\nval e4_4: Boolean = 1\nval e4_5: Boolean = 1\nval e4_6: Boolean = 1\nval e4_7: Boolean = 1\n",
+    "C05.kt": "fun w5_0(): Consumer<in S>? = null\nfun w5_1(): Consumer<in S>? = null\nval e5_0: Boolean = 1\nval e5_1: Boolean = 1\nval e5_2: Boolean = 1\nval e5_3: Boolean = 1\nval e5_4: Boolean = 1\nval e5_5: Boolean = 1\nval e5_6: Boolean = 1\nval e5_7: Boolean = 1\n",
+    "C06.kt": "fun w6_0(): Consumer<in S>? = null\nfun w6_1(): Consumer<in S>? = null\nval e6_0: Boolean = 1\nval e6_1: Boolean = 1\nval e6_2: Boolean = 1\nval e6_3: Boolean = 1\nval e6_4: Boolean = 1\nval e6_5: Boolean = 1\nval e6_6: Boolean = 1\nval e6_7: Boolean = 1\n",
+    "C07.kt": "fun w7_0(): Consumer<in S>? = null\nfun w7_1(): Consumer<in S>? = null\nval e7_0: Boolean = 1\nval e7_1: Boolean = 1\nval e7_2: Boolean = 1\nval e7_3: Boolean = 1\nval e7_4: Boolean = 1\nval e7_5: Boolean = 1\nval e7_6: Boolean = 1\nval e7_7: Boolean = 1\n",
+    "C08.kt": "fun w8_0(): Consumer<in S>? = null\nfun w8_1(): Consumer<in S>? = null\nval e8_0: Boolean = 1\nval e8_1: Boolean = 1\nval e8_2: Boolean = 1\nval e8_3: Boolean = 1\nval e8_4: Boolean = 1\nval e8_5: Boolean = 1\nval e8_6: Boolean = 1\nval e8_7: Boolean = 1\n",
+    "C09.kt": "fun w9_0(): Consumer<in S>? = null\nfun w9_1(): Consumer<in S>? = null\nval e9_0: Boolean = 1\nval e9_1: Boolean = 1\nval e9_2: Boolean = 1\nval e9_3: Boolean = 1\nval e9_4: Boolean = 1\nval e9_5: Boolean = 1\nval e9_6: Boolean = 1\nval e9_7: Boolean = 1\n",
+    "C10.kt": "fun w10_0(): Consumer<in S>? = null\nfun w10_1(): Consumer<in S>? = null\nval e10_0: Boolean = 1\nval e10_1: Boolean = 1\nval e10_2: Boolean = 1\nval e10_3: Boolean = 1\nval e10_4: Boolean = 1\nval e10_5: Boolean = 1\nval e10_6: Boolean = 1\nval e10_7: Boolean = 1\n",
+    "C11.kt": "fun w11_0(): Consumer<in S>? = null\nfun w11_1(): Consumer<in S>? = null\nval e11_0: Boolean = 1\nval e11_1: Boolean = 1\nval e11_2: Boolean = 1\nval e11_3: Boolean = 1\nval e11_4: Boolean = 1\nval e11_5: Boolean = 1\nval e11_6: Boolean = 1\nval e11_7: Boolean = 1\n",
+    "C12.kt": "fun w12_0(): Consumer<in S>? = null\nfun w12_1(): Consumer<in S>? = null\nval e12_0: Boolean = 1\nval e12_1: Boolean = 1\nval e12_2: Boolean = 1\nval e12_3: Boolean = 1\nval e12_4: Boolean = 1\nval e12_5: Boolean = 1\nval e12_6: Boolean = 1\nval e12_7: Boolean = 1\n",
+    "C13.kt": "fun w13_0(): Consumer<in S>? = null\nfun w13_1(): Consumer<in S>? = null\nval e13_0: Boolean = 1\nval e13_1: Boolean = 1\nval e13_2: Boolean = 1\nval e13_3: Boolean = 1\nval e13_4: Boolean = 1\nval e13_5: Boolean = 1\nval e13_6: Boolean = 1\nval e13_7: Boolean = 1\n",
+    "C14.kt": "fun w14_0(): Consumer<in S>? = null\nfun w14_1(): Consumer<in S>? = null\nval e14_0: Boolean = 1\nval e14_1: Boolean = 1\nval e14_2: Boolean = 1\nval e14_3: Boolean = 1\nval e14_4: Boolean = 1\nval e14_5: Boolean = 1\nval e14_6: Boolean = 1\nval e14_7: Boolean = 1\n",
+    "C15.kt": "fun w15_0(): Consumer<in S>? = null\nfun w15_1(): Consumer<in S>? = null\nval e15_0: Boolean = 1\nval e15_1: Boolean = 1\nval e15_2: Boolean = 1\nval e15_3: Boolean = 1\nval e15_4: Boolean = 1\nval e15_5: Boolean = 1\nval e15_6: Boolean = 1\nval e15_7: Boolean = 1\n",
+    "C16.kt": "fun w16_0(): Consumer<in S>? = null\nfun w16_1(): Consumer<in S>? = null\nval e16_0: Boolean = 1\nval e16_1: Boolean = 1\nval e16_2: Boolean = 1\nval e16_3: Boolean = 1\nval e16_4: Boolean = 1\nval e16_5: Boolean = 1\nval e16_6: Boolean = 1\nval e16_7: Boolean = 1\n",
+    "C17.kt": "fun w17_0(): Consumer<in S>? = null\nfun w17_1(): Consumer<in S>? = null\nval e17_0: Boolean = 1\nval e17_1: Boolean = 1\nval e17_2: Boolean = 1\nval e17_3: Boolean = 1\nval e17_4: Boolean = 1\nval e17_5: Boolean = 1\nval e17_6: Boolean = 1\nval e17_7: Boolean = 1\n",
+    "C18.kt": "fun w18_0(): Consumer<in S>? = null\nfun w18_1(): Consumer<in S>? = null\nval e18_0: Boolean = 1\nval e18_1: Boolean = 1\nval e18_2: Boolean = 1\nval e18_3: Boolean = 1\nval e18_4: Boolean = 1\nval e18_5: Boolean = 1\nval e18_6: Boolean = 1\nval e18_7: Boolean = 1\n",
+    "C19.kt": "fun w19_0(): Consumer<in S>? = null\nfun w19_1(): Consumer<in S>? = null\nval e19_0: Boolean = 1\nval e19_1: Boolean = 1\nval e19_2: Boolean = 1\nval e19_3: Boolean = 1\nval e19_4: Boolean = 1\nval e19_5: Boolean = 1\nval e19_6: Boolean = 1\nval e19_7: Boolean = 1\n",
+    "C20.kt": "fun w20_0(): Consumer<in S>? = null\nfun w20_1(): Consumer<in S>? = null\nval e20_0: Boolean = 1\nval e20_1: Boolean = 1\nval e20_2: Boolean = 1\nval e20_3: Boolean = 1\nval e20_4: Boolean = 1\nval e20_5: Boolean = 1\nval e20_6: Boolean = 1\nval e20_7: Boolean = 1\n",
+    "C21.kt": "fun w21_0(): Consumer<in S>? = null\nfun w21_1(): Consumer<in S>? = null\nval e21_0: Boolean = 1\nval e21_1: Boolean = 1\nval e21_2: Boolean = 1\nval e21_3: Boolean = 1\nval e21_4: Boolean = 1\nval e21_5: Boolean = 1\nval e21_6: Boolean = 1\nval e21_7: Boolean = 1\n",
+    "C22.kt": "fun w22_0(): Consumer<in S>? = null\nfun w22_1(): Consumer<in S>? = null\nval e22_0: Boolean = 1\nval e22_1: Boolean = 1\nval e22_2: Boolean = 1\nval e22_3: Boolean = 1\nval e22_4: Boolean = 1\nval e22_5: Boolean = 1\nval e22_6: Boolean = 1\nval e22_7: Boolean = 1\n",
+    "C23.kt": "fun w23_0(): Consumer<in S>? = null\nfun w23_1(): Consumer<in S>? = null\nval e23_0: Boolean = 1\nval e23_1: Boolean = 1\nval e23_2: Boolean = 1\nval e23_3: Boolean = 1\nval e23_4: Boolean = 1\nval e23_5: Boolean = 1\nval e23_6: Boolean = 1\nval e23_7: Boolean = 1\n",
+    "C24.kt": "fun w24_0(): Consumer<in S>? = null\nfun w24_1(): Consumer<in S>? = null\nval e24_0: Boolean = 1\nval e24_1: Boolean = 1\nval e24_2: Boolean = 1\nval e24_3: Boolean = 1\nval e24_4: Boolean = 1\nval e24_5: Boolean = 1\nval e24_6: Boolean = 1\nval e24_7: Boolean = 1\n",
+    "C25.kt": "fun w25_0(): Consumer<in S>? = null\nfun w25_1(): Consumer<in S>? = null\nval e25_0: Boolean = 1\nval e25_1: Boolean = 1\nval e25_2: Boolean = 1\nval e25_3: Boolean = 1\nval e25_4: Boolean = 1\nval e25_5: Boolean = 1\nval e25_6: Boolean = 1\nval e25_7: Boolean = 1\n",
+    "C26.kt": "fun w26_0(): Consumer<in S>? = null\nfun w26_1(): Consumer<in S>? = null\nval e26_0: Boolean = 1\nval e26_1: Boolean = 1\nval e26_2: Boolean = 1\nval e26_3: Boolean = 1\nval e26_4: Boolean = 1\nval e26_5: Boolean = 1\nval e26_6: Boolean = 1\nval e26_7: Boolean = 1\n",
+    "C27.kt": "fun w27_0(): Consumer<in S>? = null\nfun w27_1(): Consumer<in S>? = null\nval e27_0: Boolean = 1\nval e27_1: Boolean = 1\nval e27_2: Boolean = 1\nval e27_3: Boolean = 1\nval e27_4: Boolean = 1\nval e27_5: Boolean = 1\nval e27_6: Boolean = 1\nval e27_7: Boolean = 1\n",
+    "C28.kt": "fun w28_0(): Consumer<in S>? = null\nfun w28_1(): Consumer<in S>? = null\nval e28_0: Boolean = 1\nval e28_1: Boolean = 1\nval e28_2: Boolean = 1\nval e28_3: Boolean = 1\nval e28_4: Boolean = 1\nval e28_5: Boolean = 1\nval e28_6: Boolean = 1\nval e28_7: Boolean = 1\n",
+    "C29.kt": "fun w29_0(): Consumer<in S>? = null\nfun w29_1(): Consumer<in S>? = null\nval e29_0: Boolean = 1\nval e29_1: Boolean = 1\nval e29_2: Boolean = 1\nval e29_3: Boolean = 1\nval e29_4: Boolean = 1\nval e29_5: Boolean = 1\nval e29_6: Boolean = 1\nval e29_7: Boolean = 1\n",
+    "C30.kt": "fun w30_0(): Consumer<in S>? = null\nfun w30_1(): Consumer<in S>? = null\nval e30_0: Boolean = 1\nval e30_1: Boolean = 1\nval e30_2: Boolean = 1\nval e30_3: Boolean = 1\nval e30_4: Boolean = 1\nval e30_5: Boolean = 1\nval e30_6: Boolean = 1\nval e30_7: Boolean = 1\n",
+    "C31.kt": "fun w31_0(): Consumer<in S>? = null\nfun w31_1(): Consumer<in S>? = null\nval e31_0: Boolean = 1\nval e31_1: Boolean = 1\nval e31_2: Boolean = 1\nval e31_3: Boolean = 1\nval e31_4: Boolean = 1\nval e31_5: Boolean = 1\nval e31_6: Boolean = 1\nval e31_7: Boolean = 1\n",
+    "C32.kt": "fun w32_0(): Consumer<in S>? = null\nfun w32_1(): Consumer<in S>? = null\nval e32_0: Boolean = 1\nval e32_1: Boolean = 1\nval e32_2: Boolean = 1\nval e32_3: Boolean = 1\nval e32_4: Boolean = 1\nval e32_5: Boolean = 1\nval e32_6: Boolean = 1\nval e32_7: Boolean = 1\n",
+    "C33.kt": "fun w33_0(): Consumer<in S>? = null\nfun w33_1(): Consumer<in S>? = null\nval e33_0: Boolean = 1\nval e33_1: Boolean = 1\nval e33_2: Boolean = 1\nval e33_3: Boolean = 1\nval e33_4: Boolean = 1\nval e33_5: Boolean = 1\nval e33_6: Boolean = 1\nval e33_7: Boolean = 1\n",
+    "C34.kt": "fun w34_0(): Consumer<in S>? = null\nfun w34_1(): Consumer<in S>? = null\nval e34_0: Boolean = 1\nval e34_1: Boolean = 1\nval e34_2: Boolean = 1\nval e34_3: Boolean = 1\nval e34_4: Boolean = 1\nval e34_5: Boolean = 1\nval e34_6: Boolean = 1\nval e34_7: Boolean = 1\n",
+    "C35.kt": "fun w35_0(): Consumer<in S>? = null\nfun w35_1(): Consumer<in S>? = null\nval e35_0: Boolean = 1\nval e35_1: Boolean = 1\nval e35_2: Boolean = 1\nval e35_3: Boolean = 1\nval e35_4: Boolean = 1\nval e35_5: Boolean = 1\nval e35_6: Boolean = 1\nval e35_7: Boolean = 1\n",
+    "C36.kt": "fun w36_0(): Consumer<in S>? = null\nfun w36_1(): Consumer<in S>? = null\nval e36_0: Boolean = 1\nval e36_1: Boolean = 1\nval e36_2: Boolean = 1\nval e36_3: Boolean = 1\nval e36_4: Boolean = 1\nval e36_5: Boolean = 1\nval e36_6: Boolean = 1\nval e36_7: Boolean = 1\n",
+    "C37.kt": "fun w37_0(): Consumer<in S>? = null\nfun w37_1(): Consumer<in S>? = null\nval e37_0: Boolean = 1\nval e37_1: Boolean = 1\nval e37_2: Boolean = 1\nval e37_3: Boolean = 1\nval e37_4: Boolean = 1\nval e37_5: Boolean = 1\nval e37_6: Boolean = 1\nval e37_7: Boolean = 1\n",
+    "C38.kt": "fun w38_0(): Consumer<in S>? = null\nfun w38_1(): Consumer<in S>? = null\nval e38_0: Boolean = 1\nval e38_1: Boolean = 1\nval e38_2: Boolean = 1\nval e38_3: Boolean = 1\nval e38_4: Boolean = 1\nval e38_5: Boolean = 1\nval e38_6: Boolean = 1\nval e38_7: Boolean = 1\n",
+    "C39.kt": "fun w39_0(): Consumer<in S>? = null\nfun w39_1(): Consumer<in S>? = null\nval e39_0: Boolean = 1\nval e39_1: Boolean = 1\nval e39_2: Boolean = 1\nval e39_3: Boolean = 1\nval e39_4: Boolean = 1\nval e39_5: Boolean = 1\nval e39_6: Boolean = 1\nval e39_7: Boolean = 1\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "json_lines_count": 400,
+          "json_line_counts": [
+            {
+              "matches": {
+                "severity": "error"
+              },
+              "count": 320
+            },
+            {
+              "matches": {
+                "severity": "warning"
+              },
+              "count": 80
+            }
+          ]
+        },
+        "stdout_file": "full.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "full.report",
+            "contains": "\"severity\":\"error\"",
+            "take": 50
+          },
+          "json_lines_count": 50
+        },
+        "stderr": {
+          "lines_contain": [
+            "vlie: 350 more diagnostics in 40 files not shown; pass --limit 0 or narrow the paths"
+          ],
+          "contains": [
+            "400 diagnostic(s) found."
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "text",
+          "--limit",
+          "0",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "line_count": 400,
+          "line_counts": {
+            ": error[": 320
+          }
+        },
+        "stderr": {
+          "excludes": [
+            "not shown"
+          ]
+        },
+        "stdout_file": "whole.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "text",
+          "--quiet",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "whole.report",
+            "contains": ": error[",
+            "take": 50
+          }
+        },
+        "stderr": {
+          "lines_contain": [
+            "vlie: 350 more diagnostics in 40 files not shown; pass --limit 0 or narrow the paths"
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "compact",
+          "--limit",
+          "0",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "line_count": 400,
+          "line_counts": {
+            ": error: ": 320
+          }
+        },
+        "stderr": {
+          "excludes": [
+            "not shown"
+          ]
+        },
+        "stdout_file": "whole.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "compact",
+          "--quiet",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "whole.report",
+            "contains": ": error: ",
+            "take": 50
+          }
+        },
+        "stderr": {
+          "lines_contain": [
+            "vlie: 350 more diagnostics in 40 files not shown; pass --limit 0 or narrow the paths"
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "agent",
+          "--limit",
+          "0",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "line_count": 400,
+          "line_counts": {
+            "\"severity\":\"error\"": 320
+          }
+        },
+        "stderr": {
+          "excludes": [
+            "not shown"
+          ]
+        },
+        "stdout_file": "whole.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "agent",
+          "--quiet",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "whole.report",
+            "contains": "\"severity\":\"error\"",
+            "take": 50
+          }
+        },
+        "stderr": {
+          "lines_contain": [
+            "vlie: 350 more diagnostics in 40 files not shown; pass --limit 0 or narrow the paths"
+          ]
+        }
+      }
+    ]
+  ]
+}

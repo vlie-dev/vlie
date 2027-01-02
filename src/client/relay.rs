@@ -11,15 +11,16 @@
 use std::io::{self, Read as _};
 use std::time::Duration;
 
-use crate::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, Outcome};
-use tokio::sync::{mpsc, oneshot, watch};
+use crate::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, InputCredit, Outcome};
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 
 use super::Forwarding;
+use crate::editor_bridge::Signals;
 
 mod lsp;
-pub(super) use lsp::relay as relay_lsp;
+pub use lsp::relay as relay_lsp;
 
 /// How many chunks wait for a slow standard output. A full queue stops the
 /// client reading from the daemon, which stops the call, as a full pipe would.
@@ -117,7 +118,7 @@ pub async fn converse(
     // it whole for the run without the daemon that takes its place.
     let mut started = false;
     let mut input = None;
-    let mut window = 0;
+    let mut window = InputCredit::default();
     let (output, mut written) = write_output(forwarding);
     let mut output = Some(output);
     let mut waiting: Option<Chunk> = None;
@@ -140,7 +141,7 @@ pub async fn converse(
                     Message::StreamEnd { .. } => {}
                     // The call runs, or took an input chunk.
                     Message::Progress { payload, .. } => {
-                        window += daemon::from_payload::<usize>(&payload)?;
+                        window.grant(daemon::from_payload::<usize>(&payload)?)?;
                         if !started && forwarding.reads_input {
                             input = Some(read_input());
                         }
@@ -167,10 +168,12 @@ pub async fn converse(
                     slot.send(chunk);
                 }
             }
-            chunk = next(&mut input), if window > 0 && input.is_some() && outcome.is_none() => {
+            chunk = next(&mut input), if window.available() && input.is_some() && outcome.is_none() => {
                 let message = match chunk {
                     Some(bytes) => {
-                        window -= 1;
+                        if !window.take() {
+                            return Err(vlie_ipc::Error::InvalidFrame);
+                        }
                         Message::Stream { id: CALL_ID, kind: StreamKind::Stdin, bytes }
                     }
                     None => {
@@ -292,7 +295,7 @@ fn read_input() -> mpsc::Receiver<Vec<u8>> {
     read_input_notifying(None)
 }
 
-fn read_input_notifying(closed: Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> {
+fn read_input_notifying(closed: Option<Signals>) -> mpsc::Receiver<Vec<u8>> {
     let (chunks, input) = mpsc::channel(INPUT_WINDOW);
     std::thread::spawn(move || {
         let mut stdin = io::stdin().lock();
@@ -310,7 +313,7 @@ fn read_input_notifying(closed: Option<watch::Sender<Option<Instant>>>) -> mpsc:
             }
         }
         if let Some(closed) = closed {
-            closed.send_replace(Some(Instant::now()));
+            closed.input_closed(Instant::now());
         }
     });
     input

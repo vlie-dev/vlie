@@ -1,0 +1,68 @@
+{
+  "cases": [
+    {
+      "args": [
+        "fix",
+        "src/main/java/app/UseHelper.java:4:5",
+        "--fix",
+        "add-import:no.such.Type"
+      ],
+      "exit": 3,
+      "stderr": {
+        "contains": [
+          "add-import:dep.Helper"
+        ]
+      },
+      "expected_files": {
+        "src/main/java/app/UseHelper.java": {
+          "content": {
+            "exact": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fix",
+        "src/main/java/app/Sub.java:4:17",
+        "--fix",
+        "add-override"
+      ],
+      "exit": 3,
+      "files": {
+        "src/main/java/app/Base.java": "package app;\n\npublic class Base {\n    public void run() {}\n}\n",
+        "src/main/java/app/Sub.java": "package app;\n\npublic class Sub extends Base {\n    public void run() {}\n}\n"
+      },
+      "expected_files": {
+        "src/main/java/app/Sub.java": {
+          "content": {
+            "exact": "package app;\n\npublic class Sub extends Base {\n    public void run() {}\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fix",
+        "src/main/java/app/DoesNotExist.java:1:1",
+        "--fix",
+        "remove-import"
+      ],
+      "exit": 3,
+      "expected_files": {
+        "src/main/java/app/UseHelper.java": {
+          "content": {
+            "exact": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+          }
+        }
+      }
+    }
+  ],
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\"}, {\"path\": \"src/main/kotlin\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}",
+    "src/main/java/dep/Helper.java": "package dep;\n\npublic class Helper {}\n",
+    "src/main/java/dep/Unused.java": "package dep;\n\npublic class Unused {}\n",
+    "src/main/kotlin/dep/KtHelper.kt": "package dep\n\nclass KtHelper\n",
+    "src/main/java/app/UseHelper.java": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+  }
+}

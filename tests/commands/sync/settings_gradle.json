@@ -1,0 +1,68 @@
+{
+  "unix_only": true,
+  "files": {
+    "settings.gradle": "",
+    ".vlie.toml": "[sync]\noffline = true\n[sync.gradle]\nproperties = { feature = 'config', keep = 'yes' }\ninit_scripts = ['configured.gradle']\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}",
+          "--online",
+          "--timeout-secs",
+          "30",
+          "--gradle-property",
+          "feature=override",
+          "--gradle-init-script",
+          "override.gradle"
+        ],
+        "exit": 0,
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho model >> \"$(dirname \"$0\")/calls.log\"\necho \"$*\" >> args.log\nmkdir -p .vlie && printf '%s' '{\"version\": 2, \"build_system\": \"gradle\", \"modules\": [{\"id\": \":app\", \"path\": \"app\", \"source_roots\": []}]}' > .vlie/sync-output.json\necho '* What went wrong:' >&2\necho 'a task failed after the model' >&2\nexit 0\n"
+        },
+        "expected_files": {
+          "args.log": {
+            "content": {
+              "contains": [
+                "-Pfeature=override",
+                "-Pkeep=yes",
+                "override.gradle"
+              ],
+              "excludes": [
+                "configured.gradle",
+                "--offline"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "remove_files": [
+          "args.log"
+        ],
+        "expected_files": {
+          "args.log": {
+            "content": {
+              "contains": [
+                "-Pfeature=config",
+                "--offline",
+                "configured.gradle"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

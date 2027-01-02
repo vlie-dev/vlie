@@ -11,9 +11,6 @@ description = "Local coding-agent configuration, patching, hooks, and packaged s
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 fd-lock = "4"

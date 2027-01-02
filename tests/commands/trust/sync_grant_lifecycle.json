@@ -1,0 +1,132 @@
+{
+  "unix_only": true,
+  "files": {
+    "src/main/java/Good.java": "class Good {}\n",
+    "settings.gradle.kts": "rootProject.name = \"demo\"\n",
+    "build.gradle.kts": "plugins { java }\napply(from = \"gradle/extra.gradle.kts\")\n",
+    "gradle/extra.gradle.kts": "// extra v1\n",
+    "gradle/libs.versions.toml": "[versions]\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\necho run >> sync-count.log\nif grep -q BROKEN_BUILD build.gradle.kts; then\n  printf '\\033[31mBUILD FAILED: broken script\\033[0m\\n' >&2\n  exit 1\nfi\nmkdir -p .vlie\nprintf '%s' '{\"version\":2,\"build_system\":\"gradle\",\"modules\":[{\"id\":\":app\",\"path\":\".\",\"source_roots\":[{\"path\":\"src/main/java\",\"kind\":\"source\",\"language\":\"java\",\"generated\":false}]}]}' > .vlie/sync-output.json\n"
+        },
+        "env": {
+          "HOME": null,
+          "XDG_CONFIG_HOME": null,
+          "USERPROFILE": null,
+          "APPDATA": null
+        },
+        "expected_files": {
+          "sync-count.log": {
+            "absent": true
+          }
+        }
+      },
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "expected_config_files": {
+          "vlie/trust.toml": {}
+        }
+      },
+      {
+        "args": [
+          "sync",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "copy_config_files": {
+          ".config/vlie/trust.toml": "vlie/trust.toml"
+        },
+        "env": {
+          "XDG_CONFIG_HOME": "${workspace_path:.config}",
+          "APPDATA": "${workspace_path:.config}"
+        },
+        "stderr": {
+          "exact": "vlie: this workspace isn't trusted, so its Gradle build won't run; run 'vlie sync --trust' to trust it\n"
+        }
+      },
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "env": {
+          "XDG_CONFIG_HOME": "${workspace_path:.config}",
+          "APPDATA": "${workspace_path:.config}"
+        }
+      },
+      {
+        "args": [
+          "trust"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "${workspace}"
+          ]
+        }
+      },
+      {
+        "args": [
+          "trust",
+          "--revoke"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "trust"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "trust",
+          "--revoke",
+          "${workspace}"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "sync",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 2
+      }
+    ]
+  ]
+}

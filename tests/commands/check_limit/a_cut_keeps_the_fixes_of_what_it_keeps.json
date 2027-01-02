@@ -1,0 +1,71 @@
+{
+  "files": {
+    ".vlie.toml": "",
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Single.java": "package p;\npublic class Single {}\n",
+    "A.java": "class A { Single s; Single t; }\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "json_lines": [
+            {
+              "codeActions": [
+                {
+                  "id": "add-import:p.Single"
+                }
+              ]
+            },
+            {
+              "codeActions": [
+                {
+                  "id": "add-import:p.Single"
+                }
+              ]
+            }
+          ]
+        },
+        "stdout_file": "all.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--limit",
+          "1",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "reference_lines": {
+            "file": "all.report",
+            "take": 1
+          },
+          "json_lines_count": 1
+        },
+        "stderr": {
+          "contains": [
+            "not shown"
+          ]
+        }
+      }
+    ]
+  ]
+}

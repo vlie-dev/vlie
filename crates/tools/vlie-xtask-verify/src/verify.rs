@@ -235,6 +235,7 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
     let selected_file = selected.as_ref().map(selection_file).transpose()?;
     let environment = plan::Environment {
         jobs: budget.jobs,
+        commands_available: root.join("tests/commands").is_dir(),
         has_nextest: tool_on_path("cargo-nextest"),
         java_home: tools.java_home.as_deref(),
         kotlin_stdlib: tools.kotlin_stdlib.as_deref(),

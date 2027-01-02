@@ -1,0 +1,40 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--limit=-1",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n",
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      },
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--no-sync",
+        "--limit=all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[lint.rules]\nJ33061 = \"off\"\nJ33062 = \"off\"\n",
+        "A.kt": "class Consumer<in T>\nclass S\nfun w0(): Consumer<in S>? = null\nfun w1(): Consumer<in S>? = null\n"
+      },
+      "stdout": {
+        "exact": ""
+      }
+    }
+  ]
+}

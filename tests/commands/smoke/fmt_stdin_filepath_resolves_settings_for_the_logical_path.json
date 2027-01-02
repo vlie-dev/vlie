@@ -1,0 +1,91 @@
+{
+  "files": {
+    ".editorconfig": "root = true\n[*]\nindent_size = 4\n[gen/*.{java,kt}]\nindent_size = 8\n",
+    "nested/.vlie.toml": "[format.java]\nindent_width = 2\n[format.kotlin]\nindent_width = 3\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--stdin-filepath",
+        "gen/Missing.java"
+      ],
+      "exit": 0,
+      "stdin": "class A{int x;}\n",
+      "stdout": {
+        "exact": "class A {\n        int x;\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--stdin-filepath",
+        "gen/Missing.kt"
+      ],
+      "exit": 0,
+      "stdin": "class K{val x=1}\n",
+      "stdout": {
+        "exact": "class K {\n        val x = 1\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--stdin-filepath",
+        "nested/Missing.java"
+      ],
+      "exit": 0,
+      "stdin": "class A{int x;}\n",
+      "stdout": {
+        "exact": "class A {\n  int x;\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--stdin-filepath",
+        "nested/Missing.kt"
+      ],
+      "exit": 0,
+      "stdin": "class K{val x=1}\n",
+      "stdout": {
+        "exact": "class K {\n   val x = 1\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--stdin-filepath",
+        "Missing.java"
+      ],
+      "exit": 0,
+      "stdin": "class A{int x;}\n",
+      "stdout": {
+        "exact": "class A {\n    int x;\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--stdin-filepath",
+        "notes.txt"
+      ],
+      "exit": 2,
+      "stdin": "class A{int x;}\n"
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin-filepath",
+        "A.java"
+      ],
+      "exit": 2
+    }
+  ]
+}

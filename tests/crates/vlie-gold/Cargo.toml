@@ -44,3 +44,9 @@ expect-test = "1"
 libtest-mimic = "0.8"
 salsa = "0.28"
 serde_json = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+toml = "1"
+
+[dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }

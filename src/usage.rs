@@ -41,8 +41,14 @@ impl UsageError {
         let mut stderr = std::io::stderr().lock();
         // A broken stderr leaves nothing to report the failure to, and must
         // not turn exit code 2 into a panic (REQ-3227).
-        let _ = writeln!(stderr, "vlie: {}\n{}", self.message, self.usage);
+        let _ = write!(stderr, "{self}");
         2
+    }
+}
+
+impl std::fmt::Display for UsageError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(formatter, "vlie: {}\n{}", self.message, self.usage)
     }
 }
 

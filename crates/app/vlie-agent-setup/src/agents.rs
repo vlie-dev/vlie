@@ -10,6 +10,7 @@
 //! [`AgentAdapter`].
 
 mod entry;
+mod env;
 mod registry;
 
 use std::path::Path;
@@ -20,6 +21,9 @@ use thiserror::Error;
 
 pub use self::entry::EntryShape;
 pub use self::entry::McpServerSpec;
+pub use self::env::AgentPathProbe;
+pub use self::env::FilesystemProbe;
+pub use self::env::HostEnv;
 pub use self::registry::AGENTS;
 use super::patch::ApplyMode;
 use super::patch::FilePatchResult;
@@ -67,115 +71,6 @@ impl TargetOs {
         } else {
             Self::Linux
         }
-    }
-}
-
-/// Snapshot of host environment paths used for agent detection and path
-/// resolution.
-///
-/// Passing an explicit [`HostEnv`] lets callers and tests resolve Linux,
-/// macOS, and Windows layouts or probe fake `HOME` and `PATH` directories
-/// without mutating process environment variables.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HostEnv {
-    /// Target operating system for path conventions.
-    pub os: TargetOs,
-    /// User home directory (`HOME` on Unix, `USERPROFILE` on Windows).
-    pub home: Option<PathBuf>,
-    /// Optional `XDG_CONFIG_HOME` override on Unix.
-    pub xdg_config_home: Option<PathBuf>,
-    /// Optional `APPDATA` roaming config directory on Windows.
-    pub app_data: Option<PathBuf>,
-    /// Directories searched when probing for agent executables on `PATH`.
-    pub path_dirs: Vec<PathBuf>,
-}
-
-impl HostEnv {
-    /// Captures the current process's OS, home/config directories, and `PATH`.
-    #[must_use]
-    pub fn from_process() -> Self {
-        let os = TargetOs::current();
-        let home = match os {
-            TargetOs::Windows => std::env::var_os("USERPROFILE")
-                .or_else(|| std::env::var_os("HOME"))
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from),
-            TargetOs::Linux | TargetOs::MacOs => std::env::var_os("HOME")
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from),
-        };
-        let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let app_data = std::env::var_os("APPDATA")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let path_dirs = std::env::var_os("PATH")
-            .map(|raw| std::env::split_paths(&raw).collect())
-            .unwrap_or_default();
-        Self {
-            os,
-            home,
-            xdg_config_home,
-            app_data,
-            path_dirs,
-        }
-    }
-
-    /// Constructs a [`HostEnv`] with an explicit OS, home directory, and
-    /// `PATH` search directories.
-    #[must_use]
-    pub fn new(os: TargetOs, home: impl Into<PathBuf>, path_dirs: Vec<PathBuf>) -> Self {
-        Self {
-            os,
-            home: Some(home.into()),
-            xdg_config_home: None,
-            app_data: None,
-            path_dirs,
-        }
-    }
-
-    /// The executable `name` in [`HostEnv::path_dirs`], as the target system
-    /// would find it.
-    #[must_use]
-    pub fn find_executable(&self, name: &str) -> Option<PathBuf> {
-        let suffixes: &[&str] = match self.os {
-            TargetOs::Windows => &["", ".exe", ".cmd", ".bat"],
-            TargetOs::Linux | TargetOs::MacOs => &[""],
-        };
-        self.path_dirs
-            .iter()
-            .flat_map(|dir| {
-                suffixes
-                    .iter()
-                    .map(move |suffix| dir.join(format!("{name}{suffix}")))
-            })
-            .find(|candidate| self.is_executable(candidate))
-    }
-
-    /// Whether `path` is a file the target system would run.
-    #[must_use]
-    pub fn is_executable(&self, path: &Path) -> bool {
-        match self.os {
-            TargetOs::Windows => path.is_file(),
-            TargetOs::Linux | TargetOs::MacOs => is_unix_executable(path),
-        }
-    }
-
-    fn xdg_config_dir(&self) -> Option<PathBuf> {
-        if let Some(xdg) = &self.xdg_config_home {
-            return Some(xdg.clone());
-        }
-        self.home.as_ref().map(|home| home.join(".config"))
-    }
-
-    fn windows_app_data_dir(&self) -> Option<PathBuf> {
-        if let Some(app_data) = &self.app_data {
-            return Some(app_data.clone());
-        }
-        self.home
-            .as_ref()
-            .map(|home| join_slash_path(home, "AppData/Roaming"))
     }
 }
 
@@ -259,6 +154,12 @@ impl UserMcpPath {
     /// Resolves the active user-scope MCP configuration path under `env`.
     #[must_use]
     pub fn resolve(self, env: &HostEnv) -> Option<PathBuf> {
+        self.resolve_with(env, &FilesystemProbe)
+    }
+
+    /// Resolves the active configuration path using a supplied filesystem probe.
+    #[must_use]
+    pub fn resolve_with(self, env: &HostEnv, probe: &dyn AgentPathProbe) -> Option<PathBuf> {
         match self {
             Self::Fixed(kind) => kind.resolve(env),
             Self::FirstExistingOrDefault {
@@ -268,12 +169,12 @@ impl UserMcpPath {
                 // A hook can create another variant's configuration directory.
                 // Keep using an existing MCP document before considering probes.
                 for &(_, target) in candidates {
-                    if let Some(path) = target.resolve(env).filter(|path| path.is_file()) {
+                    if let Some(path) = target.resolve(env).filter(|path| probe.is_file(path)) {
                         return Some(path);
                     }
                 }
-                for &(probe, target) in candidates {
-                    if probe.resolve(env).is_some_and(|p| p.exists()) {
+                for &(installed, target) in candidates {
+                    if installed.resolve(env).is_some_and(|p| probe.exists(&p)) {
                         return target.resolve(env);
                     }
                 }
@@ -477,19 +378,25 @@ impl AgentAdapter {
     /// is present in `env`.
     #[must_use]
     pub fn detect(&self, env: &HostEnv) -> bool {
+        self.detect_with(env, &FilesystemProbe)
+    }
+
+    /// Detects this agent using a supplied filesystem probe.
+    #[must_use]
+    pub fn detect_with(&self, env: &HostEnv, probe: &dyn AgentPathProbe) -> bool {
         let has_config = self
             .probe
             .config_paths
             .iter()
             .filter_map(|template| template.resolve(env))
-            .any(|path| path.exists());
+            .any(|path| probe.exists(&path));
         if has_config {
             return true;
         }
         self.probe
             .binaries
             .iter()
-            .any(|bin| env.find_executable(bin).is_some())
+            .any(|bin| env.find_executable_with(bin, probe).is_some())
     }
 
     /// Returns the MCP target descriptor (format, patch strategy, entry shape)
@@ -518,8 +425,20 @@ impl AgentAdapter {
         env: &HostEnv,
         project_root: Option<&Path>,
     ) -> Option<PathBuf> {
+        self.mcp_config_path_with(scope, env, project_root, &FilesystemProbe)
+    }
+
+    /// Resolves the configuration path using a supplied filesystem probe.
+    #[must_use]
+    pub fn mcp_config_path_with(
+        &self,
+        scope: Scope,
+        env: &HostEnv,
+        project_root: Option<&Path>,
+        probe: &dyn AgentPathProbe,
+    ) -> Option<PathBuf> {
         match scope {
-            Scope::User => self.user_mcp.path.resolve(env),
+            Scope::User => self.user_mcp.path.resolve_with(env, probe),
             Scope::Project => {
                 let project = self.project_mcp?;
                 let root = project_root?;
@@ -753,9 +672,15 @@ pub fn find(id: &str) -> Option<&'static AgentAdapter> {
 /// Returns all adapters detected as installed under `env`.
 #[must_use]
 pub fn detect_all(env: &HostEnv) -> Vec<&'static AgentAdapter> {
+    detect_all_with(env, &FilesystemProbe)
+}
+
+/// Returns detected agents using a supplied filesystem probe, in registry order.
+#[must_use]
+pub fn detect_all_with(env: &HostEnv, probe: &dyn AgentPathProbe) -> Vec<&'static AgentAdapter> {
     AGENTS
         .iter()
-        .filter(|adapter| adapter.detect(env))
+        .filter(|adapter| adapter.detect_with(env, probe))
         .collect()
 }
 
@@ -767,22 +692,4 @@ fn join_slash_path(base: &Path, relative: &str) -> PathBuf {
         }
     }
     out
-}
-
-fn is_unix_executable(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if !metadata.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
 }

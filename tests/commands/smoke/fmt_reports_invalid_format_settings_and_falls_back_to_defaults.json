@@ -1,0 +1,73 @@
+{
+  "files": {
+    "A.java": "class A{int x;}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[format.kotlin]\nuse_editorconfig = false\n"
+      },
+      "stderr": {
+        "contains": [
+          "[format.kotlin].use_editorconfig"
+        ]
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[format]\nindent_width = 99\n"
+      },
+      "stderr": {
+        "contains": [
+          "[format].indent_width"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A{int x;}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "[format\n"
+      },
+      "stderr": {
+        "substring_counts": {
+          "TOML parse error": 1
+        }
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {\n    int x;\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

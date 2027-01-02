@@ -1,0 +1,34 @@
+{
+  "files": {
+    "A.java": "class A {\n  class I {}\n  class I {}\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "stdout": {
+        "json_lines": [
+          {
+            "code": "J33061"
+          },
+          {
+            "code": "J05002"
+          }
+        ],
+        "json_field_values": {
+          "/1/relatedInformation/0/file": "A.java",
+          "/1/relatedInformation/0/range/start/line": 1,
+          "/1/relatedInformation/0/range/start/character": 8,
+          "/1/relatedInformation/0/message": "first declared here"
+        }
+      }
+    }
+  ]
+}

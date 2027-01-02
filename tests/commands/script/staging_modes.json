@@ -1,0 +1,111 @@
+{
+  "files": {
+    "A.java": "class A {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "run",
+        "${config_path:staging.star}",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "config_files": {
+        "staging.star": "tx.insert('A.java', 0, '// staged\\n')\n42"
+      },
+      "stderr": {
+        "contains": [
+          "read_only"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:staging.star}",
+        "--no-sync",
+        "--mode",
+        "read-only"
+      ],
+      "exit": 2,
+      "config_files": {
+        "staging.star": "tx.insert('A.java', 0, '// staged\\n')\n42"
+      },
+      "stderr": {
+        "contains": [
+          "read_only"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:staging.star}",
+        "--no-sync",
+        "--apply",
+        "--allow-dirty"
+      ],
+      "exit": 2,
+      "config_files": {
+        "staging.star": "tx.insert('A.java', 0, '// staged\\n')\n42"
+      },
+      "stderr": {
+        "contains": [
+          "read_only"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:staging.star}",
+        "--no-sync",
+        "--mode",
+        "dry-run",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "config_files": {
+        "staging.star": "tx.insert('A.java', 0, '// staged\\n')\n42"
+      },
+      "stdout": {
+        "json_contains": {
+          "result": 42,
+          "tx": {
+            "status": "dry_run",
+            "diff": "--- A.java\n+++ A.java\n@@ -1 +1,2 @@\n+// staged\n class A {}\n"
+          }
+        }
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -12,10 +12,12 @@ description = "Tests of agent configuration patching, adapters, commands, and sk
 workspace = true
 
 [dev-dependencies]
+clap = { version = "4", features = ["derive"] }
 same-file = "1"
 serde_json = { workspace = true }
 tempfile = "3"
-vlie-agent-setup = { path = "../../../crates/app/vlie-agent-setup", features = ["test-utils"] }
+vlie-agent-setup = { path = "../../../crates/app/vlie-agent-setup" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["agent-setup"] }
 vlie-test-support = { path = "../vlie-test-support" }
 
 [[test]]

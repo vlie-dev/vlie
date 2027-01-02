@@ -18,6 +18,7 @@ use vlie_mcp::{
 
 mod bounded_results;
 mod call_lifecycle;
+mod eval_context;
 mod rate_limits;
 mod resource_watch;
 mod result_encoding;
@@ -93,13 +94,13 @@ impl EvalHost for Fixture {
                 EvalItem::Result(json!("x".repeat(120)).to_string()),
                 diagnostic("A.java", &"long ".repeat(100)),
             ]),
-            "cancel" | "write-fails" => {
+            "cancel" | "write-fails" | "write-fails-then-panic" => {
                 self.started
                     .as_ref()
                     .expect("cancellation fixture provides a start signal")
                     .send(())
                     .expect("reader receives the start signal");
-                if script == "write-fails" {
+                if script != "cancel" {
                     context.progress(1, None);
                 }
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -114,6 +115,10 @@ impl EvalHost for Fixture {
                     stopped.send(()).expect("test observes cancellation");
                 }
                 context.progress(1, None);
+                assert_ne!(
+                    script, "write-fails-then-panic",
+                    "host panics after write failure"
+                );
                 EvalOutcome::success(vec![EvalItem::Text("cancelled".into())])
             }
             "error" => EvalOutcome::error("invalid Starlark"),

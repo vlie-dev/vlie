@@ -1,0 +1,46 @@
+{
+  "files": {
+    ".vlie.toml": "[daemon]\nenabled = false\n[format]\nindent_width = 2\n",
+    "A.java": "class A{int x;}\n",
+    "B.kt": "class B{val x=1}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "."
+      ],
+      "exit": 0,
+      "stderr": {
+        "substring_counts": {
+          "[daemon] in workspace configuration": 1
+        }
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {\n  int x;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--language",
+        "kotlin"
+      ],
+      "exit": 0,
+      "stdin": "class B{val x=1}\n",
+      "stderr": {
+        "contains": [
+          "[daemon] in workspace configuration"
+        ]
+      },
+      "stdout": {
+        "exact": "class B {\n  val x = 1\n}\n"
+      }
+    }
+  ]
+}

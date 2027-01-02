@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "args": [
+        "trust"
+      ],
+      "exit": 0,
+      "env": {
+        "VLIE_STACK_SIZE": "8"
+      },
+      "stderr": {
+        "contains": [
+          "VLIE_STACK_SIZE=8"
+        ]
+      }
+    },
+    {
+      "args": [
+        "trust"
+      ],
+      "exit": 0,
+      "env": {
+        "VLIE_STACK_SIZE": "4097"
+      },
+      "stderr": {
+        "contains": [
+          "VLIE_STACK_SIZE=4097"
+        ]
+      }
+    },
+    {
+      "args": [
+        "trust"
+      ],
+      "exit": 0,
+      "env": {
+        "VLIE_STACK_SIZE": "18446744073709551615"
+      },
+      "stderr": {
+        "contains": [
+          "VLIE_STACK_SIZE=18446744073709551615"
+        ]
+      }
+    }
+  ]
+}

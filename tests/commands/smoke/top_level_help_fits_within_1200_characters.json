@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "args": [
+        "--help"
+      ],
+      "exit": 0,
+      "stdout": {
+        "max_length": 1200,
+        "aligned_substrings": {
+          "after": "Global options:",
+          "members": [
+            "--log-format",
+            "--color",
+            "-v,",
+            "--daemon-addr",
+            "--token-file",
+            "-V,"
+          ]
+        }
+      }
+    }
+  ]
+}

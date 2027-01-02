@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Semantic Analysis requirements
@@ -587,13 +587,14 @@ and resolution.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/disabled_checks.rs,
+- tests:
+  [tests/commands/smoke/check_exit_status_follows_generated_source_reporting.json,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_generated_source.kt,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_generated_source.kt]
 
 The analyzer MUST report compilation errors in generated source files
 regardless of configuration.
@@ -602,11 +603,12 @@ regardless of configuration.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   crates/base/vlie-core/src/path.rs,
+  tests/commands/smoke/check_exit_status_follows_generated_source_reporting.json,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
@@ -1074,9 +1076,9 @@ cascade ratio, completeness, and error classification.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
+- tests: [tests/commands/check_cli/strict.json,
   tests/crates/vlied-tests/tests/it/strict_structure_contract.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-parser-tests/tests/it/structural_validation.rs,
@@ -2040,11 +2042,12 @@ them.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+- tests:
+  [tests/commands/smoke/an_out_of_range_stack_size_is_ignored_with_a_warning.json,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,

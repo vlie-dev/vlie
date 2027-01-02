@@ -1,0 +1,195 @@
+{
+  "files": {
+    "workspace/.vlie/project.json": "{\"version\":2,\"modules\":[]}"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "doctor",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "stdout": {
+          "json_contains": {
+            "configuration": {
+              "summary": "Using default configuration.",
+              "path": null
+            },
+            "model": {
+              "freshness": "stale",
+              "writer_version": null
+            }
+          }
+        },
+        "stderr": {
+          "exact": ""
+        },
+        "env": {
+          "VLIE_DAEMON_ENABLED": null,
+          "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+          "VLIE_DAEMON_IDLE_SECS": null,
+          "VLIE_DAEMON_MAX_MEMORY_MB": null,
+          "VLIE_DAEMON_ADDRESS": null,
+          "VLIE_DAEMON_ADDR": null,
+          "VLIE_DAEMON_LOG_LEVEL": null,
+          "VLIE_LOG": null,
+          "RUST_LOG": null,
+          "MAVEN_OPTS": null,
+          "MAVEN_ARGS": null,
+          "JAVA_TOOL_OPTIONS": null,
+          "GRADLE_USER_HOME": null,
+          "GRADLE_OPTS": null,
+          "GRADLE_HOME": null,
+          "JAVA_OPTS": null,
+          "HTTP_PROXY": null,
+          "HTTPS_PROXY": null,
+          "ALL_PROXY": null,
+          "http_proxy": null,
+          "https_proxy": null,
+          "all_proxy": null
+        },
+        "cwd": "workspace"
+      },
+      {
+        "args": [
+          "doctor"
+        ],
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "writer version: unknown"
+          ]
+        },
+        "stderr": {
+          "exact": ""
+        },
+        "env": {
+          "VLIE_DAEMON_ENABLED": null,
+          "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+          "VLIE_DAEMON_IDLE_SECS": null,
+          "VLIE_DAEMON_MAX_MEMORY_MB": null,
+          "VLIE_DAEMON_ADDRESS": null,
+          "VLIE_DAEMON_ADDR": null,
+          "VLIE_DAEMON_LOG_LEVEL": null,
+          "VLIE_LOG": null,
+          "RUST_LOG": null,
+          "MAVEN_OPTS": null,
+          "MAVEN_ARGS": null,
+          "JAVA_TOOL_OPTIONS": null,
+          "GRADLE_USER_HOME": null,
+          "GRADLE_OPTS": null,
+          "GRADLE_HOME": null,
+          "JAVA_OPTS": null,
+          "HTTP_PROXY": null,
+          "HTTPS_PROXY": null,
+          "ALL_PROXY": null,
+          "http_proxy": null,
+          "https_proxy": null,
+          "all_proxy": null
+        },
+        "cwd": "workspace"
+      },
+      {
+        "args": [
+          "doctor",
+          "--format",
+          "json"
+        ],
+        "exit": 0,
+        "stdout": {
+          "json_contains": {
+            "configuration": {
+              "status": "error",
+              "path": "${workspace_path:.vlie.toml}"
+            }
+          },
+          "contains": [
+            "\"configuration\": {\n    \"status\": \"error\",\n    \"summary\": \"Configuration could not be loaded.\",\n    \"hint\": \"Correct the configuration file or --config path.\",\n    \"error\": \"failed to parse "
+          ]
+        },
+        "stderr": {
+          "exact": ""
+        },
+        "env": {
+          "VLIE_DAEMON_ENABLED": null,
+          "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+          "VLIE_DAEMON_IDLE_SECS": null,
+          "VLIE_DAEMON_MAX_MEMORY_MB": null,
+          "VLIE_DAEMON_ADDRESS": null,
+          "VLIE_DAEMON_ADDR": null,
+          "VLIE_DAEMON_LOG_LEVEL": null,
+          "VLIE_LOG": null,
+          "RUST_LOG": null,
+          "MAVEN_OPTS": null,
+          "MAVEN_ARGS": null,
+          "JAVA_TOOL_OPTIONS": null,
+          "GRADLE_USER_HOME": null,
+          "GRADLE_OPTS": null,
+          "GRADLE_HOME": null,
+          "JAVA_OPTS": null,
+          "HTTP_PROXY": null,
+          "HTTPS_PROXY": null,
+          "ALL_PROXY": null,
+          "http_proxy": null,
+          "https_proxy": null,
+          "all_proxy": null
+        },
+        "cwd": "workspace",
+        "files": {
+          ".vlie.toml": "broken = ["
+        }
+      },
+      {
+        "args": [
+          "doctor",
+          "--format",
+          "json",
+          "--config",
+          "${workspace_path:explicit.toml}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "json_contains": {
+            "configuration": {
+              "status": "ok",
+              "path": "${workspace_path:explicit.toml}"
+            }
+          }
+        },
+        "stderr": {
+          "exact": ""
+        },
+        "env": {
+          "VLIE_DAEMON_ENABLED": null,
+          "VLIE_DAEMON_IDLE_TIMEOUT_SECS": null,
+          "VLIE_DAEMON_IDLE_SECS": null,
+          "VLIE_DAEMON_MAX_MEMORY_MB": null,
+          "VLIE_DAEMON_ADDRESS": null,
+          "VLIE_DAEMON_ADDR": null,
+          "VLIE_DAEMON_LOG_LEVEL": null,
+          "VLIE_LOG": null,
+          "RUST_LOG": null,
+          "MAVEN_OPTS": null,
+          "MAVEN_ARGS": null,
+          "JAVA_TOOL_OPTIONS": null,
+          "GRADLE_USER_HOME": null,
+          "GRADLE_OPTS": null,
+          "GRADLE_HOME": null,
+          "JAVA_OPTS": null,
+          "HTTP_PROXY": null,
+          "HTTPS_PROXY": null,
+          "ALL_PROXY": null,
+          "http_proxy": null,
+          "https_proxy": null,
+          "all_proxy": null
+        },
+        "cwd": "workspace",
+        "files": {
+          "explicit.toml": ""
+        }
+      }
+    ]
+  ]
+}

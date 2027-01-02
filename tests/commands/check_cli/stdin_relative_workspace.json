@@ -1,0 +1,45 @@
+{
+  "files": {
+    ".vlie.toml": "",
+    "src/main/java/p/B.java": "package p;\npublic class B { public static int ONE = \"s\"; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdin": "package p;\nclass A { int x = B.ONE; }\n",
+      "stdout": {
+        "json_lines_every": {
+          "file": "<stdin>",
+          "severity": "warning"
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdin": "package p;\nclass A { int x = B.ONE; }\n",
+      "stdout": {
+        "json_lines_every": {
+          "file": "<stdin>",
+          "severity": "warning"
+        }
+      },
+      "cwd": "src/main/java/p"
+    }
+  ]
+}

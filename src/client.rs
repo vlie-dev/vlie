@@ -9,6 +9,7 @@ pub mod management;
 pub use management::manage;
 pub mod relay;
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
@@ -141,6 +142,37 @@ fn daemon_config() -> &'static vlie_config::DaemonConfig {
 pub fn address(flag: Option<&str>) -> Option<String> {
     flag.map(str::to_owned)
         .or_else(|| daemon_config().address.clone())
+}
+
+/// Resolve directory mappings for the selected command. Explicit flags win
+/// over the environment. Agent setup and update may carry mappings to install
+/// for a later command.
+///
+/// # Errors
+/// Rejects invalid environment mappings and mappings on local-only commands.
+pub fn path_map<'a>(
+    cli: &'a Cli,
+    forwarding: Option<Forwarding>,
+    environment: impl FnOnce() -> Option<OsString>,
+) -> Result<Cow<'a, [String]>, &'static str> {
+    if forwarding.is_none() {
+        let agent_passthrough = matches!(
+            cli.command,
+            Some(Commands::Agent {
+                command: vlie_agent_setup::cli::AgentCommand::Setup { .. }
+                    | vlie_agent_setup::cli::AgentCommand::Update { .. },
+            })
+        );
+        if !agent_passthrough && !cli.path_map.is_empty() {
+            return Err("--path-map requires a daemon-forwarded command");
+        }
+        return Ok(Cow::Borrowed(&cli.path_map));
+    }
+    if cli.path_map.is_empty() {
+        daemon::parse_env_path_map(environment().as_deref()).map(Cow::Owned)
+    } else {
+        Ok(Cow::Borrowed(&cli.path_map))
+    }
 }
 
 /// Runs the command line `args`, without the program name, in the daemon at

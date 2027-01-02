@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Bad.java": "class Bad {"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--watch",
+        "--format",
+        "compact",
+        "--output",
+        "${workspace_path:missing-dir/watch.compact}",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "Error:"
+        ]
+      }
+    }
+  ]
+}

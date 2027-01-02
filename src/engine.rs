@@ -73,13 +73,136 @@ pub fn run(args: &[OsString], watch: bool) -> i32 {
 /// Returns a filesystem error if the running client cannot be located.
 pub fn sibling() -> std::io::Result<PathBuf> {
     // `current_exe()` failure is an OS-environment error unreachable in unit
-    // tests; `Broken::Unlocated` formatting is tested directly below.
+    // tests; the companion exercises the `Broken::Unlocated` diagnostic.
     let client = std::env::current_exe()?;
     // Linux reports the file a symlink points at and macOS the link, so
     // resolve it: the pair is installed together, a link to `vlie` may not be.
     #[cfg(unix)]
     let client = client.canonicalize()?;
     Ok(client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// Report requested from the sibling engine.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Probe {
+    /// Build identity for handoff compatibility.
+    BuildId,
+    /// Editor protocol and capabilities without analysis.
+    EditorProtocol,
+}
+
+/// Result of a completed engine inspection process.
+pub struct ProbeOutput {
+    /// Whether the process exited successfully.
+    pub success: bool,
+    /// The report the engine wrote to stdout.
+    pub stdout: Vec<u8>,
+    /// The process status, for a failed inspection's diagnostic.
+    pub status: String,
+}
+
+/// Inspect an engine via the process boundary. Inspection never supplies
+/// stdin to the engine, which belongs to the command the user requested.
+pub struct EngineInspection<'a, P> {
+    engine: &'a Path,
+    probe: P,
+}
+
+impl<'a, P> EngineInspection<'a, P>
+where
+    P: Fn(&Path, Probe) -> std::io::Result<ProbeOutput>,
+{
+    /// Use the given process adapter to inspect the named engine.
+    pub fn new(engine: &'a Path, probe: P) -> Self {
+        Self { engine, probe }
+    }
+
+    /// Check that the engine runs and reports this build's identity.
+    ///
+    /// # Errors
+    /// Returns a typed installation failure if the engine cannot run or is
+    /// from a different build.
+    pub fn check_build(&self) -> Result<(), Broken> {
+        let probe = match (self.probe)(self.engine, Probe::BuildId) {
+            Ok(probe) => probe,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Broken::Missing(self.engine.to_owned()));
+            }
+            Err(e) => return Err(Broken::Unrunnable(self.engine.to_owned(), e)),
+        };
+        let theirs = String::from_utf8_lossy(&probe.stdout);
+        let theirs = theirs.trim();
+        if theirs.is_empty() {
+            let e = std::io::Error::other(format!("it reported no build ({})", probe.status));
+            return Err(Broken::Unrunnable(self.engine.to_owned(), e));
+        }
+        if !probe.success {
+            let e = std::io::Error::other(format!("its build probe failed ({})", probe.status));
+            return Err(Broken::Unrunnable(self.engine.to_owned(), e));
+        }
+        if theirs == crate::BUILD_ID {
+            Ok(())
+        } else {
+            Err(Broken::Mismatched(
+                self.engine.to_owned(),
+                theirs.to_owned(),
+            ))
+        }
+    }
+
+    /// Read and validate the editor protocol without starting analysis.
+    pub fn editor_protocol(&self) -> Option<serde_json::Value> {
+        let output = (self.probe)(self.engine, Probe::EditorProtocol).ok()?;
+        if !output.success {
+            return None;
+        }
+        let mut payload: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+        if payload["build_id"] != crate::BUILD_ID {
+            return None;
+        }
+        let features = payload.as_object_mut()?.remove("editor_features")?;
+        let version = u32::try_from(features["protocol"].as_u64()?).ok()?;
+        if version == 0 || payload["editor_protocol"] != version {
+            return None;
+        }
+        for key in [
+            "requests",
+            "serverRequests",
+            "notifications",
+            "commands",
+            "settings",
+            "initializationOptions",
+            "uriSchemes",
+        ] {
+            let names = features.get(key)?.as_array()?;
+            if names
+                .iter()
+                .any(|name| name.as_str().is_none_or(str::is_empty))
+            {
+                return None;
+            }
+        }
+        Some(features)
+    }
+}
+
+fn inspect(engine: &Path, probe: Probe) -> std::io::Result<ProbeOutput> {
+    let mut command = Command::new(engine);
+    command.stdin(Stdio::null());
+    match probe {
+        Probe::BuildId => {
+            command.arg("--build-id");
+        }
+        Probe::EditorProtocol => {
+            command.arg("--editor-protocol").stderr(Stdio::null());
+        }
+    }
+    let output = command.output()?;
+    Ok(ProbeOutput {
+        success: output.status.success(),
+        stdout: output.stdout,
+        status: output.status.to_string(),
+    })
 }
 
 /// Checks that `engine` runs and reports this build's `build_id`
@@ -89,27 +212,7 @@ pub fn sibling() -> std::io::Result<PathBuf> {
 /// Returns a typed installation failure if the engine cannot run or is from
 /// a different build.
 pub fn check_build(engine: &Path) -> Result<(), Broken> {
-    // Standard input stays closed to the probe: it belongs to the command.
-    let probe = Command::new(engine)
-        .arg("--build-id")
-        .stdin(Stdio::null())
-        .output();
-    let probe = match probe {
-        Ok(probe) => probe,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(Broken::Missing(engine.to_owned()));
-        }
-        Err(e) => return Err(Broken::Unrunnable(engine.to_owned(), e)),
-    };
-    let theirs = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
-    if probe.status.success() && theirs == crate::BUILD_ID {
-        Ok(())
-    } else if theirs.is_empty() {
-        let e = std::io::Error::other(format!("it reported no build ({})", probe.status));
-        Err(Broken::Unrunnable(engine.to_owned(), e))
-    } else {
-        Err(Broken::Mismatched(engine.to_owned(), theirs))
-    }
+    EngineInspection::new(engine, inspect).check_build()
 }
 
 /// The engine run: `--oneshot`, the handoff and the user's command line.
@@ -159,41 +262,5 @@ fn hand_over(engine: &Path, args: &[OsString], watch: bool) -> Result<i32, Broke
 
 /// Query the sibling's editor protocol without starting its analysis runtime.
 pub fn editor_protocol() -> Option<serde_json::Value> {
-    let engine = sibling().ok()?;
-    let output = Command::new(engine)
-        .arg("--editor-protocol")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let mut payload: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    if payload["build_id"] != crate::BUILD_ID {
-        return None;
-    }
-    let features = payload.as_object_mut()?.remove("editor_features")?;
-    let version = u32::try_from(features["protocol"].as_u64()?).ok()?;
-    if version == 0 || payload["editor_protocol"] != version {
-        return None;
-    }
-    for key in [
-        "requests",
-        "serverRequests",
-        "notifications",
-        "commands",
-        "settings",
-        "initializationOptions",
-        "uriSchemes",
-    ] {
-        let names = features.get(key)?.as_array()?;
-        if names
-            .iter()
-            .any(|name| name.as_str().is_none_or(str::is_empty))
-        {
-            return None;
-        }
-    }
-    Some(features)
+    EngineInspection::new(&sibling().ok()?, inspect).editor_protocol()
 }

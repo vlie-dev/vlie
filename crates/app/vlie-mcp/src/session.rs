@@ -18,7 +18,7 @@ use vlie_runtime::context;
 
 use crate::notify::{Listener, ResourceWatch, SUBSCRIPTION_ID};
 use crate::protocol::{Action, PRINT_LEVEL, Protocol, RpcError, is_id, server_metadata, success};
-use crate::rate_limits::{ProgressWindow, RateWindow, admission_now};
+use crate::rate_limits::{ProgressWindow, RateWindow};
 use crate::{Code, EvalContext, EvalError, EvalHost, EvalOptions, result};
 
 /// Caps a buffered request at 1 MiB, including its delimiter. Raising this
@@ -60,13 +60,15 @@ pub fn serve(
     root: &Path,
     version: &str,
 ) -> io::Result<()> {
-    serve_with_shutdown(input, output, host, root, version, || false)
+    serve_with_shutdown(input, output, host, root, version, Instant::now, || false)
 }
 
 /// Serve a transport whose embedding may initiate a graceful shutdown.
 /// The embedding unblocks input on shutdown and keeps output writable for
 /// terminal subscription frames where possible. EOF from the client alone
-/// does not end subscriptions gracefully.
+/// does not end subscriptions gracefully. The embedding supplies monotonic
+/// time for the admission and progress rate windows shared by the reader
+/// and worker.
 ///
 /// # Errors
 ///
@@ -77,6 +79,7 @@ pub fn serve_with_shutdown(
     host: &dyn EvalHost,
     root: &Path,
     version: &str,
+    now: impl Fn() -> Instant + Sync,
     shutdown: impl Fn() -> bool,
 ) -> io::Result<()> {
     let state = Mutex::new(State {
@@ -89,6 +92,7 @@ pub fn serve_with_shutdown(
     let (sender, receiver) = mpsc::sync_channel(MAX_QUEUED_CALLS);
     let (evaluated, read) = thread::scope(|scope| {
         let worker_state = &state;
+        let now = &now;
         let worker = thread::Builder::new()
             .name("vlie-mcp-eval".into())
             .stack_size(vlie_runtime::depth::stack_size())
@@ -100,7 +104,8 @@ pub fn serve_with_shutdown(
                         // the state lock. The reservation stays in the map until
                         // a response is sent under that lock; on unwind fail_job
                         // retires any remaining reservation and the worker exits.
-                        let work = AssertUnwindSafe(|| evaluate(&job, host, worker_state, version));
+                        let work =
+                            AssertUnwindSafe(|| evaluate(&job, host, worker_state, version, now));
                         if vlie_runtime::isolation::catch(work).is_err() {
                             // Admission holds this same lock across enqueue and
                             // reservation. Drain and disconnect before another call
@@ -138,12 +143,12 @@ pub fn serve_with_shutdown(
             root,
             version,
             protocol: Protocol::default(),
-            invocations: RateWindow::new(admission_now()),
+            invocations: RateWindow::new(now()),
         };
         // The watch ends with the session, a panic of the reader included.
         let end = watch.end_on_drop();
         let result = match &watcher {
-            Ok(_) => session.read(&mut input, &shutdown),
+            Ok(_) => session.read(&mut input, &shutdown, now),
             Err(e) => Err(io::Error::new(e.kind(), e.to_string())),
         };
         drop(end);
@@ -293,7 +298,12 @@ struct Session<'a, W> {
 }
 
 impl<W: Write> Session<'_, W> {
-    fn read(&mut self, input: &mut impl BufRead, shutdown: &impl Fn() -> bool) -> io::Result<()> {
+    fn read(
+        &mut self,
+        input: &mut impl BufRead,
+        shutdown: &impl Fn() -> bool,
+        now: &impl Fn() -> Instant,
+    ) -> io::Result<()> {
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -318,7 +328,7 @@ impl<W: Write> Session<'_, W> {
                 continue;
             }
             match serde_json::from_slice::<Value>(&line) {
-                Ok(frame) => self.handle(&frame, admission_now()),
+                Ok(frame) => self.handle(&frame, now()),
                 Err(_) => self
                     .state
                     .lock()
@@ -512,14 +522,20 @@ impl<W: Write> Session<'_, W> {
     }
 }
 
-fn evaluate(job: &Job, host: &dyn EvalHost, state: &Mutex<State<impl Write>>, version: &str) {
-    let notifications = Cell::new(ProgressWindow::new(Instant::now()));
+fn evaluate(
+    job: &Job,
+    host: &dyn EvalHost,
+    state: &Mutex<State<impl Write>>,
+    version: &str,
+    now: &impl Fn() -> Instant,
+) {
+    let notifications = Cell::new(ProgressWindow::new(now()));
     let progress = |completed, total| {
         let Some(token) = &job.progress_token else {
             return;
         };
         let mut next = notifications.get();
-        let Some(frame) = next.frame(token, completed, total, Instant::now()) else {
+        let Some(frame) = next.frame(token, completed, total, now()) else {
             return;
         };
         let mut state = state.lock();

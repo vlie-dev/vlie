@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Bounded CLI evaluation reports and MCP tool result encoding.
+
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 
@@ -91,6 +93,12 @@ pub fn bounded_content(outcome: &mut EvalOutcome, limit: usize, modern: bool) ->
             modern,
         );
     }
+    // The diagnostic objects belong to the MCP item encoder, paired with
+    // its text blocks. An extension field in a host report cannot replace
+    // them or consume space reserved for them.
+    if let Some(fields) = evaluation.as_object_mut() {
+        fields.remove("diagnostics");
+    }
     let result_text = match outcome.items.first() {
         Some(EvalItem::Result(text)) => Some(text.as_str()),
         _ => None,
@@ -161,7 +169,7 @@ pub fn bounded_content(outcome: &mut EvalOutcome, limit: usize, modern: bool) ->
         result["isError"] = json!(true);
     }
     install_evaluation(&mut result, evaluation, result_text, limit);
-    fit_transaction_metadata(result, limit, modern)
+    fit_transaction_metadata(result, limit, modern, outcome.text_sources.as_deref())
 }
 
 /// Merge the bounded evaluation metadata and include the CLI text when it fits.
@@ -243,8 +251,10 @@ fn valid_evaluation(value: &Value) -> bool {
         )
         && tx["files_changed"].is_u64()
         && tx["diff"].is_string()
+        && tx.get("error").is_none_or(Value::is_string)
         && stats["diff_bytes"].is_u64()
         && stats.get("result_bytes").is_none_or(Value::is_u64)
+        && stats.get("max_output_bytes").is_none_or(Value::is_u64)
         && tx
             .get("diagnostics_delta")
             .is_none_or(|delta| delta["fixed"].is_u64() && delta["introduced"].is_array())
@@ -274,8 +284,6 @@ fn minimum_evaluation_size(evaluation: &Value, omit_result: bool) -> usize {
         minimum["stats"]["result_bytes"] = size.clone();
     }
     let bytes = encoded_size(&minimum, usize::MAX);
-    #[cfg(feature = "test-utils")]
-    MINIMUM_COPY_BYTES.with(|copied| copied.set(bytes));
     if omit_result {
         bytes
     } else {
@@ -285,7 +293,12 @@ fn minimum_evaluation_size(evaluation: &Value, omit_result: bool) -> usize {
 
 /// At the smallest tool output bounds, even a transaction with an empty diff
 /// and no diagnostic entries may be too large beside the MCP envelope.
-fn fit_transaction_metadata(mut result: Value, limit: usize, modern: bool) -> Value {
+fn fit_transaction_metadata(
+    mut result: Value,
+    limit: usize,
+    modern: bool,
+    sources: Option<&str>,
+) -> Value {
     if encoded_size(&result, limit) <= limit {
         return result;
     }
@@ -341,6 +354,13 @@ fn fit_transaction_metadata(mut result: Value, limit: usize, modern: bool) -> Va
         }),
         modern,
     );
+    // Keep required provenance whenever it fits beside the mandatory
+    // write outcome, even when the host report itself cannot be sent.
+    if let Some(records) = sources
+        && text_block_size(records) <= limit.saturating_sub(encoded_size(&compact, limit))
+    {
+        compact["content"] = json!([text_block(records.to_owned())]);
+    }
     let fixed = &report["tx"]["diagnostics_delta"]["fixed"];
     if !fixed.is_null() {
         compact["structuredContent"]["tx"]["diagnostics_delta"] = json!({"fixed": fixed});
@@ -358,7 +378,7 @@ fn fit_transaction_metadata(mut result: Value, limit: usize, modern: bool) -> Va
         &[EvalItem::Text(
             "transaction metadata exceeds max_output_bytes".into(),
         )],
-        None,
+        sources,
         true,
         limit,
         modern,
@@ -481,15 +501,7 @@ fn trim_evaluation(mut value: Value, limit: usize) -> Value {
     value
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static EVALUATION_SIZE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static MINIMUM_COPY_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 fn evaluation_size(value: &Value) -> usize {
-    #[cfg(feature = "test-utils")]
-    EVALUATION_SIZE_CHECKS.with(|checks| checks.set(checks.get() + 1));
     encoded_size(value, usize::MAX)
 }
 
@@ -652,19 +664,12 @@ fn shell(is_error: bool, modern: bool) -> Value {
 const EMPTY_TEXT_BLOCK_BYTES: usize = r#"{"type":"text","text":""}"#.len();
 
 /// Exact encoded byte length of a text content block, without allocation.
-pub fn text_block_size(text: &str) -> usize {
+fn text_block_size(text: &str) -> usize {
     EMPTY_TEXT_BLOCK_BYTES + text.chars().map(encoded_char_width).sum::<usize>()
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static TEXT_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Create a protocol text content block, taking ownership of its text.
-pub fn text_block(text: String) -> Value {
-    #[cfg(feature = "test-utils")]
-    TEXT_BLOCKS.with(|blocks| blocks.set(blocks.get() + 1));
+fn text_block(text: String) -> Value {
     let mut block = json!({"type":"text"});
     block["text"] = Value::String(text);
     block
@@ -746,35 +751,5 @@ fn encoded_size(value: &Value, limit: usize) -> usize {
         limit.saturating_add(1)
     } else {
         limit - counter.0
-    }
-}
-
-/// Counts collected by the result encoder's test instrumentation.
-#[cfg(feature = "test-utils")]
-#[derive(Debug, Default)]
-pub struct ResultCounters {
-    /// Text blocks materialized by the encoder.
-    pub text_blocks: usize,
-    /// Bytes in the last minimum transaction envelope estimate.
-    pub minimum_copy_bytes: usize,
-    /// Whole-evaluation encodings performed by the size preflight.
-    pub evaluation_size_checks: usize,
-}
-
-/// Reset the calling thread's result encoding instrumentation.
-#[cfg(feature = "test-utils")]
-pub fn reset_result_counters() {
-    TEXT_BLOCKS.with(|blocks| blocks.set(0));
-    MINIMUM_COPY_BYTES.with(|bytes| bytes.set(0));
-    EVALUATION_SIZE_CHECKS.with(|checks| checks.set(0));
-}
-
-/// Read the calling thread's result encoding instrumentation.
-#[cfg(feature = "test-utils")]
-pub fn result_counters() -> ResultCounters {
-    ResultCounters {
-        text_blocks: TEXT_BLOCKS.with(std::cell::Cell::get),
-        minimum_copy_bytes: MINIMUM_COPY_BYTES.with(std::cell::Cell::get),
-        evaluation_size_checks: EVALUATION_SIZE_CHECKS.with(std::cell::Cell::get),
     }
 }

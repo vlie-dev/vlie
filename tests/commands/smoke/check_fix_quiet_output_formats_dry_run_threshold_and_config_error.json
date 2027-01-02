@@ -1,0 +1,126 @@
+{
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \".\", \"kind\": \"source\", \"language\": \"java\"}], \"dependencies\": []}]}",
+    "p/Unused.java": "package p;\npublic class Unused {}\n",
+    "A.java": "import p.Unused;\nclass A {}\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--dry-run",
+          "--output",
+          "${workspace_path:diff.patch}",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "exact": ""
+        },
+        "expected_files": {
+          "diff.patch": {
+            "content": {
+              "contains": [
+                "-import p.Unused;"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--quiet",
+          "--format",
+          "sarif",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        },
+        "stderr": {
+          "excludes": [
+            "Fixed "
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--format",
+          "gitlab",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--dry-run",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "files": {
+          "A.java": "class A { int x = \"bad\"; }\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--format",
+          "json",
+          "--output",
+          "${workspace_path:remaining.json}",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "exact": ""
+        },
+        "expected_files": {
+          "remaining.json": {
+            "content": {
+              "contains": [
+                "A.java"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--fix",
+          "--allow-dirty",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 2,
+        "files": {
+          ".vlie.toml": "not = [valid toml"
+        }
+      }
+    ]
+  ]
+}

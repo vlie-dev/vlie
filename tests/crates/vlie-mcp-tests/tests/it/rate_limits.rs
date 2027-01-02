@@ -42,3 +42,52 @@ fn progress_window_limits_a_burst_and_preserves_monotonic_values() {
             .is_some()
     );
 }
+
+#[test]
+fn admission_window_counts_only_accepted_attempts_and_renews_at_boundary() {
+    use vlie_mcp::rate_limits::RateWindow;
+
+    let start = Instant::now();
+    let mut window = RateWindow::new(start);
+    assert!(!window.take(start, 0));
+    assert!(window.take(start, 1));
+    assert!(!window.take(start, 1));
+    assert!(window.take(start, 2));
+    let before = start + Duration::from_millis(999);
+    assert!(!window.take(before, 2));
+    let boundary = start + Duration::from_secs(1);
+    assert!(window.take(boundary, 2));
+    assert!(window.take(boundary, 2));
+    assert!(!window.take(boundary, 2));
+    let later = boundary + Duration::from_secs(17);
+    assert!(!window.take(later, 0));
+    assert!(window.take(later, 1));
+    assert!(!window.take(later, 1));
+}
+
+#[test]
+fn rejected_progress_does_not_spend_budget_or_advance_cursor() {
+    let start = Instant::now();
+    let mut progress = ProgressWindow::new(start);
+    let token = json!(u64::MAX);
+    assert_eq!(
+        progress.frame(&token, 0, None, start).unwrap()["params"],
+        json!({"progressToken":u64::MAX,"progress":0})
+    );
+    for _ in 0..100 {
+        assert!(progress.frame(&token, 0, None, start).is_none());
+    }
+    for completed in 1..16 {
+        assert_eq!(
+            progress.frame(&token, completed, Some(16), start).unwrap()["params"]["progress"],
+            completed
+        );
+    }
+    assert!(progress.frame(&token, u64::MAX, None, start).is_none());
+    let renewed = start + Duration::from_secs(1);
+    assert!(progress.frame(&token, 14, None, renewed).is_none());
+    assert_eq!(
+        progress.frame(&token, 16, None, renewed).unwrap()["params"],
+        json!({"progressToken":u64::MAX,"progress":16})
+    );
+}

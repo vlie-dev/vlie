@@ -1,0 +1,72 @@
+{
+  "files": {
+    "Main.java": "class Main {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--project",
+        "${workspace}/Main.java"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "is not a directory"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--project",
+        "${workspace}/Main.java",
+        "--watch"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "is not a directory"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--project",
+        "${workspace}/missing"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "is not a directory"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--project",
+        "${workspace}/missing",
+        "--watch"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "is not a directory"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--project",
+        "${workspace}/missing",
+        "--dump-cst",
+        "--file",
+        "${workspace}/Main.java"
+      ],
+      "exit": 0
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "files": {
+    "src/p/Old.java": "package p;\n\npublic class Old {\n    @Deprecated public Old() {}\n    @Deprecated public static int area(int side) { return side; }\n    public static int kept() { return area(1) + area(2); }\n}\n",
+    "src/q/use.kt": "package q\n\nimport p.Old\n\n@Deprecated(\"no\") fun gone() = 1\n@Deprecated(\"unused\") fun unused() = 1\nfun caller() = gone() + Old.area(3)\n",
+    "src/r/Deprecated.java": "package r;\n\npublic @interface Deprecated {}\n",
+    "src/r/Mine.java": "package r;\n\nclass Mine {\n    @Deprecated static void near() {}\n    @r.Deprecated static void far() {}\n    @java.lang.Deprecated static void real() {}\n    void use() { near(); far(); real(); }\n}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "eval",
+        "print('looking')\nworkspace.files().total"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "4\n"
+      },
+      "stderr": {
+        "exact": "looking\n"
+      }
+    },
+    {
+      "args": [
+        "eval",
+        "fail('no')"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "no"
+        ]
+      }
+    },
+    {
+      "args": [
+        "eval",
+        "'x' * 2000000"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "2,000,002 characters, over the 60,000-character bound"
+        ]
+      }
+    },
+    {
+      "args": [
+        "run",
+        "missing"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "deprecated-callers"
+        ]
+      }
+    },
+    {
+      "args": [
+        "run",
+        "deprecated-callers",
+        "--arg",
+        "limit=x"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "limit"
+        ]
+      }
+    },
+    {
+      "args": [
+        "run",
+        "deprecated-callers",
+        "--arg",
+        "limit"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "NAME=VALUE"
+        ]
+      }
+    },
+    {
+      "args": [
+        "eval",
+        "1",
+        "--root",
+        "absent"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "absent"
+        ]
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:one.star}",
+        "--arg",
+        "at=q.gone"
+      ],
+      "exit": 0,
+      "config_files": {
+        "one.star": "ARGS = {'at': arg.target(doc = 'A declaration.')}\ndef main(args): return args.at.name\n"
+      },
+      "stdout": {
+        "exact": "\"gone\"\n"
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:one.star}",
+        "--arg",
+        "at=q.none"
+      ],
+      "exit": 3,
+      "config_files": {
+        "one.star": "ARGS = {'at': arg.target(doc = 'A declaration.')}\ndef main(args): return args.at.name\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "cases": [
+    {
+      "args": [
+        "fix",
+        "src/main/java/build/generated/app/UseHelper.java:4:5",
+        "--fix",
+        "add-import:dep.Helper",
+        "--apply",
+        "--allow-dirty"
+      ],
+      "exit": 2,
+      "files": {
+        "src/main/java/build/generated/app/UseHelper.java": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+      },
+      "stderr": {
+        "contains": [
+          "generated",
+          "UseHelper.java"
+        ]
+      },
+      "expected_files": {
+        "src/main/java/build/generated/app/UseHelper.java": {
+          "content": {
+            "exact": "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "fix",
+        "src/main/kotlin/build/generated/app/UseKtHelper.kt:4:12",
+        "--fix",
+        "add-import:dep.KtHelper",
+        "--apply",
+        "--allow-dirty"
+      ],
+      "exit": 2,
+      "files": {
+        "src/main/kotlin/build/generated/app/UseKtHelper.kt": "package app\n\nclass UseKtHelper {\n    val h: KtHelper? = null\n}\n"
+      },
+      "stderr": {
+        "contains": [
+          "generated",
+          "UseKtHelper.kt"
+        ]
+      },
+      "expected_files": {
+        "src/main/kotlin/build/generated/app/UseKtHelper.kt": {
+          "content": {
+            "exact": "package app\n\nclass UseKtHelper {\n    val h: KtHelper? = null\n}\n"
+          }
+        }
+      }
+    }
+  ],
+  "files": {
+    ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"modules\": [{\"id\": \":app\", \"path\": \".\", \"source_roots\": [{\"path\": \"src/main/java\", \"kind\": \"source\", \"language\": \"java\"}, {\"path\": \"src/main/kotlin\", \"kind\": \"source\", \"language\": \"kotlin\"}], \"dependencies\": []}]}",
+    "src/main/java/dep/Helper.java": "package dep;\n\npublic class Helper {}\n",
+    "src/main/java/dep/Unused.java": "package dep;\n\npublic class Unused {}\n",
+    "src/main/kotlin/dep/KtHelper.kt": "package dep\n\nclass KtHelper\n"
+  }
+}

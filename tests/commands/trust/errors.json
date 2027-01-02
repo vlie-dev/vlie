@@ -1,0 +1,51 @@
+{
+  "cases": [
+    {
+      "args": [
+        "trust"
+      ],
+      "exit": 2,
+      "config_files": {
+        "vlie/trust.toml": "not_a_valid_toml = [\n"
+      },
+      "stderr": {
+        "contains": [
+          "cannot parse trust list",
+          "TOML parse error"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "content": {
+            "exact": "not_a_valid_toml = [\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace_path:does-not-exist}"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "cannot resolve workspace root",
+          "does-not-exist"
+        ]
+      },
+      "expected_config_files": {
+        "vlie/trust.toml": {
+          "absent": true
+        }
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      }
+    }
+  ]
+}

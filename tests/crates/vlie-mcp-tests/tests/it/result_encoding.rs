@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use proptest::prelude::*;
 use serde_json::{Value, json};
-use vlie_mcp::result::{
-    bounded_content, bounded_response, reset_result_counters, result_counters, text_block,
-    text_block_size,
-};
+use vlie_mcp::result::{bounded_content, bounded_response};
 use vlie_mcp::{EvalItem, EvalOutcome, bound_evaluation};
 
 #[test]
@@ -40,23 +38,37 @@ fn modern_structured_text_copy_fits_without_displacing_result_or_provenance() {
 }
 
 #[test]
-fn result_size_preflight_does_not_build_text_blocks() {
+fn escaped_result_and_provenance_fit_the_exact_bound() {
     let text: String = (0..=31).map(|code| char::from_u32(code).unwrap()).collect();
     let text = format!("{text}\\\"é😀").repeat(128);
     let mut outcome =
         EvalOutcome::success(vec![EvalItem::Result(text.clone())]).with_text_sources(text.clone());
-    reset_result_counters();
     let answer = bounded_content(&mut outcome, 64 * 1024, true);
     assert_eq!(answer["isError"], false);
     assert_eq!(answer["content"][0]["text"], text);
     assert_eq!(answer["content"][1]["text"], text);
-    assert_eq!(result_counters().text_blocks, 2);
-    let text_size = text_block_size(&text);
-    assert_eq!(text_size, text_block(text).to_string().len());
+    assert_eq!(answer["content"].as_array().unwrap().len(), 2);
+    let exact = answer.to_string().len();
+    assert_eq!(bounded_content(&mut outcome, exact, true), answer);
+    let below = bounded_content(&mut outcome, exact - 1, true);
+    assert_eq!(below["isError"], true);
     assert_eq!(
-        text_block_size(""),
-        text_block(String::new()).to_string().len()
+        below["content"].as_array().unwrap().last().unwrap()["text"],
+        text
     );
+    assert!(below.to_string().len() < exact);
+
+    let mut empty = EvalOutcome::success(vec![
+        EvalItem::Text("x".repeat(300)),
+        EvalItem::Text(String::new()),
+    ]);
+    let answer = bounded_content(&mut empty, 4096, true);
+    assert_eq!(answer["content"][1], json!({"type":"text","text":""}));
+    let exact = answer.to_string().len();
+    assert_eq!(bounded_content(&mut empty, exact, true), answer);
+    let below = bounded_content(&mut empty, exact - 1, true);
+    assert_eq!(below["truncated"], true);
+    assert!(below.to_string().len() < exact);
 }
 
 #[test]
@@ -191,7 +203,7 @@ fn cli_evaluation_metadata_fits_the_minimum_bound() {
 }
 
 #[test]
-fn minimum_transaction_estimate_does_not_copy_diagnostic_payloads() {
+fn large_diagnostic_payloads_leave_mandatory_transaction_metadata() {
     let evaluation = json!({
         "ok": false,
         "result": null,
@@ -208,7 +220,6 @@ fn minimum_transaction_estimate_does_not_copy_diagnostic_payloads() {
         "truncated": false,
         "stats": {"diff_bytes": 1000}
     });
-    reset_result_counters();
     let answer = bounded_content(
         &mut EvalOutcome::success(vec![EvalItem::Result("null\n".into())])
             .with_evaluation(evaluation),
@@ -221,8 +232,15 @@ fn minimum_transaction_estimate_does_not_copy_diagnostic_payloads() {
         2
     );
     assert!(answer.to_string().len() <= 512, "{answer}");
-    let bytes = result_counters().minimum_copy_bytes;
-    assert!((1..=512).contains(&bytes), "{bytes} bytes");
+    assert_eq!(answer["structuredContent"]["tx"]["files_changed"], 1);
+    assert_eq!(answer["structuredContent"]["stats"]["diff_bytes"], 1000);
+    assert!(
+        answer["structuredContent"]["tx"]["diagnostics_delta"]["introduced"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(answer["structuredContent"]["truncated"], true);
 }
 
 #[test]
@@ -410,7 +428,7 @@ fn transaction_result_bounds_introduced_diagnostics_delta_under_limit() {
 }
 
 #[test]
-fn trimming_diagnostics_does_not_reserialize_the_remaining_evaluation() {
+fn trimming_diagnostics_preserves_the_longest_fitting_ordered_prefix() {
     let diagnostics: Vec<_> = (0..256)
         .map(|id| json!({"id":id,"message":"😀\nerror"}))
         .collect();
@@ -419,7 +437,6 @@ fn trimming_diagnostics_does_not_reserialize_the_remaining_evaluation() {
         "stats":{"diff_bytes":0},
         "tx":{"status":"rolled_back","files_changed":1,"diff":"", "diagnostics_delta":{"fixed":2,"introduced":diagnostics}}
     });
-    reset_result_counters();
     let bounded = bound_evaluation(evaluation, 512);
     assert!(bounded.to_string().len() <= 512);
     let retained = bounded["tx"]["diagnostics_delta"]["introduced"]
@@ -438,8 +455,7 @@ fn trimming_diagnostics_does_not_reserialize_the_remaining_evaluation() {
         .push(json!({"id":next_id,"message":"😀\nerror"}));
     assert!(too_large.to_string().len() > 512);
     assert_eq!(bounded["tx"]["diagnostics_delta"]["fixed"], 2);
-    let checks = result_counters().evaluation_size_checks;
-    assert!(checks <= 8, "{checks} entire evaluation encodings");
+    assert_eq!(bounded["truncated"], true);
 }
 
 #[test]
@@ -494,4 +510,258 @@ fn bound_evaluation_drops_oversized_result_before_trimming_introduced_errors() {
         2,
         "{bounded}"
     );
+}
+
+proptest! {
+    #[test]
+    fn escaped_text_encoding_obeys_exact_byte_boundary_for_generated_strings(
+        suffix in proptest::collection::vec(
+            prop_oneof![
+                any::<char>(),
+                proptest::sample::select(vec![
+                    'a', '\n', '\t', '\r', '\\', '"', '\0', '\u{1f}', 'é', '漢', '😀',
+                ]),
+            ],
+            1..80,
+        ),
+    ) {
+        let content = format!("{}{}", "prefix".repeat(50), suffix.iter().collect::<String>());
+        for modern in [false, true] {
+            let mut outcome = EvalOutcome::success(vec![EvalItem::Text(content.clone())]);
+            let full = bounded_content(&mut outcome.clone(), 8192, modern);
+            let exact = full.to_string().len();
+            prop_assert_eq!(&full["content"], &json!([{"type":"text","text":content}]));
+            prop_assert_eq!(&full["isError"], &json!(false));
+            prop_assert_eq!(bounded_content(&mut outcome.clone(), exact, modern), full);
+            let below = bounded_content(&mut outcome, exact - 1, modern);
+            prop_assert!(below.to_string().len() < exact, "{}", below);
+            prop_assert_eq!(&below["truncated"], &json!(true));
+            prop_assert_eq!(&below["summary"]["omittedResults"], &json!(1));
+            let prefix = below["content"][0]["text"].as_str().unwrap();
+            prop_assert!(content.starts_with(prefix));
+            prop_assert_ne!(prefix, content.as_str());
+            let end = prefix.len() + content[prefix.len()..].chars().next().unwrap().len_utf8();
+            let mut next = below;
+            next["content"][0]["text"] = json!(&content[..end]);
+            prop_assert!(next.to_string().len() >= exact, "{}", next);
+        }
+    }
+}
+
+#[test]
+fn evaluation_metadata_cannot_replace_the_diagnostic_objects() {
+    let object = json!({"file":"A.java","message":"actual"});
+    let evaluation = json!({
+        "ok": true, "result": 1,
+        "tx": {"status":"read_only","files_changed":0,"diff":""},
+        "truncated": false, "stats": {"diff_bytes":0},
+        "diagnostics": [{"file":"Other.java","message":"unpaired"}]
+    });
+    for modern in [false, true] {
+        let answer = bounded_response(
+            EvalOutcome::success(vec![EvalItem::Diagnostic {
+                object: object.clone(),
+                text: "A.java: actual".into(),
+            }])
+            .with_evaluation(evaluation.clone()),
+            4096,
+            modern,
+            "test",
+        );
+        assert_eq!(answer["structuredContent"]["diagnostics"], json!([object]));
+        assert_eq!(answer["content"][0]["text"], "A.java: actual");
+    }
+}
+
+#[test]
+fn evaluation_metadata_rejects_each_malformed_field() {
+    let valid = json!({
+        "ok": true, "result": 42,
+        "tx": {"status":"dry_run","files_changed":0,"diff":"", "diagnostics_delta":{"fixed":0,"introduced":[]},"error":"fixture message"},
+        "truncated": false, "stats": {"diff_bytes":0,"result_bytes":2,"max_output_bytes":4096}
+    });
+    for (field, invalid) in [
+        ("/ok", json!(1)),
+        ("/tx/status", json!("staged")),
+        ("/tx/files_changed", json!(-1)),
+        ("/tx/diff", json!({})),
+        ("/tx/error", json!(123)),
+        ("/tx/error", json!(null)),
+        ("/truncated", json!("false")),
+        ("/stats/diff_bytes", json!(0.5)),
+        ("/stats/result_bytes", json!(null)),
+        ("/stats/max_output_bytes", json!(-1)),
+        ("/stats/max_output_bytes", json!("4096")),
+        ("/stats/max_output_bytes", json!(null)),
+        ("/tx/diagnostics_delta/fixed", json!("0")),
+        ("/tx/diagnostics_delta/introduced", json!({})),
+    ] {
+        let mut malformed = valid.clone();
+        *malformed.pointer_mut(field).unwrap() = invalid;
+        let cli = bound_evaluation(malformed.clone(), 4096);
+        assert_eq!(cli["ok"], false, "{field}: {cli}");
+        assert_eq!(cli["tx"]["status"], "refused");
+        assert_eq!(
+            cli["tx"]["error"],
+            "invalid evaluation metadata from the host"
+        );
+        let mcp = bounded_content(
+            &mut EvalOutcome::success(vec![]).with_evaluation(malformed),
+            4096,
+            true,
+        );
+        assert_eq!(mcp["isError"], true, "{field}: {mcp}");
+        assert_eq!(
+            mcp["content"][0]["text"],
+            "invalid evaluation metadata from the host"
+        );
+    }
+    assert_eq!(bound_evaluation(valid.clone(), 4096), valid);
+    let valid = bounded_content(
+        &mut EvalOutcome::success(vec![]).with_evaluation(valid),
+        4096,
+        true,
+    );
+    assert_eq!(valid["isError"], false);
+    assert_eq!(valid["structuredContent"]["result"], 42);
+    assert_eq!(valid["structuredContent"]["tx"]["error"], "fixture message");
+    assert_eq!(
+        valid["structuredContent"]["stats"]["max_output_bytes"],
+        4096
+    );
+}
+
+#[test]
+fn provenance_survives_when_no_omission_summary_can_fit() {
+    let records = "saved provenance".repeat(16);
+    let only = EvalOutcome::success(vec![]).with_text_sources(records.clone());
+    for modern in [false, true] {
+        let exact = bounded_content(&mut only.clone(), 8192, modern)
+            .to_string()
+            .len();
+        let overflow = EvalOutcome::success(vec![EvalItem::Text("x".repeat(1000))])
+            .with_text_sources(records.clone());
+        for extra in [0, 20] {
+            let limit = exact + extra;
+            let answer = bounded_content(&mut overflow.clone(), limit, modern);
+            assert!(answer.to_string().len() <= limit, "{answer}");
+            assert_eq!(answer["isError"], true, "{answer}");
+            assert_eq!(answer["content"], json!([{"type":"text","text":records}]));
+            assert!(answer.get("summary").is_none());
+            if extra == 0 {
+                assert!(answer.get("truncated").is_none());
+            } else {
+                assert_eq!(answer["truncated"], true);
+            }
+        }
+    }
+}
+
+#[test]
+fn omission_summary_evicts_the_last_retained_item_when_needed() {
+    for modern in [false, true] {
+        let first = EvalItem::Text("A".repeat(200));
+        let second = EvalItem::Text("B".repeat(50));
+        let mut complete = EvalOutcome::success(vec![first.clone(), second.clone()]);
+        let exact = bounded_content(&mut complete, 8192, modern)
+            .to_string()
+            .len();
+        let mut overflow =
+            EvalOutcome::success(vec![first, second, EvalItem::Text("C".repeat(500))]);
+        let answer = bounded_content(&mut overflow, exact + 1, modern);
+        assert!(answer.to_string().len() <= exact + 1);
+        assert_eq!(answer["content"][0]["text"], "A".repeat(200));
+        assert_eq!(answer["summary"]["omittedResults"], 2);
+        assert_eq!(answer["summary"]["omittedFiles"], 0);
+        assert_eq!(answer["truncated"], true);
+        assert_eq!(answer["isError"], false);
+    }
+}
+
+#[test]
+fn cli_compact_metadata_keeps_write_outcome_even_with_host_extensions() {
+    for has_delta in [false, true] {
+        let mut evaluation = json!({
+            "ok": true, "result": 1,
+            "tx": {"status":"committed","files_changed":u64::MAX,"diff":""},
+            "truncated": false, "stats": {"diff_bytes":u64::MAX,"result_bytes":1},
+            "extension": "x".repeat(1000)
+        });
+        if has_delta {
+            evaluation["tx"]["diagnostics_delta"] = json!({"fixed":u64::MAX,"introduced":[]});
+        }
+        let answer = bound_evaluation(evaluation.clone(), 255);
+        assert!(answer.to_string().len() <= 255);
+        assert_eq!(answer["ok"], false);
+        assert_eq!(answer["truncated"], true);
+        assert_eq!(answer["tx"]["status"], "committed");
+        assert_eq!(answer["tx"]["files_changed"], u64::MAX);
+        assert_eq!(answer["stats"]["diff_bytes"], u64::MAX);
+        assert!(answer.get("extension").is_none());
+        assert_eq!(answer["tx"].get("diagnostics_delta").is_some(), has_delta);
+        if has_delta {
+            assert_eq!(answer["tx"]["diagnostics_delta"]["fixed"], u64::MAX);
+        }
+        let full = bound_evaluation(evaluation.clone(), 8192);
+        assert_eq!(full, evaluation);
+    }
+}
+
+#[test]
+fn oversized_cli_result_reports_the_exact_serialized_byte_count() {
+    let value = json!("😀\n\"".repeat(100));
+    let evaluation = json!({
+        "ok": true, "result": value,
+        "tx": {"status":"read_only","files_changed":0,"diff":""},
+        "truncated": false, "stats": {"diff_bytes":0}
+    });
+    let answer = bound_evaluation(evaluation.clone(), 512);
+    let size = value.to_string().len();
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["result"], Value::Null);
+    assert_eq!(answer["truncated"], true);
+    assert_eq!(answer["stats"]["result_bytes"], size);
+    assert_eq!(answer["stats"]["max_output_bytes"], 512);
+    assert_eq!(
+        answer["tx"]["error"],
+        format!("the result takes {size} bytes, over the 512 byte output bound")
+    );
+    assert!(answer.to_string().len() <= 512);
+    assert_eq!(bound_evaluation(evaluation.clone(), 4096), evaluation);
+}
+
+#[test]
+fn compact_transaction_error_retains_fitting_provenance() {
+    let records = "{\"file\":\"A.java\",\"text_source\":\"overlay\"}\n";
+    let evaluation = json!({
+        "ok": true, "result": 1,
+        "tx": {"status":"committed","files_changed":1,"diff":""},
+        "truncated": false, "stats": {"diff_bytes":0},
+        "extension": "x".repeat(4096)
+    });
+    for modern in [false, true] {
+        let answer = bounded_content(
+            &mut EvalOutcome::success(vec![EvalItem::Result("1\n".into())])
+                .with_text_sources(records.into())
+                .with_evaluation(evaluation.clone()),
+            512,
+            modern,
+        );
+        assert_eq!(answer["isError"], true, "{answer}");
+        assert_eq!(answer["structuredContent"]["tx"]["status"], "committed");
+        assert_eq!(answer["structuredContent"]["tx"]["files_changed"], 1);
+        assert_eq!(answer["content"], json!([{"type":"text","text":records}]));
+        assert!(answer.to_string().len() <= 512);
+        let too_large = bounded_content(
+            &mut EvalOutcome::success(vec![EvalItem::Result("1\n".into())])
+                .with_text_sources(records.repeat(100))
+                .with_evaluation(evaluation.clone()),
+            512,
+            modern,
+        );
+        assert_eq!(too_large["isError"], true);
+        assert_eq!(too_large["structuredContent"]["tx"]["status"], "committed");
+        assert_eq!(too_large["content"], json!([]));
+        assert!(too_large.to_string().len() <= 512);
+    }
 }

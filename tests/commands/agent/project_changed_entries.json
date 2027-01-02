@@ -1,0 +1,281 @@
+{
+  "cases": [
+    {
+      "args": [
+        "agent",
+        "update",
+        "--agent",
+        "opencode",
+        "--scope",
+        "project",
+        "--yes"
+      ],
+      "exit": 0,
+      "files": {
+        "opencode.json": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}\n"
+      },
+      "expected_files": {
+        "opencode.json": {
+          "content": {
+            "json_contains": {
+              "mcp": {
+                "vlie": {
+                  "type": "local",
+                  "command": [
+                    "vlie",
+                    "mcp"
+                  ]
+                }
+              }
+            },
+            "excludes": [
+              "/gone/vlie"
+            ]
+          }
+        },
+        "opencode.json.bak": {
+          "content": {
+            "exact": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}\n"
+          }
+        },
+        ".agents/skills": {
+          "absent": true
+        }
+      },
+      "path": "client"
+    },
+    {
+      "args": [
+        "agent",
+        "update",
+        "--agent",
+        "opencode",
+        "--scope",
+        "project",
+        "--dry-run"
+      ],
+      "exit": 0,
+      "files": {
+        "opencode.json": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "/gone/vlie",
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        "opencode.json": {
+          "content": {
+            "exact": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}\n"
+          }
+        },
+        "opencode.json.bak": {
+          "absent": true
+        },
+        ".agents/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "update",
+        "--agent",
+        "opencode",
+        "--scope",
+        "project",
+        "--force"
+      ],
+      "exit": 2,
+      "files": {
+        "opencode.json": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}\n"
+      },
+      "stderr": {
+        "contains": [
+          "pass --yes"
+        ]
+      },
+      "expected_files": {
+        "opencode.json": {
+          "content": {
+            "exact": "{\"mcp\":{\"vlie\":{\"type\":\"local\",\"command\":[\"/gone/vlie\",\"mcp\"]}}}\n"
+          }
+        },
+        "opencode.json.bak": {
+          "absent": true
+        },
+        ".agents/skills": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "uninstall",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--yes"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"vlie\":{\"command\":\"vlie\",\"args\":[\"mcp\"]},\"other\":{\"command\":\"edited\"}}}\n",
+        ".cursor/hooks.json": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"vlie agent hook --agent cursor\",\"matcher\":\"Edit|Write|MultiEdit|edit_file|write_file\"}]}}\n",
+        ".cursor/skills/mine/SKILL.md": "mine\n"
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "json_contains": {
+              "mcpServers": {
+                "other": {
+                  "command": "edited"
+                }
+              }
+            },
+            "excludes": [
+              "\"vlie\""
+            ]
+          }
+        },
+        ".cursor/hooks.json": {
+          "content": {
+            "exact": "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"vlie agent hook --agent cursor\",\"matcher\":\"Edit|Write|MultiEdit|edit_file|write_file\"}]}}\n"
+          }
+        },
+        ".cursor/skills/mine/SKILL.md": {
+          "content": {
+            "exact": "mine\n"
+          }
+        }
+      },
+      "path": "client"
+    },
+    {
+      "args": [
+        "agent",
+        "uninstall",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--dry-run"
+      ],
+      "exit": 0,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"vlie\":{\"command\":\"vlie\",\"args\":[\"mcp\"]},\"other\":{\"command\":\"edited\"}}}\n"
+      },
+      "stdout": {
+        "contains": [
+          "Summary: "
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"vlie\":{\"command\":\"vlie\",\"args\":[\"mcp\"]},\"other\":{\"command\":\"edited\"}}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "uninstall",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project"
+      ],
+      "exit": 2,
+      "files": {
+        ".cursor/mcp.json": "{\"mcpServers\":{\"vlie\":{\"command\":\"vlie\",\"args\":[\"mcp\"]},\"other\":{\"command\":\"edited\"}}}\n"
+      },
+      "stderr": {
+        "contains": [
+          "pass --yes"
+        ]
+      },
+      "expected_files": {
+        ".cursor/mcp.json": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"vlie\":{\"command\":\"vlie\",\"args\":[\"mcp\"]},\"other\":{\"command\":\"edited\"}}}\n"
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "all",
+        "--scope",
+        "project",
+        "--mcp-only",
+        "--yes"
+      ],
+      "exit": 2,
+      "files": {
+        ".mcp.json": "{ not json",
+        ".cursor/mcp.json": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+      },
+      "stderr": {
+        "contains": [
+          ".mcp.json"
+        ]
+      },
+      "expected_files": {
+        ".mcp.json": {
+          "content": {
+            "exact": "{ not json"
+          }
+        },
+        ".cursor/mcp.json": {
+          "content": {
+            "json_contains": {
+              "mcpServers": {
+                "other": {
+                  "command": "user-tool"
+                },
+                "vlie": {
+                  "command": "vlie",
+                  "args": [
+                    "mcp"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        ".cursor/mcp.json.bak": {
+          "content": {
+            "exact": "{\"mcpServers\":{\"other\":{\"command\":\"user-tool\"}}}\n"
+          }
+        },
+        ".cursor/skills": {
+          "absent": true
+        }
+      },
+      "path": "client"
+    }
+  ]
+}

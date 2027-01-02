@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--stdin",
+        "--language",
+        "java",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdin": "import java.util.List;\nclass A {}\n",
+      "stdout": {
+        "json_lines": [
+          {
+            "codeActions": [
+              {
+                "edit": {
+                  "changes": {
+                    "<stdin>": [
+                      {
+                        "newText": "",
+                        "range": {
+                          "start": {
+                            "line": 0,
+                            "character": 0
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

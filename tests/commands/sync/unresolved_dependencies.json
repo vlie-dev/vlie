@@ -1,0 +1,81 @@
+{
+  "unix_only": true,
+  "files": {
+    "settings.gradle": ""
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "executable_files": {
+          "gradlew": "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\nmkdir -p .vlie && printf '%s' '{\"version\":2,\"build_system\":\"gradle\",\"modules\":[{\"id\":\":app\",\"path\":\"app\",\"source_roots\":[]}],\"failed_builds\":[{\"path\":\".\",\"error\":\"module :app: 1 unresolved or skipped dependency: org.missing:lib:1.0 (main)\",\"unresolved_only\":true}]}' > .vlie/sync-output.json\n"
+        },
+        "stderr": {
+          "contains": [
+            "module :app",
+            "left dependencies unresolved"
+          ],
+          "excludes": [
+            "Success!",
+            "failed:"
+          ],
+          "substring_counts": {
+            "org.missing:lib:1.0": 1
+          }
+        },
+        "expected_files": {
+          ".vlie/project.json": {}
+        }
+      },
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}",
+          "--quiet"
+        ],
+        "exit": 0,
+        "stderr": {
+          "contains": [
+            "module :app",
+            "left dependencies unresolved"
+          ],
+          "excludes": [
+            "Success!",
+            "failed:"
+          ],
+          "substring_counts": {
+            "org.missing:lib:1.0": 1
+          }
+        },
+        "expected_files": {
+          ".vlie/project.json": {}
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--project",
+          "${workspace}",
+          "--no-sync",
+          "--quiet"
+        ],
+        "exit": 0,
+        "stderr": {
+          "substring_counts": {
+            "the synced model is incomplete": 1,
+            "org.missing:lib:1.0": 1
+          }
+        }
+      }
+    ]
+  ]
+}

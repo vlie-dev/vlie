@@ -1,0 +1,31 @@
+{
+  "cases": [
+    {
+      "args": [
+        "fmt",
+        "--stdin",
+        "--language",
+        "java"
+      ],
+      "exit": 0,
+      "stdin": "class S{int a=1;}\n",
+      "stdout": {
+        "exact": "class S {\n    int a = 1;\n}\n"
+      }
+    },
+    {
+      "args": [
+        "fmt",
+        "--stdin"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "fmt",
+        "${workspace_path:DoesNotExist.java}"
+      ],
+      "exit": 2
+    }
+  ]
+}

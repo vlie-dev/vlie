@@ -24,13 +24,15 @@ use std::path::PathBuf;
 use serde_json::Value;
 use thiserror::Error;
 
-pub use self::atomic::{backup_path, resolve_dangling_symlink};
+pub use self::atomic::backup_path;
+pub use self::atomic::resolve_dangling_symlink;
 pub use self::file::ApplyMode;
 pub use self::file::FilePatchResult;
 pub use self::file::PatchOp;
 pub use self::file::apply_file;
 pub use self::file::backup_target;
 pub use self::file::commit;
+pub use self::file::commit_with;
 pub(crate) use self::file::commit_with_permissions;
 
 /// Configuration file format supported by the patcher.

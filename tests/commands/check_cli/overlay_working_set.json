@@ -1,0 +1,204 @@
+{
+  "files": {
+    "core/A.java": "class A { static int value = 1; public void close() {} }",
+    "core/B.java": "class B { int x = A.value; }",
+    "core/U.java": "class U { int n = \"s\"; }",
+    "web/W.java": "class W { int x = A.value; int n = \"s\"; }",
+    "web/WebU.java": "class WebU { int n = \"s\"; }"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--format",
+        "json",
+        "--overlay",
+        "core/A.java=new.txt"
+      ],
+      "exit": 1,
+      "files": {
+        "new.txt": "class A { static long value = 1; public void close() {} }"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "core/B.java",
+            "code": "J08002"
+          }
+        ],
+        "json_lines_exclude": [
+          {
+            "file": "core/U.java"
+          },
+          {
+            "file": "web/W.java"
+          },
+          {
+            "file": "web/WebU.java"
+          }
+        ],
+        "excludes": [
+          "\"file\":\"web/"
+        ]
+      },
+      "json_files": {
+        ".vlie/project.json": {
+          "version": 2,
+          "model_features": 1,
+          "build_files": {},
+          "modules": [
+            {
+              "id": ":core",
+              "path": "core",
+              "source_roots": [
+                {
+                  "path": "${workspace_path:core}",
+                  "kind": "source",
+                  "language": "java"
+                }
+              ]
+            },
+            {
+              "id": ":web",
+              "path": "web",
+              "source_roots": [
+                {
+                  "path": "${workspace_path:web}",
+                  "kind": "source",
+                  "language": "java"
+                }
+              ]
+            }
+          ],
+          "working_set": [
+            ":core"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--format",
+        "json",
+        "--overlay",
+        "core/A.java=new.txt"
+      ],
+      "exit": 1,
+      "files": {
+        "new.txt": "class A { static int value = 1; public int close() { return 1; } }"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "core/U.java",
+            "code": "J08001"
+          }
+        ],
+        "json_lines_exclude": [
+          {
+            "file": "web/W.java"
+          },
+          {
+            "file": "web/WebU.java"
+          }
+        ],
+        "excludes": [
+          "\"file\":\"web/"
+        ]
+      },
+      "json_files": {
+        ".vlie/project.json": {
+          "version": 2,
+          "model_features": 1,
+          "build_files": {},
+          "modules": [
+            {
+              "id": ":core",
+              "path": "core",
+              "source_roots": [
+                {
+                  "path": "${workspace_path:core}",
+                  "kind": "source",
+                  "language": "java"
+                }
+              ]
+            },
+            {
+              "id": ":web",
+              "path": "web",
+              "source_roots": [
+                {
+                  "path": "${workspace_path:web}",
+                  "kind": "source",
+                  "language": "java"
+                }
+              ]
+            }
+          ],
+          "working_set": [
+            ":core"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--no-sync",
+        "--format",
+        "json",
+        "--overlay",
+        "web/WebU.java=new.txt"
+      ],
+      "exit": 1,
+      "files": {
+        "new.txt": "class WebU { int n = \"s\"; }"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "web/WebU.java",
+            "code": "J08001"
+          }
+        ]
+      },
+      "json_files": {
+        ".vlie/project.json": {
+          "version": 2,
+          "model_features": 1,
+          "build_files": {},
+          "modules": [
+            {
+              "id": ":core",
+              "path": "core",
+              "source_roots": [
+                {
+                  "path": "${workspace_path:core}",
+                  "kind": "source",
+                  "language": "java"
+                }
+              ]
+            },
+            {
+              "id": ":web",
+              "path": "web",
+              "source_roots": [
+                {
+                  "path": "${workspace_path:web}",
+                  "kind": "source",
+                  "language": "java"
+                }
+              ]
+            }
+          ],
+          "working_set": [
+            ":core"
+          ]
+        }
+      }
+    }
+  ]
+}

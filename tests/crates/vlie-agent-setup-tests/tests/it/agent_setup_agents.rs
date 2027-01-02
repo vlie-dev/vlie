@@ -16,10 +16,12 @@ use vlie_agent_setup::agents::HostEnv;
 use vlie_agent_setup::agents::McpServerSpec;
 use vlie_agent_setup::agents::Scope;
 use vlie_agent_setup::agents::TargetOs;
-use vlie_agent_setup::agents::detect_all;
+use vlie_agent_setup::agents::detect_all_with;
 use vlie_agent_setup::agents::find;
 use vlie_agent_setup::patch::ApplyMode;
 use vlie_agent_setup::patch::backup_path;
+use vlie_test_mocks::agent_setup::EntryKind;
+use vlie_test_mocks::agent_setup::MemoryProbe;
 
 struct AgentGolden {
     agent_id: &'static str,
@@ -351,17 +353,11 @@ fn disk_patch_and_unpatch_roundtrip_through_adapter_and_patcher() {
 
 #[test]
 fn detection_over_fake_home_and_path() {
-    let empty_home = tempfile::tempdir().unwrap();
-    let empty_bin = tempfile::tempdir().unwrap();
-    let empty_env = HostEnv::new(
-        TargetOs::Linux,
-        empty_home.path(),
-        vec![empty_bin.path().to_path_buf()],
-    );
-    assert!(
-        detect_all(&empty_env).is_empty(),
-        "empty fake HOME and PATH must detect zero agents"
-    );
+    let home = Path::new("home");
+    let bin = Path::new("bin");
+    let env = HostEnv::new(TargetOs::Linux, home, vec![bin.to_path_buf()]);
+    let windows = HostEnv::new(TargetOs::Windows, home, vec![bin.to_path_buf()]);
+    assert!(detect_all_with(&env, &MemoryProbe::default()).is_empty());
 
     // Independent expected config probes (including alternate probes) per agent.
     let expected_config_probes: &[(&str, &[&str])] = &[
@@ -392,18 +388,12 @@ fn detection_over_fake_home_and_path() {
     for &(id, rel_paths) in expected_config_probes {
         let adapter = find(id).unwrap();
         for &rel in rel_paths {
-            let fake_home = tempfile::tempdir().unwrap();
-            let env = HostEnv::new(TargetOs::Linux, fake_home.path(), Vec::new());
-            assert!(!adapter.detect(&env), "fresh home for {id}");
-
-            let probe_path = fake_home.path().join(rel);
-            std::fs::create_dir_all(&probe_path).unwrap();
-            assert!(
-                adapter.detect(&env),
-                "agent {id} must be detected when {} exists",
-                probe_path.display()
-            );
-            assert!(detect_all(&env).contains(&adapter));
+            let mut probe = MemoryProbe::default();
+            assert!(!adapter.detect_with(&env, &probe), "fresh home for {id}");
+            let probe_path = home.join(rel);
+            probe.insert(probe_path, EntryKind::Directory);
+            assert!(adapter.detect_with(&env, &probe), "agent {id} at {rel}");
+            assert!(detect_all_with(&env, &probe).contains(&adapter));
         }
     }
 
@@ -430,48 +420,25 @@ fn detection_over_fake_home_and_path() {
     for &(id, binaries) in expected_binaries {
         let adapter = find(id).unwrap();
         for &binary in binaries {
-            let bin_home = tempfile::tempdir().unwrap();
-            let bin_dir = tempfile::tempdir().unwrap();
-            let bin_env = HostEnv::new(
-                TargetOs::Linux,
-                bin_home.path(),
-                vec![bin_dir.path().to_path_buf()],
-            );
-            let bin_path = bin_dir.path().join(binary);
-            std::fs::write(&bin_path, "#!/bin/sh\n").unwrap();
-
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                std::fs::set_permissions(&bin_path, std::fs::Permissions::from_mode(0o644))
-                    .unwrap();
-                assert!(
-                    !adapter.detect(&bin_env),
-                    "non-executable {} must not detect {id}",
-                    bin_path.display()
-                );
-                std::fs::set_permissions(&bin_path, std::fs::Permissions::from_mode(0o755))
-                    .unwrap();
-            }
-
+            let mut probe = MemoryProbe::default();
+            let bin_path = bin.join(binary);
+            probe.insert(bin_path.clone(), EntryKind::Directory);
+            assert!(!adapter.detect_with(&env, &probe));
+            probe.insert(bin_path.clone(), EntryKind::File);
             assert!(
-                adapter.detect(&bin_env),
-                "executable {} on PATH must detect {id}",
-                bin_path.display()
+                !adapter.detect_with(&env, &probe),
+                "non-executable {binary}"
             );
-
+            probe.insert(bin_path, EntryKind::Executable);
+            assert!(adapter.detect_with(&env, &probe), "executable {binary}");
             for suffix in [".exe", ".cmd", ".bat"] {
-                let win_home = tempfile::tempdir().unwrap();
-                let win_bin = tempfile::tempdir().unwrap();
-                let win_env = HostEnv::new(
-                    TargetOs::Windows,
-                    win_home.path(),
-                    vec![win_bin.path().to_path_buf()],
-                );
-                std::fs::write(win_bin.path().join(format!("{binary}{suffix}")), "").unwrap();
+                let mut probe = MemoryProbe::default();
+                let path = bin.join(format!("{binary}{suffix}"));
+                probe.insert(path, EntryKind::File);
+                assert!(adapter.detect_with(&windows, &probe), "{binary}{suffix}");
                 assert!(
-                    adapter.detect(&win_env),
-                    "{binary}{suffix} on Windows PATH must detect {id}"
+                    !adapter.detect_with(&env, &probe),
+                    "{binary}{suffix} on Linux"
                 );
             }
         }
@@ -712,41 +679,42 @@ fn os_and_scope_full_matrix_path_resolution_and_shared_skills_dir() {
         path_dirs: Vec::new(),
     };
     let project = Path::new("/work/repo");
+    let probe = MemoryProbe::default();
 
     for row in EXPECTED_MATRIX {
         let adapter = find(row.id).unwrap();
         assert_eq!(
-            adapter.mcp_config_path(Scope::User, &linux_default, None),
+            adapter.mcp_config_path_with(Scope::User, &linux_default, None, &probe),
             Some(PathBuf::from(row.linux_default_mcp)),
             "linux default user MCP for {}",
             row.id
         );
         assert_eq!(
-            adapter.mcp_config_path(Scope::User, &linux_xdg, None),
+            adapter.mcp_config_path_with(Scope::User, &linux_xdg, None, &probe),
             Some(PathBuf::from(row.linux_xdg_mcp)),
             "linux XDG user MCP for {}",
             row.id
         );
         assert_eq!(
-            adapter.mcp_config_path(Scope::User, &macos, None),
+            adapter.mcp_config_path_with(Scope::User, &macos, None, &probe),
             Some(PathBuf::from(row.macos_mcp)),
             "macOS user MCP for {}",
             row.id
         );
         assert_eq!(
-            adapter.mcp_config_path(Scope::User, &windows_default, None),
+            adapter.mcp_config_path_with(Scope::User, &windows_default, None, &probe),
             Some(PathBuf::from(row.windows_default_mcp)),
             "windows default user MCP for {}",
             row.id
         );
         assert_eq!(
-            adapter.mcp_config_path(Scope::User, &windows_appdata, None),
+            adapter.mcp_config_path_with(Scope::User, &windows_appdata, None, &probe),
             Some(PathBuf::from(row.windows_appdata_mcp)),
             "windows APPDATA user MCP for {}",
             row.id
         );
         assert_eq!(
-            adapter.mcp_config_path(Scope::Project, &linux_default, Some(project)),
+            adapter.mcp_config_path_with(Scope::Project, &linux_default, Some(project), &probe),
             row.project_mcp.map(PathBuf::from),
             "project MCP for {}",
             row.id
@@ -920,19 +888,21 @@ fn os_and_scope_full_matrix_path_resolution_and_shared_skills_dir() {
 
 #[test]
 fn windsurf_prefers_existing_mcp_file_over_xdg_devin_probe_dir() {
-    let temp = tempfile::tempdir().unwrap();
-    let xdg = temp.path().join("xdg");
-    let mut env = HostEnv::new(TargetOs::Linux, temp.path(), Vec::new());
+    let home = Path::new("home");
+    let xdg = home.join("xdg");
+    let mut env = HostEnv::new(TargetOs::Linux, home, Vec::new());
     env.xdg_config_home = Some(xdg.clone());
-
-    std::fs::create_dir_all(xdg.join("devin")).unwrap();
-    let windsurf_mcp = temp.path().join(".codeium/windsurf/mcp_config.json");
-    std::fs::create_dir_all(windsurf_mcp.parent().unwrap()).unwrap();
-    std::fs::write(&windsurf_mcp, "{}\n").unwrap();
-
-    let adapter = find("windsurf").expect("windsurf adapter");
+    let mut probe = MemoryProbe::default();
+    probe.insert(xdg.join("devin"), EntryKind::Directory);
+    let windsurf_mcp = home.join(".codeium/windsurf/mcp_config.json");
+    let adapter = find("windsurf").unwrap();
     assert_eq!(
-        adapter.mcp_config_path(Scope::User, &env, None),
+        adapter.mcp_config_path_with(Scope::User, &env, None, &probe),
+        Some(xdg.join("devin/mcp_config.json"))
+    );
+    probe.insert(windsurf_mcp.clone(), EntryKind::File);
+    assert_eq!(
+        adapter.mcp_config_path_with(Scope::User, &env, None, &probe),
         Some(windsurf_mcp)
     );
 }

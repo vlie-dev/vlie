@@ -124,3 +124,35 @@ fn method_names_and_log_generations_round_trip() {
     assert_eq!(id, CALL_ID);
     assert_eq!(from_payload::<usize>(&payload).unwrap(), INPUT_WINDOW);
 }
+
+#[test]
+fn input_credit_window_refuses_excess_and_overflow_without_mutation() {
+    let mut credit = InputCredit::default();
+    assert!(!credit.available());
+    assert!(!credit.take());
+    assert!(matches!(
+        credit.grant(0),
+        Err(vlie_ipc::Error::InvalidFrame)
+    ));
+    assert!(matches!(
+        credit.grant(INPUT_WINDOW + 1),
+        Err(vlie_ipc::Error::InvalidFrame)
+    ));
+    credit.grant(INPUT_WINDOW).unwrap();
+    assert!(credit.available());
+    assert!(matches!(
+        credit.grant(1),
+        Err(vlie_ipc::Error::InvalidFrame)
+    ));
+    assert!(matches!(
+        credit.grant(usize::MAX),
+        Err(vlie_ipc::Error::InvalidFrame)
+    ));
+    assert!(credit.take());
+    credit.grant(1).unwrap();
+    for _ in 0..INPUT_WINDOW {
+        assert!(credit.take());
+    }
+    assert!(!credit.take());
+    assert!(!credit.available());
+}

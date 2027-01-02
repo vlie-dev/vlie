@@ -1,0 +1,75 @@
+{
+  "unix_only": true,
+  "cases": [
+    {
+      "args": [
+        "trust"
+      ],
+      "exit": 0,
+      "env": {
+        "HOME": null,
+        "XDG_CONFIG_HOME": null,
+        "USERPROFILE": null,
+        "APPDATA": null
+      },
+      "stdout": {
+        "exact": ""
+      }
+    },
+    {
+      "args": [
+        "trust",
+        "--revoke",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "env": {
+        "HOME": null,
+        "XDG_CONFIG_HOME": null,
+        "USERPROFILE": null,
+        "APPDATA": null
+      },
+      "stderr": {
+        "starts_with": "Error: "
+      }
+    }
+  ],
+  "scenarios": [
+    [
+      {
+        "args": [
+          "trust"
+        ],
+        "exit": 0,
+        "template_files": {
+          ".config/vlie/trust.toml": "[[workspaces]]\nroot = \"${workspace}\"\ntrusted_at = \"2026-12-19T00:00:00Z\"\n"
+        },
+        "env": {
+          "XDG_CONFIG_HOME": "${workspace_path:.config}",
+          "APPDATA": "${workspace_path:.config}"
+        },
+        "stdout": {
+          "exact": "${workspace}\t2026-12-19T00:00:00Z\n"
+        }
+      },
+      {
+        "args": [
+          "trust",
+          "--revoke"
+        ],
+        "exit": 2,
+        "env": {
+          "XDG_CONFIG_HOME": "${workspace_path:.config}",
+          "APPDATA": "${workspace_path:.config}"
+        },
+        "expected_files": {
+          ".config/vlie/trust.toml": {
+            "content": {
+              "exact": "[[workspaces]]\nroot = \"${workspace}\"\ntrusted_at = \"2026-12-19T00:00:00Z\"\n"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

@@ -184,7 +184,7 @@
 //! | A worker panic exits 2 even if stderr writes fail. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::a_worker_panic_exits_2` |
 //! | A worker that returns preserves the command exit code. | a pure data structure or algorithm | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::a_worker_that_returns_exits_with_its_code` |
 //! | Watch exits 2 when either result stream fails. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::watch_exits_2_when_either_output_stream_fails` |
-//! | All command usage errors exit 2. | configuration, project-model or command-line parsing | REQ-3227 | `../../tests/it/exit_codes.rs::a_usage_error_exits_2_in_every_command` |
+//! | All command usage errors exit 2. | configuration, project-model or command-line parsing | REQ-3227 | `tests/commands/exit_codes/` |
 //! | Text output uses one-indexed positions. | a pure data structure or algorithm | REQ-8867 | `tests/crates/vlied-tests/tests/it/output_formats.rs::text_format_reports_one_indexed_line_and_col` |
 //! | Compact output has eight plain fields with one-indexed positions. | a pure data structure or algorithm | REQ-3214 | `tests/crates/vlied-tests/tests/it/output_formats.rs::compact_format_emits_one_indexed_eight_field_lines_with_no_ansi` |
 //! | Compilation diagnostics maintain compact output shape. | a pure data structure or algorithm | REQ-3214, REQ-9996 | `tests/crates/vlied-tests/tests/it/output_formats.rs::compact_format_preserves_shape_for_compilation_diagnostics` |
@@ -211,13 +211,13 @@
 //! | Benchmark minima and spreads describe the measured sample. | a pure data structure or algorithm | — | `tests/crates/vlied-tests/tests/it/workspace_bench.rs::min_spread_reports_the_minimum_and_the_range_above_it` |
 //! | Benchmark cache resetting preserves unrelated project data. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/workspace_bench.rs::resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data` |
 //! | CST dump rejects undecodable binary input. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/cst_dump_engine.rs::binary_input_is_undecodable` |
-//! | CST dump failures exit 2 without a partial output. | an error path that no source file can reach | REQ-3227 | `../../tests/it/check_cli.rs::dump_cst_failures_exit_two_with_an_error_and_no_output` |
+//! | CST dump failures exit 2 without a partial output. | an error path that no source file can reach | REQ-3227 | `tests/commands/check_cli/` |
 //! | Script writer refusals identify the override and preserve sources. | an error path that no source file can reach | REQ-6221 | `tests/crates/vlied-tests/tests/it/script_cli_contract.rs::writer_refusals_name_the_cli_override_and_preserve_sources` |
 //! | Build model sync timing identifies every outcome. | a pure data structure or algorithm | — | `tests/crates/vlied-tests/tests/it/project_output.rs::sync_timing_note_reflects_each_model_sync_outcome` |
 //! | Trust errors include the underlying error chain. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/project_output.rs::format_error_chain_includes_underlying_trust_error_sources` |
-//! | Navigation limits and answers agree in daemon and standalone runs. | incremental recomputation | REQ-0720, REQ-0722 | `../../tests/it/navigation_cli.rs::navigation_cli_limits_and_daemon_parity` |
-//! | Missing fixes exit 3 without applying an edit. | an error path that no source file can reach | — | `../../tests/it/fix_cli.rs::fix_missing_identifier_or_non_diagnostic_position_exits_3` |
-//! | A rejected rename of synthetic members does not modify source. | an error path that no source file can reach | REQ-6221 | `../../tests/it/rename_cli.rs::rename_refuses_synthetic_members_without_editing_their_source` |
+//! | Navigation limits and answers agree in daemon and standalone runs. | incremental recomputation | REQ-0720, REQ-0722 | `tests/crates/vlie-tests/tests/it/navigation_cli.rs::navigation_cli_limits_and_daemon_parity` |
+//! | Missing fixes exit 3 without applying an edit. | an error path that no source file can reach | — | `tests/commands/fix/` |
+//! | A rejected rename of synthetic members does not modify source. | an error path that no source file can reach | REQ-6221 | `tests/commands/rename/` |
 //! | Standalone runs have no daemon editor buffers or provenance. | a pure data structure or algorithm | REQ-0767 | `tests/crates/vlied-tests/tests/it/worker_client_engine.rs::standalone_workers_have_no_daemon_buffers` |
 //! | Foreground settings parse in either order and reject duplicate and incomplete options. | configuration, project-model or command-line parsing | REQ-0761 | `tests/crates/vlied-tests/tests/it/daemon_invocation_contract.rs::foreground_options_are_order_independent_and_reject_duplicates` |
 //! | Timing output propagates write and flush failures to the reporting boundary. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/timing_output_contract.rs::timing_writer_reports_write_and_flush_failures` |

@@ -1,0 +1,178 @@
+{
+  "files": {
+    "core/src/main/java/core/Core.java": "package core;\nclass Core {}\n",
+    "web/src/main/java/web/Web.java": "package web;\nimport java.util.List;\nclass Web { List l; }\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {\"core/pom.xml\": \"df4551cf9619300e\", \"web/pom.xml\": \"df4551cf9619300e\"}, \"build_system\": \"maven\", \"working_set\": [\":core\"], \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_CORE\"]}}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_WEB\"]}}]}",
+        "core/pom.xml": "<project/>",
+        "web/pom.xml": "<project/>"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "file": "core/pom.xml",
+            "code": "J33001",
+            "message": "The compiler option '-encoding BAD_CORE' names a character set the Java platform doesn't support, so javac reads no source file of this module. Name a supported encoding, such as UTF-8."
+          }
+        ],
+        "json_line_counts": [
+          {
+            "matches": {
+              "code": "J33001"
+            },
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {\"core/pom.xml\": \"df4551cf9619300e\", \"web/pom.xml\": \"df4551cf9619300e\"}, \"build_system\": \"maven\", \"working_set\": [\":core\"], \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": []}}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_WEB\", \"-Xlint:rawtypes\", \"-Werror\"]}}]}",
+        "core/pom.xml": "<project/>",
+        "web/pom.xml": "<project/>"
+      },
+      "stdout": {
+        "json_lines_exclude": [
+          {
+            "code": "J33001"
+          },
+          {
+            "code": "J33002"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}",
+        "--file",
+        "${workspace_path:web/src/main/java/web/Web.java}"
+      ],
+      "exit": 0,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {\"core/pom.xml\": \"df4551cf9619300e\", \"web/pom.xml\": \"df4551cf9619300e\"}, \"build_system\": \"maven\", \"working_set\": [\":core\"], \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": []}}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_WEB\", \"-Xlint:rawtypes\", \"-Werror\"]}}]}",
+        "core/pom.xml": "<project/>",
+        "web/pom.xml": "<project/>"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "code": "J09010"
+          }
+        ],
+        "json_lines_exclude": [
+          {
+            "code": "J33001"
+          },
+          {
+            "code": "J33002"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {\"core/pom.xml\": \"df4551cf9619300e\", \"web/pom.xml\": \"df4551cf9619300e\"}, \"build_system\": \"maven\", \"working_set\": [\":web\"], \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": []}}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-Xlint:rawtypes\", \"-Werror\"]}}]}",
+        "core/pom.xml": "<project/>",
+        "web/pom.xml": "<project/>"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "code": "J33002"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {\"core/pom.xml\": \"df4551cf9619300e\", \"web/pom.xml\": \"df4551cf9619300e\"}, \"build_system\": \"maven\", \"working_set\": [], \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_CORE\"]}}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_WEB\"]}}]}",
+        "core/pom.xml": "<project/>",
+        "web/pom.xml": "<project/>"
+      },
+      "stdout": {
+        "json_line_counts": [
+          {
+            "matches": {
+              "code": "J33001"
+            },
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 1,
+      "files": {
+        ".vlie/project.json": "{\"version\": 2, \"model_features\": 1, \"build_files\": {}, \"build_system\": \"maven\", \"working_set\": [\":core\"], \"modules\": [{\"id\": \":core\", \"path\": \"core\", \"source_roots\": [{\"path\": \"core/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_CORE\"]}}, {\"id\": \":web\", \"path\": \"web\", \"source_roots\": [{\"path\": \"web/src/main/java\", \"kind\": \"source\", \"language\": \"java\"}], \"compiler\": {\"java_compiler_args\": [\"-encoding\", \"BAD_WEB\"]}}]}"
+      },
+      "stdout": {
+        "json_lines_contain": [
+          {
+            "code": "J33001",
+            "message": "The compiler option '-encoding BAD_CORE' names a character set the Java platform doesn't support, so javac reads no source file of this module. Name a supported encoding, such as UTF-8."
+          }
+        ],
+        "json_line_counts": [
+          {
+            "matches": {
+              "code": "J33001"
+            },
+            "count": 1
+          }
+        ]
+      }
+    }
+  ]
+}

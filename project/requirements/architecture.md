@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: architecture
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Architecture requirements
@@ -144,9 +144,15 @@ and responses only.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/counts.rs,
+- tests:
+  [tests/commands/smoke/check_unsynced_builds_hint_or_sync_according_to_trust.json,
+  tests/commands/trust/build_file_invalidation.json,
+  tests/commands/trust/cached_build_failure.json,
+  tests/commands/trust/nested_clone_wrapper.json,
+  tests/commands/trust/refuse_real_wrappers.json,
+  tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -438,9 +444,12 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+- tests:
+  [tests/commands/smoke/check_warns_of_a_missing_archive_on_stderr_apart_from_json.json,
+  tests/commands/sync/unresolved_dependencies.json,
+  tests/crates/vlie-bench-tests/tests/bench_api.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
@@ -464,8 +473,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and
 every command that reads the synced model, such as `vlie check`, MUST

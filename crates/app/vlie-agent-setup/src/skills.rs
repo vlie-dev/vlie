@@ -16,6 +16,7 @@ mod fs;
 mod manifest;
 mod reconcile;
 mod status;
+mod store;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -33,17 +34,21 @@ pub use self::manifest::SkillsManifest;
 pub use self::manifest::manifest_path;
 pub use self::manifest::read_manifest;
 pub use self::manifest::sha256_hex;
+pub use self::manifest::validate_relative_path;
 
 use super::patch::ApplyMode;
 
 pub use self::fs::LOCK_FILE_NAME;
-use self::fs::with_dir_lock;
 use self::reconcile::Reconcile;
 use self::reconcile::reconcile;
 use self::reconcile::remove_installed;
 pub use self::status::SkillsStatus;
 pub use self::status::status;
 pub use self::status::status_bundle;
+pub use self::store::DirectoryStore;
+pub use self::store::LockMode;
+pub use self::store::ReplaceOutcome;
+pub use self::store::SkillStore;
 
 /// Version of the running `vlie` binary stamped into installed skill bundles.
 pub const BINARY_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -54,11 +59,11 @@ const RAW_EMBEDDED_FILES: &[(&str, &str)] =
 
 /// One embedded skill file (a `vlie-*/SKILL.md` or `vlie-*/references/*.md`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct EmbeddedSkillFile {
+pub struct EmbeddedSkillFile<'a> {
     /// Relative POSIX path under the skills directory (for example `vlie-cli/SKILL.md`).
-    pub path: &'static str,
+    pub path: &'a str,
     /// UTF-8 file contents normalized with `\n` line endings.
-    pub contents: &'static str,
+    pub contents: &'a str,
 }
 
 /// Versioned collection of skill files installed together into a skills directory.
@@ -67,7 +72,7 @@ pub struct SkillBundle<'a> {
     /// Version string stamped into `SKILL.md` frontmatter and the manifest.
     pub version: &'a str,
     /// Relative paths and contents of the files shipped in this bundle.
-    pub files: Vec<EmbeddedSkillFile>,
+    pub files: Vec<EmbeddedSkillFile<'a>>,
 }
 
 /// Returns the canonical skill bundle embedded in this binary, stamped with
@@ -327,14 +332,7 @@ pub fn install(dir: &Path) -> Result<InstallReport, SkillsError> {
 /// existing manifest is malformed, a path escapes confinement, a concurrent
 /// modification is detected, or an I/O operation fails.
 pub fn install_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<InstallReport, SkillsError> {
-    let report = write_bundle(dir, bundle, false, false)?;
-    Ok(InstallReport {
-        written: report.written,
-        unchanged: report.unchanged,
-        skipped: report.skipped,
-        warnings: report.warnings,
-        manifest_written: report.manifest_written,
-    })
+    SkillInstallation::new(&DirectoryStore::new(dir)).install(bundle)
 }
 
 /// Updates Vlie's embedded Agent Skills in `dir`.
@@ -367,23 +365,7 @@ pub fn update_bundle(
     bundle: &SkillBundle<'_>,
     force: bool,
 ) -> Result<UpdateReport, SkillsError> {
-    write_bundle(dir, bundle, force, true)
-}
-
-fn write_bundle(
-    dir: &Path,
-    bundle: &SkillBundle<'_>,
-    force: bool,
-    prune: bool,
-) -> Result<UpdateReport, SkillsError> {
-    let options = Reconcile {
-        force,
-        prune,
-        mode: ApplyMode::Write,
-        owners: &[],
-        approved_digests: None,
-    };
-    with_dir_lock(dir, true, || reconcile(dir, bundle, options))
+    SkillInstallation::new(&DirectoryStore::new(dir)).update(bundle, force)
 }
 
 /// Reports what [`apply_update`] would do to `dir` for the agents `owners`,
@@ -410,14 +392,7 @@ pub fn preview_bundle_update(
     force: bool,
     owners: &[&str],
 ) -> Result<UpdateReport, SkillsError> {
-    let options = Reconcile {
-        force,
-        prune: true,
-        mode: ApplyMode::DryRun,
-        owners,
-        approved_digests: None,
-    };
-    reconcile(dir, bundle, options)
+    SkillInstallation::new(&DirectoryStore::new(dir)).preview_update(bundle, force, owners)
 }
 
 /// Writes what `approved`, a [`preview_update`] of the same arguments,
@@ -447,50 +422,9 @@ pub fn apply_bundle_update(
     owners: &[&str],
     approved: &UpdateReport,
 ) -> Result<UpdateReport, SkillsError> {
-    let options = Reconcile {
-        force,
-        prune: true,
-        mode: ApplyMode::Write,
-        owners,
-        approved_digests: Some(&approved.before_digests),
-    };
-    with_dir_lock(dir, true, || {
-        if preview_bundle_update(dir, bundle, force, owners)? != *approved {
-            return Err(SkillsError::Conflict {
-                path: dir.to_path_buf(),
-            });
-        }
-        #[cfg(feature = "test-utils")]
-        crate::faults::at(crate::faults::Point::AfterPreview, dir).map_err(|source| {
-            SkillsError::Io {
-                path: dir.to_path_buf(),
-                source,
-            }
-        })?;
-        let report = reconcile(dir, bundle, options)?;
-        check_applied(&approved.changes)?;
-        Ok(report)
-    })
+    SkillInstallation::new(&DirectoryStore::new(dir)).apply_update(bundle, force, owners, approved)
 }
 
-/// Fails on the first file that doesn't hold what its change promised.
-fn check_applied(changes: &[FileDiff]) -> Result<(), SkillsError> {
-    for change in changes {
-        let applied = match std::fs::read(&change.path) {
-            Ok(bytes) => change
-                .after
-                .as_ref()
-                .is_some_and(|after| after.as_bytes() == bytes),
-            Err(error) => error.kind() == io::ErrorKind::NotFound && change.after.is_none(),
-        };
-        if !applied {
-            return Err(SkillsError::Conflict {
-                path: change.path.clone(),
-            });
-        }
-    }
-    Ok(())
-}
 /// Removes untouched Vlie files recorded in `.vlie-skills.manifest.json`,
 /// prunes now-empty directories created for them strictly inside `dir`, and
 /// deletes the manifest itself. The directory's advisory lock file remains.
@@ -504,7 +438,7 @@ fn check_applied(changes: &[FileDiff]) -> Result<(), SkillsError> {
 /// path, encounters a symlink or non-regular file, or a filesystem removal
 /// fails.
 pub fn uninstall(dir: &Path) -> Result<UninstallReport, SkillsError> {
-    with_dir_lock(dir, false, || remove_installed(dir, None, ApplyMode::Write))
+    SkillInstallation::new(&DirectoryStore::new(dir)).uninstall()
 }
 
 /// Reports what [`apply_uninstall`] would do to `dir`, writing nothing.
@@ -517,7 +451,7 @@ pub fn preview_uninstall(
     dir: &Path,
     owners: Option<&[&str]>,
 ) -> Result<UninstallReport, SkillsError> {
-    remove_installed(dir, owners, ApplyMode::DryRun)
+    SkillInstallation::new(&DirectoryStore::new(dir)).preview_uninstall(owners)
 }
 
 /// Writes what `approved`, a [`preview_uninstall`] of the same arguments,
@@ -531,14 +465,189 @@ pub fn apply_uninstall(
     owners: Option<&[&str]>,
     approved: &UninstallReport,
 ) -> Result<UninstallReport, SkillsError> {
-    with_dir_lock(dir, false, || {
-        if preview_uninstall(dir, owners)? != *approved {
-            return Err(SkillsError::Conflict {
-                path: dir.to_path_buf(),
-            });
+    SkillInstallation::new(&DirectoryStore::new(dir)).apply_uninstall(owners, approved)
+}
+
+/// Installs, updates, removes and reports skills through a confined storage
+/// backend. The same decisions drive previews and approved writes.
+pub struct SkillInstallation<'a, S> {
+    store: &'a S,
+}
+
+impl<'a, S: SkillStore> SkillInstallation<'a, S> {
+    /// Binds the installer to a directory's storage.
+    #[must_use]
+    pub fn new(store: &'a S) -> Self {
+        Self { store }
+    }
+
+    /// The directory's status against the given skill bundle.
+    ///
+    /// # Errors
+    /// Returns malformed manifest, invalid path, confinement or read errors.
+    pub fn status(&self, bundle: &SkillBundle<'_>) -> Result<SkillsStatus, SkillsError> {
+        status::status_store(self.store, bundle)
+    }
+
+    /// Installs the bundle, preserving untracked and locally modified files.
+    ///
+    /// # Errors
+    /// Returns any error described by [`install_bundle`].
+    pub fn install(&self, bundle: &SkillBundle<'_>) -> Result<InstallReport, SkillsError> {
+        let report = self.write_bundle(bundle, false, false)?;
+        Ok(InstallReport {
+            written: report.written,
+            unchanged: report.unchanged,
+            skipped: report.skipped,
+            warnings: report.warnings,
+            manifest_written: report.manifest_written,
+        })
+    }
+
+    /// Updates the bundle and prunes obsolete tracked files.
+    ///
+    /// # Errors
+    /// Returns any error described by [`update_bundle`].
+    pub fn update(
+        &self,
+        bundle: &SkillBundle<'_>,
+        force: bool,
+    ) -> Result<UpdateReport, SkillsError> {
+        self.write_bundle(bundle, force, true)
+    }
+
+    fn write_bundle(
+        &self,
+        bundle: &SkillBundle<'_>,
+        force: bool,
+        prune: bool,
+    ) -> Result<UpdateReport, SkillsError> {
+        let options = Reconcile {
+            force,
+            prune,
+            mode: ApplyMode::Write,
+            owners: &[],
+            approved_digests: None,
+        };
+        self.store.with_lock(LockMode::CreateDirectory, || {
+            reconcile(self.store, bundle, options)
+        })
+    }
+
+    /// Previews an update, writing nothing to storage.
+    ///
+    /// # Errors
+    /// Returns any error described by [`preview_bundle_update`].
+    pub fn preview_update(
+        &self,
+        bundle: &SkillBundle<'_>,
+        force: bool,
+        owners: &[&str],
+    ) -> Result<UpdateReport, SkillsError> {
+        let options = Reconcile {
+            force,
+            prune: true,
+            mode: ApplyMode::DryRun,
+            owners,
+            approved_digests: None,
+        };
+        reconcile(self.store, bundle, options)
+    }
+
+    /// Applies an approved preview of an update under the directory's lock.
+    ///
+    /// # Errors
+    /// Returns any error described by [`apply_bundle_update`].
+    pub fn apply_update(
+        &self,
+        bundle: &SkillBundle<'_>,
+        force: bool,
+        owners: &[&str],
+        approved: &UpdateReport,
+    ) -> Result<UpdateReport, SkillsError> {
+        let options = Reconcile {
+            force,
+            prune: true,
+            mode: ApplyMode::Write,
+            owners,
+            approved_digests: Some(&approved.before_digests),
+        };
+        self.store.with_lock(LockMode::CreateDirectory, || {
+            if self.preview_update(bundle, force, owners)? != *approved {
+                return Err(SkillsError::Conflict {
+                    path: self.store.root().to_path_buf(),
+                });
+            }
+            let report = reconcile(self.store, bundle, options)?;
+            self.check_applied(&approved.changes)?;
+            Ok(report)
+        })
+    }
+
+    /// Removes all installed, untouched skills owned by the directory.
+    ///
+    /// # Errors
+    /// Returns any error described by [`uninstall`].
+    pub fn uninstall(&self) -> Result<UninstallReport, SkillsError> {
+        self.store.with_lock(LockMode::ExistingDirectory, || {
+            remove_installed(self.store, None, ApplyMode::Write)
+        })
+    }
+
+    /// Previews uninstalling the named owners, or all owners with `None`.
+    ///
+    /// # Errors
+    /// Returns any error described by [`preview_uninstall`].
+    pub fn preview_uninstall(
+        &self,
+        owners: Option<&[&str]>,
+    ) -> Result<UninstallReport, SkillsError> {
+        remove_installed(self.store, owners, ApplyMode::DryRun)
+    }
+
+    /// Applies an approved uninstall preview under the directory's lock.
+    ///
+    /// # Errors
+    /// Returns any error described by [`apply_uninstall`].
+    pub fn apply_uninstall(
+        &self,
+        owners: Option<&[&str]>,
+        approved: &UninstallReport,
+    ) -> Result<UninstallReport, SkillsError> {
+        self.store.with_lock(LockMode::ExistingDirectory, || {
+            if self.preview_uninstall(owners)? != *approved {
+                return Err(SkillsError::Conflict {
+                    path: self.store.root().to_path_buf(),
+                });
+            }
+            let report = remove_installed(self.store, owners, ApplyMode::Write)?;
+            self.check_applied(&approved.changes)?;
+            Ok(report)
+        })
+    }
+
+    /// Fails on the first file that doesn't hold what its change promised.
+    fn check_applied(&self, changes: &[FileDiff]) -> Result<(), SkillsError> {
+        for change in changes {
+            let read = if change.path == manifest_path(self.store.root()) {
+                self.store.manifest()
+            } else if let Ok(relative) = change.path.strip_prefix(self.store.root())
+                && let Some(relative) = relative.to_str()
+            {
+                let relative = relative.replace(std::path::MAIN_SEPARATOR, "/");
+                self.store.read(&relative)
+            } else {
+                return Err(SkillsError::Conflict {
+                    path: change.path.clone(),
+                });
+            };
+            let bytes = read?;
+            if bytes.as_deref() != change.after.as_deref().map(str::as_bytes) {
+                return Err(SkillsError::Conflict {
+                    path: change.path.clone(),
+                });
+            }
         }
-        let report = remove_installed(dir, owners, ApplyMode::Write)?;
-        check_applied(&approved.changes)?;
-        Ok(report)
-    })
+        Ok(())
+    }
 }

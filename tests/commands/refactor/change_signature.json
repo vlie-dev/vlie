@@ -1,0 +1,81 @@
+{
+  "files": {
+    "Calc.java": "public class Calc {\n    public int add(int a, int b) {\n        return a + b;\n    }\n}\n",
+    "JavaCaller.java": "public class JavaCaller {\n    int run(Calc c) {\n        return c.add(1, 2);\n    }\n}\n",
+    "KotlinCaller.kt": "fun callCalc(c: Calc): Int = c.add(3, 4)\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "refactor",
+          "change-signature",
+          "Calc.java:2:16-2:19",
+          "--option",
+          "name=sum",
+          "--option",
+          "parameters=#1 int b, #0 int a, int bonus = 10",
+          "--apply",
+          "--allow-dirty"
+        ],
+        "exit": 0,
+        "expected_files": {
+          "Calc.java": {
+            "content": {
+              "contains": [
+                "public int sum(int b, int a, int bonus)"
+              ]
+            }
+          },
+          "JavaCaller.java": {
+            "content": {
+              "contains": [
+                "return c.sum(2, 1, 10);"
+              ]
+            }
+          },
+          "KotlinCaller.kt": {
+            "content": {
+              "contains": [
+                "c.sum(4, 3, 10)"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "refactor",
+          "change-signature",
+          "Calc.java:2:16-2:19",
+          "--option",
+          "bogus=1"
+        ],
+        "exit": 2,
+        "stderr": {
+          "contains": [
+            "bogus"
+          ]
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "refactor",
+          "change-signature",
+          "Calc.java:2:16-2:19",
+          "--option",
+          "parameters=not_a_param"
+        ],
+        "exit": 2,
+        "stderr": {
+          "contains": [
+            "parameters",
+            "not_a_param"
+          ]
+        },
+        "unchanged": true
+      }
+    ]
+  ]
+}

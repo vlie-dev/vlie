@@ -1,0 +1,409 @@
+{
+  "cases": [
+    {
+      "args": [
+        "init"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": null,
+            "project.kotlin_version": null
+          },
+          "content": {
+            "excludes": [
+              "## Build system:"
+            ],
+            "contains": [
+              "# [project]",
+              "# [lint]",
+              "# [analysis]",
+              "# [extensions]",
+              "# [format]"
+            ]
+          },
+          "toml_empty": true
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--kotlin"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": null
+          },
+          "content": {
+            "excludes": [
+              "## Build system:"
+            ]
+          },
+          "toml_present": [
+            "project.kotlin_version"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--java-version",
+        "17"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": 17,
+            "project.kotlin_version": null
+          },
+          "content": {
+            "excludes": [
+              "## Build system:"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--java-version",
+        "17",
+        "--kotlin"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": 17
+          },
+          "content": {
+            "excludes": [
+              "## Build system:"
+            ]
+          },
+          "toml_present": [
+            "project.kotlin_version"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "gradle"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": null,
+            "project.kotlin_version": null
+          },
+          "content": {
+            "contains": [
+              "## Build system: gradle"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "gradle",
+        "--kotlin"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": null
+          },
+          "content": {
+            "contains": [
+              "## Build system: gradle"
+            ]
+          },
+          "toml_present": [
+            "project.kotlin_version"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "gradle",
+        "--java-version",
+        "17"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": 17,
+            "project.kotlin_version": null
+          },
+          "content": {
+            "contains": [
+              "## Build system: gradle"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "gradle",
+        "--java-version",
+        "17",
+        "--kotlin"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": 17
+          },
+          "content": {
+            "contains": [
+              "## Build system: gradle"
+            ]
+          },
+          "toml_present": [
+            "project.kotlin_version"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "maven"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": null,
+            "project.kotlin_version": null
+          },
+          "content": {
+            "contains": [
+              "## Build system: maven"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "maven",
+        "--kotlin"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": null
+          },
+          "content": {
+            "contains": [
+              "## Build system: maven"
+            ]
+          },
+          "toml_present": [
+            "project.kotlin_version"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "maven",
+        "--java-version",
+        "17"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": 17,
+            "project.kotlin_version": null
+          },
+          "content": {
+            "contains": [
+              "## Build system: maven"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "maven",
+        "--java-version",
+        "17",
+        "--kotlin"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Created .vlie.toml\n"
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "toml_fields": {
+            "project.java_version": 17
+          },
+          "content": {
+            "contains": [
+              "## Build system: maven"
+            ]
+          },
+          "toml_present": [
+            "project.kotlin_version"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--kotlin"
+      ],
+      "exit": 2,
+      "files": {
+        ".vlie.toml": "# mine\n"
+      },
+      "stderr": {
+        "contains": [
+          "already exists"
+        ]
+      },
+      "expected_files": {
+        ".vlie.toml": {
+          "content": {
+            "exact": "# mine\n"
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--build-system",
+        "ant"
+      ],
+      "exit": 2,
+      "expected_files": {
+        ".vlie.toml": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "init",
+        "--quiet"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "exact": ""
+      },
+      "expected_files": {
+        ".vlie.toml": {}
+      }
+    }
+  ],
+  "scenarios": [
+    [
+      {
+        "args": [
+          "init"
+        ],
+        "exit": 0,
+        "stdout": {
+          "exact": "Created .vlie.toml\n"
+        },
+        "expected_files": {
+          ".vlie.toml": {
+            "toml_empty": true
+          }
+        }
+      },
+      {
+        "args": [
+          "init",
+          "--kotlin"
+        ],
+        "exit": 2,
+        "stderr": {
+          "contains": [
+            "already exists"
+          ]
+        },
+        "expected_files": {
+          ".vlie.toml": {
+            "toml_empty": true
+          }
+        },
+        "unchanged": true
+      }
+    ]
+  ]
+}

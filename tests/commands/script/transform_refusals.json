@@ -1,0 +1,291 @@
+{
+  "files": {
+    "A.java": "class A {}\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "run",
+        "${config_path:another.star}",
+        "--no-sync",
+        "--apply",
+        "--allow-dirty"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "another pass"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:ordinary.star}",
+        "--no-sync",
+        "--apply",
+        "--allow-dirty"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "returned no edit set"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:ordinary.star}",
+        "--no-sync",
+        "--diff",
+        "preview.patch"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "returned no edit set"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:another.star}",
+        "--no-sync",
+        "--apply",
+        "--diff",
+        "preview.patch"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--diff"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:another.star}",
+        "--no-sync",
+        "--apply",
+        "--base",
+        "HEAD"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--base"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:another.star}",
+        "--no-sync",
+        "--allow-dirty"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--apply"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:another.star}",
+        "--no-sync",
+        "--mode",
+        "dry-run",
+        "--apply"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--mode"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "args": [
+        "run",
+        "${config_path:another.star}",
+        "--no-sync",
+        "--mode",
+        "commit",
+        "--diff",
+        "preview.patch"
+      ],
+      "exit": 2,
+      "config_files": {
+        "another.star": "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits.next_pass()\nctx.edits",
+        "ordinary.star": "42"
+      },
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--mode"
+        ]
+      },
+      "expected_files": {
+        "A.java": {
+          "content": {
+            "exact": "class A {}\n"
+          }
+        },
+        "B.java": {
+          "absent": true
+        },
+        "preview.patch": {
+          "absent": true
+        }
+      }
+    }
+  ]
+}

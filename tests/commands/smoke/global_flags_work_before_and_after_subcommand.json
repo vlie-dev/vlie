@@ -1,0 +1,208 @@
+{
+  "files": {
+    "Bad.java": "class Bad {",
+    "custom.toml": "[project]\njava_version = 21\n"
+  },
+  "cases": [
+    {
+      "args": [
+        "--config",
+        "${workspace_path:nope.toml}",
+        "check",
+        "--all",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 2
+    },
+    {
+      "args": [
+        "-q",
+        "-v",
+        "check",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "check",
+        "-q",
+        "-v",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "-q",
+        "version",
+        "-v"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "-v",
+        "version",
+        "-q"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "-q",
+        "check",
+        "-v",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "-v",
+        "check",
+        "-q",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "-q",
+        "sync",
+        "-v"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    {
+      "args": [
+        "-v",
+        "sync",
+        "-q"
+      ],
+      "exit": 2,
+      "stdout": {
+        "exact": ""
+      },
+      "stderr": {
+        "contains": [
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    }
+  ],
+  "scenarios": [
+    [
+      {
+        "args": [
+          "--format",
+          "json",
+          "--config",
+          "${workspace_path:custom.toml}",
+          "-q",
+          "check",
+          "--all",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "json_lines_contain": [
+            {
+              "file": "Bad.java"
+            }
+          ]
+        },
+        "stderr": {
+          "exact": ""
+        },
+        "stdout_file": "before.report"
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--format",
+          "json",
+          "--config",
+          "${workspace_path:custom.toml}",
+          "--quiet",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 1,
+        "stdout": {
+          "same_as": "before.report"
+        },
+        "stderr": {
+          "exact": ""
+        }
+      }
+    ]
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "unix_only": true,
+  "files": {
+    "pom.xml": "<project/>",
+    "src/main/java/Main.java": "import mainonly.MainHelper;\nclass Main { MainHelper helper; }\n",
+    "src/main/kotlin/MainKt.kt": "import mainonly.MainHelper\nclass MainKt(val helper: MainHelper)\n",
+    "src/test/java/SampleTest.java": "import testonly.TestHelper;\nclass SampleTest { TestHelper helper; }\n",
+    "src/test/kotlin/SampleTestKt.kt": "import testonly.TestHelper\nclass SampleTestKt(val helper: TestHelper)\n"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "sync",
+          "--trust",
+          "--project-dir",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "template_files": {
+          "deps.fixture": "\nThe following files have been resolved:\n   org.example:main-lib:jar:1.0:compile:${workspace}/main-lib.jar\n   org.example:test-lib:jar:1.0:test:${workspace}/test-lib.jar\n",
+          "effective-pom.fixture": "<project><groupId>x</groupId><artifactId>app</artifactId><version>1</version><build><directory>${workspace}/target</directory><sourceDirectory>${workspace}/src/main/java</sourceDirectory><testSourceDirectory>${workspace}/src/test/java</testSourceDirectory><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution><id>default-compile</id><goals><goal>compile</goal></goals></execution><execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution></executions></plugin><plugin><artifactId>kotlin-maven-plugin</artifactId><executions><execution><id>compile</id><goals><goal>compile</goal></goals><configuration><sourceDirs><sourceDir>${workspace}/src/main/kotlin</sourceDir><sourceDir>${workspace}/src/main/java</sourceDir></sourceDirs></configuration></execution><execution><id>test-kapt</id><goals><goal>test-kapt</goal></goals><configuration><sourceDirs><sourceDir>${workspace}/src/test/kotlin</sourceDir><sourceDir>${workspace}/src/test/java</sourceDir></sourceDirs></configuration></execution><execution><id>test-compile</id><goals><goal>test-compile</goal></goals><configuration><sourceDirs><sourceDir>${workspace}/src/test/kotlin</sourceDir><sourceDir>${workspace}/src/test/java</sourceDir></sourceDirs></configuration></execution></executions></plugin></plugins></build></project>"
+        },
+        "byte_files": {
+          "main-lib.jar": [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 122,
+            223, 90, 32, 24, 0, 0, 0, 22, 0, 0, 0, 20, 0, 0, 0,
+            77, 69, 84, 65, 45, 73, 78, 70, 47, 77, 65, 78, 73, 70, 69,
+            83, 84, 46, 77, 70, 243, 77, 204, 203, 76, 75, 45, 46, 209, 13,
+            75, 45, 42, 206, 204, 207, 179, 82, 48, 212, 51, 224, 2, 0, 80,
+            75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 14, 233,
+            62, 247, 66, 0, 0, 0, 71, 0, 0, 0, 25, 0, 0, 0, 109,
+            97, 105, 110, 111, 110, 108, 121, 47, 77, 97, 105, 110, 72, 101, 108,
+            112, 101, 114, 46, 99, 108, 97, 115, 115, 59, 245, 111, 215, 62, 6,
+            6, 6, 19, 6, 86, 70, 6, 225, 220, 196, 204, 188, 252, 188, 156,
+            74, 125, 95, 32, 195, 35, 53, 167, 32, 181, 136, 157, 129, 145, 145,
+            65, 32, 43, 177, 44, 81, 63, 39, 49, 47, 93, 223, 63, 41, 43,
+            53, 185, 132, 157, 129, 153, 65, 145, 129, 137, 129, 133, 1, 10, 0,
+            80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0, 0, 33,
+            0, 122, 223, 90, 32, 24, 0, 0, 0, 22, 0, 0, 0, 20, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0,
+            0, 77, 69, 84, 65, 45, 73, 78, 70, 47, 77, 65, 78, 73, 70,
+            69, 83, 84, 46, 77, 70, 80, 75, 1, 2, 20, 3, 20, 0, 0,
+            0, 8, 0, 0, 0, 33, 0, 14, 233, 62, 247, 66, 0, 0, 0,
+            71, 0, 0, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 128, 1, 74, 0, 0, 0, 109, 97, 105, 110, 111, 110, 108, 121,
+            47, 77, 97, 105, 110, 72, 101, 108, 112, 101, 114, 46, 99, 108, 97,
+            115, 115, 80, 75, 5, 6, 0, 0, 0, 0, 2, 0, 2, 0, 137,
+            0, 0, 0, 195, 0, 0, 0, 0, 0
+          ],
+          "test-lib.jar": [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 122,
+            223, 90, 32, 24, 0, 0, 0, 22, 0, 0, 0, 20, 0, 0, 0,
+            77, 69, 84, 65, 45, 73, 78, 70, 47, 77, 65, 78, 73, 70, 69,
+            83, 84, 46, 77, 70, 243, 77, 204, 203, 76, 75, 45, 46, 209, 13,
+            75, 45, 42, 206, 204, 207, 179, 82, 48, 212, 51, 224, 2, 0, 80,
+            75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 33, 0, 152, 246,
+            148, 236, 66, 0, 0, 0, 71, 0, 0, 0, 25, 0, 0, 0, 116,
+            101, 115, 116, 111, 110, 108, 121, 47, 84, 101, 115, 116, 72, 101, 108,
+            112, 101, 114, 46, 99, 108, 97, 115, 115, 59, 245, 111, 215, 62, 6,
+            6, 6, 19, 6, 86, 70, 6, 225, 146, 212, 226, 146, 252, 188, 156,
+            74, 253, 16, 32, 195, 35, 53, 167, 32, 181, 136, 157, 129, 145, 145,
+            65, 32, 43, 177, 44, 81, 63, 39, 49, 47, 93, 223, 63, 41, 43,
+            53, 185, 132, 157, 129, 153, 65, 145, 129, 137, 129, 133, 1, 10, 0,
+            80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 0, 0, 33,
+            0, 122, 223, 90, 32, 24, 0, 0, 0, 22, 0, 0, 0, 20, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0,
+            0, 77, 69, 84, 65, 45, 73, 78, 70, 47, 77, 65, 78, 73, 70,
+            69, 83, 84, 46, 77, 70, 80, 75, 1, 2, 20, 3, 20, 0, 0,
+            0, 8, 0, 0, 0, 33, 0, 152, 246, 148, 236, 66, 0, 0, 0,
+            71, 0, 0, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 128, 1, 74, 0, 0, 0, 116, 101, 115, 116, 111, 110, 108, 121,
+            47, 84, 101, 115, 116, 72, 101, 108, 112, 101, 114, 46, 99, 108, 97,
+            115, 115, 80, 75, 5, 6, 0, 0, 0, 0, 2, 0, 2, 0, 137,
+            0, 0, 0, 195, 0, 0, 0, 0, 0
+          ]
+        },
+        "executable_files": {
+          "mvnw": "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\ncase \"$*\" in *dependency:list*) mkdir -p .vlie; cp \"$here/deps.fixture\" .vlie/dependencies.txt;; esac\ncase \"$1\" in help:effective-pom) mkdir -p .vlie; cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n"
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--all",
+          "--no-sync",
+          "--format",
+          "json",
+          "--project",
+          "${workspace}"
+        ],
+        "exit": 0,
+        "stderr": {
+          "excludes": [
+            "project model",
+            "convention detection"
+          ]
+        },
+        "stdout": {
+          "json_lines_exclude": [
+            {
+              "severity": "error"
+            }
+          ]
+        }
+      }
+    ]
+  ]
+}

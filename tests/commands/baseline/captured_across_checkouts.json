@@ -1,0 +1,119 @@
+{
+  "files": {
+    "original/A.java": "class A {}\n",
+    "checkout/A.java": "class A {}\n",
+    "original/.vlie/captured.json": "{\"version\":1,\"synced_at\":\"2026-12-01T00:00:00Z\",\"compilations\":[{\"diagnostics\":[{\"key\":\"compiler.err.proc.messager\",\"kind\":\"ERROR\",\"message\":\"processor finding\",\"processor\":\"example.Processor\"}]}]}",
+    "checkout/.vlie/captured.json": "{\"version\":1,\"synced_at\":\"2026-12-02T00:00:00Z\",\"compilations\":[{\"diagnostics\":[{\"key\":\"compiler.err.proc.messager\",\"kind\":\"ERROR\",\"message\":\"processor finding\",\"processor\":\"example.Processor\"}]}]}"
+  },
+  "scenarios": [
+    [
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "warning"
+        ],
+        "exit": 1,
+        "cwd": "original",
+        "stdout_file": "baseline.jsonl",
+        "stdout": {
+          "json_line_field_contains": [
+            {
+              "matches": {
+                "code": "J33061"
+              },
+              "pointer": "/message",
+              "contains": "affected file count 1"
+            },
+            {
+              "matches": {
+                "code": "J33025"
+              },
+              "pointer": "/message",
+              "contains": "2026-12-01T00:00:00Z"
+            }
+          ]
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "warning",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 0,
+        "cwd": "checkout",
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "warning",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 0,
+        "cwd": "checkout",
+        "files": {
+          "checkout/B.java": "class B {}\n"
+        },
+        "stdout": {
+          "exact": ""
+        }
+      },
+      {
+        "args": [
+          "check",
+          "--no-sync",
+          "--all",
+          "--format",
+          "json",
+          "--limit",
+          "0",
+          "--fail-on",
+          "warning",
+          "--baseline",
+          "${workspace_path:baseline.jsonl}"
+        ],
+        "exit": 1,
+        "cwd": "checkout",
+        "files": {
+          "checkout/.vlie/captured.json": "{\"version\":1,\"synced_at\":\"2026-12-03T00:00:00Z\",\"compilations\":[{\"diagnostics\":[{\"key\":\"compiler.err.proc.messager\",\"kind\":\"ERROR\",\"message\":\"new processor finding\",\"processor\":\"example.Processor\"}]}]}"
+        },
+        "stdout": {
+          "json_lines": [
+            {
+              "code": "J33025"
+            }
+          ],
+          "json_field_contains": {
+            "/0/message": "new processor finding"
+          }
+        }
+      }
+    ]
+  ]
+}

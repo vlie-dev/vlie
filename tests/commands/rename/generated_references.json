@@ -1,0 +1,39 @@
+{
+  "files": {
+    "src/p/A.java": "package p; public class A { public static int area() { return 1; } }\n",
+    "target/generated-sources/annotations/p/Use.java": "package p; class Use { int f() { return A.area(); } }\n",
+    "pom.xml": "<project/>\n",
+    ".vlie/project.json": "{\"version\":2,\"model_features\":1,\"build_files\":{\"pom.xml\":\"cd714f6611d173fd\"},\"build_system\":\"maven\",\"modules\":[{\"id\":\":\",\"source_roots\":[{\"path\":\"src\",\"kind\":\"source\",\"language\":\"java\"},{\"path\":\"target/generated-sources/annotations\",\"kind\":\"source\",\"language\":\"java\",\"generated\":true}],\"dependencies\":[]}]}"
+  },
+  "cases": [
+    {
+      "args": [
+        "rename",
+        "p.A#area",
+        "size",
+        "--apply",
+        "--allow-dirty",
+        "--no-sync"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "generated",
+          "Use.java"
+        ]
+      },
+      "expected_files": {
+        "src/p/A.java": {
+          "content": {
+            "exact": "package p; public class A { public static int area() { return 1; } }\n"
+          }
+        },
+        "target/generated-sources/annotations/p/Use.java": {
+          "content": {
+            "exact": "package p; class Use { int f() { return A.area(); } }\n"
+          }
+        }
+      }
+    }
+  ]
+}

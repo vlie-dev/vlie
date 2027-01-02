@@ -52,7 +52,7 @@ async fn running_log(endpoint: &Endpoint) -> PathBuf {
 async fn show(path: &Path, follow: bool, lines: Option<usize>) -> io::Result<()> {
     let mut reader = Reader::new(path);
     let text = reader.read_initial(lines)?;
-    write(lines.map_or(&text[..], |lines| last_lines(&text, lines)))?;
+    write(&text)?;
     if !reader.has_log() {
         writeln!(io::stderr(), "No daemon log at {}.", path.display())?;
     }
@@ -70,8 +70,6 @@ pub struct Reader<'a> {
     path: &'a Path,
     /// The newest file read so far, at the position read up to.
     held: Option<Handle>,
-    #[cfg(feature = "test-utils")]
-    bytes_read: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -80,43 +78,44 @@ impl<'a> Reader<'a> {
         self.held.is_some()
     }
 
-    /// Number of bytes read while following the log for deterministic tests.
-    #[cfg(feature = "test-utils")]
-    pub fn bytes_read(&self) -> usize {
-        self.bytes_read
-    }
-
     /// Start a reader for the named daemon log.
     pub fn new(path: &'a Path) -> Self {
-        Self {
-            path,
-            held: None,
-            #[cfg(feature = "test-utils")]
-            bytes_read: 0,
-        }
+        Self { path, held: None }
     }
 
-    /// Read initial history, skipping it entirely for a zero-line tail.
+    /// Read all retained history or its last requested lines. A zero-line
+    /// tail reads no history.
     ///
     /// # Errors
     /// Returns errors opening, locking or reading the retained logs.
     pub fn read_initial(&mut self, lines: Option<usize>) -> io::Result<Vec<u8>> {
-        if lines != Some(0) {
+        let Some(lines) = lines else {
             return self.read_new();
-        }
-        // A zero-line tail starts at the end of the newest existing
-        // generation without reading old bytes. Hold the same rotation
-        // lock as read_new so following resumes from this exact position.
+        };
         let _lock = daemon::share_log(self.path)?;
-        for generation in 0..LOG_KEPT {
+        let mut newest = None;
+        let tail = read_tail(lines, |generation, operation| {
             let path = daemon::log_generation(self.path, generation);
-            if let Some(mut file) = identify(&path)? {
-                file.as_file_mut().seek(io::SeekFrom::End(0))?;
-                self.held = Some(file);
-                break;
+            let Some(mut file) = identify(&path)? else {
+                return Ok(false);
+            };
+            match operation {
+                TailRead::Append(output) => {
+                    file.as_file_mut().read_to_end(output)?;
+                }
+                TailRead::SeekEnd => {
+                    file.as_file_mut().seek(io::SeekFrom::End(0))?;
+                }
             }
+            if newest.is_none() {
+                newest = Some(file);
+            }
+            Ok(true)
+        })?;
+        if lines != 0 || newest.is_some() {
+            self.held = newest;
         }
-        Ok(Vec::new())
+        Ok(tail)
     }
 
     /// What was added since the last call, oldest first. No writer rotates
@@ -151,10 +150,6 @@ impl<'a> Reader<'a> {
                 self.held = Some(file);
             }
         }
-        #[cfg(feature = "test-utils")]
-        {
-            self.bytes_read += text.len();
-        }
         Ok(text)
     }
 }
@@ -188,4 +183,55 @@ pub fn last_lines(text: &[u8], count: usize) -> &[u8] {
         .nth(count - 1)
         .map_or(0, |(at, _)| at + 1);
     &text[start..]
+}
+
+/// The operation the initial tail requests of a retained generation.
+pub enum TailRead<'a> {
+    /// Append the generation's bytes to the supplied buffer.
+    Append(&'a mut Vec<u8>),
+    /// Position at the generation's end without reading historical bytes.
+    SeekEnd,
+}
+
+/// Reads the last `count` lines from retained generations, newest first.
+/// The adapter returns whether a generation exists. Once a complete tail
+/// is known, older generations need not be opened.
+///
+/// # Errors
+/// Returns a read error from a generation needed for the requested tail.
+pub fn read_tail(
+    count: usize,
+    mut read_generation: impl FnMut(usize, TailRead<'_>) -> io::Result<bool>,
+) -> io::Result<Vec<u8>> {
+    if count == 0 {
+        for generation in 0..LOG_KEPT {
+            if read_generation(generation, TailRead::SeekEnd)? {
+                break;
+            }
+        }
+        return Ok(Vec::new());
+    }
+    let mut reversed = Vec::new();
+    let mut delimiters = 0;
+    let mut trailing_newline = None;
+    for generation in 0..LOG_KEPT {
+        let start = reversed.len();
+        read_generation(generation, TailRead::Append(&mut reversed))?;
+        let bytes = &mut reversed[start..];
+        if let Some(last) = bytes.last() {
+            trailing_newline.get_or_insert(*last == b'\n');
+        }
+        delimiters += bytes.iter().filter(|&&byte| byte == b'\n').count();
+        // Reverse each appended generation in place, then reverse the
+        // entire buffer to put the generations back in stream order.
+        bytes.reverse();
+        let needed = count.saturating_add(usize::from(trailing_newline == Some(true)));
+        if delimiters >= needed {
+            break;
+        }
+    }
+    reversed.reverse();
+    let skip = reversed.len() - last_lines(&reversed, count).len();
+    drop(reversed.drain(..skip));
+    Ok(reversed)
 }

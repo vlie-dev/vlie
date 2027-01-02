@@ -974,10 +974,10 @@ line, the parser MUST report K01072 SpaceBeforeLabel.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/StatementAfterLocalFunction.kt,
+- tests: [tests/commands/sync/capture_off.json,
+  tests/diagnostics/kotlin/01-syntax/StatementAfterLocalFunction.kt,
   tests/diagnostics/kotlin/01-syntax/StatementsOnOneLine.kt]
 
 When a Kotlin statement, or a declaration after a property, starts on

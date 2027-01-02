@@ -1,0 +1,99 @@
+{
+  "cases": [
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        "settings.gradle": ""
+      },
+      "path": "empty",
+      "stderr": {
+        "contains": [
+          "`gradle wrapper`"
+        ]
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      },
+      "env": {
+        "JAVA_HOME": null
+      }
+    },
+    {
+      "args": [
+        "sync",
+        "--trust",
+        "--project-dir",
+        "${workspace}"
+      ],
+      "exit": 2,
+      "files": {
+        "pom.xml": ""
+      },
+      "path": "empty",
+      "stderr": {
+        "contains": [
+          "install Maven"
+        ]
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "absent": true
+        }
+      },
+      "env": {
+        "JAVA_HOME": null
+      }
+    },
+    {
+      "args": [
+        "check",
+        "--all",
+        "--format",
+        "json",
+        "--project",
+        "${workspace}"
+      ],
+      "exit": 0,
+      "files": {
+        "pom.xml": "<project/>",
+        "src/main/java/Good.java": "class Good {}",
+        ".vlie/project.json": "{\"version\": 2, \"mod"
+      },
+      "stderr": {
+        "contains": [
+          "warning: ",
+          "convention detection",
+          "Indexed 1 file(s)",
+          "Analyzed 1 file(s)"
+        ]
+      },
+      "stdout": {
+        "json_lines": [
+          {
+            "code": "J33061",
+            "severity": "warning",
+            "file": "pom.xml"
+          }
+        ],
+        "contains": [
+          "affected file count 1"
+        ]
+      },
+      "expected_files": {
+        ".vlie/project.json": {
+          "content": {
+            "exact": "{\"version\": 2, \"mod"
+          }
+        }
+      }
+    }
+  ]
+}

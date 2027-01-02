@@ -10,15 +10,15 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_kotlin_class_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_mixed_scope_negative.java,
   crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs,
-  tests/crates/vlie-analysis-tests/tests/it/java_redeclaration.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/commands/smoke/check_reports_duplicate_classes_in_an_unsynced_module.json,
+  tests/crates/vlie-analysis-tests/tests/it/java_redeclaration.rs]
 
 When two or more distinct source files in the same compilation declare a
 top-level type with the same package and simple name, the semantic

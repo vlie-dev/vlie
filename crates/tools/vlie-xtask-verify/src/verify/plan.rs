@@ -25,6 +25,8 @@ pub struct GoldSelection<'a> {
 pub struct Environment<'a> {
     /// Available parallel build and test jobs.
     pub jobs: usize,
+    /// Whether the checkout contains the command gold fixture tree.
+    pub commands_available: bool,
     /// Whether `cargo nextest` is available.
     pub has_nextest: bool,
     /// Detected Java installation to use when the caller supplied none.
@@ -106,7 +108,7 @@ impl Plan {
         };
         steps.static_checks(tier, args, scope);
         steps.crate_tests(tier, scope, graph, environment.has_nextest)?;
-        steps.gold(tier, args, scope, environment.gold.as_ref());
+        steps.gold(tier, args, scope, environment);
         steps.parity(tier, scope);
         steps.markdown(tier, scope);
         Ok(steps.plan)
@@ -283,8 +285,9 @@ impl Steps {
         tier: Tier,
         args: &VerifyArgs,
         scope: &ChangeScope,
-        selected: Option<&GoldSelection<'_>>,
+        environment: &Environment<'_>,
     ) {
+        let selected = environment.gold.as_ref();
         if tier == Tier::Push || scope.run_layers {
             self.cargo(
                 "layer gold trees (layers)",
@@ -301,6 +304,20 @@ impl Steps {
             );
         } else {
             self.skip("layer gold trees", "no layer crate or fixture changes");
+        }
+        if environment.commands_available
+            && (tier == Tier::Push || scope.run_all_crates || scope.run_commands)
+        {
+            self.cargo(
+                "command gold fixtures (commands)",
+                strs(&["test", "--workspace", "--test", "commands"]),
+                true,
+            );
+        } else {
+            self.skip(
+                "command gold fixtures",
+                "no command crate or fixture changes",
+            );
         }
         let edits = args.edits.unwrap_or(match tier {
             Tier::Fast => EditScope::Stated,

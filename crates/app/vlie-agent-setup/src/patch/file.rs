@@ -8,6 +8,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+use crate::atomic_output::AtomicFileOps;
+use crate::atomic_output::NativeFileOps;
+
 use super::Format;
 use super::PatchError;
 use super::PatchResult;
@@ -138,6 +141,7 @@ pub fn apply_file(
         }
         ApplyMode::Write => atomic::apply_file_write(
             &target,
+            &NativeFileOps,
             &label,
             true,
             |before| apply_op(format, before, op),
@@ -171,7 +175,22 @@ pub fn commit(
     after: Option<&str>,
     backup: bool,
 ) -> Result<Option<PathBuf>, PatchError> {
-    commit_with_permissions(path, before, after, backup, false)
+    commit_with(path, before, after, backup, &NativeFileOps)
+}
+
+/// Changes a file from its approved snapshot using the supplied atomic
+/// publication adapter.
+///
+/// # Errors
+/// Returns any error described by [`commit`].
+pub fn commit_with(
+    path: &Path,
+    before: Option<&str>,
+    after: Option<&str>,
+    backup: bool,
+    operations: &dyn AtomicFileOps,
+) -> Result<Option<PathBuf>, PatchError> {
+    commit_with_ops(path, before, after, backup, false, operations)
 }
 
 /// Installs a new hook script with executable permissions before publishing it.
@@ -181,6 +200,18 @@ pub(crate) fn commit_with_permissions(
     after: Option<&str>,
     backup: bool,
     executable: bool,
+    publication: &dyn AtomicFileOps,
+) -> Result<Option<PathBuf>, PatchError> {
+    commit_with_ops(path, before, after, backup, executable, publication)
+}
+
+fn commit_with_ops(
+    path: &Path,
+    before: Option<&str>,
+    after: Option<&str>,
+    backup: bool,
+    executable: bool,
+    operations: &dyn AtomicFileOps,
 ) -> Result<Option<PathBuf>, PatchError> {
     let target = atomic::resolve_target(path)?;
     let conflict = || PatchError::Conflict {
@@ -193,11 +224,12 @@ pub(crate) fn commit_with_permissions(
         let Some(expected_before) = before else {
             return Err(conflict());
         };
-        atomic::delete_existing_file(&target.path, expected_before)?;
+        atomic::delete_existing_file(&target.path, expected_before, operations)?;
         return Ok(None);
     };
     let written = atomic::apply_file_write(
         &target,
+        operations,
         &path.to_string_lossy(),
         backup,
         |current| {

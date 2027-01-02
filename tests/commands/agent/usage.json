@@ -1,0 +1,132 @@
+{
+  "cases": [
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "nobody"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "nobody"
+        ]
+      },
+      "expected_files": {
+        ".cursor": {
+          "absent": true
+        },
+        ".agents": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--skills-only",
+        "--mcp-only"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "--skills-only",
+          "--mcp-only"
+        ]
+      },
+      "expected_files": {
+        ".cursor": {
+          "absent": true
+        },
+        ".agents": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "status",
+        "--format",
+        "json"
+      ],
+      "exit": 2,
+      "stderr": {
+        "contains": [
+          "--format"
+        ]
+      },
+      "expected_files": {
+        ".cursor": {
+          "absent": true
+        },
+        ".agents": {
+          "absent": true
+        }
+      },
+      "path": "client",
+      "unchanged": true
+    },
+    {
+      "args": [
+        "agent",
+        "status",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project"
+      ],
+      "exit": 0,
+      "stdout": {
+        "exact": "Vlie isn't set up for any coding agent.\n"
+      },
+      "expected_files": {
+        ".cursor": {
+          "absent": true
+        },
+        ".agents": {
+          "absent": true
+        }
+      },
+      "path": "client"
+    },
+    {
+      "args": [
+        "agent",
+        "setup",
+        "--agent",
+        "goose",
+        "--scope",
+        "project",
+        "--mcp-only",
+        "--yes"
+      ],
+      "exit": 0,
+      "stdout": {
+        "lines_contain": [
+          "Nothing to change."
+        ]
+      },
+      "stderr": {
+        "contains": [
+          "no project-scope MCP configuration"
+        ]
+      },
+      "expected_files": {
+        ".cursor": {
+          "absent": true
+        },
+        ".agents": {
+          "absent": true
+        }
+      },
+      "path": "client"
+    }
+  ]
+}

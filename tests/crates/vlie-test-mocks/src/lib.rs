@@ -47,6 +47,9 @@ pub use library_ports::{
     ControlledPrefetchExecutor, CountingClasspathIo, MemorySharedArtifacts, ScriptedStampSource,
 };
 
+#[cfg(feature = "agent-setup")]
+pub mod agent_setup;
+
 #[cfg(feature = "script")]
 mod script;
 #[cfg(feature = "script")]
