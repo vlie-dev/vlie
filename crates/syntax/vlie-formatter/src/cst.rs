@@ -91,6 +91,9 @@ pub(crate) fn format_verbatim_node(
         };
         keep_apart(span, last_token(node).as_ref())
     } else {
+        // Frontends reach nodes through significant_children, so a
+        // trivia-only node cannot normally reach this fallback. Preserve
+        // dangling comments if another lowering entry point is added.
         list(comments.format_dangling(node))
     };
     wrap_comments(node, comments, inner)
@@ -273,6 +276,8 @@ pub(crate) fn first_token_of(root: &SyntaxNode) -> Option<SyntaxToken> {
             }
         }
     }
+    // A nonempty green node must contain a nonempty token. Skipping
+    // zero-width children cannot exhaust its siblings before that token.
     None
 }
 
@@ -299,6 +304,8 @@ pub(crate) fn last_token_of(root: &SyntaxNode) -> Option<SyntaxToken> {
             }
         }
     }
+    // The same nonempty-green-node invariant as first_token_of applies
+    // when traversing from the right.
     None
 }
 
@@ -365,6 +372,8 @@ pub(crate) fn first_sig_token(el: &SyntaxElement) -> Option<SyntaxToken> {
 }
 
 /// Last significant token inside `el` in O(depth) amortized steps.
+/// Current callers supply significant children, so the node's lower
+/// boundary and exhausted traversal are defensive termination cases.
 pub(crate) fn last_sig_token(el: &SyntaxElement) -> Option<SyntaxToken> {
     match el {
         NodeOrToken::Token(tok) => is_significant_token(tok).then(|| tok.clone()),
@@ -392,6 +401,8 @@ pub(crate) fn needs_space_between_elements(
     next: &SyntaxElement,
     comments: &Comments,
 ) -> bool {
+    // The frontend collects significant children before applying gaps;
+    // neither sibling can lack a significant token in normal lowering.
     let Some(prev_tok) = last_sig_token(prev) else {
         return false;
     };

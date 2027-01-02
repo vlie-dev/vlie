@@ -150,3 +150,56 @@ fn recovered_literal_ignores_nested_non_literal_tokens() {
         "0x8000000000000000"
     );
 }
+
+#[test]
+fn every_integer_radix_agrees_at_the_signed_and_unsigned_64_bit_boundary() {
+    for (radix, prefix) in [(2, "0b"), (2, "0B"), (10, ""), (16, "0x"), (16, "0X")] {
+        for (maximum, suffixes) in [
+            (i64::MAX as u128, &["", "L"][..]),
+            (u64::MAX as u128, &["u", "U", "uL", "UL"][..]),
+        ] {
+            for magnitude in [maximum - 2, maximum - 1, maximum, maximum + 1, maximum + 2] {
+                let digits = match radix {
+                    2 => format!("{magnitude:b}"),
+                    10 => magnitude.to_string(),
+                    16 => format!("{magnitude:X}"),
+                    _ => unreachable!(),
+                };
+                for separated in [false, true] {
+                    let digits = if separated {
+                        digits
+                            .chars()
+                            .map(|digit| digit.to_string())
+                            .collect::<Vec<_>>()
+                            .join("_")
+                    } else {
+                        digits.clone()
+                    };
+                    for suffix in suffixes {
+                        let literal = format!("{prefix}{digits}{suffix}");
+                        let source = format!("val x = {literal}");
+                        let diagnostics = check_kotlin(&source, "KIntegerOverflow");
+                        assert_eq!(
+                            diagnostics.len(),
+                            usize::from(magnitude > maximum),
+                            "{literal}"
+                        );
+                        if let Some(diagnostic) = diagnostics.first() {
+                            assert_eq!(
+                                diagnostic.kind,
+                                DiagnosticKind::KIntegerOverflow,
+                                "{literal}"
+                            );
+                            assert_eq!(&source[diagnostic.range], literal, "{literal}");
+                            assert_eq!(
+                                diagnostic.reported_at(),
+                                diagnostic.range.start(),
+                                "{literal}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

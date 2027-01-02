@@ -230,15 +230,14 @@ Language Specification 14.20).
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a try-with-resources resource neither declares a variable nor is a
-name or a field access whose qualifier is a name, `this` or another such
-access, the syntax analysis MUST report J23009
-InvalidTryResourceExpression at the resource as a parser error that
-fails the parse, because javac 25's parser reports
+name, `this`, or a field access of any qualifier, the syntax analysis
+MUST report J23009 InvalidTryResourceExpression at the resource as a
+parser error that fails the parse, because javac 25's parser reports
 `compiler.err.try.with.resources.expr.needs.var` there (Java Language
 Specification 14.20.3).
 

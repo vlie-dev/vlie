@@ -317,3 +317,44 @@ fn partial_when_without_keyword_anchors_the_whole_expression() {
         &["when"],
     );
 }
+
+#[test]
+fn all_short_when_entry_sequences_report_each_unconditional_else_in_source_order() {
+    use vlie_diagnostics::DiagnosticKind as D;
+
+    // Enumerate each sequence of four branch kinds. The oracle is positional:
+    // only unconditional else is terminal and all except its first occurrence
+    // are duplicates. Guarded else may precede an ordinary branch.
+    for mut combination in 0..3usize.pow(4) {
+        let mut entries = Vec::new();
+        let mut unconditional = Vec::new();
+        for index in 0..4 {
+            let label = match combination % 3 {
+                0 => format!("{index}"),
+                1 => {
+                    unconditional.push(index);
+                    "else".to_owned()
+                }
+                _ => "else if flag".to_owned(),
+            };
+            combination /= 3;
+            entries.push(format!("{label} -> {index}"));
+        }
+        let source = format!(
+            "fun f(x: Int, flag: Boolean) = when(x) {{ {} }}",
+            entries.join("; ")
+        );
+        let duplicates: Vec<_> = unconditional
+            .iter()
+            .skip(1)
+            .map(|&index| entries[index].as_str())
+            .collect();
+        let misplaced: Vec<_> = unconditional
+            .iter()
+            .filter(|&&index| index < 3)
+            .map(|&index| entries[index].as_str())
+            .collect();
+        super::assert_ranges(&source, D::KMultipleElseBranches, &duplicates);
+        super::assert_ranges(&source, D::KElseBranchNotLast, &misplaced);
+    }
+}

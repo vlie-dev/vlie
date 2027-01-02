@@ -88,6 +88,11 @@
 //! | Incomplete label definitions do not become duplicate labels | pure data structure or algorithm | REQ-6548 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::unlabeled_partial_cst_does_not_create_a_duplicate_label` |
 //! | A partial when expression uses its full range when the keyword is absent | pure data structure or algorithm | REQ-6656 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::partial_when_without_keyword_anchors_the_whole_expression` |
 //! | Detached annotation wrappers do not supply a required value | pure data structure or algorithm | REQ-5615 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs::a_detached_annotation_wrapper_has_no_required_assignment_value` |
+//! | Recovered data members without names cannot conflict with generated signatures. | pure data structure or algorithm | REQ-6271 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::data_member_without_a_name_does_not_conflict_with_generated_members` |
+//! | Final value and inline classes have no finality error | pure data structure or algorithm | REQ-6272 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::value_and_inline_classes_must_be_final` |
+//! | Integer magnitudes and suffixes obey signed and unsigned 64-bit bounds in every radix | pure data structure or algorithm | REQ-5516 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::every_integer_radix_agrees_at_the_signed_and_unsigned_64_bit_boundary` |
+//! | Every short when entry sequence reports the unconditional else positions | pure data structure or algorithm | REQ-6652, REQ-6653 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::all_short_when_entry_sequences_report_each_unconditional_else_in_source_order` |
+//! | Concurrent property checks retain all their independent anchors | pure data structure or algorithm | REQ-5665, REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::concurrent_property_rules_keep_their_own_diagnostic_anchors` |
 //!
 //! Type-dependent exhaustiveness and non-local inline jumps are guarded by
 //! flow-analysis tests because those decisions require resolved types.

@@ -60,8 +60,8 @@ pub(super) fn documentation(
             };
             render(&block_lines(token.text()), markup, links)
         }
-        AttachedComment::Markdown(lines) => {
-            render(&markdown_lines(&lines), Markup::Markdown, links)
+        AttachedComment::Markdown { first, rest } => {
+            render(&markdown_lines(&first, &rest), Markup::Markdown, links)
         }
     })
 }
@@ -112,7 +112,7 @@ impl<'a> DocLinks<'a> {
             file,
             uri: uri?,
             doc: documenting_comment(node, file.language(db))?
-                .first_token()?
+                .first_token()
                 .clone(),
         })
     }
@@ -151,9 +151,9 @@ fn block_lines(raw: &str) -> Vec<&str> {
 
 /// The lines of a JEP 467 Markdown comment without their `///` and their
 /// common indentation.
-fn markdown_lines(lines: &[SyntaxToken]) -> Vec<&str> {
-    let stripped: Vec<&str> = lines
-        .iter()
+fn markdown_lines<'a>(first: &'a SyntaxToken, rest: &'a [SyntaxToken]) -> Vec<&'a str> {
+    let stripped: Vec<&str> = std::iter::once(first)
+        .chain(rest)
         .map(|line| {
             let text = line.text();
             text.strip_prefix("///").unwrap_or(text).trim_end()

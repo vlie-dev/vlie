@@ -56,3 +56,19 @@ fn text_blocks_strip_incidental_whitespace() {
         "a b ".into()
     );
 }
+
+#[test]
+fn text_block_decoder_rejects_non_whitespace_on_the_opening_line() {
+    for (block, expected) in [
+        ("\"\"\"bad\n x \n \"\"\"", "bad\n x \n "),
+        ("\"\"\"\u{00a0}\n x \n \"\"\"", "\u{00a0}\n x \n "),
+        ("\"\"\" \t\x0c\r\n x \n \"\"\"", "x\n"),
+        ("\"\"\"\\u0009\n x \n \"\"\"", "x\n"),
+    ] {
+        assert_eq!(
+            java_string_value(SyntaxKind::TEXT_BLOCK, block),
+            expected.into(),
+            "{block:?}"
+        );
+    }
+}

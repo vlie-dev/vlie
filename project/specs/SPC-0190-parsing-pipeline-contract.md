@@ -2,7 +2,7 @@
 id: SPC-0190
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
 ---
@@ -11,10 +11,10 @@ states:
 
 ## Status
 
-| Attribute      | Value                                                                                                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — full Java and Kotlin pipelines, diet/full modes, subtree incremental reparse, and CST validation are live                                                                                                        |
-| Owning crates  | `vlie-syntax` (`lexer/`, `analysis/`), `vlie-parse-queries` (`src/parser/`, `src/queries.rs`), `vlie-ast-java` (`src/`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/`), `vlie-runtime` (`depth.rs`) |
+| Attribute      | Value                                                                                                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | **Implemented** — full Java and Kotlin pipelines, diet/full modes, subtree incremental reparse, and CST validation are live                                                                                                                                                                                                          |
+| Owning crates  | `vlie-syntax` (`lexer/`, `analysis/`), `vlie-parse-queries` (`src/parser.rs`, `src/queries.rs`), `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-syntax-check-java`, `vlie-syntax-check-kotlin`, `vlie-ast-java` (`src/`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/`), `vlie-runtime` (`depth.rs`) |
 
 ## Scope
 
@@ -136,13 +136,13 @@ flowchart LR
  Validator -->|"Validation diagnostics"| Agg["queries::syntax_diagnostics"]
 ```
 
-| Stage           | Owning module(s)                                   | Input                               | Output                                                            | Owns                                                                                                                                                             |
-| --------------- | -------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `Vec<Diagnostic>`                      | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
-| `TokenSource`   | `parser/token_source.rs`                           | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments, `SHEBANG`, `BOM`), lookahead, adjacency and newline queries                                                  |
-| Parser          | `parser/core.rs`, `parser/java/`, `parser/kotlin/` | `TokenSource` + `ParseMode`         | `Vec<Event>` (`Start`, `Token`, `Finish`, `Placeholder`, `Error`) | Grammar rules, speculation checkpoints, diet body skipping, fuel/depth/error budgets, parser diagnostics                                                         |
-| `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
-| Syntax analysis | `analysis/`, `queries::syntax_check_diagnostics`   | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
+| Stage           | Owning module(s)                                                                          | Input                               | Output                                                            | Owns                                                                                                                                                             |
+| --------------- | ----------------------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lexer           | `lexer/java/`, `lexer/kotlin/`                                                            | `&str`                              | `LexOutput`: `Vec<Token>`, `Vec<Diagnostic>`                      | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
+| `TokenSource`   | `parser/token_source.rs`                                                                  | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments, `SHEBANG`, `BOM`), lookahead, adjacency and newline queries                                                  |
+| Parser          | `parser/core.rs`, `parser/java/`, `parser/kotlin/`                                        | `TokenSource` + `ParseMode`         | `Vec<Event>` (`Start`, `Token`, `Finish`, `Placeholder`, `Error`) | Grammar rules, speculation checkpoints, diet body skipping, fuel/depth/error budgets, parser diagnostics                                                         |
+| `TreeSink`      | `parser/tree_sink.rs`                                                                     | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
+| Syntax analysis | `vlie-syntax-check-java`, `vlie-syntax-check-kotlin`, `queries::syntax_check_diagnostics` | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
 
 A speculative parse of Kotlin annotations reads their arguments, which
 hold whole expressions, so one speculation holds others. The parser asks

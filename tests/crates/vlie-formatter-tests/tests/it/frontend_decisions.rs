@@ -16,10 +16,14 @@ fn assert_layout(language: Language, source: &str, width: u16, expected: &str) {
         ..FormatOptions::default()
     };
     let actual = format_source(source, language, &options).unwrap().code;
-    assert_eq!(actual, expected);
+    assert_eq!(
+        actual, expected,
+        "{language:?} width={width} input={source:?}"
+    );
     assert_eq!(
         format_source(&actual, language, &options).unwrap().code,
-        actual
+        actual,
+        "{language:?} width={width} input={source:?}"
     );
 }
 
@@ -639,4 +643,65 @@ fn repaired_string_pieces_and_lambda_without_opener_keep_their_contents() {
         ),
         "x\n",
     );
+}
+
+#[test]
+fn mixed_line_endings_preserve_one_blank_line_between_members() {
+    for (separator, gap) in [("\r\n", "\n"), ("\r\n\r", "\n\n"), ("\n\r\n\n", "\n\n")] {
+        let source = format!("class A {{int x;{separator}int y;}}");
+        let expected = format!("class A {{\n    int x;{gap}    int y;\n}}\n");
+        java(&source, &expected);
+        let source = format!("class A {{val x=1;{separator}val y=2;}}");
+        let expected = format!("class A {{\n    val x = 1;{gap}    val y = 2;\n}}\n");
+        kotlin(&source, &expected);
+    }
+}
+
+#[test]
+fn mismatched_verbatim_source_falls_back_to_cst_text() {
+    for (language, kind, expr) in [
+        (Language::Java, K::SOURCE_FILE, K::EXPR_STMT),
+        (Language::Kotlin, K::KT_SOURCE_FILE, K::KT_NAME_REF),
+    ] {
+        let root = SyntaxNode::new_root(GreenNode::new(
+            rowan::SyntaxKind(kind as u16),
+            [node(
+                expr,
+                [
+                    node(K::ERROR, [token(K::IDENT, "a")]),
+                    token(K::NEWLINE, "\n"),
+                    node(K::ERROR, [token(K::IDENT, "b")]),
+                ],
+            )],
+        ));
+        for source in ["", "a\nb"] {
+            let printed =
+                format_node_with_source(&root, source, language, &FormatOptions::default())
+                    .unwrap();
+            assert_eq!(printed.code, "a\nb\n", "{language:?}: {source:?}");
+        }
+    }
+}
+
+#[test]
+fn a_recovered_newline_token_counts_crlf_only_when_adjacent() {
+    for (separator, expected) in [("\r\n", "x\ny\n"), ("\r \n", "x\n\ny\n")] {
+        let root = SyntaxNode::new_root(GreenNode::new(
+            rowan::SyntaxKind(K::KT_SOURCE_FILE as u16),
+            [
+                token(K::IDENT, "x"),
+                token(K::NEWLINE, separator),
+                token(K::IDENT, "y"),
+            ],
+        ));
+        let source = root.text().to_string();
+        let options = FormatOptions::default();
+        assert_eq!(
+            format_node_with_source(&root, &source, Language::Kotlin, &options)
+                .unwrap()
+                .code,
+            expected,
+            "{separator:?}"
+        );
+    }
 }

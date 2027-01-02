@@ -2,7 +2,7 @@
 id: SPC-0310
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1365,
@@ -248,16 +248,16 @@ capacity with the other 128-capacity queries. The open-file hover path
 at `AvailabilityLevel::OpenFilesParsed` converts the comment of the
 `full_cst` node directly. So does `hover_linked` with a `LinkUri` for a
 workspace declaration, whose links depend on the client's targets and
-stay out of the memo. Link resolution requires a first comment token; if
-one is absent, hover renders without resolved documentation links. A
-`///` comment's lines lose exactly their leading `///` and their common
-indentation, and keep their Markdown and HTML as written; its inline and
-block tags convert as below, except inside a fenced or indented code
-block or a code span, where `@` lines and `{@...}` stay text. A
-`/** ... */` comment loses its frame: `/**` and the `*`s that adjoin it,
-on each later line the leading `*`s and one space, and the closing `*`s
-and `/`. A `*` that starts the text of the first line is text. Javadoc
-and KDoc convert to CommonMark (`REQ-8768`):
+stay out of the memo. Every attached comment has a first token, which
+anchors link resolution when a `LinkUri` is supplied. A `///` comment's
+lines lose exactly their leading `///` and their common indentation, and
+keep their Markdown and HTML as written; its inline and block tags
+convert as below, except inside a fenced or indented code block or a
+code span, where `@` lines and `{@...}` stay text. A `/** ... */`
+comment loses its frame: `/**` and the `*`s that adjoin it, on each
+later line the leading `*`s and one space, and the closing `*`s and `/`.
+A `*` that starts the text of the first line is text. Javadoc and KDoc
+convert to CommonMark (`REQ-8768`):
 
 | Input                                                    | CommonMark output                                                            |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------- |

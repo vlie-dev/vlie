@@ -840,15 +840,11 @@ fn display_width(text: &str, tab_width: usize) -> usize {
 /// Measures `text` (possibly containing newlines) against `limit`, updating
 /// `col` to the column after the final line.
 fn measure_possibly_multiline(text: &str, col: &mut usize, limit: usize, tab_width: usize) -> bool {
-    let mut lines = text.split('\n');
-    if let Some(first) = lines.next() {
-        *col += display_width(first, tab_width);
-        if *col > limit {
-            return false;
+    for (index, line) in text.split('\n').enumerate() {
+        if index != 0 {
+            *col = 0;
         }
-    }
-    for line in lines {
-        *col = display_width(line, tab_width);
+        *col += display_width(line, tab_width);
         if *col > limit {
             return false;
         }

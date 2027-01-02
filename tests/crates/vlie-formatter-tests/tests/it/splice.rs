@@ -92,8 +92,12 @@ fn an_inserted_region_gets_its_separators() {
 /// having a place of its own.
 #[test]
 fn a_region_that_a_comment_moves_through_gives_no_edit() {
-    let source = "class A { void f() { g(a // why\n«, b»); } }";
-    assert_eq!(splice("A.java", source, false), None);
+    for (name, source) in [
+        ("A.java", "class A { void f() { g(a // why\n«, b»); } }"),
+        ("A.kt", "fun f() { g(a // why\n«, b») }"),
+    ] {
+        assert_eq!(splice(name, source, false), None, "{name}: {source}");
+    }
 }
 
 /// `REQ-1422`: code that prints as the source has it has no layout to take.
@@ -355,4 +359,104 @@ fn a_spliced_region_rebases_dedented_lines_relative_to_its_first_token() {
         .as_deref(),
         Some("class A {\n  fun f() {\n      a()\n  }\n  val x = 1\n}")
     );
+}
+
+#[test]
+fn trivia_only_verbatim_nodes_do_not_protect_deletion_points() {
+    use rowan::{GreenNode, GreenToken, NodeOrToken, SyntaxKind as RawKind};
+    use vlie_syntax_kind::SyntaxKind as K;
+
+    let token =
+        |kind: K, text: &str| NodeOrToken::Token(GreenToken::new(RawKind(kind as u16), text));
+    let trivia = || {
+        NodeOrToken::Node(GreenNode::new(
+            RawKind(K::KT_STRING_TEMPLATE_EXPR as u16),
+            [token(K::WHITESPACE, "  ")],
+        ))
+    };
+    for (children, source, expected) in [
+        (
+            vec![token(K::IDENT, "x"), trivia(), token(K::IDENT, "y")],
+            "x  y",
+            "\n",
+        ),
+        (vec![token(K::IDENT, "x"), trivia()], "x  ", ""),
+    ] {
+        let root =
+            SyntaxNode::new_root(GreenNode::new(RawKind(K::KT_SOURCE_FILE as u16), children));
+        let region = SplicedRegion {
+            range: TextRange::empty(2.into()),
+            insertion: false,
+        };
+        let edits = format_splices(
+            &root,
+            source,
+            &[region],
+            Language::Kotlin,
+            &FormatOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            edits,
+            vec![Some(TextEdit {
+                range: TextRange::new(1.into(), 3.into()),
+                new_text: expected.into(),
+            })],
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn splice_rebases_layout_line_endings_without_changing_multiline_literal_bytes() {
+    for (name, marked, expected) in [
+        (
+            "A.java",
+            "class A {\r\n  «String  s=\"\"\"\n    a\r\n    b\n    \"\"\";»\r\n}",
+            "class A {\r\n  String s = \"\"\"\n    a\r\n    b\n    \"\"\";\r\n}",
+        ),
+        (
+            "A.kt",
+            "class A {\r\n  «val  s=\"\"\"a\nb\r\nc\"\"\"»\r\n}",
+            "class A {\r\n  val s = \"\"\"a\nb\r\nc\"\"\"\r\n}",
+        ),
+        (
+            "A.java",
+            "class A {\r\n  «void f(){a();\r\n\r\nb();}»\r\n}",
+            "class A {\r\n  void f() {\r\n      a();\r\n\r\n      b();\r\n  }\r\n}",
+        ),
+    ] {
+        assert_eq!(
+            splice(name, marked, false).as_deref(),
+            Some(expected),
+            "{name}: {marked:?}"
+        );
+    }
+}
+
+#[test]
+fn splice_copies_comments_in_printed_order_with_their_original_line_endings() {
+    for (name, marked, expected) in [
+        (
+            "A.java",
+            "class A {\r\n  «int  x=1 // keep\n;»\r\n}",
+            "class A {\r\n  int x = 1; // keep\r\n}",
+        ),
+        (
+            "A.kt",
+            "class A {\r\n  «val  x=1 // keep\n;»\r\n}",
+            "class A {\r\n  val x = 1; // keep\r\n}",
+        ),
+        (
+            "A.java",
+            "class A {\r\n  «/*a\nb\r\nc*/ int  x;»\r\n}",
+            "class A {\r\n  /*a\nb\r\nc*/ int x;\r\n}",
+        ),
+    ] {
+        assert_eq!(
+            splice(name, marked, false).as_deref(),
+            Some(expected),
+            "{name}: {marked:?}"
+        );
+    }
 }

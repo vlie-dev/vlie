@@ -134,6 +134,20 @@
 //! | Repaired operator and call nodes without links preserve their operand. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::a_repaired_call_or_operator_without_its_operator_keeps_the_operand` |
 //! | Repaired expression operands remain separated when operators are absent. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::repaired_expression_siblings_without_operator_tokens_remain_separated` |
 //! | Repaired string pieces and lambdas preserve their contents. | a pure data structure or algorithm | REQ-1422 | `tests/it/frontend_decisions.rs::repaired_string_pieces_and_lambda_without_opener_keep_their_contents` |
+//! | Mixed line endings preserve at most one blank line between members. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::mixed_line_endings_preserve_one_blank_line_between_members` |
+//! | Mismatched verbatim source falls back to CST text | a pure data structure or algorithm | REQ-1422 | `tests/it/frontend_decisions.rs::mismatched_verbatim_source_falls_back_to_cst_text` |
+//! | Non-layout source gaps do not restore trailing whitespace | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::retaining_trailing_whitespace_skips_form_feed_gaps` |
+//! | A deferred final comment retains its text and source offsets | a pure data structure or algorithm | REQ-1421, REQ-8208 | `tests/it/formatting.rs::deferred_comment_past_the_final_token_keeps_its_text` |
+//! | A child range ignores a cursor before its byte range | a pure data structure or algorithm | REQ-1424 | `tests/it/range.rs::range_formatting_on_a_child_ignores_a_cursor_before_its_start` |
+//! | A moved separator inside a mismatched character prevents an edit | a pure data structure or algorithm | REQ-1424 | `tests/it/range.rs::range_formatting_rejects_a_moved_separator_inside_a_mismatched_character` |
+//! | Trivia-only verbatim nodes allow a whitespace deletion | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::trivia_only_verbatim_nodes_do_not_protect_deletion_points` |
+//! | Recovered newline tokens count only adjacent CRLF as one newline | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::a_recovered_newline_token_counts_crlf_only_when_adjacent` |
+//! | Generated disjoint range selections preserve unselected members | a property over generated input | REQ-1424, REQ-8206 | `tests/it/properties.rs::generated_disjoint_member_ranges_change_only_the_selected_members` |
+//! | Generated arithmetic splices preserve surrounding whitespace | a property over generated input | REQ-8359 | `tests/it/properties.rs::generated_arithmetic_splices_do_not_copy_surrounding_layout` |
+//! | Generated Unicode and moved comments preserve their byte spans | a property over generated input | REQ-1421, REQ-1420 | `tests/it/properties.rs::generated_whole_file_maps_preserve_unicode_text_and_deferred_comments` |
+//! | Splice line endings preserve multiline literal bytes | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/it/splice.rs::splice_rebases_layout_line_endings_without_changing_multiline_literal_bytes` |
+//! | Splices copy comments in printed order with original line endings | a pure data structure or algorithm | REQ-1421, REQ-8359 | `tests/it/splice.rs::splice_copies_comments_in_printed_order_with_their_original_line_endings` |
+//! | Generated call lists count their prefix and closing delimiter in both languages | a property over generated input | REQ-8207 | `tests/it/properties.rs::generated_call_lists_count_the_prefix_and_closing_delimiter_at_the_width_limit` |
 
 mod comments;
 mod cst;
@@ -307,9 +321,8 @@ fn retain_gap<'a>(
     offset: usize,
     insertions: &mut Vec<(usize, &'a str)>,
 ) {
-    if !source.trim_matches([' ', '\t', '\r', '\n']).is_empty()
-        || !output.trim_matches([' ', '\t', '\r', '\n']).is_empty()
-    {
+    // Every unmapped output gap consists of printer-generated layout trivia.
+    if !source.trim_matches([' ', '\t', '\r', '\n']).is_empty() {
         return;
     }
     let (lines, _) = trivia_lines(source);

@@ -2,7 +2,7 @@
 id: SPC-0340
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-9972,
@@ -376,20 +376,23 @@ Whole-document formatting applies the three common whitespace settings
 after canonical layout. All default to true. False
 `trim_trailing_whitespace` retains source spaces and tabs at retained
 line endings, including whitespace-only lines. Gaps after mapped texts
-pair logical source and printed line endings from left to right; when
-blank lines collapse, the first retained blank line supplies its trivia.
-Leading and EOF trivia, including files with no mapped text, follow the
-same policy. True `insert_final_newline` supplies the final newline for
-a nonempty complete document; false preserves its absence. False
-`trim_final_newlines` preserves the count of existing final newlines;
-true keeps at most one. CRLF, CR and LF each count as one logical line
-ending; layout line endings print as LF, including retained EOF endings.
-These settings are independent. Literal, comment and recovery spans
-remain byte-identical, and EOF inside an unfinished token is preserved.
-The source map accounts for retained trivia. Range and on-type
-formatting and generated replacement edits use canonical scoped layout;
-whole-file formatting, including explicitly formatted staged source and
-created files, applies the whitespace policy.
+pair logical source and printed line endings from left to right. Gaps
+containing anything beyond spaces, tabs, CR, and LF supply no retained
+trivia. When blank lines collapse, the first retained blank line
+supplies its trivia. Leading and EOF trivia, including files with no
+mapped text, follow the same policy. EOF uses the greatest mapped source
+and output offsets independently, including a comment moved past the
+final source token. True `insert_final_newline` supplies the final
+newline for a nonempty complete document; false preserves its absence.
+False `trim_final_newlines` preserves the count of existing final
+newlines; true keeps at most one. CRLF, CR and LF each count as one
+logical line ending; layout line endings print as LF, including retained
+EOF endings. These settings are independent. Literal, comment and
+recovery spans remain byte-identical, and EOF inside an unfinished token
+is preserved. The source map accounts for retained trivia. Range and
+on-type formatting and generated replacement edits use canonical scoped
+layout; whole-file formatting, including explicitly formatted staged
+source and created files, applies the whitespace policy.
 
 The project cache publishes parsed sections per configuration path only
 after verifying their file generation, with file reads and parsing
@@ -415,12 +418,13 @@ current entries (`SPC-0770`).
   punctuation moves before a trailing comment, the edit includes the
   original punctuation and keeps following code outside the comment. An
   unchanged selection returns `None`, as does one with text that has no
-  entry of its own in the source map: an edit never drops source text. A
-  range request pays whole-file print time; the edit is trimmed through
-  the source map and reaches past the expanded span only to replace
-  punctuation that moves before a trailing comment
+  entry of its own in the source map, a missing covering node, or a
+  replacement boundary inside a UTF-8 character: an edit never drops
+  source text. A range request pays whole-file print time; the edit is
+  trimmed through the source map and reaches past the expanded span only
+  to replace punctuation that moves before a trailing comment
   (`tests/crates/vlie-formatter-tests/tests/it/range.rs`,
-  `tests/fixtures/range/`).
+  `tests/crates/vlie-formatter-tests/tests/fixtures/range/`).
 - **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
   tree once and returns one edit per `SplicedRegion`. An edit for an
   inserted or replaced region covers exactly its text: the layout inside
@@ -432,9 +436,12 @@ current entries (`SPC-0770`).
   printed separator when neither breaks a line. A deletion inside an
   `ERROR` subtree or a Kotlin string template has no edit, as has one
   the source map can't separate from its neighbors. Inserted line breaks
-  follow the file's line endings. A region whose tokens the source map
-  can't isolate, as inside verbatim output, has no edit, nor has a range
-  that lies outside the text or starts or ends inside a character.
+  follow the file's line endings. Mapped source text is copied in
+  printed order with its original bytes, so mixed line endings in
+  literals, comments, and recovery regions survive the splice. A region
+  whose tokens the source map can't isolate, as inside verbatim output,
+  has no edit, nor has a range that lies outside the text or starts or
+  ends inside a character.
 - **`line_indentation` (`REQ-9860`, `REQ-9972`)**: Computes the
   formatter's target indentation string for the line containing `offset`
   (formatting directly for non-empty lines and using an in-memory
@@ -491,14 +498,18 @@ current entries (`SPC-0770`).
 ## Testing
 
 The document companion `tests/crates/vlie-format-document-tests/` tests
-construction and rendering in memory. The formatter companion
+construction and rendering in memory. Generated document encoder
+properties compare exact text, byte spans, width boundaries, and
+source-order mappings after suffix movement. The formatter companion
 `tests/crates/vlie-formatter-tests/` tests the public source, import,
 range, splice and indentation APIs, including the output and source maps
 of comment attachment. Generated-source properties guard idempotence,
-tokens and comment preservation. Small exact-layout and range tests
-exercise individual decisions, and fixture pairs guard full-file and
-range rendering. The formatter reads no project configuration or disk
-state.
+tokens and comment preservation, disjoint range isolation, and exact
+splice boundaries. Small exact-layout and range tests exercise
+individual decisions, including mixed CRLF and bare CR member separators
+and multiline variants with an empty first line. Fixture pairs guard
+full-file and range rendering. The formatter reads no project
+configuration or disk state.
 
 ## Failure paths
 

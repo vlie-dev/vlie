@@ -1717,11 +1717,11 @@ name is missing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/01-syntax/ExpectedEq_element_pair_without_equals.java]
 

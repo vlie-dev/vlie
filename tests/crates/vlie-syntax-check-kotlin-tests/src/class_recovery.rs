@@ -298,3 +298,63 @@ fn a_constructor_under_a_nonclass_recovery_owner_has_no_class_error() {
         &["constructor"],
     );
 }
+
+#[test]
+fn data_member_without_a_name_does_not_conflict_with_generated_members() {
+    use vlie_core::{FileId, Language, TargetVersions};
+    use vlie_syntax::analysis::{ParentMap, run_checks};
+    use vlie_syntax::parser::{AstNode, ParseMode, SyntaxNode};
+    use vlie_syntax_kind::SyntaxKind as K;
+
+    let source = "data class D(val x: Int) { fun component1() = x }";
+    let parse = vlie_ast_kotlin::parse_kotlin(source, ParseMode::Full);
+    let root = parse.tree().syntax().clone();
+    let function = root
+        .descendants()
+        .find(|node| node.kind() == K::KT_FUN_DECL)
+        .unwrap();
+    let children: Vec<_> = function
+        .children_with_tokens()
+        .filter(|element| element.kind() != K::KT_NAME)
+        .map(|element| match element {
+            rowan::NodeOrToken::Node(node) => rowan::NodeOrToken::Node(node.green().to_owned()),
+            rowan::NodeOrToken::Token(token) => rowan::NodeOrToken::Token(token.green().to_owned()),
+        })
+        .collect();
+    let root = SyntaxNode::new_root(
+        function.replace_with(rowan::GreenNode::new(function.green().kind(), children)),
+    );
+    let check = vlie_syntax_check_kotlin::all_checks()
+        .iter()
+        .find(|check| check.name() == "KDataClassOwnMemberConflict")
+        .unwrap();
+    let diagnostics = run_checks(
+        &root,
+        &ParentMap::build(&root),
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        TargetVersions::default(),
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    super::assert_ranges(
+        source,
+        DiagnosticKind::KDataClassOwnMemberConflict,
+        &["component1"],
+    );
+}
+
+#[test]
+fn value_and_inline_classes_must_be_final() {
+    for kind in ["value", "inline"] {
+        for (modifier, expected) in [
+            ("", &[][..]),
+            ("final ", &[][..]),
+            ("open ", &["open"][..]),
+            ("abstract ", &["abstract"][..]),
+        ] {
+            let source = format!("{modifier}{kind} class V(val x: Int)");
+            super::assert_ranges(&source, DiagnosticKind::KValueClassNotFinal, expected);
+        }
+    }
+}

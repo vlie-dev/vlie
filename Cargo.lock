@@ -5885,6 +5885,7 @@ dependencies = [
 name = "vlie-format-document-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "proptest",
  "text-size",
  "vlie-core",
  "vlie-format-document",

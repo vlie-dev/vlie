@@ -7,7 +7,15 @@ use vlie_salsa::TestDb;
 
 #[test]
 fn shared_index_resolves_javadoc_references_to_declarations() {
-    let text = "interface Holder {\n    void member(int a);\n    /** {@link Holder#member(int)} {@link Missing} */\n    void documented();\n    /// [#member]\n    void markdown();\n}";
+    let text = concat!(
+        "interface Holder {\n",
+        "    void member(int a);\n",
+        "    /** {@link Holder#member(int)} {@link Missing} */\n",
+        "    void documented();\n",
+        "    /// [#member]\n",
+        "    /// [Holder#member(int)]\n",
+        "    void markdown();\n}",
+    );
     let (mut db, file) = TestDb::single_java(text);
     db.seal_workspace();
     let db = db.db();
@@ -22,7 +30,7 @@ fn shared_index_resolves_javadoc_references_to_declarations() {
             .iter()
             .map(|range| &text[*range])
             .collect::<Vec<_>>(),
-        ["Holder#member(int)", "#member"]
+        ["Holder#member(int)", "#member", "Holder#member(int)"]
     );
 }
 

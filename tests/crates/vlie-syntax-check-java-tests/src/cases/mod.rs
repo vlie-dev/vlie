@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod declaration_recovery;
 mod declarations;
 mod doc_comments;
 mod expressions;
 mod flow;
 mod literals;
 mod recovery;
+mod version_context;
 mod versions;
 
 use vlie_core::{FileId, JavaVersion, Language, TargetVersions};

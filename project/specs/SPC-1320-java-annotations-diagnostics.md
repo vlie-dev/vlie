@@ -2,7 +2,7 @@
 id: SPC-1320
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5798,
@@ -392,13 +392,15 @@ constructor, field, or enum constant whose leading doc comments carry
 the `@deprecated` block tag without a `@Deprecated` or
 `@java.lang.Deprecated` annotation fires at its name, at each variable
 declared by a field declaration, or at the keyword introducing a type
-declaration (REQ-5724, JLS 9.6.4.6). It is enabled by default from Java
-9 onward (matching javac's `dep-ann` default from source level 9) and at
-any release under `-Xlint:dep-ann` or `-Xlint:all`; `-Xlint:-dep-ann`
-disables it (REQ-1289). A block tag starts a line after leading `*`s and
-whitespace and ends at whitespace, `*`, or the end of the comment, so
-`{@deprecated}` and mid-line mentions do not trigger it. Every leading
-doc comment before the declaration is checked, not only the last.
+declaration (REQ-5724, JLS 9.6.4.6). A recovered declaration without an
+anchor emits no warning for that missing name. It is enabled by default
+from Java 9 onward (matching javac's `dep-ann` default from source
+level 9) and at any release under `-Xlint:dep-ann` or `-Xlint:all`;
+`-Xlint:-dep-ann` disables it (REQ-1289). A block tag starts a line
+after leading `*`s and whitespace and ends at whitespace, `*`, or the
+end of the comment, so `{@deprecated}` and mid-line mentions do not
+trigger it. Every leading doc comment before the declaration is checked,
+not only the last.
 
 - Level: `Warning` | Lint: `dep-ann` (default on from Java 9) | Stage:
   CST validator (`vlie-syntax-check-java`)

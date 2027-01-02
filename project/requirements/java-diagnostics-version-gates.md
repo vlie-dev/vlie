@@ -34,10 +34,10 @@ When a record declaration appears and the target Java version is below
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/SealedClass.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_invalid_permits_clause.java,
@@ -113,10 +113,11 @@ the target version, leaving the version check to the syntax analysis.
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_prologue_before_this_call_below_release_25.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_expression_resource_below_release_9.java,
@@ -191,10 +192,11 @@ code (JLS 3.9).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 - elaborates: [REQ-9720]
 
 When the target release is below 16 and a type declaration or type use
@@ -215,12 +217,13 @@ report J27016.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_legacy_yield.java,
   tests/diagnostics/java/19-control-flow-jumps/YieldCallRelease17.java,
@@ -456,11 +459,11 @@ per file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
   tests/diagnostics/java/27-version-gates/UnnamedVariable.java]
 
 From release 9 and below release 22, `_` written as a name or as a
@@ -510,12 +513,12 @@ member, because javac 25's `JavacParser.parseCompilationUnit` calls
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
-  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed.java,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed_modified_unnamed_patterns_negative.java,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed_negative.java]

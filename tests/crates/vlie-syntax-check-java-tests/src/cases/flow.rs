@@ -428,3 +428,72 @@ fn context_only_check_requires_the_traversal_context() {
         "break;"
     );
 }
+
+#[test]
+fn first_switch_style_disagreement_has_one_diagnostic_even_with_later_disagreements() {
+    for bits in 0u8..16 {
+        let rules: Vec<_> = (0..4).map(|index| bits & (1 << index) != 0).collect();
+        let cases: Vec<_> = rules
+            .iter()
+            .enumerate()
+            .map(|(index, &rule)| {
+                if rule {
+                    format!("case {index} -> {{}}")
+                } else {
+                    format!("case {index}: break;")
+                }
+            })
+            .collect();
+        let source = format!(
+            "class A {{ void m(int n) {{ switch(n) {{ {} }} }} }}",
+            cases.join(" ")
+        );
+        let expected = rules.iter().position(|&rule| rule != rules[0]);
+        let diagnostics = super::check(
+            &source,
+            "MixedSwitchStyles",
+            JMixedSwitchStyles,
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(
+            diagnostics.len(),
+            usize::from(expected.is_some()),
+            "{source}"
+        );
+        if let Some(first) = expected {
+            assert_eq!(
+                source[diagnostics[0].range].trim(),
+                cases[first],
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn try_resources_distinguish_qualifiers_from_resource_expressions() {
+    for (resource, expected) in [
+        ("(a ? b : c).field", false),
+        ("new A().field", false),
+        ("this.field", false),
+        ("A.this.field", false),
+        ("a[0].field", false),
+        ("(a ? b : c)", true),
+        ("new A()", true),
+        ("a[0]", true),
+        ("a = b", true),
+        ("(a)", true),
+    ] {
+        let source = format!("class A {{ void m() {{ try (r; {resource}; s) {{}} }} }}");
+        let diagnostics = super::check(
+            &source,
+            "InvalidTryResourceExpression",
+            InvalidTryResourceExpression,
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), usize::from(expected), "{source}");
+        if expected {
+            assert_eq!(source[diagnostics[0].range].trim(), resource, "{source}");
+        }
+    }
+}

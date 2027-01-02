@@ -40,7 +40,7 @@ fn commented(root: &SyntaxNode) -> Vec<(SyntaxNode, TextSize, DocComment)> {
         .filter(|decl| !is_anonymous_class_body(decl))
         .filter_map(|decl| {
             let attached: AttachedComment = attached_comment(&decl)?;
-            let start = attached.first_token()?.text_range().start();
+            let start = attached.first_token().text_range().start();
             if !read.insert(start) {
                 return None;
             }

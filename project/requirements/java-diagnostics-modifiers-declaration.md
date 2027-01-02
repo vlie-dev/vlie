@@ -109,10 +109,11 @@ once for the first conflict.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
@@ -167,10 +168,10 @@ analysis MUST report J02013 AbstractSynchronized.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_003.java]

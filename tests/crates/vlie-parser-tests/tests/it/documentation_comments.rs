@@ -556,14 +556,12 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         .find(|n| n.kind() == SyntaxKind::CLASS_DECL)
         .expect("class decl");
     let attached = attached_comment(&class_decl).expect("attached markdown comment");
-    let base = attached
-        .first_token()
-        .expect("attached comment has a first token")
-        .text_range()
-        .start();
+    let base = attached.first_token().text_range().start();
     let doc = match &attached {
-        vlie_documentation_comment::AttachedComment::Markdown(lines) => {
-            parse_markdown(lines).expect("markdown parse")
+        vlie_documentation_comment::AttachedComment::Markdown { first, rest } => {
+            assert_eq!(first, attached.first_token());
+            assert!(!rest.is_empty());
+            attached.parse().expect("markdown parse")
         }
         vlie_documentation_comment::AttachedComment::Block(_) => {
             panic!("expected markdown comment")
@@ -1190,7 +1188,7 @@ fn markdown_reader_rejects_invalid_token_runs() {
     assert!(parse_markdown(&[lines[1].clone(), lines[0].clone()]).is_none());
     assert!(parse_markdown(&[lines[0].clone(), lines[0].clone()]).is_none());
     assert!(parse_markdown(&[]).is_none());
-    let empty = vlie_documentation_comment::AttachedComment::Markdown(Vec::new());
-    assert!(empty.first_token().is_none());
-    assert!(empty.parse().is_none());
+    let single = vlie_documentation_comment::comment_starting_at(&lines[2]).unwrap();
+    assert_eq!(single.first_token(), &lines[2]);
+    assert!(single.parse().is_some());
 }

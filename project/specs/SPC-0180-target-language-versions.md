@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-1170,
@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates        | `vlie-core` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parse-queries` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis-hir-java` (`java/version_gates.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crates        | `vlie-core` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-syntax-check-java` (`version_gates.rs`, `var.rs`, `modifier.rs`), `vlie-syntax-check-kotlin` (`version_gates.rs`, `syntax_shape.rs`), `vlie-analysis-hir-java` (`java/version_gates.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`) |
 
 ## Scope
 
@@ -246,27 +246,27 @@ release and preview windows.
 
 #### Java dedicated-code gates (`crates/syntax/vlie-syntax-check-java/src/version_gates.rs`)
 
-| Code                | Diagnostic                                                                         | Feature                                                                                                                     | Final release (preview)           |
-| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `J27001`            | `TextBlockBelowMinVersion`                                                         | Text blocks and `\s` escape                                                                                                 | 15 (13–14)                        |
-| `J27002`            | `RecordBelowMinVersion`                                                            | Records                                                                                                                     | 16 (14–15)                        |
-| `J27003`            | `SealedClassBelowMinVersion`                                                       | `sealed` / `non-sealed` modifiers                                                                                           | 17 (15–16)                        |
-| `J27004`            | `PatternMatchingInstanceofBelowMinVersion`                                         | Type patterns in `instanceof`                                                                                               | 16 (14–15)                        |
-| `J27005`            | `SwitchExpressionBelowMinVersion`                                                  | Switch expressions                                                                                                          | 14 (12–13)                        |
-| `J27006`            | `PatternMatchingSwitchBelowMinVersion`                                             | Patterns in `switch` (syntax) and non-legacy switch selectors (HIR analysis, `vlie-analysis/src/hir/java/version_gates.rs`) | 21 (17–20)                        |
-| `J27007`            | `RecordPatternsBelowMinVersion`                                                    | Record patterns in `instanceof` or `switch`                                                                                 | 21 (19–20)                        |
-| `J27008` / `J27012` | `UnderscoreAsIdentifier` / `UnderscoreNotAllowed` (plus `JUnderscoreWithBrackets`) | `_` keyword (9+) and unnamed variables/patterns                                                                             | 22 (21)                           |
-| `J27009`            | `ModuleImportsBelowMinVersion`                                                     | `import module M;`                                                                                                          | 25 (23–24)                        |
-| `J27010`            | `CompactSourceFileBelowMinVersion`                                                 | Implicitly declared classes / compact source files                                                                          | 25 (21–24)                        |
-| `J27011`            | `PreviewFeatureDisabled`                                                           | Preview feature used without `--enable-preview`                                                                             | compiling JDK / `-XDforcePreview` |
-| `J27013` (JEP 530)  | `JPrimitivePatternsUnsupported`                                                    | Primitive types in `instanceof` / `switch` patterns                                                                         | Preview-only (23–27)              |
+| Code                | Diagnostic                                                                         | Feature                                                                                                                          | Final release (preview)           |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `J27001`            | `TextBlockBelowMinVersion`                                                         | Text blocks and `\s` escape                                                                                                      | 15 (13–14)                        |
+| `J27002`            | `RecordBelowMinVersion`                                                            | Records                                                                                                                          | 16 (14–15)                        |
+| `J27003`            | `SealedClassBelowMinVersion`                                                       | `sealed` / `non-sealed` modifiers                                                                                                | 17 (15–16)                        |
+| `J27004`            | `PatternMatchingInstanceofBelowMinVersion`                                         | Type patterns in `instanceof`                                                                                                    | 16 (14–15)                        |
+| `J27005`            | `SwitchExpressionBelowMinVersion`                                                  | Switch expressions                                                                                                               | 14 (12–13)                        |
+| `J27006`            | `PatternMatchingSwitchBelowMinVersion`                                             | Patterns in `switch` (syntax) and non-legacy switch selectors (HIR analysis, `vlie-analysis-hir-java/src/java/version_gates.rs`) | 21 (17–20)                        |
+| `J27007`            | `RecordPatternsBelowMinVersion`                                                    | Record patterns in `instanceof` or `switch`                                                                                      | 21 (19–20)                        |
+| `J27008` / `J27012` | `UnderscoreAsIdentifier` / `UnderscoreNotAllowed` (plus `JUnderscoreWithBrackets`) | `_` keyword (9+) and unnamed variables/patterns                                                                                  | 22 (21)                           |
+| `J27009`            | `ModuleImportsBelowMinVersion`                                                     | `import module M;`                                                                                                               | 25 (23–24)                        |
+| `J27010`            | `CompactSourceFileBelowMinVersion`                                                 | Implicitly declared classes / compact source files                                                                               | 25 (21–24)                        |
+| `J27011`            | `PreviewFeatureDisabled`                                                           | Preview feature used without `--enable-preview`                                                                                  | compiling JDK / `-XDforcePreview` |
+| `J27013` (JEP 530)  | `JPrimitivePatternsUnsupported`                                                    | Primitive types in `instanceof` / `switch` patterns                                                                              | Preview-only (23–27)              |
 
 #### Java shared-code (`J27014 JFeatureBelowMinVersion`) gates
 
-`FeatureGateCheck`
-(`vlie-parse-queries/src/analysis/java/version_gates.rs`) and
-HIR-analysis file checks (`vlie-analysis/src/hir/java/version_gates.rs`)
-enforce the remaining `JAVA_FEATURES` rows:
+`FeatureGateCheck` (`vlie-syntax-check-java/src/version_gates.rs`) and
+HIR-analysis file checks
+(`vlie-analysis-hir-java/src/java/version_gates.rs`) enforce the
+remaining `JAVA_FEATURES` rows:
 
 - **Java 9**: `PrivateInterfaceMethods`, `PrivateSafeVarargs`,
   `DiamondWithAnonymousClass`, `TryResourceVariables`, `Modules` (plus
@@ -381,10 +381,9 @@ compiler.
 
 ### Version conditions on other checks
 
-- `J02001`–`J02003` (`VarCheck`,
-  `vlie-parse-queries/src/analysis/java/var.rs`): Active only when
-  `java_version.restricts_type_name("var")` (Java >= 10); below 10,
-  `var` is treated as an ordinary type name.
+- `J02001`–`J02003` (`VarCheck`, `vlie-syntax-check-java/src/var.rs`):
+  Active only when `java_version.restricts_type_name("var")` (Java >=
+  10); below 10, `var` is treated as an ordinary type name.
 - `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
   `native strictfp` (`J02009`) on methods at every Java release (JLS
   8.4.3).

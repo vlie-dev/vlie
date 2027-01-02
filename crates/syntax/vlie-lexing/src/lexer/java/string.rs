@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::super::java_cursor::JavaCursor;
+use super::super::java_literal::is_text_block_header_white;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -131,7 +132,7 @@ fn lex_text_block(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnostic
     // JLS 3.10.6: only white space may follow the opening delimiter on its
     // line. Text after it is no text block, so the token ends at that text,
     // which lexes as code again, as javac lexes it.
-    cursor.eat_while(|c| c == ' ' || c == '\t' || c == '\u{c}');
+    cursor.eat_while(is_text_block_header_white);
     if !cursor.is_eof() && cursor.first() != '\n' && cursor.first() != '\r' {
         return (
             SyntaxKind::TEXT_BLOCK,

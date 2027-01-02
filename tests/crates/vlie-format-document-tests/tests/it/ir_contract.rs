@@ -482,3 +482,10 @@ fn shared_nested_group_keeps_its_break_requirement_in_each_alternative() {
     assert_eq!(print(&doc, &width(2)).code, "q\na\nz\nbc");
     assert_eq!(print(&doc, &width(1)).code, "x");
 }
+
+#[test]
+fn a_multiline_variant_with_an_empty_first_line_checks_later_width() {
+    let doc = ir::best_fitting(vec![text("\nwide"), text("x")]);
+    assert_eq!(print(&doc, &width(4)).code, "\nwide");
+    assert_eq!(print(&doc, &width(3)).code, "x");
+}

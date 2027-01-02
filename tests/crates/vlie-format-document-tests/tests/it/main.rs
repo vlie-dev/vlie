@@ -7,3 +7,4 @@ use vlie_test_support as _;
 
 mod ir_contract;
 mod printer;
+mod properties;

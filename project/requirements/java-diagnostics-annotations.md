@@ -730,10 +730,11 @@ J15008 alone, because javac attributes no annotation there.
 
 - class: functional
 - status: approved
-- revised: 2026-12-04
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When a doc comment before a class, interface, enum, record, annotation

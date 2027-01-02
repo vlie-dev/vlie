@@ -574,12 +574,21 @@ fn a_markdown_doc_comment_keeps_its_code_as_written() {
 
 #[test]
 fn a_markdown_doc_comment_drops_exactly_three_slashes() {
-    let text = "class A {\n  ////// x\n  int count() { return 0; }\n}\n";
-    let mut db = TestDb::new();
-    let file = db.add_java(text).0;
-    db.seal_workspace();
-    let shown = hover(db.db(), file, at(text, "count()", 0)).unwrap();
-    assert!(shown.markdown.ends_with("\n/// x"), "{}", shown.markdown);
+    for (comment, expected) in [
+        ("////// x", "\n/// x"),
+        ("/// first\n  /// second", "\nfirst\nsecond"),
+    ] {
+        let text = format!("class A {{\n  {comment}\n  int count() {{ return 0; }}\n}}\n");
+        let mut db = TestDb::new();
+        let file = db.add_java(&text).0;
+        db.seal_workspace();
+        let shown = hover(db.db(), file, at(&text, "count()", 0)).unwrap();
+        assert!(
+            shown.markdown.ends_with(expected),
+            "{comment}: {}",
+            shown.markdown
+        );
+    }
 }
 
 #[test]

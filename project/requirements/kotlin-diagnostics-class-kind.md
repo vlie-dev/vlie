@@ -299,10 +299,11 @@ element type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassOpenAndAbstractAreFlagged.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassOpenAndAbstractAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassNotFinal_abstract.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassNotFinal_open.kt]
 

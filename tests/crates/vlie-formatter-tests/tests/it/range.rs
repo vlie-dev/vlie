@@ -560,3 +560,44 @@ fn a_blank_line_probe_that_reenters_recovery_has_no_indentation() {
         Some("    ")
     );
 }
+
+#[test]
+fn range_formatting_on_a_child_ignores_a_cursor_before_its_start() {
+    let source = "class A { int  x; }";
+    let root = parse("A.java", source);
+    let field = root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::FIELD_DECL)
+        .unwrap();
+    assert!(field.text_range().start() > size(0));
+    assert_eq!(
+        format_range(
+            &field,
+            source,
+            TextRange::empty(size(0)),
+            Language::Java,
+            &FormatOptions::default()
+        )
+        .unwrap(),
+        None
+    );
+    let edit = format("A.java", source, at(source, "int")).unwrap();
+    assert_eq!(edit.new_text, "int x;");
+}
+
+#[test]
+fn range_formatting_rejects_a_moved_separator_inside_a_mismatched_character() {
+    let source = "enum E {A // keep\n,B}";
+    let root = parse("A.java", source);
+    let cursor = at(source, "A //");
+    let options = FormatOptions::default();
+    let edit = format_range(&root, source, cursor, Language::Java, &options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(apply(source, &edit), "enum E {A, // keep\nB}");
+    let mismatched = source.replace(",B", "é");
+    assert_eq!(
+        format_range(&root, &mismatched, cursor, Language::Java, &options).unwrap(),
+        None
+    );
+}

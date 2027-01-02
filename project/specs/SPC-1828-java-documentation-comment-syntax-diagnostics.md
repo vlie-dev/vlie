@@ -2,7 +2,7 @@
 id: SPC-1828
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-1292,
@@ -66,7 +66,7 @@ states:
   `J28005` and `J28006`; and
   `crates/syntax/vlie-documentation-comment/src/reference.rs` for
   `J28012`–`J28015`).
-- `vlie-analysis` (`MissingDocumentationCheck` in
+- `vlie-analysis-documentation-java` (`MissingDocumentationCheck` in
   `crates/analysis/vlie-analysis-documentation-java/src/doc_comment.rs`
   for `J28019`–`J28022`, and `DocReferenceCheck` in
   `crates/analysis/vlie-analysis-documentation-java/src/doc_comment/references.rs`
@@ -138,10 +138,11 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   shared by all non-blank lines
   (`JavaTokenizer.getJavadocLineCommentIndent`), joined with line
   breaks. The reader rejects empty, reordered, repeated, or
-  nonconsecutive token runs before computing relative offsets. An empty
-  attached Markdown run also has no first token.
-  `vlie_parse_queries::doc_comment::parse_markdown` parses valid runs
-  into an owned `DocComment` tree (`main_description`, `block_tags`, and
+  nonconsecutive token runs before computing relative offsets. An
+  attached Markdown run stores its first token separately from its
+  remaining lines. Every attached comment has a first token.
+  `vlie_documentation_comment::parse_markdown` parses valid runs into an
+  owned `DocComment` tree (`main_description`, `block_tags`, and
   `problems`) with all ranges relative to the first `///` token's start,
   matching javac's `DocCommentParser` in `MARKDOWN` mode: `&` and `<`
   are literal text (no entities or HTML are parsed); `\` is literal text
@@ -159,11 +160,11 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   theme `28` codes then analyze the parsed comment the same way as a
   `/** */` comment (REQ-6834).
 - **Traditional comment parsing and doc-comment tree:** For a `/** */`
-  comment token, `vlie_parse_queries::doc_comment::parse` strips `/**`,
-  `*/`, and each line's leading whitespace and `*` characters,
-  translates `\uXXXX` escapes, and returns an owned, `Arc`-free
-  `DocComment` holding `problems`, `main_description` (`Vec<DocNode>`),
-  and `block_tags` (`Vec<BlockTag>`), along with `has_main_description`,
+  comment token, `vlie_documentation_comment::parse` strips `/**`, `*/`,
+  and each line's leading whitespace and `*` characters, translates
+  `\uXXXX` escapes, and returns an owned, `Arc`-free `DocComment`
+  holding `problems`, `main_description` (`Vec<DocNode>`), and
+  `block_tags` (`Vec<BlockTag>`), along with `has_main_description`,
   `inherits_doc`, and `doc_tags` accessors over the tree. Tree nodes
   represent text runs, HTML character entities, HTML start tags (name,
   attributes with quoting kind, raw value, value range, and parsed
@@ -195,11 +196,10 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   problems inside discarded constructs or HTML attribute values are not
   reported (while HTML attribute `value_nodes` still retain their parsed
   entities and inline tags).
-- **Standard tag table:**
-  `vlie_parse_queries::doc_comment::STANDARD_TAGS` and `lookup_tag`
-  expose a static table of all 27 standard javac 25 block and inline
-  tags (`TagSpec`), recording each tag's form (`Block`, `Inline`, or
-  `Both`), content requirement (`TagContent::None`,
+- **Standard tag table:** `vlie_documentation_comment::STANDARD_TAGS`
+  and `lookup_tag` expose a static table of all 27 standard javac 25
+  block and inline tags (`TagSpec`), recording each tag's form (`Block`,
+  `Inline`, or `Both`), content requirement (`TagContent::None`,
   `TagContent::Optional`, or `TagContent::Required`), whether it may
   repeat in one comment, and the `DeclarationKinds` it applies to.
 - **Reference resolution:** A reference of the `reference` group is read
@@ -298,8 +298,8 @@ warning reported by javac 25 under `-Xdoclint` (SPC-1000).
 
 An `&` followed by neither an entity name nor `#` with decimal digits or
 `#x` with hex digits fires at the last character read (REQ-5329). Level:
-Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
-javac ref: `compiler.err.dc.bad.entity`. Message:
+Error. Stage: CST validator (`vlie-syntax-check-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.bad.entity`. Message:
 `"This '&' starts no HTML entity. Write '&amp;' for an ampersand, or complete the entity, as in '&lt;'."`
 
 ### J28002 DocBadInlineTag
@@ -307,7 +307,7 @@ javac ref: `compiler.err.dc.bad.entity`. Message:
 A block tag named for an inline-only tag, such as `@code` or
 `@inheritDoc` at the start of a line, fires at the last character of its
 name, and comment scanning stops there (REQ-5330). Level: Error. Stage:
-CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+CST validator (`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.bad.inline.tag`. Message:
 `"This tag is an inline tag, which can't start a block tag. Write it inside braces, as in '{@code text}'."`
 
@@ -315,15 +315,15 @@ CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
 
 `@param <T` with no closing `>` after the type parameter name fires at
 the character immediately after the name (REQ-5331). Level: Error.
-Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac
-ref: `compiler.err.dc.gt.expected`. Message:
+Stage: CST validator (`vlie-syntax-check-java`). Lint: `-Xdoclint`.
+javac ref: `compiler.err.dc.gt.expected`. Message:
 `"A type parameter's '@param' name needs its closing '>'. Write '@param <T>'."`
 
 ### J28004 DocIdentifierExpected
 
 `@param` or `@serialField` whose name does not start with a Java
 identifier character fires at the tag's last character (REQ-5332).
-Level: Error. Stage: CST validator (`vlie-parse-queries`). Lint:
+Level: Error. Stage: CST validator (`vlie-syntax-check-java`). Lint:
 `-Xdoclint`. javac ref: `compiler.err.dc.identifier.expected`. Message:
 `"This tag needs a name here. Write the name of the parameter or the field it documents."`
 
@@ -332,7 +332,7 @@ Level: Error. Stage: CST validator (`vlie-parse-queries`). Lint:
 `<!` that starts neither an HTML comment, a doctype, nor `<![CDATA[`, or
 a CDATA section that the comment never closes, fires at the last
 character read (REQ-5333). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.invalid.html`. Message:
 `"This '<!' starts no HTML comment, doctype or closed CDATA section. Complete it, or write '&lt;' for a literal '<'."`
 
@@ -340,15 +340,16 @@ character read (REQ-5333). Level: Error. Stage: CST validator
 
 A `<` that starts no complete start tag, end tag, comment, or doctype
 fires at the `<`, and the characters after it are scanned again as text
-(REQ-5334). Level: Error. Stage: CST validator (`vlie-parse-queries`).
-Lint: `-Xdoclint`. javac ref: `compiler.err.dc.malformed.html`. Message:
+(REQ-5334). Level: Error. Stage: CST validator
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.malformed.html`. Message:
 `"This '<' starts no well-formed HTML tag. Complete the tag, or write '&lt;' for a literal '<'."`
 
 ### J28007 DocMissingSemicolon
 
 An HTML entity whose name is not followed by `;` fires at the last
 character of its name (REQ-5335). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.missing.semicolon`. Message:
 `"This HTML entity has no closing ';'. Add it, as in '&lt;'."`
 
@@ -357,7 +358,7 @@ character of its name (REQ-5335). Level: Error. Stage: CST validator
 `@see` with nothing after it, `{@index}` or `{@systemProperty}` with no
 content, or a `{@snippet}` terminated by the end of the comment fires at
 the tag's last character (REQ-5336). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.no.content`. Message:
 `"This tag needs content here. Add it, or remove the tag."`
 
@@ -365,29 +366,30 @@ the tag's last character (REQ-5336). Level: Error. Stage: CST validator
 
 An `@` starting a block tag, or `{@` starting an inline tag, with no tag
 name after it fires at the character after the `@` (REQ-5337). Level:
-Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
-javac ref: `compiler.err.dc.no.tag.name`. Message:
+Error. Stage: CST validator (`vlie-syntax-check-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.no.tag.name`. Message:
 `"This '@' starts a tag but no tag name follows. Add the name, or write '&#64;' for a literal '@'."`
 
 ### J28010 DocNoTitle
 
 `@spec` with a URL and no title fires at the tag's last character
-(REQ-5338). Level: Error. Stage: CST validator (`vlie-parse-queries`).
-Lint: `-Xdoclint`. javac ref: `compiler.err.dc.no.title`. Message:
+(REQ-5338). Level: Error. Stage: CST validator
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.no.title`. Message:
 `"This '@spec' tag gives a URL but no title. Add the title after the URL."`
 
 ### J28011 DocNoUrl
 
 `@spec` with no URL fires at the tag's last character (REQ-5339). Level:
-Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
-javac ref: `compiler.err.dc.no.url`. Message:
+Error. Stage: CST validator (`vlie-syntax-check-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.no.url`. Message:
 `"This '@spec' tag gives no URL. Add the URL and a title."`
 
 ### J28012 DocRefAnnotationsNotAllowed
 
 A reference whose parameter types carry an annotation fires at the
 annotation (REQ-5340). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.ref.annotations.not.allowed`. Message:
 `"A reference's parameter types can't carry annotations. Remove the annotation."`
 
@@ -395,7 +397,7 @@ annotation (REQ-5340). Level: Error. Stage: CST validator
 
 A reference whose first `)` after `(` is not its last character fires at
 that `)` (REQ-5341). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.ref.bad.parens`. Message:
 `"Text follows this reference's parameter list. End the reference at its ')'."`
 
@@ -404,7 +406,7 @@ that `)` (REQ-5341). Level: Error. Stage: CST validator
 A reference whose module, type, member, or parameter types cannot be
 parsed by the Java grammar fires where parsing fails, or at the start of
 an empty reference (REQ-5342). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.ref.syntax.error`. Message:
 `"This reference is malformed. Write it as 'package.Class#member(Type, ...)'."`
 
@@ -413,7 +415,7 @@ an empty reference (REQ-5342). Level: Error. Stage: CST validator
 A reference with trailing text after its type or member name, or with a
 member where the tag accepts a type only (such as `@throws E#m`), fires
 at that unexpected text (REQ-5343). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.ref.unexpected.input`. Message:
 `"This reference holds text that belongs to no reference here. Remove it, or write the reference as 'package.Class#member(Type, ...)'."`
 
@@ -423,7 +425,7 @@ A tag holding content it does not accept — such as `{@docRoot a}`,
 `{@inheritDoc}` with text after its reference, or `@see` followed by
 text that starts no string, HTML, or reference — fires at that content
 or at the tag's last character (REQ-5344). Level: Error. Stage: CST
-validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+validator (`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.unexpected.content`. Message:
 `"This tag takes no such content here. Remove the text, or fix the tag."`
 
@@ -431,7 +433,7 @@ validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
 
 An inline tag left open when the comment ends fires at the comment's
 last non-whitespace character (REQ-5345). Level: Error. Stage: CST
-validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+validator (`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.unterminated.inline.tag`. Message:
 `"This inline tag has no closing '}'. Close it."`
 
@@ -439,7 +441,7 @@ validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
 
 A reference with more `(` and `<` than `)` and `>` fires at its last
 character (REQ-5346). Level: Error. Stage: CST validator
-(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.unterminated.signature`. Message:
 `"This reference's '(' or '<' is never closed. Close it."`
 
@@ -450,8 +452,8 @@ or at the declaration keyword for a type, module, or package (REQ-5347).
 Overriding methods, anonymous classes, compact source file implicit
 classes, record components, and record fields are exempt; a package
 requires a comment only in `package-info.java`. Level: Warning. Stage:
-semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
-`compiler.warn.dc.missing.comment`. Message:
+semantic validator (`vlie-analysis-documentation-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.warn.dc.missing.comment`. Message:
 `"This declaration has no documentation comment. Add one."`
 
 ### J28020 DocDefaultConstructor
@@ -459,9 +461,9 @@ semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
 A class declaring no explicit constructor (excluding enums, records,
 interfaces, and implicit classes) fires at its `class` keyword, and an
 anonymous class created in a field initializer fires at its `{`
-(REQ-5348). Level: Warning. Stage: semantic validator (`vlie-analysis`).
-Lint: `-Xdoclint`. javac ref: `compiler.warn.dc.default.constructor`.
-Message:
+(REQ-5348). Level: Warning. Stage: semantic validator
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.warn.dc.default.constructor`. Message:
 `"This class's default constructor has no documentation comment. Declare the constructor and document it."`
 
 ### J28021 DocEmptyMainDescription
@@ -469,9 +471,9 @@ Message:
 A documentation comment containing block tags with no main description
 before the first tag fires at the first tag's `@` (REQ-5349). Comments
 containing `@deprecated` and comments on overriding methods are exempt.
-Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint:
-`-Xdoclint`. javac ref: `compiler.warn.dc.empty.main.description`.
-Message:
+Level: Warning. Stage: semantic validator
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.warn.dc.empty.main.description`. Message:
 `"This documentation comment has tags but no main description. Describe the declaration before the first tag."`
 
 ### J28022 DocMissingParam
@@ -482,8 +484,8 @@ once per undocumented parameter at the declaration's name or keyword
 (REQ-5350). Record components count as parameters. Comments containing
 `{@inheritDoc}`, comments on overriding methods, record canonical
 constructors, and completely empty comments are exempt. Level: Warning.
-Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac
-ref: `compiler.warn.dc.missing.param`. Message:
+Stage: semantic validator (`vlie-analysis-documentation-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.warn.dc.missing.param`. Message:
 `"No '@param' documents '{0}'. Add one."`
 
 ### `quickfix` code actions
@@ -509,8 +511,8 @@ is 27 or later, a reference to an array type names nothing, and a type
 written after `module/` is first read in the comment's scope and names
 the type when that module holds it. An older javac reads an array type
 as its element type, and after `module/` only a qualified name. Level:
-Error. Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`.
-javac ref: `compiler.err.dc.ref.not.found`. Message:
+Error. Stage: semantic validator (`vlie-analysis-documentation-java`).
+Lint: `-Xdoclint`. javac ref: `compiler.err.dc.ref.not.found`. Message:
 `"This reference names no type, member or package in scope here. Fix the name, or import or qualify the type."`
 
 ### J28024 DocParamNamesNoParameter
@@ -519,7 +521,7 @@ An `@param` of a method, constructor or record, or an `@param <T>` of a
 class or interface, naming no parameter, type parameter or record
 component fires at the name. A compact constructor takes its record's
 components (REQ-9651). Level: Error. Stage: semantic validator
-(`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.param.name.not.found`. Message:
 `"This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag."`
 
@@ -529,7 +531,7 @@ An `@throws` of a method or constructor naming a checked exception
 assignable to no type of the `throws` clause fires at the reference.
 Unchecked exceptions, errors and subclasses of a declared type are
 accepted (REQ-9652). Level: Error. Stage: semantic validator
-(`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
 `compiler.err.dc.exception.not.thrown`. Message:
 `"The declaration doesn't throw '{0}'. Add it to the 'throws' clause, or remove the tag."`
 
@@ -538,8 +540,8 @@ accepted (REQ-9652). Level: Error. Stage: semantic validator
 A `{@value}` naming no constant field, or with no reference on a
 declaration that is no constant field, fires at its `{`. A format
 without exactly one `%` fires at the format (REQ-9653). Level: Error.
-Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac
-ref: `compiler.err.dc.value.not.a.constant`,
+Stage: semantic validator (`vlie-analysis-documentation-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.value.not.a.constant`,
 `compiler.err.dc.value.not.allowed.here`,
 `compiler.err.dc.value.bad.format`. Message:
 `"This '{@value}' can't show a value. Name a constant field, and give a format with one '%' conversion."`
@@ -548,54 +550,57 @@ ref: `compiler.err.dc.value.not.a.constant`,
 
 An `@param` on a field, enum, annotation type, module or package, or a
 value `@param` on a class or interface, fires at its `@` (REQ-9654).
-Level: Error. Stage: semantic validator (`vlie-analysis`). Lint:
-`-Xdoclint`. javac ref: `compiler.err.dc.invalid.param`. Message:
+Level: Error. Stage: semantic validator
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.invalid.param`. Message:
 `"This declaration takes no such '@param'. Remove the tag."`
 
 ### J28028 DocReturnInvalid
 
 `@return` or `{@return}` on anything but a method that returns a value
 fires at its `@` or `{` (REQ-9655). Level: Error. Stage: semantic
-validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
-`compiler.err.dc.invalid.return`. Message:
+validator (`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac
+ref: `compiler.err.dc.invalid.return`. Message:
 `"This declaration returns no value, so it takes no '@return'. Remove the tag."`
 
 ### J28029 DocThrowsInvalid
 
 `@throws` naming no `Throwable`, or on a declaration that is no method
 or constructor, fires at its `@` (REQ-9656). Level: Error. Stage:
-semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
-`compiler.err.dc.invalid.throws`. Message:
+semantic validator (`vlie-analysis-documentation-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.invalid.throws`. Message:
 `"'@throws' documents an exception that a method or constructor throws. Name a 'Throwable' type there, or remove the tag."`
 
 ### J28030 DocProvidesInvalid
 
 `@provides` outside a module's comment fires at its `@` (REQ-9657).
-Level: Error. Stage: semantic validator (`vlie-analysis`). Lint:
-`-Xdoclint`. javac ref: `compiler.err.dc.invalid.provides`. Message:
+Level: Error. Stage: semantic validator
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.invalid.provides`. Message:
 `"Only a module's comment takes '@provides'. Remove the tag."`
 
 ### J28031 DocUsesInvalid
 
 `@uses` outside a module's comment fires at its `@` (REQ-9658). Level:
-Error. Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`.
-javac ref: `compiler.err.dc.invalid.uses`. Message:
+Error. Stage: semantic validator (`vlie-analysis-documentation-java`).
+Lint: `-Xdoclint`. javac ref: `compiler.err.dc.invalid.uses`. Message:
 `"Only a module's comment takes '@uses'. Remove the tag."`
 
 ### J28032 DocServiceNotFound
 
 `@provides` or `@uses` whose service type names nothing fires at its
 `@`, beside J28023 at the type (REQ-9659). Level: Error. Stage: semantic
-validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
-`compiler.err.dc.service.not.found`. Message:
+validator (`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac
+ref: `compiler.err.dc.service.not.found`. Message:
 `"This tag names no service type in scope here. Fix the name, or import or qualify the type."`
 
 ### J28033 DocRefInMissingModule
 
 A reference in `{@link}` or `@see` form whose module doesn't exist fires
 at the reference in place of J28023 (REQ-9660). Level: Warning. Stage:
-semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
-`compiler.warn.dc.ref.in.missing.module`. Message:
+semantic validator (`vlie-analysis-documentation-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.warn.dc.ref.in.missing.module`.
+Message:
 `"The module '{0}' of this reference can't be found. Fix the module name, or add the module to the build."`
 
 ### Conditions

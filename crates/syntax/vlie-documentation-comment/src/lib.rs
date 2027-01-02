@@ -165,18 +165,21 @@ pub fn parse(token_text: &str) -> Option<DocComment> {
 /// with ranges relative to the first line's start, or returns `None` for a
 /// run that isn't one.
 pub fn parse_markdown(lines: &[SyntaxToken]) -> Option<DocComment> {
-    let first = lines.first()?;
+    let (first, rest) = lines.split_first()?;
+    parse_markdown_run(first, rest)
+}
+
+fn parse_markdown_run(first: &SyntaxToken, rest: &[SyntaxToken]) -> Option<DocComment> {
+    let lines = std::iter::once(first).chain(rest);
     if !is_markdown_line(first)
-        || lines.windows(2).any(|pair| {
-            !is_markdown_line(&pair[1])
-                || previous_markdown_line(&pair[1]).as_ref() != Some(&pair[0])
+        || lines.clone().zip(rest).any(|(previous, line)| {
+            !is_markdown_line(line) || previous_markdown_line(line).as_ref() != Some(previous)
         })
     {
         return None;
     }
     let first = first.text_range().start();
     let texts: Vec<(&str, u32)> = lines
-        .iter()
         .map(|t| (t.text(), u32::from(t.text_range().start() - first)))
         .collect();
     let text = text::markdown_comment_text(&texts)?;
@@ -199,16 +202,20 @@ pub enum AttachedComment {
     /// A `/** */` comment.
     Block(SyntaxToken),
     /// A run of `///` lines, a Markdown comment (JEP 467), one token a line.
-    Markdown(Vec<SyntaxToken>),
+    Markdown {
+        /// The first line of the comment.
+        first: SyntaxToken,
+        /// The remaining consecutive lines.
+        rest: Vec<SyntaxToken>,
+    },
 }
 
 impl AttachedComment {
     /// The comment's first token, whose start its problems' ranges are
-    /// relative to. An empty Markdown run has no first token.
-    pub fn first_token(&self) -> Option<&SyntaxToken> {
+    /// relative to.
+    pub fn first_token(&self) -> &SyntaxToken {
         match self {
-            AttachedComment::Block(token) => Some(token),
-            AttachedComment::Markdown(lines) => lines.first(),
+            AttachedComment::Block(token) | AttachedComment::Markdown { first: token, .. } => token,
         }
     }
 
@@ -217,7 +224,7 @@ impl AttachedComment {
     pub fn parse(&self) -> Option<DocComment> {
         match self {
             AttachedComment::Block(token) => parse(token.text()),
-            AttachedComment::Markdown(lines) => parse_markdown(lines),
+            AttachedComment::Markdown { first, rest } => parse_markdown_run(first, rest),
         }
     }
 }
@@ -232,7 +239,7 @@ pub fn comment_starting_at(token: &SyntaxToken) -> Option<AttachedComment> {
     if token.kind() == SyntaxKind::DOC_COMMENT {
         return Some(AttachedComment::Block(token.clone()));
     }
-    let mut lines = vec![token.clone()];
+    let mut rest = Vec::new();
     let mut between = Vec::new();
     let mut next = token.next_token();
     while let Some(t) = next {
@@ -241,12 +248,15 @@ pub fn comment_starting_at(token: &SyntaxToken) -> Option<AttachedComment> {
             between.push(t);
         } else if is_markdown_line(&t) && joins_markdown_lines(&between) {
             between.clear();
-            lines.push(t);
+            rest.push(t);
         } else {
             break;
         }
     }
-    Some(AttachedComment::Markdown(lines))
+    Some(AttachedComment::Markdown {
+        first: token.clone(),
+        rest,
+    })
 }
 
 /// Whether the white space tokens `between` join two `///` lines into one
@@ -332,13 +342,14 @@ pub fn attached_comment(decl: &SyntaxNode) -> Option<AttachedComment> {
         }
         first = previous;
     }
-    Some(AttachedComment::Markdown(
-        trivia[first..=last]
+    Some(AttachedComment::Markdown {
+        first: trivia[first].clone(),
+        rest: trivia[first + 1..=last]
             .iter()
             .filter(|t| is_markdown_line(t))
             .cloned()
             .collect(),
-    ))
+    })
 }
 
 /// Whether `node` is the body of an anonymous class, which `-Xdoclint`
