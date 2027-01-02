@@ -138,7 +138,8 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
   body inherits `Out<T>`'s type parameters from scope.
 - **Unchecked conversion predicate (`unchecked_conversion`)**: Shared by
   `J09011` and `J09017`, backed by `raw_unchecked_conversion` and
-  `reaches_through_raw_type` in `infer/java.rs` (also used by
+  `reaches_through_raw_type` in
+  `vlie-type-relations/src/override_return.rs` (also used by
   `JavaPolicy::reduce_with` for JLS §18.2.2 and incorporation
   `IS_SUBTYPE`). Fires when the target type (or an enclosing type of it)
   is non-reifiable (has a type argument other than `?` or

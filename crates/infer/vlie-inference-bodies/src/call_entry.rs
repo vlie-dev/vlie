@@ -2086,7 +2086,6 @@ fn infer_call_at<'db>(
                 resolved: &best,
                 member_name: method_name,
                 arity: args.len(),
-                is_property: false,
             },
         );
     }

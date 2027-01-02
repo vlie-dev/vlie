@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9953c104fcb6a263",
+"files":["TypeMismatch_declared_bound_of_a_capture_misses_the_target.java"],
+"records":[
+["9:53-59","e",":error"],
+["9:53-64","e",":error"],
+["9:53-64","x","DeclaredBound.Single<java.lang.String,+java.lang.Runnable>"],
+["9:60-63","e","java.lang.String"]
+],
+"known_differences":[
+["9:53-59","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:53-64","e",[":error"],["DeclaredBound.Single<java.lang.String,c(,java.lang.Number)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:53-64","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:53-64","s",[],["f(;java.lang.String;DeclaredBound.Single<java.lang.String,*>)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["9:60-63","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

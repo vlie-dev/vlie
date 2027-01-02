@@ -965,11 +965,17 @@ impl<'db> Collector<'_, 'db> {
         // platform type by a flexible non-null/nullable pair. Preserve the
         // nominal constructor and every nested projection in each bound.
         // Flexible types with different constructors retain their full
-        // explicit bounds above.
+        // explicit bounds above. A Java `T` whose argument is `Nothing` is
+        // such a pair too, `Nothing..Nothing?`.
         if kotlin
             && nullability == TypeNullability::Unknown
-            && matches!(ty.kind(db), TypeKind::Applied { .. } | TypeKind::Array(_))
-            && matches!(shape, SemanticShape::Nominal { .. })
+            && match ty.kind(db) {
+                TypeKind::Applied { .. } | TypeKind::Array(_) => {
+                    matches!(shape, SemanticShape::Nominal { .. })
+                }
+                TypeKind::Never => true,
+                _ => false,
+            }
         {
             return SemanticType::new(
                 SemanticShape::Flexible {

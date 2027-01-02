@@ -3,7 +3,7 @@
 
 //! Non-recursive worklist driver and [`WorklistWalk`] implementation.
 
-use vlie_hir_queries::{Expr, ExprId, HirNode, flow::FlowPoint};
+use vlie_hir_queries::{Expr, ExprId};
 use vlie_inference_context::context::{Expected, InferenceContext};
 pub use vlie_inference_context::expression_walk::{
     PostStep, Step, push_post, sched_body, sched_child, sched_child_with_expected, sched_operand,
@@ -163,8 +163,6 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             // its type recorded" already holds from the first visit.
             Step::Eval(id) if ctx.in_progress.expr_tys.get(id).is_some() => {}
             Step::Eval(id) => {
-                ctx.refinements
-                    .record_point(FlowPoint::Enter(HirNode::Expr(id)));
                 stack.push(Step::CheckFlowReachability(id));
                 crate::expr::eval_one(ctx, id, &mut stack);
                 vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(
@@ -194,20 +192,13 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
                 if abrupt || nonreturning_value {
                     ctx.refinements.end_normal_flow();
                 }
-                ctx.refinements
-                    .record_point(FlowPoint::Exit(HirNode::Expr(id)));
+                ctx.refinements.record_exit(id);
             }
             Step::EvalStmt(id) => {
-                ctx.refinements
-                    .record_point(FlowPoint::Enter(HirNode::Stmt(id)));
-                stack.push(Step::FinishStmt(id));
                 vlie_inference_expressions::statement_attribution::eval_stmt_one::<
                     crate::worklist_walk::WorklistWalk,
                 >(ctx, id, &mut stack);
             }
-            Step::FinishStmt(id) => ctx
-                .refinements
-                .record_point(FlowPoint::Exit(HirNode::Stmt(id))),
         }
     }
 }
@@ -399,14 +390,11 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
                 crate::worklist_walk::WorklistWalk,
             >(ctx, guard);
         }
-        PostStep::MatchArmDone {
-            expr,
-            arm,
-            result,
-            lub_from_first,
-        } => vlie_inference_expressions::statement_attribution::post_match_arm::<
-            crate::worklist_walk::WorklistWalk,
-        >(ctx, stack, expr, arm, result, lub_from_first),
+        PostStep::MatchArmDone { expr, arm } => {
+            vlie_inference_expressions::statement_attribution::post_match_arm::<
+                crate::worklist_walk::WorklistWalk,
+            >(ctx, stack, expr, arm);
+        }
         PostStep::CompleteKotlinCall { expr, resumed } => {
             vlie_inference_call_completion::kotlin_call_postponed::complete_kotlin_call::<
                 crate::worklist_walk::WorklistWalk,

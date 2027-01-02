@@ -11,8 +11,8 @@ use parking_lot::Mutex;
 use salsa::Setter;
 use vlie_hir_queries::{DefKind, Expr, ExprId, Stmt, file_functions, function_body};
 use vlie_inference_bodies::{
-    Coercion, CoercionKind, TypePrinter, body_inference_with_facts, body_lowering_facts,
-    fn_inferred_return_type, inference, type_diagnostics,
+    BodyLoweringFacts, Coercion, CoercionKind, TypePrinter, body_inference_with_facts,
+    body_lowering_facts, fn_inferred_return_type, inference, type_diagnostics,
 };
 use vlie_salsa::{SourceFile, SourceText, TestDb};
 use vlie_type_model::{PrimitiveType, TypeKind};
@@ -54,6 +54,14 @@ fn take_executed(log: &Arc<Mutex<Vec<String>>>, query_name: &str) -> usize {
 
 fn clear_log(log: &Arc<Mutex<Vec<String>>>) {
     log.lock().clear();
+}
+
+/// The coercions recorded at `expr`, in their order.
+fn coercions_of<'a, 'db>(
+    facts: &'a BodyLoweringFacts<'db>,
+    expr: ExprId<'db>,
+) -> impl Iterator<Item = Coercion<'db>> + 'a {
+    facts.coercions_of(expr)
 }
 
 /// Find the initializer `ExprId` of local `var_name` inside `func`.
@@ -223,7 +231,7 @@ fn opted_in_file_infers_once_across_java_kotlin_omitted_returns_and_captures() {
                     assert!(!facts.assignment_targets.is_empty());
                 }
                 if func == capture {
-                    assert!(!facts.captured_mutable_locals().is_empty());
+                    assert!(!facts.captured_mutable_locals.is_empty());
                 }
             }
             let after_facts = (
@@ -414,8 +422,8 @@ fn kotlin_lowering_facts_keep_constructors_receivers_captures_varargs_and_refs()
     assert_eq!(recv.label.as_deref(), Some("build"));
 
     // Captured mutable local: exact write type and owning body.
-    assert_eq!(facts.captured_mutable_locals().len(), 1);
-    let cap = &facts.captured_mutable_locals()[0];
+    assert_eq!(facts.captured_mutable_locals.len(), 1);
+    let cap = &facts.captured_mutable_locals[0];
     assert_eq!(cap.writes.len(), 1);
     assert_eq!(cap.writes[0].body, func);
     assert_eq!(
@@ -458,7 +466,7 @@ fn kotlin_lowering_facts_keep_constructors_receivers_captures_varargs_and_refs()
     // Value/local function call `fnVal(i)` records Boxing coercion on `i`.
     let fn_arg = call_arg(db.db(), func, "fnVal", 0);
     assert_eq!(
-        display_coercions(db.db(), true, facts.coercions_of(fn_arg)),
+        display_coercions(db.db(), true, coercions_of(&facts, fn_arg)),
         vec![(CoercionKind::Boxing, "Int".to_string(), "Any".to_string())]
     );
 
@@ -501,7 +509,7 @@ fn kotlin_lowering_facts_keep_constructors_receivers_captures_varargs_and_refs()
         "Any is not a functional/SAM interface"
     );
     assert!(
-        facts.coercions_of(any_lambda).next().is_none(),
+        coercions_of(&facts, any_lambda).next().is_none(),
         "val anyLambda: Any = {{ 1 }} must not emit SamConversion"
     );
 }
@@ -558,7 +566,7 @@ fn java_coercions_exact_per_expression_operators_and_negatives() {
     let func = find_fn(db.db(), sf, "demo");
     let hir = function_body(db.db(), func);
     let facts = body_lowering_facts(db.db(), func);
-    let at = |e| display_coercions(db.db(), false, facts.coercions_of(e));
+    let at = |e| display_coercions(db.db(), false, coercions_of(&facts, e));
 
     // Exact per-expression positive coercions.
     assert_eq!(
@@ -598,9 +606,7 @@ fn java_coercions_exact_per_expression_operators_and_negatives() {
     );
 
     // SAM conversion carries pre-conversion function type, not IntOp -> IntOp.
-    let sam_coercions: Vec<_> = facts
-        .coercions_of(local_init(db.db(), func, "sam"))
-        .collect();
+    let sam_coercions: Vec<_> = coercions_of(&facts, local_init(db.db(), func, "sam")).collect();
     assert_eq!(sam_coercions.len(), 1);
     assert_eq!(sam_coercions[0].kind, CoercionKind::SamConversion);
     assert!(
@@ -758,14 +764,14 @@ fn kotlin_coercions_exact_per_expression_generics_returns_and_negatives() {
     let expr_ret_body = function_body(db.db(), expr_ret_fn).body.body_expr.unwrap();
     let expr_ret_facts = body_lowering_facts(db.db(), expr_ret_fn);
     assert_eq!(
-        display_coercions(db.db(), true, expr_ret_facts.coercions_of(expr_ret_body)),
+        display_coercions(db.db(), true, coercions_of(&expr_ret_facts, expr_ret_body)),
         vec![(CoercionKind::NullCheck, "String!".into(), "String".into())]
     );
 
     let func = find_fn(db.db(), sf, "demo");
     let hir = function_body(db.db(), func);
     let facts = body_lowering_facts(db.db(), func);
-    let at = |e| display_coercions(db.db(), true, facts.coercions_of(e));
+    let at = |e| display_coercions(db.db(), true, coercions_of(&facts, e));
 
     // SAM constructor argument and SAM parameter argument.
     let Expr::Call { args, .. } = &hir.body.exprs[local_init(db.db(), func, "samCtor")] else {
@@ -878,7 +884,7 @@ fn kotlin_coercions_exact_per_expression_generics_returns_and_negatives() {
     );
 
     let unit_coercions: Vec<_> = facts
-        .coercions()
+        .coercions
         .iter()
         .filter(|(_, c)| c.kind == CoercionKind::UnitCoercion)
         .collect();
@@ -918,7 +924,7 @@ fn retyped_generic_call_leaves_no_stale_invocation_or_argument_facts() {
     // Retyped call against target `String` records a single clean NullCheck
     // (either at the call result or on the argument) with no stale entries.
     let all_null_checks: Vec<_> = facts
-        .coercions()
+        .coercions
         .iter()
         .filter(|(_, c)| c.kind == CoercionKind::NullCheck)
         .collect();
@@ -954,7 +960,7 @@ fn body_lowering_facts_recomputes_on_body_edit() {
     let func = find_fn(db.db(), sf, "f");
     let before = body_lowering_facts(db.db(), func);
     assert!(
-        before.coercions().is_empty(),
+        before.coercions.is_empty(),
         "int-to-int assignment has no coercions"
     );
 
@@ -976,7 +982,7 @@ fn body_lowering_facts_recomputes_on_body_edit() {
         display_coercions(
             db.db(),
             false,
-            after.coercions_of(local_init(db.db(), func_after, "y"))
+            coercions_of(&after, local_init(db.db(), func_after, "y"))
         ),
         vec![(CoercionKind::PrimitiveWidening, "int".into(), "long".into())]
     );

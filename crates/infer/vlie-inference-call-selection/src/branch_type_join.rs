@@ -29,7 +29,7 @@ pub fn lub_infer<'db>(
     }
     // Two operands of one wrapper class keep that wrapper type.
     if is_java(ctx)
-        && let Some(wrapper) = same_wrapper_class(ctx, &a, &b)
+        && let Some(wrapper) = same_wrapper_class(ctx.db, &a, &b)
     {
         return wrapper;
     }

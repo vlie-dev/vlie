@@ -1,0 +1,108 @@
+## Source
+//! release: 14
+class StandaloneSwitchResults {
+    void check(int n, Byte b, Short s, Boolean flag) {
+        var first = switch (n) {
+            case 0 -> { yield null; }
+            case 1 -> { yield 1; }
+            default -> { yield 2L; }
+        };
+        var second = switch (n) {
+            case 0 -> { yield 2L; }
+            case 1 -> { yield 1; }
+            default -> { yield null; }
+        };
+        first.longValue();
+        second.longValue();
+        var numeric = switch (n) { case 0 -> b; case 1 -> s; default -> 3L; };
+        var narrow = switch (n) { case 0 -> b; case 1 -> 2; default -> 3; };
+        var wrappers = switch (n) { case 0 -> flag; default -> Boolean.FALSE; };
+        var booleans = switch (n) { case 0 -> flag; default -> true; };
+        var mixedBoolean = switch (n) { case 0 -> true; case 1 -> 1; default -> null; };
+        if (switch (n) { default -> true; }) {}
+        if (switch (n) { default -> { yield true; } }) {}
+        boolean assignment = switch (n) { default -> { yield true; } };
+    }
+}
+
+## Inference: StandaloneSwitchResults.check
+  131..132    "n"                   Path                Int
+  152..154    " 0"                  Literal             Int
+  165..170    " null"               Literal             Nothing!
+  159..171    " yield null;"        Yield               Nothing
+  157..173    " { yield null; }"    Block               Unit
+  190..192    " 1"                  Literal             Int
+  203..205    " 1"                  Literal             Int
+  197..206    " yield 1;"           Yield               Nothing
+  195..208    " { yield 1; }"       Block               Unit
+  239..242    " 2L"                 Literal             Long
+  233..243    " yield 2L;"          Yield               Nothing
+  231..245    " { yield 2L; }"      Block               Unit
+  122..255    " switch (n) {"       Match               Number & Comparable<out Number & Comparable<*> & Constable & ConstantDesc> & Constable & ConstantDesc
+  286..287    "n"                   Path                Int
+  307..309    " 0"                  Literal             Int
+  320..323    " 2L"                 Literal             Long
+  314..324    " yield 2L;"          Yield               Nothing
+  312..326    " { yield 2L; }"      Block               Unit
+  343..345    " 1"                  Literal             Int
+  356..358    " 1"                  Literal             Int
+  350..359    " yield 1;"           Yield               Nothing
+  348..361    " { yield 1; }"       Block               Unit
+  392..397    " null"               Literal             Nothing!
+  386..398    " yield null;"        Yield               Nothing
+  384..400    " { yield null; }"    Block               Unit
+  277..410    " switch (n) {"       Match               Number & Comparable<out Number & Comparable<*> & Constable & ConstantDesc> & Constable & ConstantDesc
+  411..425    ""                    Path                Number & Comparable<out Number & Comparable<*> & Constable & ConstantDesc> & Constable & ConstantDesc
+  411..437    ""                    Call                Long
+  438..453    ""                    Path                Number & Comparable<out Number & Comparable<*> & Constable & ConstantDesc> & Constable & ConstantDesc
+  438..465    ""                    Call                Long
+  497..498    "n"                   Path                Int
+  506..508    " 0"                  Literal             Int
+  511..513    " b"                  Path                Byte!
+  519..521    " 1"                  Literal             Int
+  524..526    " s"                  Path                Short!
+  538..541    " 3L"                 Literal             Long
+  488..544    " switch (n) { case 0 -> b; case 1 -> s; default -> 3L; }"  Match               Long
+  575..576    "n"                   Path                Int
+  584..586    " 0"                  Literal             Int
+  589..591    " b"                  Path                Byte!
+  597..599    " 1"                  Literal             Int
+  602..604    " 2"                  Literal             Int
+  616..618    " 3"                  Literal             Int
+  566..621    " switch (n) { case 0 -> b; case 1 -> 2; default -> 3; }"  Match               Byte
+  654..655    "n"                   Path                Int
+  663..665    " 0"                  Literal             Int
+  668..673    " flag"               Path                Boolean!
+  685..693    " Boolean"            Path                Boolean
+  685..699    " Boolean.FALSE"      FieldAccess         Boolean!
+  645..702    " switch (n) { case 0 -> flag; default -> Boolean.FALSE; }"  Match               Boolean!
+  735..736    "n"                   Path                Int
+  744..746    " 0"                  Literal             Int
+  749..754    " flag"               Path                Boolean!
+  766..771    " true"               Literal             Boolean
+  726..774    " switch (n) { case 0 -> flag; default -> true; }"  Match               Boolean
+  811..812    "n"                   Path                Int
+  820..822    " 0"                  Literal             Int
+  825..830    " true"               Literal             Boolean
+  836..838    " 1"                  Literal             Int
+  841..843    " 1"                  Literal             Int
+  855..860    " null"               Literal             Nothing!
+  802..863    " switch (n) { case 0 -> true; case 1 -> 1; default -> null; }"  Match               Serializable & Comparable<out Serializable & Comparable<*>>
+  885..886    "n"                   Path                Int
+  900..905    " true"               Literal             Boolean
+  877..908    "switch (n) { default -> true; }"  Match               Boolean
+  909..912    " {}"                 Block               Unit
+  864..912    ""                    If                  Unit
+  933..934    "n"                   Path                Int
+  956..961    " true"               Literal             Boolean
+  950..962    " yield true;"        Yield               Nothing
+  948..964    " { yield true; }"    Block               Unit
+  925..966    "switch (n) { default -> { yield true; } }"  Match               Boolean
+  967..970    " {}"                 Block               Unit
+  912..970    ""                    If                  Unit
+  1008..1009  "n"                   Path                Int
+  1031..1036  " true"               Literal             Boolean
+  1025..1037  " yield true;"        Yield               Nothing
+  1023..1039  " { yield true; }"    Block               Unit
+  999..1041   " switch (n) { default -> { yield true; } }"  Match               Boolean
+  100..1048   " {"                  Block               Unit

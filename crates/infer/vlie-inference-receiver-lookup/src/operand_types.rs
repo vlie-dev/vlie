@@ -742,14 +742,14 @@ pub fn reports_void_value<'db>(
 /// distinct values. The result keeps the wrapper class and joins the operands'
 /// nullability the way reference `lub` does (`Nullable` if either is).
 pub fn same_wrapper_class<'db>(
-    ctx: &InferenceContext<'db>,
+    db: &'db dyn vlie_salsa::Db,
     a: &InferTy<'db>,
     b: &InferTy<'db>,
 ) -> Option<InferTy<'db>> {
     let wrapper = |ty: &InferTy<'db>| match ty {
-        InferTy::Resolved(t) => match t.kind(ctx.db) {
+        InferTy::Resolved(t) => match t.kind(db) {
             TypeKind::Applied { base, .. } => {
-                vlie_type_relations::castability::boxed_primitive_of(ctx.db, *base).map(|p| (p, *t))
+                vlie_type_relations::castability::boxed_primitive_of(db, *base).map(|p| (p, *t))
             }
             _ => None,
         },
@@ -762,15 +762,15 @@ pub fn same_wrapper_class<'db>(
     }
     let nullability = if [ta, tb]
         .iter()
-        .any(|t| t.nullability(ctx.db) == Nullability::Nullable)
+        .any(|t| t.nullability(db) == Nullability::Nullable)
     {
         Nullability::Nullable
     } else {
         Nullability::NotNull
     };
     Some(InferTy::Resolved(Type::new(
-        ctx.db,
-        ta.kind(ctx.db).clone(),
+        db,
+        ta.kind(db).clone(),
         nullability,
     )))
 }
@@ -789,15 +789,16 @@ pub fn schedule_if<'db>(
     condition: ExprId<'db>,
 ) {
     push_post(stack, PostStep::Expr(expr_id));
-    // A condition has target type `boolean` so target-typed generic calls
+    // A Java condition has a `boolean` inference hint so generic calls
     // like `if (invocation.getArgument(4))` infer `Boolean` and, in Java,
     // unbox (javac `Attr.visitIf`, JDK-8055984).
     let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
-    vlie_inference_context::expression_walk::sched_child_with_expected(
-        stack,
-        condition,
-        Expected::Type(bool_ty),
-    );
+    let expected = if vlie_inference_context::utils::is_java(ctx) {
+        Expected::Hint(bool_ty)
+    } else {
+        Expected::Type(bool_ty)
+    };
+    vlie_inference_context::expression_walk::sched_child_with_expected(stack, condition, expected);
 }
 
 /// Equality can compare a nullable operand without a smart cast. Keep the

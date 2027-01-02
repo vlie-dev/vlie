@@ -124,7 +124,7 @@ fn infer<'db>(
     let result = Arc::new(crate::fixup_result(ctx));
     let body = function_body(db, func);
     let mut captures = refinements::compute_captured_mutated_locals(db, func, &body);
-    captures.load_snapshot(&result);
+    captures.load_snapshot(db, &result);
     Some(BodyWithChanges {
         result: Arc::clone(&result),
         lost: lost.into(),
@@ -160,7 +160,7 @@ fn walked<'db>(
     }
     if let Some(types) = captured {
         ctx.stage = InferenceStage::Complete;
-        ctx.captured_mutable_locals.load_snapshot(types);
+        ctx.captured_mutable_locals.load_snapshot(db, types);
     }
     crate::entry::walk_body(&mut ctx);
     Some(ctx)

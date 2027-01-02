@@ -113,7 +113,7 @@ pub struct VarBounds<'db> {
 }
 
 impl<'db> VarBounds<'db> {
-    pub fn push(&mut self, b: Bound<'db>) {
+    pub(crate) fn push(&mut self, b: Bound<'db>) {
         match b.kind {
             BoundKind::Lower => self.lower.push(b),
             BoundKind::Upper => self.upper.push(b),
@@ -133,20 +133,11 @@ impl<'db> VarBounds<'db> {
     }
 }
 
-/// How the two bound *types* relate when a variable carries both bounds at
-/// once (JLS §18.3; K2 `ConstraintIncorporator.directWithVariable`).
-///
-/// `Swap` means the implied constraint is `second REL first` rather than
-/// `first REL second` — getting this orientation wrong silently inverts every
-/// derived constraint, so it is expressed as data and unit-tested rather than
-/// written out at each call site.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct Implied {
-    pub rel: Rel,
-    pub swap: bool,
-}
-
-/// The §18.3 kind algebra, over bound *kinds* alone.
+/// The constraint a variable holding the bounds `a` and `b` at once implies
+/// (JLS §18.3.1; K2 `ConstraintIncorporator.directWithVariable`), attributed
+/// to `source`: the session decides it, so that a contradiction derived from a
+/// declared bound is reported as a bound violation (J10003 / K10005) rather
+/// than against the call's own arguments or target (J10002 / K10004).
 ///
 /// | a | b | implies |
 /// | --- | --- | --- |
@@ -158,45 +149,29 @@ pub struct Implied {
 /// Two bounds on the same side imply nothing here — they are combined at
 /// resolution time by `lub`/`glb` instead, and manufacturing a constraint for
 /// them would invent facts.
-pub fn implied_kind(a: BoundKind, b: BoundKind) -> Option<Implied> {
-    use BoundKind::{Equal, Lower, Upper};
-    let (rel, swap) = match (a, b) {
-        (Equal, Equal) => (Rel::Equal, false),
-        (Equal, Upper) => (Rel::Subtype, false),
-        (Upper, Equal) => (Rel::Subtype, true),
-        (Equal, Lower) => (Rel::Subtype, true),
-        (Lower, Equal) => (Rel::Subtype, false),
-        (Lower, Upper) => (Rel::Subtype, false),
-        (Upper, Lower) => (Rel::Subtype, true),
-        (Lower, Lower) | (Upper, Upper) => return None,
-    };
-    Some(Implied { rel, swap })
-}
-
-/// The constraint implied by holding both bounds at once, ready for
-/// reduction, attributed to `source`: the session decides it, so that a
-/// contradiction derived from a declared bound is reported as a bound
-/// violation (J10003 / K10005) rather than against the call's own arguments
-/// or target (J10002 / K10004).
-pub fn implied_constraint<'db>(
+pub(crate) fn implied_constraint<'db>(
     a: &Bound<'db>,
     b: &Bound<'db>,
     source: BoundSource,
 ) -> Option<Constraint<'db>> {
-    let imp = implied_kind(a.kind, b.kind)?;
-    let (lhs, rhs) = if imp.swap { (b.ty, a.ty) } else { (a.ty, b.ty) };
+    use BoundKind::{Equal, Lower, Upper};
+    let (lhs, rhs, rel) = match (a.kind, b.kind) {
+        (Equal, Equal) => (a.ty, b.ty, Rel::Equal),
+        (Equal | Lower, Upper) | (Lower, Equal) => (a.ty, b.ty, Rel::Subtype),
+        (Upper, Equal | Lower) | (Equal, Lower) => (b.ty, a.ty, Rel::Subtype),
+        (Lower, Lower) | (Upper, Upper) => return None,
+    };
     Some(Constraint {
         lhs,
         rhs,
-        rel: imp.rel,
+        rel,
         source,
     })
 }
 
 /// What a proper bound on a variable of a capture bound implies (JLS
 /// 18.3.2).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CaptureImplied<'db> {
+pub(crate) enum CaptureImplied<'db> {
     /// The bound set has no solution.
     False,
     /// `lhs <: rhs` must hold.
@@ -209,16 +184,13 @@ pub enum CaptureImplied<'db> {
 /// captured variable is a fresh type, so no type equals it and nothing lies
 /// below it but a `? super` wildcard's bound; above it lies whatever its
 /// bounds reach.
-pub fn capture_implied<'db>(
+pub(crate) fn capture_implied<'db>(
     db: &'db dyn vlie_salsa::Db,
+    sess: &super::InferenceSession<'db>,
     capture: &super::CaptureOf<'db>,
     b: &Bound<'db>,
 ) -> CaptureImplied<'db> {
     use vlie_type_model::{Nullability, TypeArg, TypeKind};
-    // Error types stop cascades (SPC-0570 invariant 1).
-    if matches!(b.ty.kind(db), TypeKind::Error) {
-        return CaptureImplied::Nothing;
-    }
     // JLS 18.3.2 restricts `S <: α -> false` to proper types other than the
     // null type (`Never?` / Java `Never!`).
     if b.kind == BoundKind::Lower
@@ -227,25 +199,33 @@ pub fn capture_implied<'db>(
     {
         return CaptureImplied::Nothing;
     }
-    let is_object =
-        |t: Option<Type<'db>>| t.is_none_or(|t| t.is_bare(db, WellKnownType::JavaLangObject));
+    let is_object = |t: Type<'db>| t.is_bare(db, WellKnownType::JavaLangObject);
+    let declared = capture.declared.map(|ty| sess.substitute(db, ty));
     match (&capture.wildcard, b.kind) {
         (TypeArg::Invariant(_), _) => CaptureImplied::Nothing,
         (_, BoundKind::Equal) => CaptureImplied::False,
-        (TypeArg::Contravariant(lower), BoundKind::Lower) => CaptureImplied::Subtype(b.ty, *lower),
+        (TypeArg::Contravariant(lower), BoundKind::Lower) => {
+            CaptureImplied::Subtype(b.ty, sess.substitute(db, *lower))
+        }
         (_, BoundKind::Lower) => CaptureImplied::False,
         // Above a `? extends T` capture lies what `T` reaches when the
         // declared bound is `Object`, and what that bound reaches when `T`
         // is; when neither is, JLS 18.3.2 implies nothing.
-        (TypeArg::Covariant(t), BoundKind::Upper) if is_object(capture.declared) => {
-            CaptureImplied::Subtype(*t, b.ty)
+        (TypeArg::Covariant(t), BoundKind::Upper) => {
+            let t = sess.substitute(db, *t);
+            if is_object(t) {
+                declared.map_or(CaptureImplied::Nothing, |d| {
+                    CaptureImplied::Subtype(d, b.ty)
+                })
+            } else if declared.is_some_and(is_object) {
+                CaptureImplied::Subtype(t, b.ty)
+            } else {
+                CaptureImplied::Nothing
+            }
         }
-        (TypeArg::Covariant(t), BoundKind::Upper) if !is_object(Some(*t)) => {
-            CaptureImplied::Nothing
-        }
-        (_, BoundKind::Upper) => match capture.declared {
-            Some(declared) if !is_object(Some(declared)) => CaptureImplied::Subtype(declared, b.ty),
-            _ => CaptureImplied::Nothing,
-        },
+        // A declared bound that isn't known may reach any type.
+        (_, BoundKind::Upper) => declared.map_or(CaptureImplied::Nothing, |declared| {
+            CaptureImplied::Subtype(declared, b.ty)
+        }),
     }
 }

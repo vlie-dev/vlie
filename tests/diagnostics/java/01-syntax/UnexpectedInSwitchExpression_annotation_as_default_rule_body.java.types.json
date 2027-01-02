@@ -12,7 +12,6 @@
 ["2:57-61","x",":int"]
 ],
 "known_differences":[
-["2:33-64","e",[":int"],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
 ["2:33-64","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
 ]
 }

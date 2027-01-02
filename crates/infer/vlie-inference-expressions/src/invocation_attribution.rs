@@ -592,7 +592,6 @@ pub fn finish_receiver_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     resolved: &best,
                     member_name: call.method_name,
                     arity: call.args.len(),
-                    is_property: false,
                 },
             );
         }

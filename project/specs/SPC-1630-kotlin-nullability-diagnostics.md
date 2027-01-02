@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6151,
@@ -48,7 +48,8 @@ states:
   - `vlie-inference-invocation-checks`
     (`assignment_and_nullability_checks.rs`): `K12008`–`K12011`.
   - `vlie-parser-kotlin` (`types/01_public_api.rs`): `K12012`.
-  - `vlie-inference-nullability-kotlin` (`lib.rs`): `K12013`–`K12016`.
+  - `vlie-inference-nullability-kotlin` (`lib.rs`, with function-literal
+    return traversal in `lambda_returns.rs`): `K12013`–`K12016`.
 
 ## Scope
 
@@ -66,8 +67,8 @@ warnings (`K12012`–`K12017`).
   step promotes out of `K08001` (`KTypeMismatch`) into `K12001` in this
   theme.
 - `K12001`–`K12006`, `K12008`–`K12011`, and `K12013`–`K12017` emit
-  during the `vlie-inference-bodies` type-inference walk; `K12012` emits
-  in the `vlie-parse-queries` Kotlin type parser.
+  during body type inference; `K12012` emits in the `vlie-parser-kotlin`
+  type parser.
 - Unsafe-receiver checks read the effective type after the forward walk
   applies the facts in `SPC-0560`. `K12004`, `K12005`, and
   `K12008`–`K12011` gate on `receiver_is_local`
@@ -87,9 +88,11 @@ warnings (`K12012`–`K12017`).
 - `K12013`–`K12017` are configurable compiler warnings (`REQ-8911`,
   `REQ-9721`) silenced by `-nowarn`, `[lint.rules]` configuration
   (`SPC-0250`), or `@Suppress` with each code's kotlinc name
-  (`SPC-0240`). When a Java type carries a warning-mode enhancement
-  (`SPC-0500`, `SPC-0530`), `K46001` (`KPlatformTypeCoercion`) defers to
-  the theme-12 Java-annotation warning at that site.
+  (`SPC-0240`). When a Java type carries a top-level warning-mode
+  enhancement (`SPC-0500`, `SPC-0530`), `K46001`
+  (`KPlatformTypeCoercion`) defers to the theme-12 Java-annotation
+  warning at that site. A nested element mismatch can coexist with
+  separate platform coercion of the outer receiver (`SPC-1946`).
 - `K12007` is unassigned in this theme: an unannotated Java platform
   type (`Nullability::Unknown`, `T!`) used in a non-null context is
   advisory rather than a compiler error, so it reports under `K46001` in
@@ -114,7 +117,7 @@ including near misses and recovery conditions.
 | `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"]` | `vlie-inference-receiver-lookup` (`call_site.rs`), `vlie-inference-expressions` (`statement_attribution.rs`), `vlie-inference-call-selection` (`kotlin_call_diagnostics.rs`, `java_nullability_sam.rs`) | 17       |
 | `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                                | `vlie-inference-receiver-lookup` (`operand_types.rs`), `vlie-inference-call-selection` (`kotlin_call_diagnostics.rs`)                                                                                   | 28       |
 | `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                                 | `vlie-inference-bodies` (`expr/eval.rs`)                                                                                                                                                                | 5        |
-| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                          | `vlie-inference-receiver-lookup` (`operand_types.rs`), `vlie-inference-call-completion` (`function_value_dispatch.rs`)                                                                                  | 38       |
+| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                          | `vlie-inference-receiver-lookup` (`operand_types.rs`), `vlie-inference-call-completion` (`function_value_dispatch.rs`)                                                                                  | 39       |
 | `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"]`                                  | `vlie-inference-expressions` (`statement_attribution.rs`)                                                                                                                                               | 7        |
 | `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                          | `vlie-inference-flow-attribution` (`smart_cast_invalidation.rs`), `vlie-inference-functional` (`function_value_checks.rs`)                                                                              | 5        |
 | `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                                    | `vlie-inference-invocation-checks` (`assignment_and_nullability_checks.rs`), `vlie-inference-call-completion` (`function_value_dispatch.rs`)                                                            | 9        |
@@ -122,16 +125,16 @@ including near misses and recovery conditions.
 | `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                       | `vlie-inference-invocation-checks` (`assignment_and_nullability_checks.rs`)                                                                                                                             | 8        |
 | `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                            | `vlie-inference-invocation-checks` (`assignment_and_nullability_checks.rs`)                                                                                                                             | 7        |
 | `K12012` | `KNullableTypeMultiple`                                   | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                                                   | `vlie-parser-kotlin` (`types/01_public_api.rs`)                                                                                                                                                         | 10       |
-| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 21       |
-| `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`              | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 16       |
+| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 25       |
+| `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`              | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 17       |
 | `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`               | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 7        |
-| `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]`       | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 7        |
+| `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]`       | `vlie-inference-nullability-kotlin` (`lib.rs`)                                                                                                                                                          | 9        |
 | `K12017` | `KTypeMismatchWhenFlexibilityChanges`                     | Warning                 | `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`                               | `vlie-inference-call-selection` (`java_nullability_sam.rs`)                                                                                                                                             | 5        |
 
 ### K12001 NullabilityMismatch
 
-- **Trigger:** Two sites emit `K12001` when enabled by diagnostic
-  configuration: (1) in `let_binding_type`,
+- **Trigger:** Initializer and argument checks emit `K12001` when
+  enabled by diagnostic configuration: (1) in `let_binding_type`,
   `is_assignable(actual, expected)` fails solely on a `Nullable` to
   `NotNull` step, the initializer is a call, the actual type is
   `Nullable` (not `Unknown`), and neither side is a generic whose type
@@ -143,7 +146,13 @@ including near misses and recovery conditions.
   mapped candidate rejects an argument), a `Nullable` argument flows
   into a `NotNull` effective formal parameter (including
   explicit-witness generic calls and strict `@NullMarked` Java
-  declarations) whose non-null forms are assignable. (REQ-6151)
+  declarations) whose non-null forms are assignable. The postponed
+  assignability replay emits the same error when nullable actual and
+  non-null expected types become known after inference. For JDK SAM
+  constructor lambda results, `java_nullability_sam.rs` emits the error
+  for a nullability-only mismatch when
+  `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces`
+  is enabled. (REQ-6151)
 - **Message:**
   `"Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'."`
 - **Compiler reference:**
@@ -260,8 +269,10 @@ the annotation carried in its class-file signature.
   called as a value, including a resolved function or operator result,
   reports the code when its grounded function type is nullable and no
   nullable-receiver extension accepts it
-  (`vlie-inference-call-completion` dispatch and
-  `vlie-inference-functional` function-value checks). (REQ-6156)
+  (`vlie-inference-call-completion` dispatch,
+  `vlie-inference-functional` function-value checks, and
+  `vlie-inference-flow-attribution/src/smart_cast_invalidation.rs`).
+  (REQ-6156)
 - **Message:**
   `"Implicit 'invoke' on a value of nullable function type '{0}'. Use '?.invoke', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`.
@@ -333,15 +344,41 @@ the annotation carried in its class-file signature.
 
 ### K12013 TypeMismatchBasedOnJavaAnnotations
 
-- **Trigger:** At a Kotlin call argument, extension receiver whose
-  selected extension requires a mutable collection (such as
-  `MutableCollection.plusAssign` on `+=`) when no read-only overload
-  applies, initializer, assignment, return, lambda return, `throw`, or
+- **Trigger:** At a Kotlin call argument, extension receiver,
+  initializer, assignment, return, function literal result, `throw`, or
   boolean condition (`if`, `&&`, `||`) where the unenhanced flexible
-  Java types are assignable, applying
-  `WarningEnhancementOrigin::JavaAnnotation` warning enhancements makes
-  the actual type not assignable to the expected type (`REQ-8911`,
-  `REQ-9721`).
+  Java types are assignable, applying the warning enhancements of both
+  types makes the actual type not assignable to the expected type, and
+  neither type is itself an explicit nullable type argument (`REQ-8911`,
+  `REQ-9721`). A type that only holds such an argument, `List<String?>`,
+  still reports `K12013`.
+  - An extension receiver is compared with the declared receiver type,
+    with the type arguments written at the call, or else the ones the
+    receiver gives, in place of its type parameters. It reports `K12013`
+    when the mismatch concerns the receiver's type, for example
+    `List<String>` for `MutableCollection.plusAssign` on `+=` or
+    `List<String?>?` for an extension of `List<String>?`. Safe calls
+    narrow the outer nullability and still check the element types.
+    Kotlinc 2.5.0 also uses its receiver-nullability warning for
+    nullable receivers whose nested types alone mismatch. The same
+    source position receives `K12013` since changing the call to a safe
+    call cannot repair that mismatch. That occurrence carries the
+    compiler receiver-warning counterpart, so
+    `@Suppress("RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")`
+    silences it without silencing a `K12013` occurrence whose compiler
+    name is `TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS` (REQ-3427). An
+    extension of its own bare type parameter (`T.also()`,
+    `(T & Any).use()`) is compared only when the call writes its type
+    arguments. An extension of `kotlin.collections` is not reported when
+    it, or an overload in that package, takes the class and the
+    nullability of the enhanced receiver, whatever its arguments are
+    (`List<T>.asReversed()` beside `MutableList<T>.asReversed()`).
+  - A lambda returns its last expression and the value of each `return`
+    that leaves it, also from a nested lambda or inside another
+    expression. An anonymous or a local function is compared with the
+    result type it declares, whatever a call expects of it. An `if`, a
+    `when`, a `try`, an elvis operator, and their branches are not
+    reported as the result of a function literal.
 - **Compiler release:** The value of a `return` statement or a lambda is
   reported for a compiler from 2.2.0 on. A compiler before 2.2.0 ignores
   the `jakarta.annotation` annotations, and one before 2.3.20 the
@@ -355,7 +392,10 @@ the annotation carried in its class-file signature.
   annotation mode).
 - **Compiler reference:**
   `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`, and
-  `NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS` before 2.3.20.
+  `NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS` before 2.3.20. An
+  extension mismatch whose enhanced receiver is nullable and whose
+  nested mismatch receives `K12013` carries the occurrence counterpart
+  `RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS`.
 
 ### K12014 ReceiverNullabilityMismatchBasedOnJavaAnnotations
 
@@ -364,11 +404,16 @@ the annotation carried in its class-file signature.
   resolves to a concrete declaration, its receiver's unenhanced Java
   type is not `Nullable` while its warning-mode Java annotation
   enhancement (`WarningEnhancementOrigin::JavaAnnotation`) is
-  `Nullable`, and the selected target is not a nullable-receiver
-  extension (`REQ-8911`, `REQ-9721`). A member selected on the flexible
-  base type (such as `String.toString()`) requires a non-null dispatch
-  receiver and reports `K12014`; unresolved calls and property accesses
-  stay silent.
+  `Nullable`, and the selected target is a member or an extension whose
+  substituted receiver type rejects null (see `K12013`) (`REQ-8911`,
+  `REQ-9721`). A receiver of an extension reports one of `K12014`,
+  `K12013`, and `K12016`; an explicit type-argument origin on either
+  whole type takes `K12016` (see that code). A receiver with annotation
+  enhancements that is both newly nullable and read-only reports
+  `K12014` when the selected extension rejects null. A member selected
+  on the flexible base type (such as `String.toString()`) requires a
+  non-null dispatch receiver and reports `K12014`; unresolved calls and
+  property accesses stay silent.
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type '{0}'."`
 - **`quickfix` code action:** None. Choosing between `?.`, `!!`, and an
@@ -407,10 +452,17 @@ the annotation carried in its class-file signature.
   flexible with an `ExplicitTypeArgument` warning enhancement, including
   when substituting a callback parameter before lambda attribution. A
   platform occurrence preserves the warning projection (SPC-0510). Any
-  downstream value-position mismatch that does not already fail under
-  `JavaAnnotation` enhancements alone, or any resolved unsafe
-  member/property access whose top-level enhancement has origin
-  `ExplicitTypeArgument`, emits `K12016` (`REQ-8911`, `REQ-9721`).
+  downstream value-position mismatch where the actual or the expected
+  type itself, not an argument of it, has an enhancement of origin
+  `ExplicitTypeArgument`, or any resolved unsafe member/property access
+  on a receiver of such a type, emits `K12016` (`REQ-8911`, `REQ-9721`).
+  A selected extension function or property compares its actual receiver
+  and substituted receiver type under the same value-position rule. If
+  either whole type has the explicit origin, `K12016` takes precedence
+  over `K12013` and `K12014`. Safe access and a receiver type that
+  already accepts the enhanced type avoid that warning. With the feature
+  enabled, the explicit argument stays nullable, so a call or property
+  access requiring a non-null receiver instead reports `K12004`.
 - **Compiler release:** Reported for a compiler from 2.2.0 on
   (SPC-0180).
 - **Message:**
@@ -594,6 +646,7 @@ coverage (`REQ-9433`).
 | `K12004` | `nested-let-exit`                                  | fires      | A return to an outer inline lambda does not establish non-nullness after the inner let                                                                                                 |
 | `K12004` | `nested-null`                                      | fires      | A nested null branch that completes leaves a nullable continuation                                                                                                                     |
 | `K12004` | `nested-return-to-outer-run`                       | fires      | Returning from an inner lambda to an outer run does not narrow the caller                                                                                                              |
+| `K12004` | `extension-explicit-origin-strict-gate`            | fires      | Under the strict feature default, a nullable Java type argument cannot be the receiver of a non-null extension function or property.                                                   |
 | `K12004` | `non-null-receiver-extension-call`                 | fires      | Non Null Receiver Extension Call.                                                                                                                                                      |
 | `K12004` | `null-checked-call`                                | near-miss  | Null Checked Call.                                                                                                                                                                     |
 | `K12004` | `null-entry`                                       | fires      | A null entry of a when on a safe-call result does not prove the receiver non-null                                                                                                      |
@@ -766,6 +819,14 @@ coverage (`REQ-9433`).
 | `K12013` | `android-recently-warn`                            | fires      | Android `@RecentlyNonNull` defaults to `warn` mode                                                                                                                                     |
 | `K12013` | `bytecode-warn`                                    | binary     | Binary: compiled `.class` stubs carrying `@ParametersAreNonnullByDefault` and `@NullMarked` report `K12013` in `warn` mode                                                             |
 | `K12013` | `custom-type-qualifier-default-warn`               | fires      | Custom `@TypeQualifierDefault` defaults to `warn` while `@UnderMigration` honors `-Xjsr305=under-migration:ignore`                                                                     |
+| `K12013` | `extension-receiver-compiler-suppression`          | suppressed | The compiler receiver-warning name silences a nested-only mismatch on a nullable extension receiver, and the compiler type-mismatch name silences its own occurrences.                 |
+| `K12013` | `extension-receiver-compiler-name-distinction`     | fires      | Each compiler name leaves the other warning occurrences visible on sibling calls and properties.                                                                                       |
+| `K12013` | `extension-explicit-receiver-elements`             | fires      | A written type argument of an extension constrains its receiver elements.                                                                                                              |
+| `K12013` | `extension-nullable-receiver-elements`             | fires      | A nullable receiver and nullable receiver target disagree in their elements.                                                                                                           |
+| `K12013` | `extension-property-elements`                      | fires      | The extension property receiver disagrees in its element type.                                                                                                                         |
+| `K12013` | `extension-receiver-elements`                      | fires      | The extension receiver disagrees in its element type.                                                                                                                                  |
+| `K12013` | `extension-receiver-elements-near-miss`            | near-miss  | The extension accepts the enhanced element type or the written type argument permits it.                                                                                               |
+| `K12013` | `extension-safe-receiver-elements`                 | fires      | A safe extension call narrows outer nullability and still rejects mismatching elements.                                                                                                |
 | `K12013` | `ignored-family-turns-defaults-off-gate`           | gate       | Gate: `-Xjsr305=ignore` turns the scope defaults of JSR-305 and JSpecify off                                                                                                           |
 | `K12013` | `ignored-jspecify-turns-defaults-off-gate`         | gate       | Gate: `-Xjspecify-annotations=ignore` turns the scope defaults of JSpecify and JSR-305 off                                                                                             |
 | `K12013` | `jakarta-lv20-default-warn`                        | gate       | Gate: Kotlin language version `2.0` defaults Jakarta `@Nonnull` to `warn` mode                                                                                                         |
@@ -788,6 +849,9 @@ coverage (`REQ-9433`).
 | `K12013` | `mutability-extension-operator-warn`               | fires      | Compound assignment `+=` resolving to `MutableCollection.plusAssign` on an `@Unmodifiable` list in `warn` mode reports `K12013`                                                        |
 | `K12013` | `mutability-lv25-default-strict`                   | gate       | Gate: at Kotlin 2.5 an `@Unmodifiable` list is no candidate for a `MutableList` parameter (`K11003`) instead of `K12013`                                                               |
 | `K12013` | `mutability-type-mismatch-warn`                    | fires      | Passing an `@Unmodifiable List<String>` in `warn` mode to a `MutableList<String>` parameter reports `K12013`                                                                           |
+| `K12013` | `nested-lambda-return`                             | fires      | A labeled return from a nested inline lambda leaves an outer literal whose result is non-null.                                                                                         |
+| `K12013` | `nested-lambda-return-gate`                        | gate       | Compiler 2.1.21 omits the returned-value warning on a labeled return from a nested inline lambda.                                                                                      |
+| `K12013` | `nested-lambda-return-near-miss`                   | near-miss  | The outer literal accepts a nullable result returned from a nested inline lambda.                                                                                                      |
 | `K12013` | `nowarn-configured-off`                            | configured | Configured: `-nowarn` silences `K12013`                                                                                                                                                |
 | `K12013` | `nullability-flag-package-warn`                    | gate       | Gate: `-Xnullability-annotations=@javax.annotation:warn` downgrades direct `@javax.annotation.Nonnull` to `warn` mode                                                                  |
 | `K12013` | `nullability-flag-precedence-warn`                 | gate       | Gate: `-Xnullability-annotations=@jakarta.annotation:warn` lowers the 2.4 default strict mode to `warn`, while exact `@jakarta.annotation.Nullable:ignore` beats the package prefix    |
@@ -796,6 +860,9 @@ coverage (`REQ-9433`).
 | `K12013` | `returned-value`                                   | fires      | A compiler before 2.2.0 reports an expression body and an initializer, and no `return` or lambda result                                                                                |
 | `K12014` | `android-recently-warn`                            | fires      | Android `@RecentlyNullable` return dereference reports `K12014` by default                                                                                                             |
 | `K12014` | `bytecode-warn`                                    | binary     | Binary: compiled `.class` stub with `@NullMarked` and `@Nullable` return reports `K12014` in `warn` mode                                                                               |
+| `K12014` | `extension-explicit-receiver`                      | fires      | A written non-null type argument of a generic extension constrains its receiver.                                                                                                       |
+| `K12014` | `extension-explicit-receiver-near-miss`            | near-miss  | A written nullable type argument of a generic extension accepts its receiver.                                                                                                          |
+| `K12014` | `extension-non-null-receiver-elements`             | fires      | The enhancement introduces outer nullability and the extension requires a non-null receiver.                                                                                           |
 | `K12014` | `jakarta-lv20-default-warn`                        | gate       | Gate: Kotlin language version `2.0` defaults Jakarta `@Nullable` receiver checks to `K12014`                                                                                           |
 | `K12014` | `jspecify-ignore-gate`                             | gate       | Gate: `-Xjspecify-annotations=ignore` reports nothing on unsafe `.length` dereference                                                                                                  |
 | `K12014` | `java-qualifiers-warn`                             | fires      | A `warn` annotation hides the `strict` default of `@NullMarked`, and an ignored one beside it changes nothing                                                                          |
@@ -846,6 +913,10 @@ coverage (`REQ-9433`).
 | `K12015` | `suppressed-by-kotlinc-name`                       | suppressed | `@Suppress("RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")` silences the annotated declaration while an unsuppressed sibling still warns                                     |
 | `K12015` | `unknown-receiver-silent`                          | unknown    | Unknown: calling `add` on an unresolved receiver reports no `K12015`                                                                                                                   |
 | `K12015` | `unresolved-member-silent`                         | recovery   | Recovery: nonexistent member call on `@Unmodifiable` receiver reports only `K06004`, not `K12015`                                                                                      |
+| `K12016` | `extension-explicit-origin`                        | fires      | An explicitly nullable Java method type argument causes a mismatch on a selected non-null extension function or property.                                                              |
+| `K12016` | `extension-explicit-origin-lv23-gate`              | gate       | Kotlin 2.3 defaults the explicit nullable Java type-argument feature off, so extension receiver mismatches warn.                                                                       |
+| `K12016` | `extension-explicit-origin-near-miss`              | near-miss  | Safe access and a nullable extension receiver accept the explicit-origin enhancement.                                                                                                  |
+| `K12016` | `extension-explicit-origin-strict-gate`            | gate       | Kotlin 2.4 and later keep the explicit argument nullable and report `K12004` at non-null extensions.                                                                                   |
 | `K12016` | `explicit-nonnull-type-arg-near-miss`              | near-miss  | Explicit `<String>` into `String` and `<String?>` into `String?` emit no `K12016`                                                                                                      |
 | `K12016` | `explicit-nullable-type-arg-bytecode-warn`         | binary     | Binary: compiled `.class` generic method with explicit `<String?>` reports `K12016` when the feature is off                                                                            |
 | `K12016` | `explicit-nullable-type-arg-callback-warn`         | fires      | Unsafe access on a Java callback parameter instantiated with explicit `<String?>` when the flexibility feature is off                                                                  |

@@ -146,36 +146,33 @@ impl<'db> NarrowTarget<'db> {
         if iter.peek().is_none() {
             return base;
         }
-        match base.try_into_root() {
-            Err((root, segments)) => {
-                let mut combined = segments.into_vec();
-                combined.extend(iter);
-                NarrowTarget::Qualified {
-                    root,
-                    segments: combined.into_boxed_slice(),
-                }
-            }
-            Ok(root) => NarrowTarget::Qualified {
-                root: Box::new(root),
-                segments: iter.collect::<Vec<_>>().into_boxed_slice(),
-            },
+        let (root, mut segments) = match base {
+            NarrowTarget::Qualified { root, segments } => (root, segments.into_vec()),
+            base => (Box::new(base.root()), Vec::new()),
+        };
+        segments.extend(iter);
+        NarrowTarget::Qualified {
+            root,
+            segments: segments.into_boxed_slice(),
         }
     }
 
-    fn try_into_root(
-        self,
-    ) -> Result<NarrowRoot<'db>, (Box<NarrowRoot<'db>>, Box<[smol_str::SmolStr]>)> {
+    /// The non-qualified place this one starts from, which is the place
+    /// itself when it is no property chain.
+    pub fn root(&self) -> NarrowRoot<'db> {
         match self {
-            NarrowTarget::Local(b) => Ok(NarrowRoot::Local(b)),
-            NarrowTarget::Captured { owner, binding } => {
-                Ok(NarrowRoot::Captured { owner, binding })
-            }
-            NarrowTarget::ImplicitIt(it) => Ok(NarrowRoot::ImplicitIt(it)),
-            NarrowTarget::Property { receiver, name } => {
-                Ok(NarrowRoot::Property { receiver, name })
-            }
-            NarrowTarget::Receiver(receiver) => Ok(NarrowRoot::Receiver(receiver)),
-            NarrowTarget::Qualified { root, segments } => Err((root, segments)),
+            NarrowTarget::Local(binding) => NarrowRoot::Local(*binding),
+            NarrowTarget::Captured { owner, binding } => NarrowRoot::Captured {
+                owner: *owner,
+                binding: *binding,
+            },
+            NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(*it),
+            NarrowTarget::Property { receiver, name } => NarrowRoot::Property {
+                receiver: *receiver,
+                name: name.clone(),
+            },
+            NarrowTarget::Receiver(receiver) => NarrowRoot::Receiver(*receiver),
+            NarrowTarget::Qualified { root, .. } => root.as_ref().clone(),
         }
     }
 
@@ -304,19 +301,8 @@ impl<'db> NarrowTarget<'db> {
         &self,
         map: impl FnOnce(&NarrowRoot<'db>) -> Option<NarrowRoot<'db>>,
     ) -> Option<NarrowTarget<'db>> {
-        match self {
-            NarrowTarget::Qualified { root, segments } => {
-                let mapped = map(root)?;
-                Some(Self::qualified(
-                    Self::from_root(mapped),
-                    segments.iter().cloned(),
-                ))
-            }
-            non_qualified => {
-                let root = non_qualified.clone().try_into_root().ok()?;
-                map(&root).map(NarrowTarget::from_root)
-            }
-        }
+        let mapped = Self::from_root(map(&self.root())?);
+        Some(Self::qualified(mapped, self.segments().iter().cloned()))
     }
 }
 

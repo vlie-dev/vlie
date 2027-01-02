@@ -26,4 +26,4 @@ class Probe {
   (count: 3)
 J11003    ArgumentTypeMismatch                 Argument 1 of 'compareTo' requires 'capture#1 of ? extends Comparable<?>' but 'Comparable<capture#2 of ? extends Comparable<?>>' was passed. Convert the argument, or pick a matching overload.  16:35..16:39  "made"
 J08001    TypeMismatch                         Incompatible types: 'Comparable<capture#1 of ? extends Comparable<?>>' cannot be converted to 'Thread'. Convert the value, or change the declared type.  18:25..18:29  "made"
-J08001    TypeMismatch                         Incompatible types: 'capture#1 of ? extends List<List<? extends ...>>' cannot be converted to 'Thread'. Convert the value, or change the declared type.  20:26..20:38  "cycle.get(0)"
+J08001    TypeMismatch                         Incompatible types: 'capture#1 of ? extends List<?>' cannot be converted to 'Thread'. Convert the value, or change the declared type.  20:26..20:38  "cycle.get(0)"

@@ -35,4 +35,4 @@ fun bytecodeMutabilityWarn(api: BinCollections) {
 
 ## Diagnostics
   (count: 1)
-K12015    KReceiverMutabilityMismatchBasedOnJavaAnnotations  Java type mismatch: inferred receiver type is 'List<String!>!', but a member from 'kotlin/collections/MutableList' is called on it.  32:5..32:15   "api.list()"
+K12015    KReceiverMutabilityMismatchBasedOnJavaAnnotations  Java type mismatch: inferred receiver type is 'List<String!>!', but a member from 'kotlin.collections.MutableList' is called on it.  32:5..32:15   "api.list()"

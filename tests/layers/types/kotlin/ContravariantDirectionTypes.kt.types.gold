@@ -84,7 +84,7 @@ fun mixedNullabilityIntersection(cI1Null: Consumer<I1?>, cI2: Consumer<I2>) =
 ## Inference: contravariantResolvesUpper
   726..729    "cat"                 Path                Cat
   730..738    " cAnimal"            Path                Consumer<Animal>
-  706..739    ""                    Call                Consumer<Animal>
+  706..739    ""                    Call                Consumer<Cat>
 
 ## Inference: covariantResolvesLower
   826..829    "cat"                 Path                Cat
@@ -94,11 +94,11 @@ fun mixedNullabilityIntersection(cI1Null: Consumer<I1?>, cI2: Consumer<I2>) =
 ## Inference: phaseOneContravariantCallback
   935..938    "cat"                 Path                Cat
   939..947    " cAnimal"            Path                Consumer<Animal>
-  950..953    " it"                 Path                Animal
+  950..953    " it"                 Path                Cat
   950..963    " it.breathe()"       Call                Unit
   950..963    " it.breathe()"       Block               Unit
-  948..965    " { it.breathe() }"   Lambda              (Animal) -> Unit
-  913..965    ""                    Call                Consumer<Animal>
+  948..965    " { it.breathe() }"   Lambda              (Cat) -> Unit
+  913..965    ""                    Call                Consumer<Cat>
 
 ## Inference: canonicalIntersectionForward
   1059..1062  "cI1"                 Path                Consumer<I1>

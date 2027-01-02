@@ -27,7 +27,7 @@ pub fn asks_nothing(ctx: &InferenceContext<'_>) -> bool {
         Expected::Type(InferTy::Resolved(ty)) => {
             vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, *ty) || is_open_result(ctx, *ty)
         }
-        Expected::Type(_) => false,
+        Expected::Type(_) | Expected::Hint(_) => false,
     }
 }
 

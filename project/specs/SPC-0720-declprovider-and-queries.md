@@ -929,7 +929,7 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   `this`-typing) without duplicating resolver entry points and leaving
   unsupplied parameters in place for raw local types (`REQ-3016`).
   `substitute_owner_type_params` in
-  `crates/infer/vlie-inference-context/src/lib.rs` is the single
+  `crates/infer/vlie-type-views/src/owner_subst.rs` is the single
   `db`-level substitution walk shared across method type parameters
   (`Some(Error)`), class type parameters (`Some(Object)`), and
   local-class supertypes (`None`) (`REQ-3017`).

@@ -30,7 +30,7 @@ class SwitchGuard {
   175..186    " s.length()"         Call                Int
   212..213    "1"                   Literal             Int
   210..213    " -1"                 UnaryOp             Int
-  79..224     " switch (o) {"       Match               Integer!
+  79..224     " switch (o) {"       Match               Int
   64..225     ""                    Return              Nothing
   62..231     " {"                  Block               Unit
 

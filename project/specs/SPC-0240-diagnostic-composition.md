@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-1209,
@@ -383,13 +383,17 @@ and `@Suppress` silences every configurable `Counterpart::VlieOnly`
 diagnostic in scope and leaves javac and kotlinc compiler-mirror
 warnings visible, matching JDK 25 `javac` and `kotlinc`.
 
-Kotlin annotations compare names in `Counterpart::Kotlinc` ignoring
-ASCII case. `"warnings"` and `"infos"`, in lower case, silence each
-diagnostic with a kotlinc counterpart whose per-file base level is
-`Warning` or `Information`. Vlie codes, `"all"`, and all declared Vlie
-and foreign-tool suppression names match case-sensitively. A missing
-accessor, missing setter parameter, or unsupported use-site target gives
-the annotation no suppression scope.
+Kotlin annotations compare names in the occurrence's
+`Counterpart::Kotlinc` ignoring ASCII case. A diagnostic whose message
+differs from its compiler counterpart may carry an occurrence
+counterpart in its context, which replaces the descriptor's names for
+Kotlin annotation suppression. Its Vlie code and per-file base level
+still govern code and severity matching. `"warnings"` and `"infos"`, in
+lower case, silence each diagnostic with a kotlinc counterpart whose
+per-file base level is `Warning` or `Information`. Vlie codes, `"all"`,
+and all declared Vlie and foreign-tool suppression names match
+case-sensitively. A missing accessor, missing setter parameter, or
+unsupported use-site target gives the annotation no suppression scope.
 
 `is_suppressed(suppressions, diagnostic, base)` tests whether a matching
 scope contains `diagnostic.suppression_offset()`. A scope excludes its

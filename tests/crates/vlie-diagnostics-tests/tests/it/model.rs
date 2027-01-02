@@ -1003,6 +1003,53 @@ fn kotlin_annotation_suppression_uses_descriptor_names_and_codes() {
 }
 
 #[test]
+fn kotlin_annotation_suppression_uses_the_occurrence_counterpart() {
+    let kind = DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations;
+    let receiver = DiagnosticKind::KReceiverNullabilityMismatchBasedOnJavaAnnotations;
+    let range = text_size::TextRange::new(0.into(), 1.into());
+    let ordinary =
+        Diagnostic::with_args(kind, range, ["Box<String?>?".into(), "Box<String>?".into()]);
+    let nested = ordinary.clone().with_counterpart_of(receiver);
+    let base = kind.default_severity();
+    assert_eq!(ordinary.counterpart(), kind.counterpart());
+    assert_eq!(nested.counterpart(), receiver.counterpart());
+    assert_eq!(nested.kind, ordinary.kind);
+    assert_eq!(nested.message(), ordinary.message());
+    for (name, ordinary_matches, nested_matches) in [
+        ("TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS", true, false),
+        (
+            "NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
+            true,
+            false,
+        ),
+        (
+            "RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
+            false,
+            true,
+        ),
+        (
+            "receiver_nullability_mismatch_based_on_java_annotations",
+            false,
+            true,
+        ),
+        ("K12013", true, true),
+        ("K12014", false, false),
+        ("warnings", true, true),
+    ] {
+        assert_eq!(
+            ordinary.suppressed_by_kotlinc_or_code(name, base),
+            ordinary_matches,
+            "{name}"
+        );
+        assert_eq!(
+            nested.suppressed_by_kotlinc_or_code(name, base),
+            nested_matches,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn kotlin_counterpart_names_suppress_configurable_and_invisible_access() {
     for &kind in DiagnosticKind::ALL {
         let Counterpart::Kotlinc(names) = kind.counterpart() else {

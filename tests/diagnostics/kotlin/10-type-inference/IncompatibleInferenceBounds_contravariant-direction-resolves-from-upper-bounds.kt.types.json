@@ -206,21 +206,5 @@
 ["85:38-40","e","Cat!"],
 ["85:38-50","e","kotlin.Unit!"],
 ["85:38-50","s","f(;;kotlin.Unit!)"]
-],
-"known_differences":[
-["52:3-86:2","e",["Consumer<Cat!>!"],["Consumer<Animal!>!"],3786,"The nominal type has differing nested type arguments or projections; keep the actual class/callable substitution through expression and binding type publication."],
-["77:35-63","e",["Consumer<Cat!>!"],["Consumer<Animal!>!"],3786,"The nominal type has differing nested type arguments or projections; keep the actual class/callable substitution through expression and binding type publication."],
-["77:35-63","t",["t(Cat!)"],["t(Animal!)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
-["77:35-63","s",["f(;Cat!,Consumer<Cat!>!;Consumer<Cat!>!)"],["f(;Animal!,Consumer<Animal!>!;Consumer<Animal!>!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
-["77:50-53","x",["Cat!"],["Animal!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["77:55-62","x",["Consumer<Cat!>!"],["Consumer<Animal!>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["85:5-52","e",["Consumer<Cat!>!"],["Consumer<Animal!>!"],3786,"The nominal type has differing nested type arguments or projections; keep the actual class/callable substitution through expression and binding type publication."],
-["85:5-52","t",["t(Cat!)"],["t(Animal!)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
-["85:5-52","s",["f(;Cat!,Consumer<Cat!>!,f(;Cat!;kotlin.Unit!)!;Consumer<Cat!>!)"],["f(;Animal!,Consumer<Animal!>!,f(;Animal!;kotlin.Unit!)!;Consumer<Animal!>!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
-["85:22-25","x",["Cat!"],["Animal!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["85:27-34","x",["Consumer<Cat!>!"],["Consumer<Animal!>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["85:36-52","e",["f(;Cat!;kotlin.Unit!)!"],["f(;Animal!;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
-["85:36-52","x",["f(;Cat!;kotlin.Unit!)!"],["f(;Animal!;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
-["85:38-40","e",["Cat!"],["Animal!"],3790,"The resolved value type differs at this written source expression; preserve the actual selected receiver/member and its attributed result."]
 ]
 }

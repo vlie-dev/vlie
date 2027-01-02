@@ -257,8 +257,8 @@ on the first match (REQ-2050). `is_subtype`, `is_assignable`, and
   every non-primitive, non-`Unit` type regardless of target nullability.
   Together with Assignability Step 5, this uniformly enforces
   null-to-primitive rejection (`REQ-2460`) across both non-generic
-  overload applicability (`walk/overload.rs`) and
-  `JavaPolicy::reduce_ground` (`infer/java.rs`), relying on
+  overload applicability (`walk/overload.rs`) and `reduce_ground`
+  (`vlie-inference-constraints-java/src/reduction.rs`), relying on
   `Type::with_nullability_stripped` preserving `TypeKind::Never`'s
   nullability when stripping to `Nullability::Unknown` (`SPC-0500`).
 - Kotlin `Nothing` (`Never + NotNull`) and `Nothing?`
@@ -327,16 +327,19 @@ on the first match (REQ-2050). `is_subtype`, `is_assignable`, and
   (`KotlinPolicy`, `SPC-0570`).
 - **Wildcards and platform nullability (`REQ-8473`)**: Checks
   `List<String> <: List<? extends CharSequence>` and wildcard
-  containment; `bounded_arg_subtype` strips nullability deeply to
-  `Nullability::Unknown` via `with_nullability_stripped` only when at
-  least one side carries platform nullability
-  (`contains_platform_nullability`), including platform nullability
-  within intersection components and captured or flexible bounds.
-  Pure-Kotlin comparisons retain their nullability.
-  `star_within_upper_bound` checks whether a `*` / `?` argument's
-  declared upper bounds from the reader's declaration provider
-  (including modeled Kotlin builtins) reach a covariant target bound,
-  walking `TypeKind::Intersection` supertypes iteratively so `?`
+  containment; `bounded_arg_subtype` compares again when at least one
+  side carries platform nullability (`contains_platform_nullability`),
+  including platform nullability within intersection components and
+  captured or flexible bounds. In a Java view the second comparison
+  strips every nullability (`with_nullability_stripped`), because an
+  annotation makes no other type (JLS 4.10). In a Kotlin view it accepts
+  either nullness only for the components whose nullability the platform
+  left open, so a `(Mutable)List<List<String?>!>!` is no
+  `List<List<String>>`. Pure-Kotlin comparisons retain their
+  nullability. `star_within_upper_bound` checks whether a `*` / `?`
+  argument's declared upper bounds from the reader's declaration
+  provider (including modeled Kotlin builtins) reach a covariant target
+  bound, walking `TypeKind::Intersection` supertypes iteratively so `?`
   satisfies `? extends (A & B)` only when declared bounds reach every
   component. An unbounded parameter does not establish containment in a
   narrower classifier. A modeled `Enum<E>` carries its recursive bound
@@ -445,11 +448,11 @@ When inference replaces an occurrence of a variable, by a proper
 equality (`InferenceSession::replace_var`) or by the variable's
 instantiation (`InferenceSession::substitute`), in Java and in Kotlin:
 
-| Occurrence | Result                                        |
-| ---------- | --------------------------------------------- |
-| `α?`       | The substituted type, nullable                |
-| `α!`       | The substituted type, platform                |
-| `α`        | The substituted type with its own nullability |
+| Occurrence | Result                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `α?`       | The substituted type, nullable                                                                                                   |
+| `α!`       | The substituted type, platform where it is non-null, `Nothing` included (`Nothing..Nothing?`), and nullable where it is nullable |
+| `α`        | The substituted type with its own nullability                                                                                    |
 
 A type with one canonical nullability, such as a Java primitive or
 `Error`, stays as it is, and the `null` type stays nullable. A type
@@ -457,23 +460,25 @@ parameter occurrence `T?` of a declared signature is nullable for every
 type argument (`substitute_owner_type_params`). Substitution of a
 platform occurrence `T!` preserves both bounds. A non-null proper
 replacement `S` yields `S!`, and a nullable replacement `S?` yields `S?`
-because the bounds coincide. An inference variable retains its platform
-occurrence. A platform occurrence preserves the replacement's warning
-projection and its origin independently of base nullability. This rule
-applies recursively, including invariant type arguments in Java member
-signatures read through Kotlin receivers. Java signature enhancement
-first incorporates overridden Kotlin member qualifiers and predefined
-JDK qualifiers (SPC-0530), substituted through the overriding owner's
-supertype arguments. A plain type-variable occurrence in an ordinary
-Kotlin declaration leaves an unannotated Java override flexible, even
-with a non-null declared bound. In mapped Kotlin and predefined JDK
-signatures, a plain type variable takes the replacement's own
-nullability, including nullable or platform replacements. A non-null
-inherited return qualifier prevails over a nullable qualifier;
-conflicting parameter and nested qualifiers leave a platform type.
-Explicit Java non-null annotations use a definitely non-null
-intersection. Alpha-renaming one declaration's type parameters to
-another's (`rename_owner_type_params`) preserves each occurrence's
+because the bounds coincide. A non-null inference variable takes the
+platform occurrence, and a nullable one stays nullable.
+`Type::at_occurrence` is this rule, for `InferenceSession::occurrence`
+and `substitute_owner_type_params`. A platform occurrence preserves the
+replacement's warning projection and its origin independently of base
+nullability. This rule applies recursively, including invariant type
+arguments in Java member signatures read through Kotlin receivers. Java
+signature enhancement first incorporates overridden Kotlin member
+qualifiers and predefined JDK qualifiers (SPC-0530), substituted through
+the overriding owner's supertype arguments. A plain type-variable
+occurrence in an ordinary Kotlin declaration leaves an unannotated Java
+override flexible, even with a non-null declared bound. In mapped Kotlin
+and predefined JDK signatures, a plain type variable takes the
+replacement's own nullability, including nullable or platform
+replacements. A non-null inherited return qualifier prevails over a
+nullable qualifier; conflicting parameter and nested qualifiers leave a
+platform type. Explicit Java non-null annotations use a definitely
+non-null intersection. Alpha-renaming one declaration's type parameters
+to another's (`rename_owner_type_params`) preserves each occurrence's
 nullability (`T`, `T?`, and `T!`), warning enhancements, and capture
 self-placeholders.
 

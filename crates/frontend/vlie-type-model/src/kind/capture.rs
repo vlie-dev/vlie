@@ -366,7 +366,8 @@ impl<'db> Type<'db> {
 
     /// This type with each placeholder [`Type::capture_self_placeholder`]
     /// makes for `owner`'s `i`-th parameter replaced by `with(i)`, where
-    /// that gives a type, at any depth. The bounds of a capture of another
+    /// that gives a type, at any depth, and with `null` where the placeholder
+    /// has it, as in `T : List<T?>`. The bounds of a capture of another
     /// class are walked too; a capture of `owner`'s own keeps its bounds,
     /// whose placeholder stands for that capture itself. The type itself,
     /// not a rebuilt copy, when no such placeholder occurs in it.
@@ -382,11 +383,16 @@ impl<'db> Type<'db> {
         self.rewrite(
             db,
             |ty| match ty.kind(db) {
-                TypeKind::TypeParam { owner: o, index } if *o == owner => Rewrite::To(
-                    Self::decode_capture_placeholder(*index)
-                        .and_then(with)
-                        .unwrap_or(ty),
-                ),
+                TypeKind::TypeParam { owner: o, index } if *o == owner => {
+                    let replacement = Self::decode_capture_placeholder(*index).and_then(with);
+                    Rewrite::To(match replacement {
+                        Some(with) if ty.nullability(db) == Nullability::Nullable => {
+                            with.or_null(db)
+                        }
+                        Some(with) => with,
+                        None => ty,
+                    })
+                }
                 TypeKind::Captured { owner: o, .. } if *o == owner => Rewrite::To(ty),
                 _ if ty.has_type_param(db) => Rewrite::Inside,
                 _ => Rewrite::To(ty),

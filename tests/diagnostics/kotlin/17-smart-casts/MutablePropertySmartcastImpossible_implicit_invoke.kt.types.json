@@ -129,11 +129,7 @@
 ["63:67-68","e","kotlin.Int!"]
 ],
 "known_differences":[
-["15:37-50","e",["kotlin.Lazy<f(;;kotlin.Unit!)?>!"],["kotlin.Lazy<:bottom?>!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
-["15:37-50","t",["t(f(;;kotlin.Unit!)?)"],["t(:bottom?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
-["15:37-50","s",["f(;f(;;f(;;kotlin.Unit!)?)!;kotlin.Lazy<f(;;kotlin.Unit!)?>!)"],["f(;f(;;:bottom?)!;kotlin.Lazy<:bottom?>!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
 ["15:42-50","e",["f(;;f(;;kotlin.Unit!)?)!"],["f(;;:bottom?)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
-["15:42-50","x",["f(;;f(;;kotlin.Unit!)?)!"],["f(;;:bottom?)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
 ["60:38-42","x",[],["f(;;kotlin.Unit!)?"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
 ]
 }

@@ -3,6 +3,13 @@
 
 //! Context-sensitive type projections, functional targets, invocation,
 //! operand, iteration, and property type attribution.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Standalone switch results mixing null and numeric values join as references in every operand order. | pure data structure or algorithm | REQ-5755 | `tests/crates/vlie-inference-type-attribution-tests/tests/java_switch_results.rs::null_and_numeric_switch_results_join_as_references_in_every_order` |
+//! | Equal wrappers are retained and only wholly numeric or Boolean result sets unbox and promote, with fitting constants retaining narrow numeric types. | pure data structure or algorithm | REQ-5755 | `tests/crates/vlie-inference-type-attribution-tests/tests/java_switch_results.rs::switch_classification_keeps_uniform_wrappers_and_promotes_only_wholly_primitive_families` |
 
 /// Classifies invocation argument failures and creates their diagnostics.
 pub mod application_diagnostics;

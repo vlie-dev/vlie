@@ -39,7 +39,7 @@ impl<'db> TypeKind<'db> {
     /// receiver, parameters and result, an intersection's components, a
     /// flexible type's bounds and the bounds a capture stores
     /// ([`TypeKind::capture_bounds`]).
-    pub(super) fn for_each_part(&self, mut visit: impl FnMut(Type<'db>)) {
+    pub fn for_each_part(&self, mut visit: impl FnMut(Type<'db>)) {
         match self {
             TypeKind::Applied { args, outer, .. } => {
                 args.iter().filter_map(TypeArg::inner).for_each(&mut visit);
@@ -73,7 +73,7 @@ impl<'db> TypeKind<'db> {
 
     /// This kind with `map` applied to each type it directly holds
     /// ([`TypeKind::for_each_part`]).
-    fn map_parts(&self, mut map: impl FnMut(Type<'db>) -> Type<'db>) -> Self {
+    pub fn map_parts(&self, mut map: impl FnMut(Type<'db>) -> Type<'db>) -> Self {
         match self {
             TypeKind::Applied { base, args, outer } => TypeKind::Applied {
                 base: *base,

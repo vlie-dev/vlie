@@ -11,12 +11,12 @@ use vlie_type_model::{Nullability, Type};
 use crate::equality::Equality;
 use crate::refinements_facts::{non_null_facts, type_facts};
 use vlie_inference_context::context::{InferenceContext, resolve_type_ref_impl};
-use vlie_inference_context::refinements::is_null_value;
 use vlie_inference_context::refinements::{
-    collect_assigned_targets, common_facts, is_non_null_bool,
+    collect_assigned_targets, is_non_null_bool, is_null_value,
 };
 use vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target;
 use vlie_inference_flow_facts::facts::is_null_expr;
+use vlie_inference_flow_facts::join::common_facts_with;
 use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec, bool_literal, place_read};
 
 #[derive(Default)]
@@ -88,7 +88,7 @@ impl<'db> ConditionFacts<'db> {
         if is_kotlin && !skipped.is_empty() {
             let mut ran = self.outcome(!saturating).clone();
             ran.append(right.outcome(saturating));
-            *self.outcome(saturating) = common_facts(ctx, &skipped, &ran);
+            *self.outcome(saturating) = common_facts_with(ctx.db, ctx.view, &skipped, &ran);
         }
         // Java pattern variables follow the JLS's definite-match rules:
         // only the non-saturating outcome introduces bindings from both sides.

@@ -302,6 +302,22 @@ pub fn check_against_formal<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if let InferTy::Resolved(ty) = ctx.expr_ty(leaf) {
                 mark_if_unchecked(ctx, call, leaf, ty, formal);
             }
+            // A switch in an invocation context is poly even when it has
+            // no functional or nested invocation result to split out.
+            if matches!(
+                ctx.bwsm.body.exprs[leaf],
+                Expr::Match {
+                    is_expression: true,
+                    ..
+                }
+            ) {
+                let recorded =
+                    vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
+                        ctx.db, ctx.view, formal,
+                    );
+                ctx.in_progress
+                    .record_expr(leaf, InferTy::Resolved(recorded));
+            }
         }
         _ => {}
     }

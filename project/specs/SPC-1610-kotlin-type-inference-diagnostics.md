@@ -28,10 +28,10 @@ states:
   `tests/diagnostics/kotlin/10-type-inference/`.
 - **Emitting crate:** `vlie-inference-bodies`:
 - `lib.rs` (`implicit_return_type_diagnostics`): `K10001`, `K10002`.
-- `walk/call.rs` (consuming `walk/solve.rs` and `infer/kotlin.rs`):
-  `K10003`–`K10005`.
-- `walk/pcla.rs`: `K10008`, called by call, property,
-  callable-reference, and operator resolution.
+- `walk/call.rs` (consuming `walk/solve.rs` and
+  `vlie-inference-constraints-kotlin`): `K10003`–`K10005`.
+- `pcla/receivers.rs` of `vlie-inference-context`: `K10008`, called by
+  call, property, callable-reference, and operator resolution.
 - `walk/entry.rs` (`report_unresolved_deferred_params`): `K10006`.
 
 ## Scope
@@ -87,12 +87,12 @@ constraint solver for these builder shapes.
   every LSP request order.
 - `K10003` through `K10005` run through the call-site constraint entry
   point `walk::solve::solve_kotlin_call` under `KotlinPolicy`
-  (`infer/kotlin.rs`, `infer/forks.rs`, `infer/kotlin/readiness.rs`,
-  `infer/kotlin/completion.rs`, sharing the solve loop and reduction
-  core with `JavaPolicy`) and report Kotlin diagnostic kinds through
-  `detect_no_information_for_type_param` and `report_inference_failure`
-  in `walk/call.rs`. Java diamond and generic-constructor inference
-  belong to `J10001`.
+  (`policy.rs`, `forks.rs`, `readiness.rs`, and `completion.rs` of
+  `vlie-inference-constraints-kotlin`, sharing the solve loop and
+  reduction core with `JavaPolicy`) and report Kotlin diagnostic kinds
+  through `detect_no_information_for_type_param` and
+  `report_inference_failure` in `walk/call.rs`. Java diamond and
+  generic-constructor inference belong to `J10001`.
 
 ### Builder inference (PCLA)
 
@@ -153,10 +153,11 @@ constraint solver for these builder shapes.
   passes the bounds of both directions into
   `walk::solve::solve_kotlin_call` and enforces
   `@kotlin.internal.OnlyInputTypes` via `K10004`.
-  `InferenceContext::fixup` runs `substitute_solved_infer_vars`
-  unconditionally throughout compound types, including definitely
-  non-null intersections, so any unsolved `BuilderReceiver` variable
-  becomes `TypeKind::Error` and never escapes into `InferenceResult`.
+  `InferenceContext::fixup_with_lowering_facts` runs
+  `substitute_solved_infer_vars` unconditionally throughout compound
+  types, including definitely non-null intersections, so any unsolved
+  `BuilderReceiver` variable becomes `TypeKind::Error` and never escapes
+  into `InferenceResult`.
 - Expected-context gate: `resolve_generic_method` checks no-information
   failures after accounting for the expected-type frame. Typed
   initializers, expression bodies and `return` values with a declared
@@ -331,9 +332,10 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 - Emission: inference
   (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`);
   deferred diagnostics emit in expression-ID order from
-  `InferenceContext::fixup`
-  (`crates/infer/vlie-inference-context/src/lib.rs`) after recording
-  partial nested instantiations. FIR `CANNOT_INFER_PARAMETER_TYPE`.
+  `InferenceContext::fixup_with_lowering_facts`
+  (`crates/infer/vlie-inference-context/src/context/fixup.rs`) after
+  recording partial nested instantiations. FIR
+  `CANNOT_INFER_PARAMETER_TYPE`.
 
 ### K10004 IncompatibleInferenceBounds
 
@@ -360,8 +362,8 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 - Emission: inference
   (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`,
   solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`
-  and `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`); FIR
-  `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
+  and `crates/infer/vlie-inference-constraints-kotlin/src/policy.rs`);
+  FIR `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
 ### K10005 InferredTypeViolatesBounds
 
@@ -385,7 +387,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 - Emission: inference
   (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`,
   solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`,
-  `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`,
+  `crates/infer/vlie-inference-constraints-kotlin/src/policy.rs`,
   `crates/infer/vlie-inference-constraints-kotlin/src/bounds_check.rs`,
   and
   `crates/infer/vlie-inference-constraints-kotlin/src/capture/mod.rs`);
@@ -451,8 +453,9 @@ explicit receiver. Passing or returning the variable through an ordinary
 value position contributes constraints through the regular solver
 (REQ-6058).
 
-- Emission: `walk/pcla.rs` (`report_stub_receiver`), on the receiver's
-  source range, with one diagnostic per range.
+- Emission: `pcla/receivers.rs` of `vlie-inference-context`
+  (`report_stub_receiver`), on the receiver's source range, with one
+  diagnostic per range.
 - `quickfix` code action: no evident repair. The enclosing constraints
   and the intended receiver type determine the type argument or prior
   constraint.
@@ -638,6 +641,7 @@ coverage (`REQ-9433`).
 | `K10003` | `contextual-generic-constructor-argument`                         | near-miss | The expected type of a member extension or companion function argument determines the generic constructor type arguments.                                                                                                                                                            |
 | `K10003` | `ordinary-comparable-bound-does-not-inform`                       | fires     | A constructor with a recursive Comparable bound receives no inference information from the bound alone.                                                                                                                                                                              |
 | `K10003` | `projected-nonrecursive-receiver-bound`                           | fires     | A member type parameter bounded by the receiver class parameter remains uninformed for concrete and star-projected receivers.                                                                                                                                                        |
+| `K10003` | `self-typed-declared-bound`                                       | near-miss | A declared bound of a class that bounds its own parameter by itself is enough to infer a type parameter.                                                                                                                                                                             |
 | `K10003` | `standalone-branch-completion`                                    | near-miss | An if or Elvis sibling supplies a type argument to a generic call before standalone branch completion.                                                                                                                                                                               |
 | `K10003` | `uninformed-recursive-class-type-parameter`                       | near-miss | A recursive class constructor receives its type argument through the dependent extension receiver.                                                                                                                                                                                   |
 | `K10003` | `unit-contextual-completion`                                      | near-miss | Unit-bounded callbacks, nested Unit targets and bare returns constrain generic result calls.                                                                                                                                                                                         |
@@ -647,7 +651,7 @@ coverage (`REQ-9433`).
 | `K10004` | `chained-bounds-consistent`                                       | near-miss | Chained Bounds Consistent.                                                                                                                                                                                                                                                           |
 | `K10004` | `chained-bounds-contradiction`                                    | fires     | Chained Bounds Contradiction.                                                                                                                                                                                                                                                        |
 | `K10004` | `consistent-invariant-arguments`                                  | near-miss | Two invariant arguments supply the same type.                                                                                                                                                                                                                                        |
-| `K10004` | `contravariant-direction-resolves-from-upper-bounds`              | near-miss | Contravariant Direction Resolves From Upper Bounds.                                                                                                                                                                                                                                  |
+| `K10004` | `contravariant-direction-resolves-from-upper-bounds`              | near-miss | Calls whose type parameter stands only in contravariant positions of the result infer without an error.                                                                                                                                                                              |
 | `K10004` | `cyclic-sibling-bounds-fork`                                      | fires     | cyclic sibling type-parameter bounds terminate without stack overflow and report `K10004`                                                                                                                                                                                            |
 | `K10004` | `declared-in-variance-infers-common-subtype`                      | near-miss | Declared In Variance Infers Common Subtype.                                                                                                                                                                                                                                          |
 | `K10004` | `declared-out-variance-infers-common-supertype`                   | near-miss | Declared Out Variance Infers Common Supertype.                                                                                                                                                                                                                                       |

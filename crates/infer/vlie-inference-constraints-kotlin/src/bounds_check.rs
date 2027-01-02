@@ -7,58 +7,34 @@
 use vlie_salsa::Db;
 use vlie_type_model::{InferVarId, Type};
 
-use crate::{has_unreadable_bounds, reduce_ground_kotlin};
-use vlie_inference_constraints::bounds::{BoundKind, BoundSource};
-use vlie_inference_constraints::{Constraint, InferenceSession, Rel};
+use crate::ground::reduce_ground_kotlin;
+use vlie_inference_constraints::bounds::{Bound, BoundKind, BoundSource};
+use vlie_inference_constraints::{
+    Constraint, InferVar, InferenceSession, Rel, contains_unresolved_type,
+};
 
 /// Verifies each variable's solved approximated instantiation (or concrete
 /// call-site bounds when incorporation stopped early on a declared-bound
 /// failure) against its concrete resolved declared upper bounds after full
 /// Kotlin completion, recording each distinct violating type parameter at
 /// most once (`K10005`, `REQ-6055`).
-pub(super) fn check_solved_bounds<'db>(db: &'db dyn Db, sess: &mut InferenceSession<'db>) {
+pub(crate) fn check_solved_bounds<'db>(db: &'db dyn Db, sess: &mut InferenceSession<'db>) {
     if !sess.inconsistent {
-        let mut violations: Vec<(InferVarId, Constraint<'db>)> = Vec::new();
-        for var in sess.vars() {
-            let Some(inst) = var.instantiation else {
-                continue;
-            };
-            let solved = sess.substitute(db, inst);
-            if contains_unresolved_type(db, solved)
-                || !sess.is_ground(db, solved)
-                || has_unreadable_bounds(db, solved)
-            {
-                continue;
-            }
-            for bound in &var.bounds.upper {
-                if !bound.source.is_from_declared_bound() {
-                    continue;
-                }
-                let expected = sess.substitute(db, bound.ty);
-                if contains_unresolved_type(db, expected)
-                    || !sess.is_ground(db, expected)
-                    || has_unreadable_bounds(db, expected)
-                {
-                    continue;
-                }
-                let check = Constraint {
-                    lhs: solved,
-                    rhs: expected,
-                    rel: Rel::Subtype,
-                    source: BoundSource::DeclaredBound,
-                };
-                if !reduce_ground_kotlin(db, sess.view, check) {
-                    violations.push((var.id, check));
-                    break;
-                }
-            }
-        }
-        if !violations.is_empty() {
+        let violations: Vec<(InferVarId, Constraint<'db>)> = sess
+            .vars()
+            .iter()
+            .filter_map(|var| {
+                let uppers = var.bounds.upper.iter().filter(|b| is_declared_upper(b));
+                Some((
+                    var.id,
+                    declared_bound_violation(db, sess, &[var.instantiation?], uppers)?,
+                ))
+            })
+            .collect();
+        for (id, check) in violations {
             sess.inconsistent = true;
-            for (id, check) in violations {
-                sess.record_declared_bound_violation(id);
-                sess.failure.get_or_insert(check);
-            }
+            sess.record_declared_bound_violation(id);
+            sess.failure.get_or_insert(check);
         }
         return;
     }
@@ -74,75 +50,70 @@ pub(super) fn check_solved_bounds<'db>(db: &'db dyn Db, sess: &mut InferenceSess
     // remaining variables whose concrete non-declared lower/equal bounds (in
     // their bound sets or still queued) violate a concrete declared upper
     // bound so each distinct violating parameter is recorded once (`REQ-6055`).
-    let mut extra_violations: Vec<InferVarId> = Vec::new();
-    for var in sess.vars() {
-        if sess.declared_bound_violations.contains(&var.id) {
-            continue;
-        }
-        let mut candidates: Vec<Type<'db>> = Vec::new();
-        if let Some(inst) = var.instantiation {
-            candidates.push(sess.substitute(db, inst));
-        }
-        for b in var.bounds.equal.iter().chain(&var.bounds.lower) {
-            if !b.source.is_from_declared_bound() {
-                candidates.push(sess.substitute(db, b.ty));
-            }
-        }
-        let mut declared_uppers: Vec<Type<'db>> = var
-            .bounds
-            .upper
-            .iter()
-            .filter(|b| b.source.is_from_declared_bound())
-            .map(|b| sess.substitute(db, b.ty))
-            .collect();
-        for b in sess.queued_bounds_for(var.id) {
-            match b.kind {
-                BoundKind::Equal | BoundKind::Lower if !b.source.is_from_declared_bound() => {
-                    candidates.push(sess.substitute(db, b.ty));
-                }
-                BoundKind::Upper if b.source.is_from_declared_bound() => {
-                    declared_uppers.push(sess.substitute(db, b.ty));
-                }
-                _ => {}
-            }
-        }
-        let mut violated = false;
-        for &candidate in &candidates {
-            if contains_unresolved_type(db, candidate)
-                || !sess.is_ground(db, candidate)
-                || has_unreadable_bounds(db, candidate)
-            {
-                continue;
-            }
-            for &expected in &declared_uppers {
-                if contains_unresolved_type(db, expected)
-                    || !sess.is_ground(db, expected)
-                    || has_unreadable_bounds(db, expected)
-                {
-                    continue;
-                }
-                let check = Constraint {
-                    lhs: candidate,
-                    rhs: expected,
-                    rel: Rel::Subtype,
-                    source: BoundSource::DeclaredBound,
-                };
-                if !reduce_ground_kotlin(db, sess.view, check) {
-                    violated = true;
-                    break;
-                }
-            }
-            if violated {
-                break;
-            }
-        }
-        if violated {
-            extra_violations.push(var.id);
-        }
-    }
-    for id in extra_violations {
+    let violating: Vec<InferVarId> = sess
+        .vars()
+        .iter()
+        .filter(|var| violates_declared_bound_early(db, sess, var))
+        .map(|var| var.id)
+        .collect();
+    for id in violating {
         sess.record_declared_bound_violation(id);
     }
 }
 
-pub use vlie_inference_constraints::contains_unresolved_type;
+/// Whether what the call says of `var` violates one of its declared bounds,
+/// in a session whose incorporation stopped early.
+fn violates_declared_bound_early<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+) -> bool {
+    let bounds: Vec<Bound<'db>> = var
+        .bounds
+        .all()
+        .copied()
+        .chain(sess.queued_bounds_for(var.id))
+        .collect();
+    let candidates: Vec<Type<'db>> = var
+        .instantiation
+        .into_iter()
+        .chain(
+            bounds
+                .iter()
+                .filter(|b| b.kind != BoundKind::Upper && !b.source.is_from_declared_bound())
+                .map(|b| b.ty),
+        )
+        .collect();
+    let uppers = bounds.iter().filter(|b| is_declared_upper(b));
+    declared_bound_violation(db, sess, &candidates, uppers).is_some()
+}
+
+fn is_declared_upper(bound: &Bound<'_>) -> bool {
+    bound.kind == BoundKind::Upper && bound.source.is_from_declared_bound()
+}
+
+/// The check that fails of a type of `candidates` against a bound of `uppers`,
+/// among the types whose parts are all known.
+fn declared_bound_violation<'a, 'db: 'a>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    candidates: &[Type<'db>],
+    uppers: impl Iterator<Item = &'a Bound<'db>>,
+) -> Option<Constraint<'db>> {
+    let known = |ty: Type<'db>| {
+        let ty = sess.substitute(db, ty);
+        (sess.is_ground(db, ty) && !contains_unresolved_type(db, ty)).then_some(ty)
+    };
+    let candidates: Vec<Type<'db>> = candidates.iter().filter_map(|ty| known(*ty)).collect();
+    uppers
+        .filter_map(|bound| known(bound.ty))
+        .flat_map(|rhs| {
+            candidates.iter().map(move |lhs| Constraint {
+                lhs: *lhs,
+                rhs,
+                rel: Rel::Subtype,
+                source: BoundSource::DeclaredBound,
+            })
+        })
+        .find(|check| !reduce_ground_kotlin(db, sess.view, *check))
+}

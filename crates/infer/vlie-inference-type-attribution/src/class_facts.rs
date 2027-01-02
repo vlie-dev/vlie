@@ -27,8 +27,6 @@ pub fn record<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     class: InnerClass,
 ) {
-    ctx.refinements
-        .record_point(vlie_hir_queries::flow::FlowPoint::Class(class));
     let visible_it = Walk::record_implicit_it_at_class(ctx, class);
     let mut facts = ctx.refinements.facts().collect();
     let mut aliases = ctx.refinements.value_aliases().into_vec();

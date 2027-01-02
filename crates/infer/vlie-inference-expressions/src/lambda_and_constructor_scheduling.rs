@@ -705,7 +705,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
     // Case C: defer — fresh Var params, push to the deferred list, record a
     // fresh Var. The body is not scheduled here; Phase 2 re-infers it.
-    let entry = ctx.refinements.reserve_lambda_entry(expr_id);
+    let entry = ctx.refinements.freeze_point();
     vlie_inference_flow_attribution::smart_cast_invalidation::clear_assigned_narrowings(ctx, body);
     let param_vars: Vec<InferTy<'_>> = params.iter().map(|_| ctx.table.fresh_var()).collect();
     for (pat_id, var) in params.iter().zip(param_vars.iter()) {

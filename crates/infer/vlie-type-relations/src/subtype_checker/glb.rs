@@ -94,8 +94,10 @@ pub fn is_definitely_non_null<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 }
 
 /// Flattens nested intersection upper bounds iteratively while preserving
-/// definitely non-null `T & Any` intersections intact.
-fn flatten_upper_bounds<'db>(db: &'db dyn Db, uppers: &[Type<'db>]) -> Vec<Type<'db>> {
+/// definitely non-null `T & Any` intersections intact. The parts of an
+/// intersection are no intersections of their own, so a member of each of
+/// them is found in it.
+pub fn flatten_upper_bounds<'db>(db: &'db dyn Db, uppers: &[Type<'db>]) -> Vec<Type<'db>> {
     let mut out = Vec::with_capacity(uppers.len());
     let mut work: Vec<Type<'db>> = uppers.iter().rev().copied().collect();
     let mut seen_intersections = FxHashSet::default();

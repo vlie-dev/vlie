@@ -669,7 +669,7 @@ fn java_invocation_takes_precedence_over_kotlin_entry_and_preserves_captured_loc
     assert_eq!(selected.signature_result, None);
     assert_eq!(selected.extension_receiver, None);
     assert!(!selected.suspend);
-    assert_eq!(facts.captured_mutable_locals(), &[captured]);
+    assert_eq!(facts.captured_mutable_locals.as_ref(), &[captured]);
 }
 
 #[test]

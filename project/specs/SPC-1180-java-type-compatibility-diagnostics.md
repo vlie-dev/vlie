@@ -113,12 +113,12 @@ category `lossy-conversions`, off by default), matching
 The Fixtures column counts distinct files across `tests/diagnostics/`
 that explicitly name a condition for the code in an annotation or a
 `//! tests:` header (REQ-9433, REQ-9434). Each file counts once per
-code, even when it targets several conditions. For `J08001`, 216 files
+code, even when it targets several conditions. For `J08001`, 217 files
 in theme `08` and 11 files in other themes target the rule.
 
 | Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates                               |
 | -------- | ----------------------------------------------- | ------- | ------------------- | -------- | --------------------------------------------- |
-| `J08001` | `TypeMismatch`                                  | Error   | —                   | 227      | `vlie-inference-bodies`, `vlie-analysis`      |
+| `J08001` | `TypeMismatch`                                  | Error   | —                   | 231      | `vlie-inference-bodies`, `vlie-analysis`      |
 | `J08002` | `LossyConversion`                               | Error   | —                   | 15       | `vlie-inference-bodies`                       |
 | `J08003` | `CannotDereference`                             | Error   | —                   | 5        | `vlie-inference-bodies`                       |
 | `J08004` | `ArrayRequired`                                 | Error   | —                   | 5        | `vlie-inference-bodies`                       |
@@ -267,7 +267,10 @@ class-file constant string limits.
 - **Switch expression results**: A `switch` expression in an assignment
   context checks each arrow expression and `yield` value against the
   target type, reporting `J08001` at the offending result (JLS 15.28.1,
-  REQ-9776).
+  REQ-9776). A standalone switch in a condition is checked for its
+  independently inferred Boolean or numeric type. A standalone switch
+  with both null and numeric results uses their boxed reference least
+  upper bound (REQ-5755).
 - **Lambdas in bare calls**: A bare Java call reads argument targets
   from the innermost lexically enclosing class that declares or inherits
   a method of that name, resolving parameter types in that class's scope
@@ -299,27 +302,35 @@ class-file constant string limits.
   where `{0}` is the found type and `{1}` is the expected type.
 
 Fires when `check_java_assignment`
-(`vlie-inference-bodies/src/walk/flow.rs`) cannot unify a value's
-inferred type with its target and `is_assignable(actual, expected)` is
-false (REQ-4500, REQ-9776). Covers local and field initializers,
-assignments, compound assignments whose binary result cannot convert to
-the left-hand side (such as `i += "a"` on an `int`), `return` values
-against declared return types, array-initializer elements against
-component types, switch-expression results, reference conditional
-operands, non-`boolean`/`Boolean` conditions, non-`int`-promotable array
-indexes and array creation dimension expressions (`check_java_index` on
-`Expr::ArrayNew` in `vlie-inference-bodies/src/walk/expr.rs`), boxed
-switch case labels that fail conversion (REQ-9780), and wildcard-lambda
-ground-target mismatches (`functional.rs`). In-scope type variables are
-rigid (JLS 4.10.2), so `return "x";` fires `J08001` in `<S> S make`.
-Rigidity also applies inside invariant array type arguments: `List<T[]>`
-cannot be returned as `List<String[]>`, `List<int[]>`,
-`List<String[][]>`, or `List<T[][]>`, and `List<T>` cannot be returned
-as `List<String[]>` (SPC-0510). A method reached through a raw type
-returns the erasure of its declared return type (JLS 4.8, REQ-2347),
-resolving a generic method's own type parameters under their method
-owner ahead of the declaring class's type parameters so a shadowing
-method type parameter erases to its own bound (JLS 6.4.1).
+(`vlie-inference-invocation-checks/src/assignment_and_nullability_checks.rs`)
+cannot unify a value's inferred type with its target and
+`is_assignable(actual, expected)` is false (REQ-4500, REQ-9776). Covers
+local and field initializers, assignments, compound assignments whose
+binary result cannot convert to the left-hand side (such as `i += "a"`
+on an `int`), `return` values against declared return types,
+array-initializer elements against component types, switch-expression
+results, reference conditional operands, non-`boolean`/`Boolean`
+conditions, non-`int`-promotable array indexes and array creation
+dimension expressions (`check_java_condition` and `check_java_index` in
+`vlie-inference-operand-attribution/src/numeric_and_condition_attribution.rs`),
+boxed switch case labels that fail conversion (REQ-9780), and
+wildcard-lambda ground-target mismatches (`functional.rs`). In-scope
+type variables are rigid (JLS 4.10.2), so `return "x";` fires `J08001`
+in `<S> S make`. Rigidity also applies inside invariant array type
+arguments: `List<T[]>` cannot be returned as `List<String[]>`,
+`List<int[]>`, `List<String[][]>`, or `List<T[][]>`, and `List<T>`
+cannot be returned as `List<String[]>` (SPC-0510). A method reached
+through a raw type returns the erasure of its declared return type (JLS
+4.8, REQ-2347), resolving a generic method's own type parameters under
+their method owner ahead of the declaring class's type parameters so a
+shadowing method type parameter erases to its own bound (JLS 6.4.1).
+
+A generic invocation's wildcard result uses the captured parameter's
+declared bound when checking the target (JLS 18.3.2, SPC-0570). The
+comparison is reconsidered when capture metadata is fixed. If the
+arguments alone are consistent and no instantiation of the result fits
+the target, the assignment reports `J08001` once at the invocation,
+matching javac's `infer.no.conforming.instance.exists`.
 
 Assignment and return contexts leave a signature-polymorphic
 invocation's declared `Object` result intact. Both
@@ -1381,12 +1392,16 @@ that target under both kinds when it covers both properties.
 | `J08007` | `conditional-same-boxed-operands-keep-box-class`                   | `near-miss`  | near miss: `(T) (b == null ? Boolean.FALSE : b)` and `(T) (b == null ? Integer.valueOf(0) : b)` cast a conditional of two same-wrapper operands, typed as that wrapper rather than the unboxed primitive, to a type variable (JLS 15.25 Tables A and B)                                                                                                                                                                                                                                                         |
 | `J08007` | `switch-same-boxed-results-keep-box-class`                         | `near-miss`  | near miss: `var r = switch (k) { case 0 -> Boolean.FALSE; default -> b; }` with `b` narrowed non-null by an earlier null check, then `(T) r`, types the switch as `Boolean` rather than `boolean` (JLS 15.28)                                                                                                                                                                                                                                                                                                   |
 | `J08001` | `switch-expression-result`                                         | `fires`      | an arrow result and a `yield` value of a `switch` expression its target can't take                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `J08001` | `standalone-switch-condition`                                      | `fires`      | an integer-valued arrow or block yield switch used as an `if` or loop condition; Boolean siblings are accepted (REQ-4500, REQ-2203)                                                                                                                                                                                                                                                                                                                                                                             |
+| `J08001` | `standalone-switch-mixed-yields`                                   | `fires`      | a standalone switch of null, int and long block yields assigned to primitive long in either result order; its Number members are available (REQ-5755)                                                                                                                                                                                                                                                                                                                                                           |
 | `J08001` | `lambda-body-in-a-bare-call`                                       | `fires`      | mismatches in the bodies of lambdas passed to a bare instance and a bare static call                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J08001` | `array-creation-without-a-size`                                    | `fires`      | `int[] a = new int[];`, typed `int`, which javac reports at the `new`                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J08001` | `captured-values-convert`                                          | `near-miss`  | near miss: values typed by a capture unbox, concatenate, iterate, throw, compare, call their bound's members, lock, feed lambdas and inference, and assign back to their wildcard type (REQ-6845)                                                                                                                                                                                                                                                                                                               |
 | `J08001` | `thrown-value-on-the-next-line`                                    | `fires`      | `throw` with an `int` on the next line and with a `String`, both reported at the statement                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J08001` | `primitive-array-constructor-reference`                            | `near-miss`  | near miss: `double[][]::new` and `int[][]::new` passed to `Stream.toArray` and to a generic `IntFunction<A[]>` parameter, and `int[]::new` assigned and cast (REQ-6864)                                                                                                                                                                                                                                                                                                                                         |
 | `J08001` | `captures-meet-narrowed-and-nested-targets`                        | `near-miss`  | near miss: an F-bounded self type's capture assigned back to a loop variable narrowed by `b != null`, and a diamond inside a generic call taking a captured argument, inferred from the call's target (REQ-6845)                                                                                                                                                                                                                                                                                                |
+| `J08001` | `capture-metadata-fixation`                                        | `fires`      | Fixing a capture's declared bound to Object exposes an incompatible wildcard upper target.                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `J08001` | `capture-metadata-fixation-near-miss`                              | `near-miss`  | Matching wildcard targets, bounded type arguments and star targets remain accepted after fixation.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J08001` | `null-lambda-result`                                               | `fires`      | `var value = get(() -> null)` infers `T` as `Object`, so `Thread thread = value` is rejected, while `Thread targeted = get(() -> null)` takes `T` from its target (REQ-5760)                                                                                                                                                                                                                                                                                                                                    |
 | `J08001` | `local-class-names-itself-in-its-signature`                        | `near-miss`  | near miss: two blocks of one method each declare a local `class C`, and the second's `C setFoos(...) { return this; }` names itself, not the first (REQ-5763)                                                                                                                                                                                                                                                                                                                                                   |
 | `J08001` | `reference-to-an-abstract-redeclaration-of-a-default`              | `near-miss`  | near miss: `types.map(ClassType::getSymbol)` collected into a `List<ClassSym>`, where `ClassType` redeclares abstract, with a narrower return type, the default `getSymbol` of its superinterface, which it therefore overrides and doesn't inherit (JLS 9.4.1)                                                                                                                                                                                                                                                 |

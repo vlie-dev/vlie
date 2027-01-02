@@ -55,7 +55,7 @@ pub fn record_kotlin_compound_assignment<'db, Walk: vlie_inference_context::Expr
     ctx.compound_assign_operators.remove(&expr_id);
     ctx.operator_resolutions.remove(&expr_id);
     ctx.operator_resolutions.remove(&target);
-    let assignment = Assignment {
+    let mut assignment = Assignment {
         expr_id,
         target,
         receiver: ctx.expr_ty(target),
@@ -67,6 +67,20 @@ pub fn record_kotlin_compound_assignment<'db, Walk: vlie_inference_context::Expr
         return None;
     }
     let diagnostics = ctx.in_progress.diagnostics.len();
+    // Like a standalone built-in operator, the value operator of an update
+    // needs a receiver smart cast only when its declared receiver cannot
+    // supply the operation (for instance String?.plus can supply it).
+    if operator_attribution::is_built_in(ctx, value_name, &assignment.receiver, &assignment.args) {
+        operator_attribution::settle_receiver::<Walk>(
+            ctx,
+            expr_id,
+            target,
+            value_name,
+            &assignment.args,
+            &assignment.arg_tys,
+        );
+        assignment.receiver = ctx.expr_ty(target);
+    }
     let stored = if operator_attribution::is_built_in(
         ctx,
         value_name,
@@ -288,7 +302,6 @@ impl<'db> Assignment<'db> {
                             resolved,
                             member_name: value_name.as_str(),
                             arity: 1,
-                            is_property: false,
                         },
                     );
                 }
@@ -434,7 +447,6 @@ impl<'db> Assignment<'db> {
                     resolved,
                     member_name: assign_name.as_str(),
                     arity: 1,
-                    is_property: false,
                 },
             );
         }

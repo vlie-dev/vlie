@@ -11,9 +11,6 @@ description = "Persistent control-flow facts, narrowing, aliases, graph edges, a
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
@@ -25,3 +22,4 @@ vlie-type-relations = { path = "../vlie-type-relations" }
 la-arena = "0.3"
 rustc-hash = { workspace = true }
 smallvec = "1"
+smol_str = { workspace = true }

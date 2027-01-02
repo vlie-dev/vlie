@@ -124,7 +124,6 @@
 ["10:40-12:14","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["22:73-87","s",["f(;Level;:int)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
 ["22:83-86","e",["Level"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["24:24-28:18","e",["Level"],[":error"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
 ["24:24-28:18","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["25:33-39","e",["Level"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["26:36-40","e",["Level"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],

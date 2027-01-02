@@ -6781,68 +6781,6 @@ fn inner_class_type_parameter_misuse_reports_outer_type_param() {
 }
 
 #[test]
-fn capture_cycle_invalidation_clears_oscillating_member_write_only() {
-    let (mut db, file) = TestDb::single_kotlin(
-        "fun f() {\n\
-                 var x: Any? = 1\n\
-                 var y: Any? = 1\n\
-                 class Local {\n\
-                     fun m() {\n\
-                         x = 1\n\
-                         y = 2\n\
-                     }\n\
-                 }\n\
-             }",
-    );
-    db.seal_workspace();
-    let db = db.db();
-    let func = vlie_hir_queries::FunctionLoc::of_member(
-        db,
-        file.file_id(db),
-        vlie_declaration_types::ItemLoc::top_level(0),
-        0,
-    );
-    let bwsm = vlie_hir_queries::function_body(db, func);
-    let mut captures =
-        vlie_inference_context::refinements::compute_captured_mutated_locals(db, func, &bwsm);
-    let entries = captures.entries_for_lowering();
-    assert_eq!(entries.len(), 2);
-    let (body_x, expr_x) = (entries[0].writes[0].body, entries[0].writes[0].expr);
-    let (body_y, expr_y) = (entries[1].writes[0].body, entries[1].writes[0].expr);
-
-    let int_ty = vlie_type_model::Type::new_primitive(db, vlie_type_model::PrimitiveType::Int);
-    let long_ty = vlie_type_model::Type::new_primitive(db, vlie_type_model::PrimitiveType::Long);
-
-    // 2-cycle: `x` alternates Int <-> Long across S1 and S2; `y` stays Int.
-    captures.record_type(body_x, expr_x, Some(int_ty));
-    captures.record_type(body_y, expr_y, Some(int_ty));
-    let s1 = captures.value_types();
-
-    captures.record_type(body_x, expr_x, Some(long_ty));
-    captures.record_type(body_y, expr_y, Some(int_ty));
-    let s2 = captures.value_types();
-
-    // Restore S1 as the repeated state and invalidate against [S1, S2].
-    captures.record_type(body_x, expr_x, Some(int_ty));
-    captures.record_type(body_y, expr_y, Some(int_ty));
-    captures.invalidate_cyclic_members(&[s1, s2]);
-
-    let settled = captures.value_types();
-    assert!(
-        settled
-            .iter()
-            .all(|&(b, e, _)| !(b == body_x && e == expr_x)),
-        "oscillating member write must be invalidated to Unknown: {settled:?}"
-    );
-    assert!(
-        settled
-            .iter()
-            .any(|&(b, e, t)| b == body_y && e == expr_y && t == int_ty),
-        "constant member write must keep its proven type across a 2-cycle: {settled:?}"
-    );
-}
-
-#[test]
 fn anonymous_class_preserves_enclosing_type_arguments_of_member_classes() {
     let mut db = TestDb::new();
     db.add_java("package java.lang; public class Object {}");

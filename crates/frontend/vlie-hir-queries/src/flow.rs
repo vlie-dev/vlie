@@ -19,7 +19,7 @@ pub use plan::FlowPlan;
 pub use plan::{FlowArm, FlowControl, FlowJumpKind, FlowTransfer, PatternTest};
 
 /// Cap on distinct `(point, context)` states explored by
-/// [`FlowSkeleton::reachable_using`]. Deeply nested `try`/`finally` blocks can
+/// [`FlowSkeleton::reachable`]. Deeply nested `try`/`finally` blocks can
 /// multiply pending continuation routes (`O(R^d)`), so once the
 /// context-sensitive walk reaches this budget it falls back to a context-free
 /// point walk (`O(V + E)`), keeping reachability sound and bounded (`REQ-9889`).
@@ -125,8 +125,7 @@ pub struct FlowEdge<'db> {
     pub kind: FlowEdgeKind,
 }
 
-/// Reachability result from [`FlowSkeleton::reachable`] or
-/// [`FlowSkeleton::reachable_with_potential_exceptions`].
+/// Reachability result from [`FlowSkeleton::reachable`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reachable<'db> {
     /// Reachable flow points.
@@ -413,32 +412,6 @@ impl<'db> FlowSkeleton<'db> {
         start: FlowPoint<'db>,
         follows: impl Fn(FlowEdgeKind) -> bool,
     ) -> Reachable<'db> {
-        self.reachable_using(start, follows, |_| None)
-    }
-
-    /// Pre-resolution capture analysis also follows potential exceptional
-    /// exits. A closure declared before an operation that can fail may run
-    /// after a write in that operation's catch or finally continuation.
-    pub fn reachable_with_potential_exceptions(&self, start: FlowPoint<'db>) -> Reachable<'db> {
-        self.reachable_using(
-            start,
-            |_| true,
-            |point| match point {
-                FlowPoint::Exit(HirNode::Expr(expr)) => Some(FlowEdge {
-                    target: self.exception_exit(expr),
-                    kind: FlowEdgeKind::Throw,
-                }),
-                _ => None,
-            },
-        )
-    }
-
-    fn reachable_using(
-        &self,
-        start: FlowPoint<'db>,
-        follows: impl Fn(FlowEdgeKind) -> bool,
-        extra: impl Fn(FlowPoint<'db>) -> Option<FlowEdge<'db>>,
-    ) -> Reachable<'db> {
         let initial = match start {
             FlowPoint::FinallyEnter { clause, route } => {
                 FlowContext::default().push_unique((clause, route))
@@ -463,7 +436,6 @@ impl<'db> FlowSkeleton<'db> {
                             self.successors(point)
                                 .iter()
                                 .copied()
-                                .chain(extra(point))
                                 .filter(|edge| follows(edge.kind))
                                 .map(|edge| edge.target),
                         );
@@ -473,19 +445,13 @@ impl<'db> FlowSkeleton<'db> {
             }
             if seen.insert((point, context.clone())) {
                 points.insert(point);
-                pending.extend(
-                    self.successors(point)
-                        .iter()
-                        .copied()
-                        .chain(extra(point))
-                        .filter_map(|edge| {
-                            if !follows(edge.kind) {
-                                return None;
-                            }
-                            self.successor_context(point, edge, &context)
-                                .map(|next| (edge.target, next))
-                        }),
-                );
+                pending.extend(self.successors(point).iter().copied().filter_map(|edge| {
+                    if !follows(edge.kind) {
+                        return None;
+                    }
+                    self.successor_context(point, edge, &context)
+                        .map(|next| (edge.target, next))
+                }));
             }
         }
         Reachable {

@@ -10,20 +10,21 @@
 //! enclosing call can still constrain its return-type variables.
 
 use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_item_tree::Variance;
 use vlie_salsa::Db;
-use vlie_type_model::{InferVarId, Type};
+use vlie_type_model::{InferVarId, Type, TypeArg, TypeKind};
 
-use crate::direction::walk_type_variances;
-use crate::readiness::{contains_integer_literal, is_nothing_type};
+use crate::readiness::is_nothing_type;
+use crate::reduction::non_null_variable;
 use vlie_inference_constraints::bounds::{BoundKind, BoundSource};
-use vlie_inference_constraints::{InferenceSession, KotlinCompletionMode};
+use vlie_inference_constraints::{InferVar, InferenceSession, KotlinCompletionMode};
 
 /// Required constraint direction for a return-type-reachable variable before
 /// full completion is safe without seeing the enclosing call's expected type.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum FixationDirection {
     /// Covariant (`out`) position: the enclosing call can only add upper
     /// bounds `α <: Expected`, so a proper lower or equality bound is enough.
@@ -37,54 +38,40 @@ enum FixationDirection {
 /// Computes K2's `FULL` vs `PARTIAL` mode for a nested Kotlin call whose
 /// substituted return type is `return_type`, assuming `sess` has already
 /// incorporated its argument constraints.
+///
+/// K2's `computeDirections` walks the return type, and then the constraints
+/// of each variable it finds, once per variable, each as a covariant type.
 pub fn compute_completion_mode<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
     return_type: Type<'db>,
 ) -> KotlinCompletionMode {
-    let return_type = sess.substitute(db, return_type);
-    if sess.is_ground(db, return_type) {
-        return KotlinCompletionMode::Full;
-    }
-
-    let mut directions: FxHashMap<InferVarId, FixationDirection> = FxHashMap::default();
-    let mut queued: FxHashSet<(InferVarId, FixationDirection)> = FxHashSet::default();
-    let mut types_to_process: VecDeque<(Type<'db>, Variance)> = VecDeque::new();
-    types_to_process.push_back((return_type, Variance::Covariant));
-
-    while let Some((ty, variance)) = types_to_process.pop_front() {
-        salsa::Database::unwind_if_revision_cancelled(db);
-        if sess.is_ground(db, ty) {
-            continue;
-        }
-        let mut collected: Vec<(InferVarId, FixationDirection)> = Vec::new();
-        collect_directions(db, sess, ty, variance, &mut collected);
-        for (var_id, new_dir) in collected {
-            let effective = *directions
-                .entry(var_id)
-                .and_modify(|old| {
-                    if *old != FixationDirection::Equality && *old != new_dir {
-                        *old = FixationDirection::Equality;
+    let mut directions: FxHashMap<InferVarId, (&InferVar<'db>, FixationDirection)> =
+        FxHashMap::default();
+    let mut types = VecDeque::from([sess.substitute(db, return_type)]);
+    while let Some(ty) = types.pop_front() {
+        for (var, variance) in type_variances(db, sess, ty) {
+            let direction = match variance {
+                Variance::Covariant => FixationDirection::ToSubtype,
+                Variance::Contravariant | Variance::Invariant => FixationDirection::Equality,
+            };
+            match directions.entry(var.id) {
+                Entry::Vacant(entry) => {
+                    entry.insert((var, direction));
+                    types.extend(var.bounds.all().map(|bound| bound.ty));
+                }
+                Entry::Occupied(mut entry) => {
+                    if direction == FixationDirection::Equality {
+                        entry.get_mut().1 = direction;
                     }
-                })
-                .or_insert(new_dir);
-            if queued.insert((var_id, effective))
-                && let Some(var) = sess.var(var_id)
-            {
-                let bound_variance = match effective {
-                    FixationDirection::ToSubtype => Variance::Covariant,
-                    FixationDirection::Equality => Variance::Invariant,
-                };
-                for bound in var.bounds.all() {
-                    types_to_process.push_back((bound.ty, bound_variance));
                 }
             }
         }
     }
 
     if directions
-        .iter()
-        .all(|(&var_id, &dir)| has_required_proper_constraint(db, sess, var_id, dir))
+        .values()
+        .all(|(var, direction)| has_required_proper_constraint(db, sess, var, *direction))
     {
         KotlinCompletionMode::Full
     } else {
@@ -92,67 +79,133 @@ pub fn compute_completion_mode<'db>(
     }
 }
 
-/// Walk `root` iteratively with effective variance, recording the required
-/// [`FixationDirection`] for every open inference variable encountered.
-fn collect_directions<'db>(
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    root: Type<'db>,
-    root_variance: Variance,
-    out: &mut Vec<(InferVarId, FixationDirection)>,
-) {
-    let mut variances = Vec::new();
-    walk_type_variances(db, sess, root, root_variance, &mut variances);
-    out.extend(variances.into_iter().map(|(id, variance)| {
-        let dir = match variance {
-            Variance::Covariant => FixationDirection::ToSubtype,
-            Variance::Contravariant | Variance::Invariant => FixationDirection::Equality,
-        };
-        (id, dir)
-    }));
-}
-
 /// Mirrors K2's `CalculatorForNestedCall.hasProperConstraint`:
 /// - `ToSubtype` accepts a proper non-declared lower or equality bound;
 /// - `Equality` requires a proper non-declared equality bound;
-/// - If any qualifying bound contains an integer literal type, a non-`Nothing`
+/// - If any qualifying bound is an integer literal type, a non-`Nothing`
 ///   non-ILT proper bound is also required so integer literals are not pinned
 ///   to `Int` before an outer target (such as `Long`) constrains them.
 fn has_required_proper_constraint<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
-    var_id: InferVarId,
-    dir: FixationDirection,
+    var: &InferVar<'db>,
+    direction: FixationDirection,
 ) -> bool {
-    let Some(var) = sess.var(var_id) else {
-        return false;
-    };
-    let mut ilt_present = false;
-    let mut proper_present = false;
-    let mut non_nothing_proper_present = false;
-
+    let mut literal = false;
+    let mut nothing = false;
     for bound in var.bounds.all() {
-        if bound.source == BoundSource::DeclaredBound || !sess.is_ground(db, bound.ty) {
-            continue;
-        }
-        let kind_ok = match dir {
-            FixationDirection::ToSubtype => {
-                matches!(bound.kind, BoundKind::Lower | BoundKind::Equal)
-            }
-            FixationDirection::Equality => bound.kind == BoundKind::Equal,
+        let qualifies = match bound.kind {
+            BoundKind::Equal => true,
+            BoundKind::Lower => direction == FixationDirection::ToSubtype,
+            BoundKind::Upper => false,
         };
-        if !kind_ok {
+        if !qualifies || bound.source == BoundSource::DeclaredBound || !sess.is_ground(db, bound.ty)
+        {
             continue;
         }
-        if contains_integer_literal(db, bound.ty) {
-            ilt_present = true;
-        } else if !is_nothing_type(db, bound.ty) {
-            proper_present = true;
-            non_nothing_proper_present = true;
+        if matches!(bound.ty.kind(db), TypeKind::IntegerLiteral(_)) {
+            literal = true;
+        } else if is_nothing_type(db, bound.ty) {
+            nothing = true;
         } else {
-            proper_present = true;
+            return true;
         }
     }
+    nothing && !literal
+}
 
-    proper_present && (!ilt_present || non_nothing_proper_present)
+/// Every open inference variable in `root`, a type in covariant position, with
+/// the effective variance of its occurrence by the declaration-site and
+/// use-site variance around it. K2 walks the type arguments alone, of the lower
+/// end of a flexible type, so neither the parts of an intersection nor the
+/// bounds of a captured type count.
+fn type_variances<'a, 'db>(
+    db: &'db dyn Db,
+    sess: &'a InferenceSession<'db>,
+    root: Type<'db>,
+) -> Vec<(&'a InferVar<'db>, Variance)> {
+    let mut found = Vec::new();
+    let mut work: Vec<(Type<'db>, Variance)> = vec![(root, Variance::Covariant)];
+    let mut visited: FxHashSet<(Type<'db>, Variance)> = FxHashSet::default();
+    while let Some((ty, outer)) = work.pop() {
+        db.unwind_if_revision_cancelled();
+        if sess.is_ground(db, ty) || !visited.insert((ty, outer)) {
+            continue;
+        }
+        if let Some(var) = sess.any_var_of(db, ty).and_then(|id| sess.var(id)) {
+            found.push((var, outer));
+            continue;
+        }
+        match ty.kind(db) {
+            TypeKind::Applied {
+                base,
+                args,
+                outer: enclosing,
+            } => {
+                work.extend(enclosing.map(|enclosing| (enclosing, outer)));
+                let params = vlie_hir_queries::class_type_params(db, sess.view, *base);
+                for (pos, arg) in args.iter().enumerate() {
+                    let declared = params
+                        .get(pos)
+                        .map_or(Variance::Invariant, |tp| tp.variance);
+                    work.extend(
+                        arg.inner()
+                            .map(|inner| (inner, composite_variance(outer, declared, arg))),
+                    );
+                }
+            }
+            TypeKind::Array(elem) => work.push((*elem, Variance::Invariant)),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                let flipped = reverse_variance(outer);
+                work.extend(receiver.iter().chain(params).map(|param| (*param, flipped)));
+                work.push((*ret, outer));
+            }
+            TypeKind::Intersection(_) => {
+                work.extend(non_null_variable(db, ty).map(|variable| (variable, outer)));
+            }
+            TypeKind::Flexible { lower, .. } => work.push((*lower, outer)),
+            TypeKind::Captured { .. }
+            | TypeKind::Never
+            | TypeKind::Unit
+            | TypeKind::Primitive(_)
+            | TypeKind::IntegerLiteral(_)
+            | TypeKind::TypeParam { .. }
+            | TypeKind::InferVar { .. }
+            | TypeKind::Error => {}
+        }
+    }
+    found
+}
+
+fn reverse_variance(v: Variance) -> Variance {
+    match v {
+        Variance::Covariant => Variance::Contravariant,
+        Variance::Contravariant => Variance::Covariant,
+        Variance::Invariant => Variance::Invariant,
+    }
+}
+
+/// The variance of the argument `arg` of a parameter declared `declared`, in a
+/// type whose own position is `outer`.
+fn composite_variance(outer: Variance, declared: Variance, arg: &TypeArg<'_>) -> Variance {
+    let projection = match arg {
+        TypeArg::Covariant(_) => Variance::Covariant,
+        TypeArg::Contravariant(_) => Variance::Contravariant,
+        TypeArg::Invariant(_) | TypeArg::Star => Variance::Invariant,
+    };
+    let effective = match (declared, projection) {
+        (Variance::Invariant, v) | (v, Variance::Invariant) => v,
+        (a, b) if a == b => a,
+        _ => Variance::Invariant,
+    };
+    match outer {
+        Variance::Invariant => Variance::Invariant,
+        Variance::Covariant => effective,
+        Variance::Contravariant => reverse_variance(effective),
+    }
 }

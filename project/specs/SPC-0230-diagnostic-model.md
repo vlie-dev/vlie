@@ -2,7 +2,7 @@
 id: SPC-0230
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-1245,
@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/base/vlie-diagnostics/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/syntax/vlie-parse-queries/src/queries.rs`, `crates/frontend/vlie-hir-queries/src/lib.rs`, `crates/frontend/vlie-hir-model/src/source_map.rs`, `crates/frontend/vlie-declaration-resolution/src/import_map.rs`, `crates/infer/vlie-inference-bodies/src/lib.rs`, `crates/infer/vlie-inference-context/src/lib.rs`, `crates/analysis/vlie-cfg-queries/src/flow_diagnostics.rs`, `crates/analysis/vlie-cfg-queries/src/initializers.rs`, `crates/analysis/vlie-analysis/src/` (`composition.rs`, `composition/javac.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `tests/crates/vlie-gold/src/diag.rs`, `crates/app/vlie-lsp-protocol/src/diagnostics.rs` |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning crates / modules | `crates/base/vlie-diagnostics/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/syntax/vlie-parse-queries/src/queries.rs`, `crates/frontend/vlie-hir-queries/src/lib.rs`, `crates/frontend/vlie-hir-model/src/source_map.rs`, `crates/frontend/vlie-declaration-resolution/src/import_map.rs`, `crates/infer/vlie-inference-bodies/src/lib.rs`, `crates/infer/vlie-inference-context/src/context/positions.rs`, `crates/analysis/vlie-cfg-queries/src/flow_diagnostics.rs`, `crates/analysis/vlie-cfg-queries/src/initializers.rs`, `crates/analysis/vlie-analysis/src/` (`composition.rs`, `composition/javac.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `tests/crates/vlie-gold/src/diag.rs`, `crates/app/vlie-lsp-protocol/src/diagnostics.rs` |
 
 The unified `Diagnostic` type, static descriptor table, range trimming,
 Java positioning rules, desugared-construct range resolution,
@@ -85,6 +85,7 @@ pub struct DiagnosticContext {
  pub expected_tokens: Box<[SyntaxKind]>,
  pub related: Box<[RelatedInformation]>,
  pub suppression_at: Option<rowan::TextSize>,
+ pub counterpart: Option<Counterpart>,
  pub javac_stage: Option<JavacStage>,
  pub reported_at: Option<rowan::TextSize>,
  pub checked_at: Option<rowan::TextSize>,
@@ -120,13 +121,18 @@ pub struct RelatedInformation {
   on, and is empty for static messages.
 - `context` is boxed and `None` for most diagnostics so common
   diagnostics stay compact. Builders (`with_expected_tokens`,
-  `with_related`, `with_suppression_at`, `with_javac_stage`,
-  `with_reported_at`, `with_checked_at`, `with_before_attribution`,
-  `with_replacement`) allocate it on demand. `replacement` holds the
-  rewrite a `quickfix` code action applies when the analysis already
-  computed it, as owned text and the range it replaces, the title the
-  editor shows and the types the text names by their simple names, each
-  with whether it needs an import; it is no part of the message.
+  `with_related`, `with_suppression_at`, `with_counterpart_of`,
+  `with_javac_stage`, `with_reported_at`, `with_checked_at`,
+  `with_before_attribution`, `with_replacement`) allocate it on demand.
+  `replacement` holds the rewrite a `quickfix` code action applies when
+  the analysis already computed it, as owned text and the range it
+  replaces, the title the editor shows and the types the text names by
+  their simple names, each with whether it needs an import; it is no
+  part of the message. An occurrence may carry the counterpart of
+  another descriptor when its Vlie code expresses a more precise
+  condition or repair than the compiler warning. Kotlin annotation
+  suppression reads that counterpart in place of its descriptor's
+  compiler names (REQ-3427).
 - Constructors:
 - `Diagnostic::new(kind, range)` and
   `Diagnostic::with_args(kind, range, args)` debug-assert
@@ -405,8 +411,8 @@ call, or the block around a Kotlin `when` that declares its subject),
 `InferenceContext::expr_range` intentionally stays empty because callers
 use emptiness to detect synthetic expressions. Diagnostic emitters
 instead call `InferenceContext::expr_diagnostic_range`
-(`crates/infer/vlie-inference-context/src/lib.rs`), which checks
-`expr_range`, falls back to `BodySourceMap::report_site`
+(`crates/infer/vlie-inference-context/src/context/positions.rs`), which
+checks `expr_range`, falls back to `BodySourceMap::report_site`
 (`crates/frontend/vlie-hir-model/src/source_map.rs`), and then walks
 `Call` and `FieldAccess` receiver chains and `LocalRef` ->
 `binding_range` so every diagnostic highlights real, actionable source

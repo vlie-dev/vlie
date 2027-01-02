@@ -4,7 +4,7 @@
 //! Owner type-parameter substitution and alpha-renaming.
 
 use vlie_salsa::Db;
-use vlie_type_model::{Nullability, Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 /// Replace every `TypeKind::TypeParam { owner, index }` placeholder in `ty`
 /// with `solved[index]`, visiting each distinct part on an explicit stack.
@@ -13,11 +13,8 @@ use vlie_type_model::{Nullability, Type, TypeKind};
 /// `Some(t)` substitutes `t`; `None` leaves the placeholder untouched, which
 /// is what a partially-applied (or entirely raw) owner needs — an unsupplied
 /// parameter there is a real state, not an error. Capture self-placeholders
-/// keep their identity (JLS 5.1.10). A nullable occurrence,
-/// Kotlin's `T?`, is the nullable form of what replaces `T`. A platform
-/// occurrence `T!` substitutes both its bounds: a non-null replacement
-/// becomes flexible, while a nullable proper type stays nullable because
-/// the bounds coincide. An inference variable retains the platform occurrence.
+/// keep their identity (JLS 5.1.10). Each occurrence, `T`, `T?` or `T!`, gives
+/// what replaces it its nullability ([`Type::at_occurrence`]).
 ///
 /// The same walk serves method inference, class parameter substitution,
 /// partial application, and positional declaration-variable renaming.
@@ -33,15 +30,7 @@ pub fn substitute_owner_type_params<'db>(
         .copied()
         .or(on_missing)
     {
-        Some(t) if param.nullability(db) == Nullability::Nullable => t.or_null(db),
-        Some(t)
-            if param.nullability(db) == Nullability::Unknown
-                && (t.nullability(db) != Nullability::Nullable
-                    || matches!(t.kind(db), TypeKind::InferVar { .. })) =>
-        {
-            t.with_platform_occurrence(db)
-        }
-        Some(t) => t,
+        Some(t) => t.at_occurrence(db, param),
         None => param,
     })
 }

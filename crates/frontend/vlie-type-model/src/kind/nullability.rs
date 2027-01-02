@@ -91,6 +91,23 @@ impl<'db> Type<'db> {
         }
     }
 
+    /// What this type gives where it replaces `occurrence`, an occurrence of
+    /// a type parameter or an inference variable: `T?` makes it nullable, and
+    /// `T` keeps its nullability. A platform `T!` is `T..T?`, and the type
+    /// replaces both ends, as K2's substitutor maps a flexible type
+    /// (`ConeFlexibleType.mapTypesOrNull`): a non-null type becomes platform,
+    /// and a nullable one stays as it is, since the ends coincide. An
+    /// inference variable is no exception. `Nothing` becomes `Nothing..Nothing?`,
+    /// a subtype of every type as Java's null type is, whose value K2 doesn't
+    /// take for the end of its path.
+    pub fn at_occurrence(self, db: &'db dyn vlie_salsa::Db, occurrence: Self) -> Self {
+        match (occurrence.nullability(db), self.nullability(db)) {
+            (Nullability::NotNull, _) | (Nullability::Unknown, Nullability::Nullable) => self,
+            (Nullability::Nullable, _) => self.or_null(db),
+            (Nullability::Unknown, _) => self.with_platform_occurrence(db),
+        }
+    }
+
     /// Whether this type carries a platform (`Unknown`) nullability anywhere,
     /// at the top or within any compound kind, its warning enhancements
     /// aside. Only Java produces `Unknown`, so this is also the test for "a

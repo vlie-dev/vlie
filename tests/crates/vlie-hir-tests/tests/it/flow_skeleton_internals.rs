@@ -101,15 +101,9 @@ fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
         reached.contains(&FlowPoint::BodyExit),
         "fallback walk must soundly reach BodyExit"
     );
-    let exc_reached = graph.reachable_with_potential_exceptions(FlowPoint::BodyEntry);
-    assert!(
-        exc_reached.is_budget_exhausted(),
-        "17-deep try/finally with potential exceptions must set budget_exhausted"
-    );
 
-    // A small graph must not exhaust the reachability budget, and a closure
-    // declared before a later write must reach that write via
-    // `reachable_with_potential_exceptions`.
+    // A small graph must not exhaust the reachability budget, and a throw in
+    // it reaches the write of its `finally`.
     let (mut small_fixture, small_file) = vlie_salsa::TestDb::single_kotlin(
         "fun f() { var x = 0; val lam = { x }; try { throw RuntimeException() } finally { x = 1 } }",
     );
@@ -118,12 +112,6 @@ fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
     let small_func = vlie_hir_queries::file_functions(small_db, small_file)[0];
     let small_source = vlie_hir_queries::function_body(small_db, small_func);
     let small_graph = flow_skeleton(small_db, small_func);
-    let small_lambda = small_source
-        .body
-        .exprs
-        .iter()
-        .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
-        .expect("lambda");
     let small_write = small_source
         .body
         .exprs
@@ -133,10 +121,7 @@ fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
     let small_normal =
         small_graph.reachable(FlowPoint::BodyEntry, |kind| kind != FlowEdgeKind::Dead);
     assert!(!small_normal.is_budget_exhausted());
-    let small_exc = small_graph
-        .reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(small_lambda)));
-    assert!(!small_exc.is_budget_exhausted());
-    assert!(small_exc.contains(&FlowPoint::Exit(HirNode::Expr(small_write))));
+    assert!(small_normal.contains(&FlowPoint::Exit(HirNode::Expr(small_write))));
 
     // Cyclic duplicate `(clause, route)` re-entry must not grow `FlowContext`.
     let clause = sentinel;

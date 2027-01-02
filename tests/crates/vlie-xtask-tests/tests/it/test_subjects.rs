@@ -24,7 +24,7 @@ fn migrated_subjects_own_every_representative_test_once() {
         (
             "vlie-inference-tests",
             "it",
-            &["java_constraints::fixture", "kotlin_solver_forks::fixture"],
+            &["java_diamonds::fixture", "kotlin_imports::fixture"],
             &[
                 "Inference: Java and shared types",
                 "Inference: Kotlin and bodies",

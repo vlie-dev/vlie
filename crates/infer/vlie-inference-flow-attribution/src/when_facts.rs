@@ -12,7 +12,8 @@ use vlie_hir_queries::{Expr, ExprId, LiteralKind, Pat, PatId};
 use crate::refinements_conditions::{equality_non_null_subject, null_comparison_subject};
 use crate::refinements_facts::non_null_facts;
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_context::refinements::{collect_assigned_targets, common_facts};
+use vlie_inference_context::refinements::{collect_assigned_targets, is_non_null_bool};
+use vlie_inference_flow_facts::join::common_facts_with;
 use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec, excludes_null, place_read};
 
 /// What one entry's conditions, or one of them, tell.
@@ -175,7 +176,7 @@ pub fn of_entry<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         entry.matched = if index == 0 {
             facts.matched
         } else {
-            common_facts(ctx, &entry.matched, &facts.matched)
+            common_facts_with(ctx.db, ctx.view, &entry.matched, &facts.matched)
         };
         entry.failed.extend(facts.failed);
     }
@@ -218,13 +219,13 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(true)) => {
                         facts.matched.extend(contract.on_true.iter().cloned());
-                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
+                        if is_non_null_bool(ctx, subject) {
                             facts.failed.extend(contract.on_false.iter().cloned());
                         }
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(false)) => {
                         facts.matched.extend(contract.on_false.iter().cloned());
-                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
+                        if is_non_null_bool(ctx, subject) {
                             facts.failed.extend(contract.on_true.iter().cloned());
                         }
                     }
@@ -243,13 +244,13 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(true)) => {
                         facts.matched.extend(imp.on_true.iter().cloned());
-                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
+                        if is_non_null_bool(ctx, subject) {
                             facts.failed.extend(imp.on_false.iter().cloned());
                         }
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(false)) => {
                         facts.matched.extend(imp.on_false.iter().cloned());
-                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
+                        if is_non_null_bool(ctx, subject) {
                             facts.failed.extend(imp.on_true.iter().cloned());
                         }
                     }
@@ -271,7 +272,7 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     );
                 let (matched_facts, failed_facts) = if expected { (pos, neg) } else { (neg, pos) };
                 facts.matched.extend(matched_facts);
-                if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
+                if is_non_null_bool(ctx, subject) {
                     facts.failed.extend(failed_facts);
                 }
             }

@@ -141,14 +141,14 @@ fn eval_one_counted<'db>(
                 && vlie_inference_context::utils::is_synthetic(ctx, expr_id)
             {
                 // The synthetic `!cond` of a loop or an `assert` stands for
-                // its condition, which has target type `boolean` as an `if`'s
+                // its condition, which has a `boolean` inference hint as an `if`'s
                 // has (`flow::schedule_if`, JLS 14.10, 14.12-14.14):
                 // `while (inv.getArgument(4))` infers `Boolean` and unboxes.
                 let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
                 crate::worklist_walk::sched_child_with_expected(
                     stack,
                     *inner,
-                    Expected::Type(bool_ty),
+                    Expected::Hint(bool_ty),
                 );
             } else {
                 crate::worklist_walk::sched_operand(stack, *inner, java);
@@ -554,7 +554,7 @@ fn eval_one_counted<'db>(
                 check_catch_parameter_throwable(ctx, catch, &exc_ty);
                 ctx.binding_types.insert(catch.binding, exc_ty);
             }
-            ctx.refinements.begin_try(expr_id);
+            ctx.refinements.begin_try();
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(f) = finally {
                 push_post(stack, PostStep::TryAfterFinally(*f));
@@ -728,7 +728,11 @@ fn eval_one_counted<'db>(
             );
         }
 
-        Expr::Block { stmts, tail, .. } => {
+        Expr::Block { stmts, tail, label } => {
+            if label.is_some() && is_java(ctx) {
+                ctx.refinements
+                    .begin_loop(expr_id, ctx.lambda_return_frames.len());
+            }
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(t) = *tail {
                 if discarded_function_tail(ctx, expr_id) {

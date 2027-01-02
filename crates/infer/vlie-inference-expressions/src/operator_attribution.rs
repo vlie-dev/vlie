@@ -126,7 +126,6 @@ impl<'db> IndexedWrite<'db> {
                             resolved,
                             member_name: ConventionName::Set.as_str(),
                             arity: self.args.len(),
-                            is_property: false,
                         },
                     );
                 }
@@ -327,7 +326,6 @@ pub fn infer_with_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         resolved,
                         member_name: convention.as_str(),
                         arity: args.len(),
-                        is_property: false,
                     },
                 );
             }
@@ -477,7 +475,6 @@ pub fn record_function<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         resolved,
                         member_name: convention.as_str(),
                         arity: args.len(),
-                        is_property: false,
                     },
                 );
             }
@@ -555,7 +552,6 @@ pub fn record_increment<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                             resolved,
                             member_name: convention.as_str(),
                             arity: 0,
-                            is_property: false,
                         },
                     );
                 }

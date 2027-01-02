@@ -225,7 +225,8 @@ fn solved_postponed_receivers_use_written_and_implicit_labels_and_open_receivers
     assert_eq!(recorded_second.ty, long);
     assert_eq!(recorded_second.label.as_deref(), Some("selected"));
     let recovered = facts
-        .lambda_receiver_scope(*third_scope)
+        .lambda_receiver_scopes
+        .get(*third_scope)
         .expect("error receiver");
     assert_eq!(recovered.lambda, *third);
     assert_eq!(recovered.ty, Type::new_error(db));
@@ -532,7 +533,8 @@ fn lambda_receiver_scopes_project_kotlin_transient_captures_drop_java_solver_sta
         |_| {},
     );
     let kt_recv = kt_facts
-        .lambda_receiver_scope(scope)
+        .lambda_receiver_scopes
+        .get(scope)
         .expect("kotlin approximates transient capture");
     assert_eq!(kt_recv.lambda, lambda);
     assert_eq!(kt_recv.ty, payload);
@@ -547,5 +549,5 @@ fn lambda_receiver_scopes_project_kotlin_transient_captures_drop_java_solver_sta
         &borrowed,
         |_| {},
     );
-    assert_eq!(java_facts.lambda_receiver_scope(scope), None);
+    assert_eq!(java_facts.lambda_receiver_scopes.get(scope), None);
 }

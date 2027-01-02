@@ -1,21 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! The body's table of inference variables that carry no bounds: each equals
+//! another variable, a type, or nothing yet.
+
+use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::Db;
 use vlie_type_model::{InferTy, InferenceVarId, PrimitiveType, Type};
+use vlie_type_views::kotlin_view::{primitive_of, value_type};
 
-/// Data associated with a single inference variable.
-#[derive(Clone, Default)]
-struct VarData<'db> {
-    /// Equality constraint — when set, this variable equals exactly this type.
-    equal_to: Option<InferTy<'db>>,
-}
-
-/// Union-find node: either a root (stores rank for union by rank) or a child
-/// pointing to its parent's index.
-#[derive(Clone)]
-enum Node {
-    Root { rank: u8 },
+/// A node of the union-find forest.
+enum Node<'db> {
+    /// The representative of its set.
+    Root {
+        /// An upper bound of the tree's height, for union by rank.
+        rank: u8,
+        /// The type every variable of the set equals, once one is known.
+        /// Never a variable itself.
+        equal_to: Option<InferTy<'db>>,
+    },
+    /// A variable united with the one at this index, whose rank is higher.
     Child(u32),
 }
 
@@ -24,19 +28,16 @@ enum Node {
 /// Supports fresh variable allocation, unification with path splitting,
 /// and equality constraints (`SPC-0540`).
 pub struct InferenceTable<'db> {
-    /// Union-find parent/rank array. Index = `InferenceVarId.index()`.
-    nodes: Vec<Node>,
-    /// Per-variable bound data, parallel to `nodes`.
-    var_data: Vec<VarData<'db>>,
+    /// Union-find forest. Index = `InferenceVarId.index()`.
+    nodes: Vec<Node<'db>>,
     /// The class view literal resolution reads library classes through.
-    view: vlie_declaration_index::ClassViewKey<'db>,
+    view: ClassViewKey<'db>,
 }
 
 impl<'db> InferenceTable<'db> {
-    pub fn new(view: vlie_declaration_index::ClassViewKey<'db>) -> Self {
+    pub fn new(view: ClassViewKey<'db>) -> Self {
         InferenceTable {
             nodes: Vec::new(),
-            var_data: Vec::new(),
             view,
         }
     }
@@ -44,152 +45,102 @@ impl<'db> InferenceTable<'db> {
     /// Allocate a fresh inference variable.
     pub fn fresh_var(&mut self) -> InferTy<'db> {
         let index = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
-        let id = InferenceVarId::new(index);
-        self.nodes.push(Node::Root { rank: 0 });
-        self.var_data.push(VarData::default());
-        InferTy::Var(id)
+        self.nodes.push(Node::Root {
+            rank: 0,
+            equal_to: None,
+        });
+        InferTy::Var(InferenceVarId::new(index))
     }
 
-    /// Find the representative root index for a variable, applying path splitting.
-    fn find_root(&mut self, mut idx: u32) -> u32 {
-        for _ in 0..=self.nodes.len() {
-            match self.nodes.get(idx as usize).cloned() {
-                Some(Node::Root { .. }) | None => return idx,
-                Some(Node::Child(parent)) => {
-                    // Path splitting: point directly to grandparent.
-                    let grandparent = match self.nodes.get(parent as usize).cloned() {
-                        Some(Node::Child(g)) => g,
-                        _ => parent,
-                    };
-                    self.nodes[idx as usize] = Node::Child(grandparent);
-                    idx = grandparent;
-                }
-            }
+    /// The index of the representative of the variable at `index`. Ranks rise
+    /// along the parents, so the search ends.
+    fn root(&self, mut index: u32) -> u32 {
+        while let Some(Node::Child(parent)) = self.nodes.get(index as usize) {
+            index = *parent;
         }
-        idx
+        index
     }
 
-    /// Shallow-resolve an `InferTy`: follow the union-find to the representative,
-    /// then check for an equality constraint. Iterative and bounded by the
-    /// number of allocated variables so cyclic chains cannot overflow the stack.
-    pub fn shallow_resolve(&mut self, mut ty: InferTy<'db>) -> InferTy<'db> {
-        for _ in 0..=self.nodes.len() {
-            match ty {
-                InferTy::Var(id) => {
-                    let root = self.find_root(id.index());
-                    if let Some(eq) = self
-                        .var_data
-                        .get(root as usize)
-                        .and_then(|d| d.equal_to.clone())
-                    {
-                        ty = eq;
-                    } else {
-                        return InferTy::Var(InferenceVarId::new(root));
-                    }
-                }
-                other => return other,
+    /// [`Self::root`], with each node on the way linked to its grandparent.
+    fn split_path(&mut self, mut index: u32) -> u32 {
+        while let Some(&Node::Child(parent)) = self.nodes.get(index as usize) {
+            if let Some(&Node::Child(grandparent)) = self.nodes.get(parent as usize) {
+                self.nodes[index as usize] = Node::Child(grandparent);
             }
+            index = parent;
         }
-        ty
+        index
+    }
+
+    /// The type that the set of the representative `root` equals.
+    fn equality(&self, root: u32) -> Option<&InferTy<'db>> {
+        match self.nodes.get(root as usize)? {
+            Node::Root { equal_to, .. } => equal_to.as_ref(),
+            Node::Child(_) => None,
+        }
+    }
+
+    /// `ty`, or for a variable the type its set equals, or else the variable
+    /// that represents its set.
+    pub fn shallow_resolve(&mut self, ty: InferTy<'db>) -> InferTy<'db> {
+        let InferTy::Var(id) = ty else {
+            return ty;
+        };
+        let root = self.split_path(id.index());
+        self.equality(root)
+            .cloned()
+            .unwrap_or(InferTy::Var(InferenceVarId::new(root)))
     }
 
     /// Read-only resolution of `ty` to a concrete [`Type`], without path
     /// compression or mutation. Returns `None` for an unsolved inference
     /// variable.
     pub fn peek_resolved(&self, ty: &InferTy<'db>, db: &'db dyn Db) -> Option<Type<'db>> {
-        let mut current = ty;
-        for _ in 0..=self.nodes.len() {
-            match current {
-                InferTy::Resolved(t) => return Some(*t),
-                InferTy::IntLiteral => {
-                    return Some(vlie_type_views::kotlin_view::value_type(
-                        db,
-                        self.view,
-                        PrimitiveType::Int,
-                    ));
-                }
-                InferTy::LongLiteral => {
-                    return Some(vlie_type_views::kotlin_view::value_type(
-                        db,
-                        self.view,
-                        PrimitiveType::Long,
-                    ));
-                }
-                InferTy::FloatLiteral => {
-                    return Some(vlie_type_views::kotlin_view::value_type(
-                        db,
-                        self.view,
-                        PrimitiveType::Float,
-                    ));
-                }
-                InferTy::DoubleLiteral => {
-                    return Some(vlie_type_views::kotlin_view::value_type(
-                        db,
-                        self.view,
-                        PrimitiveType::Double,
-                    ));
-                }
-                InferTy::Var(id) => {
-                    let mut idx = id.index();
-                    for _ in 0..=self.nodes.len() {
-                        match self.nodes.get(idx as usize) {
-                            Some(Node::Child(parent)) => idx = *parent,
-                            _ => break,
-                        }
-                    }
-                    current = self.var_data.get(idx as usize)?.equal_to.as_ref()?;
-                }
-            }
-        }
-        None
+        let known = match ty {
+            InferTy::Var(id) => self.equality(self.root(id.index()))?,
+            known => known,
+        };
+        self.default_type(known, db)
+    }
+
+    /// The type of `ty` with nothing expected of it: a literal's is the one
+    /// its suffix implies. `None` for a variable.
+    fn default_type(&self, ty: &InferTy<'db>, db: &'db dyn Db) -> Option<Type<'db>> {
+        let primitive = match ty {
+            InferTy::Resolved(ty) => return Some(*ty),
+            InferTy::Var(_) => return None,
+            InferTy::IntLiteral => PrimitiveType::Int,
+            InferTy::LongLiteral => PrimitiveType::Long,
+            InferTy::FloatLiteral => PrimitiveType::Float,
+            InferTy::DoubleLiteral => PrimitiveType::Double,
+        };
+        Some(value_type(db, self.view, primitive))
     }
 
     /// Attempt to unify two `InferTy` values. Returns `true` on success,
-    /// `false` if the constraint is contradictory (two distinct concrete types
-    /// or a numeric literal paired with a non-matching concrete type).
+    /// `false` if the constraint is contradictory or a variable index has not
+    /// been allocated by this table. Variable IDs are table-local indexes;
+    /// callers must keep each allocated ID with its own table.
     pub fn unify(&mut self, db: &'db dyn Db, a: InferTy<'db>, b: InferTy<'db>) -> bool {
+        if [&a, &b]
+            .into_iter()
+            .any(|ty| matches!(ty, InferTy::Var(id) if id.index() as usize >= self.nodes.len()))
+        {
+            return false;
+        }
         let a = self.shallow_resolve(a);
         let b = self.shallow_resolve(b);
         match (a, b) {
-            (InferTy::Var(va), InferTy::Var(vb)) => {
-                let ra = self.find_root(va.index());
-                let rb = self.find_root(vb.index());
-                if ra == rb {
-                    return true;
-                }
-                // Union by rank.
-                let (Some(Node::Root { rank: rank_a }), Some(Node::Root { rank: rank_b })) = (
-                    self.nodes.get(ra as usize).cloned(),
-                    self.nodes.get(rb as usize).cloned(),
-                ) else {
+            (InferTy::Var(a), InferTy::Var(b)) => a == b || self.unite(a.index(), b.index()),
+            (InferTy::Var(variable), known) | (known, InferTy::Var(variable)) => {
+                let Some(Node::Root { equal_to, .. }) =
+                    self.nodes.get_mut(variable.index() as usize)
+                else {
                     return false;
                 };
-                if rank_a >= rank_b {
-                    self.nodes[rb as usize] = Node::Child(ra);
-                    if rank_a == rank_b
-                        && let Node::Root { ref mut rank } = self.nodes[ra as usize]
-                    {
-                        *rank = rank.saturating_add(1);
-                    }
-                } else {
-                    self.nodes[ra as usize] = Node::Child(rb);
-                }
+                *equal_to = Some(known);
                 true
             }
-            (InferTy::Var(v), concrete) | (concrete, InferTy::Var(v)) => {
-                let root = self.find_root(v.index());
-                if let Some(data) = self.var_data.get_mut(root as usize) {
-                    data.equal_to = Some(concrete);
-                    true
-                } else {
-                    false
-                }
-            }
-            (InferTy::IntLiteral, InferTy::IntLiteral)
-            | (InferTy::LongLiteral, InferTy::LongLiteral)
-            | (InferTy::FloatLiteral, InferTy::FloatLiteral)
-            | (InferTy::DoubleLiteral, InferTy::DoubleLiteral) => true,
-            (InferTy::Resolved(ta), InferTy::Resolved(tb)) => ta == tb,
             // A numeric literal unifies only with a resolved type of the
             // matching numeric family — narrowed/widened by `resolve_completely`.
             (InferTy::IntLiteral | InferTy::LongLiteral, InferTy::Resolved(t))
@@ -200,78 +151,68 @@ impl<'db> InferenceTable<'db> {
             | (InferTy::Resolved(t), InferTy::FloatLiteral | InferTy::DoubleLiteral) => {
                 is_floating_type(t, db)
             }
-            _ => false,
+            (a, b) => a == b,
         }
     }
 
-    /// Whether `ty` resolves (after following union-find and any equality
-    /// constraint) to a variable that carries no information at all. A variable
-    /// in this state never unified with anything, so `resolve_completely` would
-    /// fall back to bare `TypeKind::Error` (`REQ-2204`). A non-`Var`
-    /// (already-resolved) `InferTy` is never unconstrained in this sense.
-    pub fn is_wholly_unconstrained(&mut self, ty: &InferTy<'db>) -> bool {
-        match self.shallow_resolve(ty.clone()) {
-            InferTy::Var(id) => {
-                let root = self.find_root(id.index());
-                self.var_data
-                    .get(root as usize)
-                    .is_some_and(|data| data.equal_to.is_none())
-            }
-            _ => false,
+    /// Joins the sets of two representatives by rank. `false` when one of them
+    /// isn't a variable of this table.
+    fn unite(&mut self, a: u32, b: u32) -> bool {
+        let (Some(&Node::Root { rank: rank_a, .. }), Some(&Node::Root { rank: rank_b, .. })) =
+            (self.nodes.get(a as usize), self.nodes.get(b as usize))
+        else {
+            return false;
+        };
+        let (child, parent) = if rank_a < rank_b { (a, b) } else { (b, a) };
+        self.nodes[child as usize] = Node::Child(parent);
+        if rank_a == rank_b
+            && let Node::Root { rank, .. } = &mut self.nodes[parent as usize]
+        {
+            *rank = rank.saturating_add(1);
         }
+        true
+    }
+
+    /// Whether `ty` is a variable of a set nothing is known of, which
+    /// [`Self::resolve_completely`] makes a bare `TypeKind::Error`
+    /// (`REQ-2204`).
+    pub fn is_wholly_unconstrained(&self, ty: &InferTy<'db>) -> bool {
+        matches!(ty, InferTy::Var(id) if self.equality(self.root(id.index())).is_none())
     }
 
     /// Fully resolve an `InferTy` to a concrete `Type`, applying defaults for
     /// unsolved literals and collapsing unsolved variables to `Error` (`REQ-2204`).
     ///
     /// `expected` is consulted for `IntLiteral`/`DoubleLiteral` (JLS §5.2
-    /// constant narrowing/widening); `LongLiteral`/`FloatLiteral` always
-    /// resolve to their own suffix-implied type.
+    /// constant narrowing/widening). A `long`/`float`-suffixed literal (`1L`,
+    /// `1f`) keeps its own suffix-implied type: constant narrowing applies
+    /// only to a suffixless `int` literal assigned to `byte`/`short`/`char`.
     pub fn resolve_completely(
         &mut self,
         ty: InferTy<'db>,
         expected: Option<&InferTy<'db>>,
         db: &'db dyn Db,
     ) -> Type<'db> {
-        match self.shallow_resolve(ty) {
-            InferTy::Resolved(t) => t,
-            InferTy::Var(_) => Type::new_error(db),
-            InferTy::IntLiteral => {
-                if let Some(expected) = expected
-                    && let InferTy::Resolved(t) = self.shallow_resolve(expected.clone())
-                    && is_integral_type(t, db)
-                {
-                    return t;
-                }
-                vlie_type_views::kotlin_view::value_type(db, self.view, PrimitiveType::Int)
-            }
-            // A `long`/`float`-suffixed literal (`1L`, `1f`) is fixed at its
-            // own suffix-implied type — unlike an unsuffixed literal, it
-            // never narrows/widens to a differently-sized expected type (JLS
-            // §5.2's constant-narrowing conversion only applies to a
-            // suffixless `int` literal assigned to `byte`/`short`/`char`).
-            InferTy::LongLiteral => {
-                vlie_type_views::kotlin_view::value_type(db, self.view, PrimitiveType::Long)
-            }
-            InferTy::FloatLiteral => {
-                vlie_type_views::kotlin_view::value_type(db, self.view, PrimitiveType::Float)
-            }
-            InferTy::DoubleLiteral => {
-                if let Some(expected) = expected
-                    && let InferTy::Resolved(t) = self.shallow_resolve(expected.clone())
-                    && is_floating_type(t, db)
-                {
-                    return t;
-                }
-                vlie_type_views::kotlin_view::value_type(db, self.view, PrimitiveType::Double)
-            }
+        let ty = self.shallow_resolve(ty);
+        let fits = |expected| match ty {
+            InferTy::IntLiteral => is_integral_type(expected, db),
+            InferTy::DoubleLiteral => is_floating_type(expected, db),
+            _ => false,
+        };
+        if let Some(expected) = expected
+            && let InferTy::Resolved(expected) = self.shallow_resolve(expected.clone())
+            && fits(expected)
+        {
+            return expected;
         }
+        self.default_type(&ty, db)
+            .unwrap_or_else(|| Type::new_error(db))
     }
 }
 
 fn is_integral_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
     matches!(
-        vlie_type_views::kotlin_view::primitive_of(db, ty),
+        primitive_of(db, ty),
         Some(
             PrimitiveType::Byte
                 | PrimitiveType::Short
@@ -284,7 +225,7 @@ fn is_integral_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
 
 fn is_floating_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
     matches!(
-        vlie_type_views::kotlin_view::primitive_of(db, ty),
+        primitive_of(db, ty),
         Some(PrimitiveType::Float | PrimitiveType::Double)
     )
 }

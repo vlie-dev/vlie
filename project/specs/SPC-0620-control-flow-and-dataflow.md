@@ -85,31 +85,32 @@ over-approximates exceptions for dataflow. `flow_diagnostics` reads
 `InferenceResult` to supply those explicit inputs and checks resolved
 calls, Lombok `val` finality and `tailrec` self-calls.
 
-| Stage           | Owner                                                                  | Purpose                                                                                                                   |
-| --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Structural flow | `vlie_hir_queries::flow::flow_skeleton`                                | Evaluation order, branches, loop and jump ownership, callable boundaries and cleanup routes                               |
-| Typed flow      | `vlie-inference-bodies::InferenceFlow`, `InferenceResult`, `TypedFlow` | Persistent smart-cast facts and typed edges specialized by normal exits, match coverage and lambda invocation bounds      |
-| Diagnostic flow | `vlie-cfg-queries`                                                     | Basic blocks and operations for definite assignment, finality, captures, reachability, exhaustiveness and non-local jumps |
+| Stage           | Owner                                                                      | Purpose                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Structural flow | `vlie_hir_queries::flow::flow_skeleton`                                    | Evaluation order, branches, loop and jump ownership, callable boundaries and cleanup routes                               |
+| Typed flow      | `vlie-inference-flow-facts::InferenceFlow`, `InferenceResult`, `TypedFlow` | Persistent smart-cast facts and typed edges specialized by normal exits, match coverage and lambda invocation bounds      |
+| Diagnostic flow | `vlie-cfg-queries`                                                         | Basic blocks and operations for definite assignment, finality, captures, reachability, exhaustiveness and non-local jumps |
 
-Smart casts live in the `RefinementGraph` of `vlie-inference-bodies`'s
-forward walk (`REQ-2733`) because expression-local type refinements are
-needed before member calls on narrowed values are typed. The structural
-HIR `flow_skeleton` supplies pre-resolution path information to capture
-analysis. Inference nodes hold persistent `FlowFacts`, mark incoming
-edges dead and derive joins from graph points. The graph owns pending
-branch, loop and exception edges and the safe-call result node pairs.
-The flow diagnostic builder reads the attributed edges published by
-inference through `typed_successors`. A Kotlin expression producing its
-own non-null `Nothing` value evaluates its operands, emits its operation
-and ends the block with a throw edge to the active handler or exit.
-Control wrappers and structural jumps already own their exits, so they
-add no further typed throw. Its lexical successor is dead, preserving
-Kotlin's assignment state for unreachable code. The typed exit set
-excludes calls with unresolved receiver types and calls with resolved
-non-local loop jumps through their lambdas. The latter retain their jump
-routes. A do-while loop uses the generic loop body and step
-representation, so it accepts a recovered or non-block body without
-requiring a specific synthetic block shape.
+Smart casts live in the `RefinementGraph` of
+`vlie-inference-flow-facts`, which the forward walk of
+`vlie-inference-bodies` builds (`REQ-2733`) because expression-local
+type refinements are needed before member calls on narrowed values are
+typed. The structural HIR `flow_skeleton` supplies pre-resolution path
+information to capture analysis. Inference nodes hold persistent
+`FlowFacts`, mark incoming edges dead and derive joins from graph
+points. The graph owns pending branch, loop and exception edges and the
+safe-call result node pairs. The flow diagnostic builder reads the
+attributed edges published by inference through `typed_successors`. A
+Kotlin expression producing its own non-null `Nothing` value evaluates
+its operands, emits its operation and ends the block with a throw edge
+to the active handler or exit. Control wrappers and structural jumps
+already own their exits, so they add no further typed throw. Its lexical
+successor is dead, preserving Kotlin's assignment state for unreachable
+code. The typed exit set excludes calls with unresolved receiver types
+and calls with resolved non-local loop jumps through their lambdas. The
+latter retain their jump routes. A do-while loop uses the generic loop
+body and step representation, so it accepts a recovered or non-block
+body without requiring a specific synthetic block shape.
 
 ## Boundary
 
@@ -535,8 +536,16 @@ Key CFG lowering invariants and trade-offs:
   visits, every round included, to `flow_block_visits`, and the nodes
   its set operations built, combined or compared to `flow_state_words`
   (`SPC-0830`). Non-lattice analyses (`SsaForm` in `ssa.rs` and smart
-  casts in `vlie-inference-bodies::InferenceFlow`) build on top of or
-  outside `dataflow::solve`.
+  casts in `vlie-inference-flow-facts::InferenceFlow`) build on top of
+  or outside `dataflow::solve`. For a Java switch, `InferenceFlow`
+  collects the normal arm exits and jumps targeting it. The dispatch's
+  no-arm-selected path contributes only if the structural match has no
+  default and the typed selector and labels do not require
+  exhaustiveness. The branch-coverage owner shares that requirement with
+  the attribution walk and the published typed flow. A colon-form
+  fallthrough contributes to the next arm, not to the switch's exit;
+  only an actual `break`, `yield` or normally completing arm supplies
+  its facts to that exit.
 - **Definite assignment and unassignment (`definite_assignment.rs`)**:
 - `DefiniteAssignment` is a forward intersection analysis with
   parameters, including typed Kotlin context parameters, assigned at

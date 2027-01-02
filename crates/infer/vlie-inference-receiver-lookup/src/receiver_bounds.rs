@@ -12,7 +12,7 @@
 use rustc_hash::FxHashSet;
 use smallvec::{SmallVec, smallvec};
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_type_model::{Nullability, Type, TypeKind};
+use vlie_type_model::{Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
@@ -90,31 +90,10 @@ pub fn receiver_bound_classes<'db>(
                 if !seen_vars.insert((*owner, *index)) {
                     continue;
                 }
-                if let Some(written) =
-                    vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
-                        ctx.db, ctx.view, *owner, *index,
-                    )
-                {
-                    pending.extend(written.into_iter().rev());
-                } else {
-                    let resolved = vlie_inference_context::utils::resolve_type_param_bound_types(
-                        ctx, *owner, *index,
-                    );
-                    pending.extend(resolved.into_iter().rev());
-                    let siblings = vlie_type_hierarchy::declared_bounds::type_param_bound_siblings(
-                        ctx.db, ctx.view, *owner, *index,
-                    );
-                    for &sibling in siblings.iter().rev() {
-                        pending.push(Type::new(
-                            ctx.db,
-                            TypeKind::TypeParam {
-                                owner: *owner,
-                                index: sibling,
-                            },
-                            Nullability::NotNull,
-                        ));
-                    }
-                }
+                let written = vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
+                    ctx.db, ctx.view, *owner, *index,
+                );
+                pending.extend(written.into_iter().flatten().rev());
             }
             TypeKind::Captured { upper, .. } => {
                 let upper = ty.captured_upper(ctx.db).unwrap_or(*upper);

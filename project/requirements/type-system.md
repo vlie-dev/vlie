@@ -347,7 +347,9 @@ one declared without `fun` included.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-context-tests/tests/it/utils/captures/java_wildcards.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 When a wildcard instantiates a type parameter that declares more than
@@ -362,6 +364,8 @@ bound (JLS 5.1.10).
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/utils/captures/declared_bounds.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/utils/captures/kotlin_projections.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
@@ -375,7 +379,9 @@ declared bound, and never a one-element intersection.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-context-tests/tests/it/utils/captures/java_wildcards.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST apply each declared bound with wildcard arguments of its
@@ -576,7 +582,8 @@ Kotlin file and the Java spelling in a Java file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-constraints-tests/tests/it/constraints/class_types.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 Type arguments MUST survive the Kotlin-to-JVM mapped-type correspondence
 positionally and unchanged.
@@ -625,7 +632,8 @@ test, because a wrong entry silently equates two unrelated types.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-constraints-tests/tests/it/constraints/class_types.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 When inference reduces a constraint between two applied types with
 different bases, it MUST map a Kotlin core base to its JVM counterpart
@@ -692,7 +700,9 @@ inference variable (JLS 5.1.10), as for
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-constraints/src/lib.rs,
+- tests:
+  [tests/crates/vlie-inference-constraints-tests/tests/it/substitution.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/utils/inference_variables.rs,
   tests/crates/vlie-inference-tests/tests/it/java_type_views.rs,
   tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
@@ -760,8 +770,9 @@ chains.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_reduction.rs,
+  [tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/variance.rs,
+  tests/crates/vlie-inference-constraints-tests/tests/it/constraints/containment.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,

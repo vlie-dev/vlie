@@ -565,7 +565,7 @@ Scopes {
   251..253    " 0"                  Literal             Int
   229..254    ""                    Yield               Nothing
   <no range>  <?>                   Block               Unit
-  62..264     " switch (x) {"       Match               Unit
+  62..264     " switch (x) {"       Match               Int
   47..265     ""                    Return              Nothing
   45..271     " {"                  Block               Unit
 
@@ -578,7 +578,7 @@ Scopes {
   383..385    " 0"                  Literal             Int
   377..386    " yield 0;"           Yield               Nothing
   <no range>  <?>                   Block               Unit
-  312..396    "switch (42) {"       Match               Unit
+  312..396    "switch (42) {"       Match               Int
   308..397    " id(switch (42) {"   Call                Int
   290..404    " {"                  Block               Unit
 

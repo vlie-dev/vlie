@@ -36,11 +36,7 @@
 ],
 "known_differences":[
 ["12:5-6","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
-["12:37-70","e",["kotlin.collections.Map<kotlin.reflect.KParameter!,kotlin.Any?>!"],["kotlin.collections.Map<kotlin.reflect.KParameter!,:bottom?>!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
-["12:37-70","t",["t(kotlin.reflect.KParameter!,kotlin.Any?)"],["t(kotlin.reflect.KParameter!,:bottom?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
-["12:37-70","s",["f(kotlin.collections.Iterable<kotlin.reflect.KParameter!>!;f(;kotlin.reflect.KParameter!;kotlin.Any?)!;kotlin.collections.Map<kotlin.reflect.KParameter!,kotlin.Any?>!)"],["f(kotlin.collections.Iterable<kotlin.reflect.KParameter!>!;f(;kotlin.reflect.KParameter!;:bottom?)!;kotlin.collections.Map<kotlin.reflect.KParameter!,:bottom?>!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
 ["12:62-70","e",["f(;kotlin.reflect.KParameter!;kotlin.Any?)!"],["f(;kotlin.reflect.KParameter!;:bottom?)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
-["12:62-70","x",["f(;kotlin.reflect.KParameter!;kotlin.Any?)!"],["f(;kotlin.reflect.KParameter!;:bottom?)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
 ["13:55-56","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
 ]
 }

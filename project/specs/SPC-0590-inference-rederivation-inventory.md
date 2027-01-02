@@ -149,10 +149,9 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   `collect_rigid_type_param_owners`) covers inner methods, constructors,
   and generic properties/accessors through the full enclosing chain.
   Unit tests in
-  `tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs`,
-  `tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs`,
+  `tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs`
   and
-  `tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs`
+  `tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs`
   verify `PropertyWriter`'s `getAnnotation(acls)` body-bound check
   (`REQ-2425`), self-recursive bounded calls (`REQ-2442`), inner-class
   shadowing, local-class primary-constructor property slot alignment,

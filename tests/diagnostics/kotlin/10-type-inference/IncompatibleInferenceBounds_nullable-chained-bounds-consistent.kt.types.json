@@ -23,10 +23,5 @@
 ["12:10-17","x","Box<Animal!>!"],
 ["12:19-23","e",":bottom?"],
 ["12:19-23","x","Animal?"]
-],
-"known_differences":[
-["12:5-24","t",["t(Animal!,Animal?)"],["t(Animal!,:bottom?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
-["12:5-24","s",["f(;Box<Animal!>!,Animal?;kotlin.Unit!)"],["f(;Box<Animal!>!,:bottom?;kotlin.Unit!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
-["12:19-23","x",["Animal?"],[":bottom?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

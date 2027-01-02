@@ -16,6 +16,7 @@ vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-type-views = { path = "../vlie-type-views" }
 vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
 vlie-inference-constraints = { path = "../vlie-inference-constraints" }

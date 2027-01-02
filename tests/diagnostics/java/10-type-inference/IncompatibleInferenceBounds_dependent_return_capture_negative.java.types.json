@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"50652548df469a80",
+"files":["IncompatibleInferenceBounds_dependent_return_capture_negative.java"],
+"records":[
+["16:41-47","e","DependentReturnCapture.Pair<java.lang.Number,c(,java.lang.Number)>"],
+["16:41-47","t","t(java.lang.Number)"],
+["16:41-47","s","f(;;DependentReturnCapture.Pair<java.lang.Number,*>)"],
+["16:41-47","x","DependentReturnCapture.View<+java.lang.Number>"],
+["17:59-70","e","DependentReturnCapture.Recursive<java.lang.Object,c(,java.lang.Comparable<:ref>)>"],
+["17:59-70","t","t(java.lang.Object)"],
+["17:59-70","s","f(;;DependentReturnCapture.Recursive<java.lang.Object,*>)"],
+["17:59-70","x","DependentReturnCapture.Recursive<*,+java.lang.Comparable<*>>"],
+["18:56-63","e","DependentReturnCapture.Mixed<java.lang.String,c(,i(java.lang.Comparable<java.lang.String>,java.lang.Object,java.lang.Runnable))>"],
+["18:56-63","t","t(java.lang.String)"],
+["18:56-63","s","f(;;DependentReturnCapture.Mixed<java.lang.String,*>)"],
+["18:56-63","x","DependentReturnCapture.Mixed<*,+java.lang.Comparable<java.lang.String>>"]
+],
+"known_differences":[
+["16:41-47","s",["f(;;DependentReturnCapture.Pair<java.lang.Number,*>)"],["f(;;DependentReturnCapture.Pair<'T,*>)"],3777,"The zero-argument invocation's selected signature keeps its return-only T placeholder; the expression capture and inferred Number agree with javac."],
+["17:59-70","s",["f(;;DependentReturnCapture.Recursive<java.lang.Object,*>)"],["f(;;DependentReturnCapture.Recursive<'T,*>)"],3777,"The selected signature keeps the return-only T placeholder; both expression captures retain the recursive Comparable bound and the inferred Object."],
+["18:56-63","e",["DependentReturnCapture.Mixed<java.lang.String,c(,i(java.lang.Comparable<java.lang.String>,java.lang.Object,java.lang.Runnable))>"],["DependentReturnCapture.Mixed<java.lang.String,c(,i(java.lang.Comparable<java.lang.String>,java.lang.Runnable))>"],3777,"Javac publishes the redundant Object component of an all-interface intersection; Vlie's canonical capture GLB omits it. Both retain Comparable<String> and Runnable."],
+["18:56-63","s",["f(;;DependentReturnCapture.Mixed<java.lang.String,*>)"],["f(;;DependentReturnCapture.Mixed<'T,*>)"],3777,"The selected signature still contains the return-only T placeholder; both inferred type-argument observations are String."]
+]
+}

@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e23355f969d3672",
+"files":["TypeMismatch_return_capture_declared_bound_fixed_to_object.java"],
+"records":[
+["12:47-53","e","ReturnCaptureMetadata.Pair<java.lang.Object,c(,ReturnCaptureMetadata.Right)>"],
+["12:47-53","t","t(java.lang.Object)"],
+["12:47-53","s","f(;;ReturnCaptureMetadata.Pair<java.lang.Object,+ReturnCaptureMetadata.Right>)"],
+["12:47-53","x","ReturnCaptureMetadata.Pair<java.lang.Object,+ReturnCaptureMetadata.Right>"],
+["13:45-49","e",":error"],
+["13:45-51","e",":error"],
+["13:45-51","x","ReturnCaptureMetadata.Pair<java.lang.Object,+ReturnCaptureMetadata.Left>"],
+["14:48-54","e","ReturnCaptureMetadata.Pair<ReturnCaptureMetadata.Right,c(,ReturnCaptureMetadata.Right)>"],
+["14:48-54","t","t(ReturnCaptureMetadata.Right)"],
+["14:48-54","s","f(;;ReturnCaptureMetadata.Pair<ReturnCaptureMetadata.Right,+ReturnCaptureMetadata.Right>)"],
+["14:48-54","x","ReturnCaptureMetadata.Pair<ReturnCaptureMetadata.Right,+ReturnCaptureMetadata.Right>"],
+["15:32-38","e","ReturnCaptureMetadata.Pair<java.lang.Object,c(,ReturnCaptureMetadata.Right)>"],
+["15:32-38","t","t(java.lang.Object)"],
+["15:32-38","s","f(;;ReturnCaptureMetadata.Pair<java.lang.Object,+ReturnCaptureMetadata.Right>)"],
+["15:32-38","x","ReturnCaptureMetadata.Pair<java.lang.Object,*>"]
+],
+"known_differences":[
+["12:47-53","s",["f(;;ReturnCaptureMetadata.Pair<java.lang.Object,+ReturnCaptureMetadata.Right>)"],["f(;;ReturnCaptureMetadata.Pair<'T,+ReturnCaptureMetadata.Right>)"],3777,"The selected zero-argument method signature retains its return-only T placeholder; the expression capture and inferred Object agree with javac."],
+["13:45-49","e",[":error"],[],3779,"Javac publishes an error at the rejected invocation's selector. Vlie has no separate selector expression observation."],
+["13:45-51","e",[":error"],["ReturnCaptureMetadata.Pair<java.lang.Object,c(,ReturnCaptureMetadata.Right)>"],3779,"The target rejects the invocation in both implementations; Vlie retains the recovered candidate's captured result instead of publishing an error type."],
+["13:45-51","t",[],["t(java.lang.Object)"],3779,"Javac omits inferred arguments of the rejected invocation; Vlie exposes the recovered candidate's Object argument."],
+["13:45-51","s",[],["f(;;ReturnCaptureMetadata.Pair<'T,+ReturnCaptureMetadata.Right>)"],3779,"Javac omits the rejected method signature; Vlie retains a recovery signature with the return-only placeholder."],
+["14:48-54","s",["f(;;ReturnCaptureMetadata.Pair<ReturnCaptureMetadata.Right,+ReturnCaptureMetadata.Right>)"],["f(;;ReturnCaptureMetadata.Pair<'T,+ReturnCaptureMetadata.Right>)"],3777,"The selected signature keeps T while the inferred Right and captured expression agree with javac."],
+["15:32-38","s",["f(;;ReturnCaptureMetadata.Pair<java.lang.Object,+ReturnCaptureMetadata.Right>)"],["f(;;ReturnCaptureMetadata.Pair<'T,+ReturnCaptureMetadata.Right>)"],3777,"The selected signature retains T at an unbounded target; the inferred Object and captured expression agree with javac."]
+]
+}

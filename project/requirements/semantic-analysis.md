@@ -283,7 +283,7 @@ recursion, so recursion depth never tracks nesting depth.
 - revised: 2026-12-24
 - verification: static
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  [tests/crates/vlie-inference-context-tests/tests/it/refinements/deep_bodies.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
@@ -901,8 +901,9 @@ when no target type exists.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
-  tests/crates/vlie-inference-tests/tests/restored/refinements.rs]
+  [tests/crates/vlie-inference-flow-facts-tests/tests/it/flow_state/copies.rs,
+  tests/crates/vlie-inference-flow-facts-tests/tests/it/flow_state/joins.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt]
 
 Smart-cast narrowing MUST survive branching and merge correctly at join
 points without changing the variable's declared type.
@@ -1233,7 +1234,13 @@ report `Dog` as a subtype of `Animal`.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  [tests/crates/vlie-inference-context-tests/tests/it/pcla/components.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/pcla/exchange.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/pcla/merge.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/pcla/receivers.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/pcla/trial_properties.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/pcla/trials.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
@@ -1272,7 +1279,9 @@ MUST constrain their types jointly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+- tests:
+  [tests/crates/vlie-inference-context-tests/tests/it/pcla/storage.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/types/kotlin/PclaExpectedBuilderBody.kt]
 
@@ -1621,10 +1630,16 @@ extension called on the wrong receiver type.
 - verification: behavioural
 - tests: [tests/layers/types/kotlin/ContravariantDirectionTypes.kt,
   tests/layers/types/kotlin/NestedPartialCallTypes.kt,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/literal.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/completion/modes.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/literal/approximation.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/literal/reduction.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/only_input.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/resolution.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/upper_bounds.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/solver_forks.rs,
+  tests/crates/vlie-inference-constraints-tests/tests/it/forks/budget.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/06-resolution/ScopeTowerAndImplicitReceiversProbeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/AnvilReceiverSequenceSeed.kt,
@@ -1667,11 +1682,7 @@ extension called on the wrong receiver type.
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_nested-partial-call-match.kt,
   tests/diagnostics/kotlin/11-call-application/OverloadSpecificitySeedFlatMapAndUdfProbeIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/OverrideDefaultsStdlibExtremaAndLowPriorityOverloadIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PlusAssignNullListPlusDatasetConsumerAndMapDelegateIsClean.kt,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_upper_glb.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_direction_calculation.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_direction.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs]
+  tests/diagnostics/kotlin/11-call-application/PlusAssignNullListPlusDatasetConsumerAndMapDelegateIsClean.kt]
 
 When the constraint solver cannot fix a type variable of a Kotlin
 generic call, the analyzer MUST report an inference error whose code
@@ -1991,12 +2002,20 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
   tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/capture/recursion.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/literal/approximation.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/forks.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/policy/nullable_variable.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/self_type.rs,
+  tests/crates/vlie-inference-constraints-kotlin-tests/tests/it/solver_forks.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/deep_bodies.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/later_writes.rs,
+  tests/crates/vlie-inference-context-tests/tests/it/refinements/qualified_places.rs,
   tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs]
+  tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.

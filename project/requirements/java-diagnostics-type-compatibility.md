@@ -23,11 +23,15 @@ revised: 2027-01-02
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_body_class_construction_scope.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_standalone_switch_mixed_yields.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_switch_condition.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_incompatible.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_return_capture_declared_bound_fixed_to_object.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_declared_bound_of_a_capture_misses_the_target.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]
 
 When a value in an initializer, assignment, argument, or return position
@@ -631,7 +635,8 @@ promotes to `int`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_body_reaches_its_end.java,
+  [tests/diagnostics/java/08-type-compatibility/LambdaConditionalBodyForVoid_conditional_or_switch_body_for_void_target.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_body_reaches_its_end.java,
   tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_kotlin_unit_callback.java]
 
 When a Java lambda's body doesn't give the result its target's function
@@ -795,7 +800,8 @@ classes inside it.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/29-unused-and-redundant-code-warnings/RedundantCast.java,
+  [tests/crates/vlie-inference-context-tests/tests/it/context_env/expression_types.rs,
+  tests/diagnostics/java/29-unused-and-redundant-code-warnings/RedundantCast.java,
   tests/diagnostics/java/29-unused-and-redundant-code-warnings/RedundantCast_captured_operand_negative.java,
   tests/diagnostics/java/29-unused-and-redundant-code-warnings/RedundantCast_erased_unchecked_invocation_negative.java]
 
