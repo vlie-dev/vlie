@@ -676,9 +676,8 @@ fn java_invocation_takes_precedence_over_kotlin_entry_and_preserves_captured_loc
 fn functional_targets_distinguish_non_applied_and_java_versus_kotlin_sam_rules() {
     let mut fixture = TestDb::new();
     let (java_sf, _) = fixture.add_java("public interface JavaSam { void run(); }");
-    let (kt_sf, _) = fixture.add_kotlin(
-        "interface PlainKt { fun run() }\nfun interface FunKt { fun run() }",
-    );
+    let (kt_sf, _) =
+        fixture.add_kotlin("interface PlainKt { fun run() }\nfun interface FunKt { fun run() }");
     fixture.seal_workspace();
     let db = fixture.db();
     let kt_view = ClassViewKey::of_file(db, kt_sf.file_id(db));

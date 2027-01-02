@@ -74,8 +74,10 @@ fn kotlin_local_function_with_explicit_return_type_omits_declaration_record() {
             .all(|record| record.role != TypeRole::Declaration),
         "explicit local function return type must not emit a Declaration record: {observed:?}"
     );
-    assert!(!observed.iter().any(|r| r.role == TypeRole::Expression
-        && matches!(&r.ty.shape, SemanticShape::Function { .. })));
+    assert!(
+        !observed.iter().any(|r| r.role == TypeRole::Expression
+            && matches!(&r.ty.shape, SemanticShape::Function { .. }))
+    );
 }
 
 #[test]
@@ -170,11 +172,8 @@ fn kotlin_inferred_top_level_member_and_inner_class_declarations_use_body_hooks(
         Some(Type::new_primitive(db, PrimitiveType::Int))
     }
 
-    with_body_hooks(
-        Some(inferred_fn_return),
-        Some(inferred_prop_type),
-        || {
-            let text = "val topProp = 17\n\
+    with_body_hooks(Some(inferred_fn_return), Some(inferred_prop_type), || {
+        let text = "val topProp = 17\n\
                         fun exprFn() = 17\n\
                         fun blockFn() { 17 }\n\
                         class Host {\n\
@@ -184,33 +183,32 @@ fn kotlin_inferred_top_level_member_and_inner_class_declarations_use_body_hooks(
                                 fun innerBlock() { 20 }\n\
                             }\n\
                         }";
-            let observed = records(Language::Kotlin, text);
-            assert_eq!(
-                record_at(&observed, text, "topProp", TypeRole::Declaration).ty,
-                kotlin_nominal("kotlin.Int", &[])
-            );
-            assert_eq!(
-                record_at(&observed, text, "memberProp", TypeRole::Declaration).ty,
-                kotlin_nominal("kotlin.Int", &[])
-            );
-            assert_eq!(
-                record_at(&observed, text, "exprFn", TypeRole::Declaration).ty,
-                kotlin_nominal("kotlin.Long", &[])
-            );
-            assert_eq!(
-                record_at(&observed, text, "blockFn", TypeRole::Declaration).ty,
-                kotlin_nominal("kotlin.Unit", &[])
-            );
-            assert_eq!(
-                record_at(&observed, text, "innerExpr", TypeRole::Declaration).ty,
-                kotlin_nominal("kotlin.Long", &[])
-            );
-            assert_eq!(
-                record_at(&observed, text, "innerBlock", TypeRole::Declaration).ty,
-                kotlin_nominal("kotlin.Unit", &[])
-            );
-        },
-    );
+        let observed = records(Language::Kotlin, text);
+        assert_eq!(
+            record_at(&observed, text, "topProp", TypeRole::Declaration).ty,
+            kotlin_nominal("kotlin.Int", &[])
+        );
+        assert_eq!(
+            record_at(&observed, text, "memberProp", TypeRole::Declaration).ty,
+            kotlin_nominal("kotlin.Int", &[])
+        );
+        assert_eq!(
+            record_at(&observed, text, "exprFn", TypeRole::Declaration).ty,
+            kotlin_nominal("kotlin.Long", &[])
+        );
+        assert_eq!(
+            record_at(&observed, text, "blockFn", TypeRole::Declaration).ty,
+            kotlin_nominal("kotlin.Unit", &[])
+        );
+        assert_eq!(
+            record_at(&observed, text, "innerExpr", TypeRole::Declaration).ty,
+            kotlin_nominal("kotlin.Long", &[])
+        );
+        assert_eq!(
+            record_at(&observed, text, "innerBlock", TypeRole::Declaration).ty,
+            kotlin_nominal("kotlin.Unit", &[])
+        );
+    });
 }
 
 #[test]

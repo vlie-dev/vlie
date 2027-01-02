@@ -87,9 +87,7 @@ fn dispatch_body_facts<'db>(
 }
 
 fn dispatch_fn_return<'db>(db: &'db dyn Db, function: FunctionLoc<'db>) -> Option<Type<'db>> {
-    FN_RETURN_OVERRIDE
-        .get()
-        .and_then(|hook| hook(db, function))
+    FN_RETURN_OVERRIDE.get().and_then(|hook| hook(db, function))
 }
 
 fn dispatch_property_type<'db>(db: &'db dyn Db, function: FunctionLoc<'db>) -> Option<Type<'db>> {

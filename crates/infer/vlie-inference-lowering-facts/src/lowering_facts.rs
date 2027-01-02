@@ -15,9 +15,7 @@ use vlie_inference_context::utils::substitute_solved_infer_vars;
 use vlie_salsa::Db;
 use vlie_type_model::{Type, TypeKind};
 
-use crate::coercions::{
-    classify_value_coercions, is_eligible_coercion_pair, is_valid_sam_target,
-};
+use crate::coercions::{classify_value_coercions, is_eligible_coercion_pair, is_valid_sam_target};
 
 /// Extract grounded [`BodyLoweringFacts`] and validated coercions from the
 /// inference tables collected during a single body walk.

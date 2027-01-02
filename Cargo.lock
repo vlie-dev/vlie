@@ -7539,6 +7539,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "inventory",
  "rustc-hash 2.1.4",
+ "salsa",
  "smol_str",
  "vlie-core",
  "vlie-declaration-index",

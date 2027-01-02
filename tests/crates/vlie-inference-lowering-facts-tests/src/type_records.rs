@@ -4,9 +4,8 @@
 //! Core expression, coordinate, literal folding, parentheses, and spread type records.
 
 use std::cell::Cell;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
 
 use vlie_core::type_record::{SemanticShape, TypeNullability, TypeRole};
 use vlie_hir_queries::{
@@ -103,7 +102,12 @@ fn kotlin_unary_plus_nested_signs_and_non_int_operands_follow_folding_rules() {
 
     let local_neg = "fun f(): Int = -arrayValue";
     let local_result = records(Language::Kotlin, local_neg);
-    record_at(&local_result, local_neg, "-arrayValue", TypeRole::Expression);
+    record_at(
+        &local_result,
+        local_neg,
+        "-arrayValue",
+        TypeRole::Expression,
+    );
     record_at(&local_result, local_neg, "arrayValue", TypeRole::Expression);
 }
 
@@ -184,7 +188,12 @@ fn kotlin_string_template_concatenation_folds_and_suppresses_intermediate_expect
     with_body_facts(concat_with_arg_targets, || {
         let folded = "fun f(x: Int): String = \"a$x\" + \"b\" + \"c\"";
         let result = records(Language::Kotlin, folded);
-        record_at(&result, folded, "\"a$x\" + \"b\" + \"c\"", TypeRole::Expression);
+        record_at(
+            &result,
+            folded,
+            "\"a$x\" + \"b\" + \"c\"",
+            TypeRole::Expression,
+        );
         assert!(
             records_at(&result, folded, "\"a$x\" + \"b\"", TypeRole::Expression).is_empty(),
             "intermediate folded plus must not emit an expression record"
@@ -369,8 +378,8 @@ fn java_negation_preserves_parenthesized_and_octal_operands() {
 #[test]
 fn collect_file_unwinds_on_salsa_cancellation_between_bodies() {
     thread_local! {
-        static CANCEL_TX: Cell<Option<mpsc::Sender<()>>> = const { Cell::new(None) };
-        static CANCEL_ACK: Cell<Option<mpsc::Receiver<()>>> = const { Cell::new(None) };
+        static ENTERED: Cell<Option<Arc<Barrier>>> = const { Cell::new(None) };
+        static CANCEL_FLAG_SET: Cell<Option<Arc<Barrier>>> = const { Cell::new(None) };
         static VISITED: Cell<Option<Arc<AtomicUsize>>> = const { Cell::new(None) };
     }
 
@@ -385,11 +394,11 @@ fn collect_file_unwinds_on_salsa_cancellation_between_bodies() {
             prev
         });
         if count == 0 {
-            if let Some(tx) = CANCEL_TX.with(Cell::take) {
-                let _ = tx.send(());
+            if let Some(entered) = ENTERED.with(Cell::take) {
+                entered.wait();
             }
-            if let Some(rx) = CANCEL_ACK.with(Cell::take) {
-                let _ = rx.recv();
+            if let Some(flag_set) = CANCEL_FLAG_SET.with(Cell::take) {
+                flag_set.wait();
             }
         }
         BodyInferenceWithFacts {
@@ -398,53 +407,67 @@ fn collect_file_unwinds_on_salsa_cancellation_between_bodies() {
         }
     }
 
+    let entered = Arc::new(Barrier::new(2));
+    let cancel_flag_set = Arc::new(Barrier::new(2));
+    let cancel_hook = Arc::clone(&cancel_flag_set);
+    let armed = Arc::new(AtomicBool::new(false));
+    let armed_hook = Arc::clone(&armed);
+    let cancel_signaled = Arc::new(AtomicBool::new(false));
+    let cancel_signaled_hook = Arc::clone(&cancel_signaled);
+
     let text = "class A { int first() { return 1; } int second() { return 2; } }";
-    let (mut fixture, source) = TestDb::single_java(text);
-    fixture.seal_workspace();
-    let snapshot = fixture.db().clone();
-    let (start_tx, start_rx) = mpsc::channel();
-    let (ack_tx, ack_rx) = mpsc::channel();
-    let visited = Arc::new(AtomicUsize::new(0));
-
-    let writer = std::thread::spawn(move || {
-        start_rx.recv().expect("first body reached");
-        ack_tx.send(()).expect("writer acknowledged");
-        fixture.set_file_text(source, "class A {}");
-    });
-
-    CANCEL_TX.set(Some(start_tx));
-    CANCEL_ACK.set(Some(ack_rx));
-    VISITED.set(Some(Arc::clone(&visited)));
-    let outcome = with_body_facts(cancel_after_first_body, || {
-        // The snapshot stays live while the writer thread requests cancellation,
-        // so `collect_file` unwinds via `unwind_if_revision_cancelled` on the
-        // next body loop iteration.
-        let mut caught = None;
-        for _ in 0..1000 {
-            let result = vlie_salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
-                collect_file(&snapshot, source, "example".into(), text)
-            }));
-            if let Err(cancelled) = result {
-                caught = Some(cancelled);
-                break;
-            }
-            std::thread::yield_now();
+    let mut fixture = TestDb::with_event_hook(move |event| {
+        if armed_hook.load(Ordering::Acquire)
+            && matches!(event.kind, salsa::EventKind::DidSetCancellationFlag)
+            && !cancel_signaled_hook.swap(true, Ordering::AcqRel)
+        {
+            cancel_hook.wait();
         }
-        caught
     });
-    drop(snapshot);
-    CANCEL_TX.set(None);
-    CANCEL_ACK.set(None);
-    VISITED.set(None);
-    writer.join().expect("writer finished");
+    let (source, _) = fixture.add_java(text);
+    fixture.seal_workspace();
+    armed.store(true, Ordering::Release);
 
+    let snapshot = fixture.db().clone();
+    let visited = Arc::new(AtomicUsize::new(0));
+    let entered_worker = Arc::clone(&entered);
+    let flag_set_worker = Arc::clone(&cancel_flag_set);
+    let visited_worker = Arc::clone(&visited);
+
+    let worker = std::thread::spawn(move || {
+        ENTERED.set(Some(entered_worker));
+        CANCEL_FLAG_SET.set(Some(flag_set_worker));
+        VISITED.set(Some(visited_worker));
+        let result = with_body_facts(cancel_after_first_body, || {
+            // SAFETY (AssertUnwindSafe): `snapshot` is dropped immediately on
+            // unwind and never observed after `catch`.
+            vlie_salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                collect_file(&snapshot, source, "example".into(), text)
+            }))
+        });
+        ENTERED.set(None);
+        CANCEL_FLAG_SET.set(None);
+        VISITED.set(None);
+        drop(snapshot);
+        result
+    });
+
+    // Wait until body 1 is active inside `collect_file`, then mutate the file
+    // on the owner thread. `DidSetCancellationFlag` releases the worker
+    // deterministically before body 1 returns so the loop's cancellation
+    // checkpoint unwinds before visiting body 2.
+    entered.wait();
+    fixture.set_file_text(source, "class A {}");
+
+    let outcome = worker.join().expect("worker finished");
     assert!(
-        matches!(outcome, Some(vlie_salsa::Cancelled::PendingWrite)),
+        matches!(outcome, Err(vlie_salsa::Cancelled::PendingWrite)),
         "expected Cancelled::PendingWrite from collect_file, got {outcome:?}"
     );
-    assert!(
-        visited.load(Ordering::Acquire) >= 1,
-        "first body must have started before cancellation"
+    assert_eq!(
+        visited.load(Ordering::Acquire),
+        1,
+        "cancellation between bodies must unwind before visiting the second body"
     );
 }
 

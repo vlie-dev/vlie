@@ -1074,6 +1074,7 @@ arguments in their original lexical order.
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/crates/vlie-inference-lowering-facts-tests/src/coercions.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/coercions_kotlin.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_references.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs,

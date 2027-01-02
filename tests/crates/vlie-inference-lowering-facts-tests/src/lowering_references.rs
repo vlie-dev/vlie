@@ -440,12 +440,7 @@ fn kotlin_reference_sites_ground_qualifiers_and_fallback_handles_unbound_and_non
         .reference_site(fallback_transient_bound)
         .expect("fallback bound ref");
     assert_eq!(bound_fallback.qualifier_type, Some(payload));
-    assert!(
-        !bound_fallback
-            .qualifier_type
-            .unwrap()
-            .has_solver_state(db)
-    );
+    assert!(!bound_fallback.qualifier_type.unwrap().has_solver_state(db));
     assert!(bound_fallback.bound);
     assert_eq!(bound_fallback.name.as_str(), "boundTransient");
     assert!(bound_fallback.kotlin_adapted);
@@ -469,7 +464,7 @@ fn kotlin_reference_sites_ground_qualifiers_and_fallback_handles_unbound_and_non
 
 #[test]
 fn lambda_receiver_scopes_project_kotlin_transient_captures_drop_java_solver_state_and_allow_unlabeled()
-{
+ {
     let (mut fixture, source) = TestDb::single_kotlin(
         "class Box<T>\nclass Payload\nfun f(): Int { val a = { 1 }; return 0 }",
     );

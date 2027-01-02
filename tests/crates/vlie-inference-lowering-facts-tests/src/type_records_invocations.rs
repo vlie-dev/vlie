@@ -8,8 +8,8 @@ use std::sync::Arc;
 use vlie_core::type_record::{SemanticShape, SemanticType, TypeNullability, TypeRole};
 use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
 use vlie_hir_queries::{
-    DefId, DefKind, Expr, ExprTypeMap, FunctionLoc, InferenceExtras,
-    InferenceResult, MemberId, SolvedTypeArgs, SparseMap,
+    DefId, DefKind, Expr, ExprTypeMap, FunctionLoc, InferenceExtras, InferenceResult, MemberId,
+    SolvedTypeArgs, SparseMap,
 };
 use vlie_inference_context::state::{
     BodyInferenceWithFacts, BodyLoweringFacts, LoweringInvocation,
@@ -201,7 +201,12 @@ fn java_block_lambda_omits_body_expected_and_missing_binding_type_omits_signatur
         let text = "interface F { long apply(int a); }\n\
                     class A { void f() { F a = typed -> { return 17; }; F b = untyped -> 18; } }";
         let observed = records(Language::Java, text);
-        record_at(&observed, text, "typed -> { return 17; }", TypeRole::Signature);
+        record_at(
+            &observed,
+            text,
+            "typed -> { return 17; }",
+            TypeRole::Signature,
+        );
         assert!(
             records_at(&observed, text, "{ return 17; }", TypeRole::Expected).is_empty(),
             "block lambda body must not emit Expected on the block"
@@ -213,7 +218,6 @@ fn java_block_lambda_omits_body_expected_and_missing_binding_type_omits_signatur
         record_at(&observed, text, "18", TypeRole::Expected);
     });
 }
-
 
 #[test]
 fn explicit_invocation_signatures_keep_extension_and_constructor_semantics() {
@@ -353,17 +357,27 @@ fn java_constructor_combines_class_and_constructor_type_arguments_without_duplic
             )
         };
         assert_eq!(
-            record_at(&observed, text, "new Box<Integer>()", TypeRole::TypeArguments)
-                .ty
-                .shape,
+            record_at(
+                &observed,
+                text,
+                "new Box<Integer>()",
+                TypeRole::TypeArguments
+            )
+            .ty
+            .shape,
             SemanticShape::Tuple {
                 types: vec![prim("int")]
             }
         );
         assert_eq!(
-            record_at(&observed, text, "new Box<Integer>(1)", TypeRole::TypeArguments)
-                .ty
-                .shape,
+            record_at(
+                &observed,
+                text,
+                "new Box<Integer>(1)",
+                TypeRole::TypeArguments
+            )
+            .ty
+            .shape,
             SemanticShape::Tuple {
                 types: vec![prim("int"), prim("long")]
             }
@@ -439,12 +453,8 @@ fn fallback_signature_substitutes_inherited_supertype_method_args_and_ignores_no
             Nullability::Unknown,
         );
         let int = Type::new_primitive(db, PrimitiveType::Int);
-        let method_owner = vlie_hir_queries::method_type_param_owner(
-            db,
-            function.file(db),
-            box_id,
-            0,
-        );
+        let method_owner =
+            vlie_hir_queries::method_type_param_owner(db, function.file(db), box_id, 0);
         let mut invocations = Vec::new();
         let mut dispatch_receivers = Vec::new();
         let mut method_type_args = Vec::new();
@@ -589,7 +599,6 @@ fn fallback_signature_substitutes_inherited_supertype_method_args_and_ignores_no
     });
 }
 
-
 #[test]
 fn fallback_signature_handles_unresolved_parameters_unqualified_calls_and_facts_method_args() {
     fn fallback_edge_cases<'db>(
@@ -645,12 +654,9 @@ fn fallback_signature_handles_unresolved_parameters_unqualified_calls_and_facts_
                             suspend: false,
                         },
                     ));
-                    if let Some(m_owner) = vlie_hir_queries::method_type_param_owner(
-                        db,
-                        function.file(db),
-                        owner,
-                        1,
-                    ) {
+                    if let Some(m_owner) =
+                        vlie_hir_queries::method_type_param_owner(db, function.file(db), owner, 1)
+                    {
                         facts_method_args.push((
                             id,
                             SolvedTypeArgs {
