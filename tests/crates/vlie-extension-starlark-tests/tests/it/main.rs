@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Starlark extension runtime contracts.
+//! Unit tests for Starlark manifests, arguments, value conversion,
+//! runtime and rules.
 
 use vlie_test_support as _;
 

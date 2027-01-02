@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Isolated contracts for Starlark extension manifests, values, runtime, and rules."
+description = "Unit tests for Starlark manifests, arguments, value conversion, runtime and rules."
 
 [lints]
 workspace = true

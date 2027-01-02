@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Script API catalog, documentation, ranking and packaged script tests.
+//! Script API catalog, description, ranking, reference and skill
+//! contract tests.
 
 use vlie_test_support as _;
 

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Starlark script host, owned values, argument binding and workspace calls.
+//! Starlark script host, owned values, argument binding and workspace
+//! call contract tests.
 
 use vlie_test_support as _;
 

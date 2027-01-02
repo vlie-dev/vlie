@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Script execution state, selection, resource limits and staged edit contracts.
+//! Script execution state, selection, resource limits and staged edit
+//! contract tests.
 
 use vlie_test_support as _;
 

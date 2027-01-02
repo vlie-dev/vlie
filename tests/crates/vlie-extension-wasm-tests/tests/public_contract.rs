@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! WebAssembly extension admission, deterministic execution, cancellation,
+//! and resource-limit contract tests.
+
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::sync::Arc;

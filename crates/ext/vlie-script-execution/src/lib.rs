@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Script execution state, snapshot analysis, resource limits and staged transaction validation.
+//! Script execution state, error construction, path projection, snapshot
+//! analysis, resource limits and staged transaction validation.
 //!
 //! A run owns its snapshot, cancellation and charging state. The staged edit
 //! set assembles primitives, projects intermediate source changes, and checks

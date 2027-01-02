@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Script API catalog, documentation, ranking and packaged script tests."
+description = "Script API catalog, description, ranking, reference and skill contract tests."
 
 [lints]
 workspace = true
