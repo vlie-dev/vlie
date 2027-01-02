@@ -26,7 +26,7 @@ inference cycle_seeds 0
 inference call_sites 14
 inference generic_call_sites 1
 inference parameterized_supertypes 11
-inference subtype_checks 6
+inference subtype_checks 4
 inference escaped_solver_state 0
 flow flow_bodies 20
 flow cfgs_built 15

@@ -581,7 +581,8 @@ from whether the types written by closures preserve a smart cast.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
+  tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionTypeExtensionReceiverResultIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
