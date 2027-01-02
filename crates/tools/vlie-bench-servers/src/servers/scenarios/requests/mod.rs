@@ -16,8 +16,7 @@ pub mod hints;
 pub mod navigation;
 pub mod refactoring;
 pub mod symbols;
-mod syntax;
-pub mod text;
+pub mod syntax;
 
 use std::path::Path;
 use std::time::Instant;
@@ -25,13 +24,13 @@ use std::time::Instant;
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 
-use self::text::lsp_position;
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
 use super::super::session::{Session, seconds};
 use vlie_bench_harness::facts::positions::Site;
 use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::lsp_client::Response;
+use vlie_bench_harness::lsp_client::answers::lsp_position;
 use vlie_bench_harness::outcome::Outcome;
 
 /// Run group `group`'s scenarios.
@@ -103,7 +102,7 @@ fn document(uri: &str) -> Value {
 /// The outcome of `response` under `check`, timed from `since` to the
 /// response's last byte, for a figure whose clock starts before the request
 /// it judges: an edit or an earlier request of the same chain.
-fn judge_since(
+pub fn judge_since(
     since: Instant,
     response: Result<Response>,
     check: impl FnOnce(&Value) -> bool,
@@ -270,8 +269,11 @@ impl Doc {
 
     /// The range from the text's start to its end.
     fn whole_range(&self) -> Value {
-        let end = text::position(&self.text, self.text.len());
-        text::lsp_range(vlie_bench_harness::facts::schema::Pos(0, 0), end)
+        let end = vlie_bench_harness::lsp_client::answers::position(&self.text, self.text.len());
+        vlie_bench_harness::lsp_client::answers::lsp_range(
+            vlie_bench_harness::facts::schema::Pos(0, 0),
+            end,
+        )
     }
 }
 

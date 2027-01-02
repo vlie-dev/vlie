@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use vlie_bench_harness::java_source::skipped;
 
 use serde_json::{Value, json};
 
@@ -19,12 +20,12 @@ use vlie_bench_harness::facts::schema::Pos;
 use vlie_bench_harness::judge::{self, failed, satisfies};
 use vlie_bench_harness::outcome::Outcome;
 
-use super::text::{
-    apply_edits, apply_workspace_edit, canonical, edits_for, lsp_range, offset, position,
-};
 use super::{
     Doc, at, file_text, not_offered, nothing_to_resolve, offered, offers_option, to_last_byte,
     unsent,
+};
+use vlie_bench_harness::lsp_client::answers::{
+    apply_edits, apply_workspace_edit, canonical, edits_for, lsp_range, offset, position,
 };
 
 /// How long a quickfix code action waits for the error its edit causes.
@@ -211,7 +212,9 @@ impl Resolver {
         let spec = self.spec?;
         let response = session.request("codeAction/resolve", action.clone());
         let resolved = response.as_ref().ok().and_then(|r| r.result.clone().ok());
-        let outcome = judge::judge(response, false, |a| action_edit(a).is_some());
+        let outcome = judge::judge(response, false, |action| {
+            check::action_edit(action).is_some()
+        });
         session.record(spec, spec.title, round, outcome);
         self.recorded = true;
         resolved
@@ -226,29 +229,12 @@ impl Resolver {
     }
 }
 
-/// The `WorkspaceEdit` an action carries: its `edit`, or one passed as an
-/// argument of its command, as some servers apply it.
-fn action_edit(action: &Value) -> Option<&Value> {
-    if let Some(edit) = action.get("edit") {
-        return Some(edit);
-    }
-    let arguments = match action.get("command") {
-        Some(Value::Object(command)) => command.get("arguments"),
-        _ => action.get("arguments"),
-    };
-    arguments
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .find(|a| a.get("changes").is_some() || a.get("documentChanges").is_some())
-}
-
 /// Whether `action` is a `CodeAction` whose edit the server defers to
 /// `codeAction/resolve`.
 pub fn is_deferred(action: &Value) -> bool {
     action.get("title").is_some()
         && !action.get("command").is_some_and(Value::is_string)
-        && action_edit(action).is_none()
+        && check::action_edit(action).is_none()
 }
 
 /// The actions of a code-action answer.
@@ -258,7 +244,7 @@ fn actions(answer: &Value) -> Vec<Value> {
 
 /// Whether `action`'s edit to `file` inserts text holding `needle`.
 pub fn inserts(action: &Value, file: &Path, needle: &str) -> bool {
-    action_edit(action).is_some_and(|edit| {
+    check::action_edit(action).is_some_and(|edit| {
         edits_for(edit, file).iter().any(|e| {
             e.get("newText")
                 .and_then(Value::as_str)
@@ -311,7 +297,7 @@ fn diagnostic_code_action_at(
     let (Some(first), Some(class)) = (target.occurrences.first(), &target.class_name) else {
         return unsent();
     };
-    let import = format!("import {}", class.replace('$', "."));
+    let import = import_of(class);
     let mut doc = match Doc::open(session, &site.file) {
         Ok(doc) => doc,
         Err(e) => return failed(&e),
@@ -373,6 +359,21 @@ pub fn offers_extract(options: &Value) -> bool {
         .any(|kind| kind == "refactor" || kind.split('.').take(2).eq(["refactor", "extract"]))
 }
 
+/// The import of the type whose binary name is `class`, without its `;`.
+pub fn import_of(class: &str) -> String {
+    format!("import {}", class.replace('$', "."))
+}
+
+/// `text` with [`UNUSED_IMPORT`] planted before its first import, and the line
+/// it is on; `None` when the file has no import.
+pub fn plant_unused_import(text: &str) -> Option<(String, u32)> {
+    let line = text.lines().position(|l| l.starts_with("import "))?;
+    let line = u32::try_from(line).ok()?;
+    let start = offset(text, Pos(line, 0))?;
+    let planted = format!("{}{UNUSED_IMPORT}\n{}", &text[..start], &text[start..]);
+    Some((planted, line))
+}
+
 /// `text` with line `line`'s content removed and its line break kept, so
 /// every other line stays where it was.
 pub fn blank_line(text: &str, line: u32) -> Option<String> {
@@ -430,7 +431,7 @@ pub fn wait_error(
 
 /// The first error (severity 1) of a diagnostics answer whose range covers
 /// `line`.
-fn error_on(answer: &Value, line: u32) -> Option<Value> {
+pub fn error_on(answer: &Value, line: u32) -> Option<Value> {
     let list = answer
         .get("items")
         .or_else(|| answer.get("diagnostics"))
@@ -474,36 +475,19 @@ fn organize_at(
         Ok(doc) => doc,
         Err(e) => return failed(&e),
     };
-    let Some(line) = doc.text.lines().position(|l| l.starts_with("import ")) else {
+    let Some((planted, line)) = plant_unused_import(&doc.text) else {
         return (Outcome::NoSite, None);
     };
-    let Some(start) = offset(&doc.text, Pos(line as u32, 0)) else {
-        return (Outcome::NoSite, None);
-    };
-    let planted = format!(
-        "{}{UNUSED_IMPORT}\n{}",
-        &doc.text[..start],
-        &doc.text[start..]
-    );
     let outcome = match doc.replace(session, planted) {
         Err(e) => failed(&e),
         Ok(_) => {
-            let line = line as u32;
             let range = lsp_range(Pos(line, 0), Pos(line, UNUSED_IMPORT.len() as u32));
             let params = action_params(&doc.uri, range, Vec::new(), Some("source.organizeImports"));
             let response = session.request("textDocument/codeAction", params);
             let (path, text) = (doc.path.clone(), doc.text.clone());
             judge::judge(response, false, |a| {
-                actions(a).iter().any(|action| {
-                    let action = if is_deferred(action) {
-                        match resolver.resolve(session, round, action) {
-                            Some(resolved) => resolved,
-                            None => return false,
-                        }
-                    } else {
-                        action.clone()
-                    };
-                    removes_planted(&action, &path, &text)
+                organizes(a, &path, &text, |action| {
+                    resolver.resolve(session, round, action)
                 })
             })
         }
@@ -512,10 +496,39 @@ fn organize_at(
     outcome
 }
 
+/// Whether one of `answer`'s actions takes the planted import out of `file`'s
+/// `text`, once `resolve`d when its edit is deferred.
+pub fn organizes(
+    answer: &Value,
+    file: &Path,
+    text: &str,
+    mut resolve: impl FnMut(&Value) -> Option<Value>,
+) -> bool {
+    actions(answer).iter().any(|action| {
+        if is_deferred(action) {
+            resolve(action).is_some_and(|a| removes_planted(&a, file, text))
+        } else {
+            removes_planted(action, file, text)
+        }
+    })
+}
+
+/// The actions of `answer` whose kind is an extract refactoring.
+pub fn extract_actions(answer: &Value) -> Vec<Value> {
+    actions(answer)
+        .into_iter()
+        .filter(|x| {
+            x["kind"]
+                .as_str()
+                .is_some_and(|k| k.split('.').take(2).eq(["refactor", "extract"]))
+        })
+        .collect()
+}
+
 /// Whether `action`'s edit to `file`, applied to `text`, takes the planted
 /// import out.
 pub fn removes_planted(action: &Value, file: &Path, text: &str) -> bool {
-    action_edit(action)
+    check::action_edit(action)
         .map(|edit| edits_for(edit, file))
         .and_then(|edits| apply_edits(text, &edits))
         .is_some_and(|after| !after.contains(UNUSED_IMPORT))
@@ -551,14 +564,7 @@ fn extract(session: &mut Session<'_>, plan: &Plan, resolver: &mut Resolver) {
                         action_params(&uri, range.clone(), Vec::new(), Some("refactor.extract"));
                     let response = session.request("textDocument/codeAction", params);
                     judge::judge(response, false, |a| {
-                        let extracts: Vec<Value> = actions(a)
-                            .into_iter()
-                            .filter(|x| {
-                                x["kind"]
-                                    .as_str()
-                                    .is_some_and(|k| k.starts_with("refactor.extract"))
-                            })
-                            .collect();
+                        let extracts = extract_actions(a);
                         if let Some(deferred) = extracts.iter().find(|x| is_deferred(x)) {
                             resolver.resolve(session, round, deferred);
                         }
@@ -587,17 +593,20 @@ pub fn call_range(text: &str, at: Pos) -> Option<Value> {
     {
         return None;
     }
-    let mut depth = 0;
-    for (i, c) in rest[open..].char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' if depth == 1 => {
-                let end = start + open + i + 1;
-                return Some(lsp_range(at, position(text, end)));
-            }
-            ')' => depth -= 1,
+    let mut depth = 0u32;
+    let mut i = start + open;
+    while i < text.len() {
+        if let Some(end) = skipped(text, i) {
+            i = end;
+            continue;
+        }
+        match text.as_bytes()[i] {
+            b'(' => depth += 1,
+            b')' if depth == 1 => return Some(lsp_range(at, position(text, i + 1))),
+            b')' => depth = depth.saturating_sub(1),
             _ => {}
         }
+        i += 1;
     }
     None
 }

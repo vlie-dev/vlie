@@ -25,7 +25,7 @@ use self::record::{
     ServerResult,
 };
 use self::session::{Session, seconds};
-use vlie_bench_harness::facts::positions::{Category, Site};
+use vlie_bench_harness::facts::positions::Site;
 use vlie_bench_harness::facts::{self, Facts};
 use vlie_bench_harness::install;
 use vlie_bench_harness::judge;
@@ -178,7 +178,12 @@ pub fn run(args: &ServersArgs) -> Result<()> {
     if installed.is_empty() {
         bail!("no server could be installed");
     }
-    if let Some(notice) = install::size_notice() {
+    if let Some(notice) = install::cache_usage(
+        &install::root(),
+        &vlie_bench_harness::filesystem::OsFilesystem,
+    )
+    .notice()
+    {
         let _ = writeln!(std::io::stderr(), "{notice}");
     }
     let corpus = args
@@ -410,24 +415,36 @@ fn measure(
         let cold = session_run(desc, &ctx, &rebased, plan, &stderr, "cold", true);
         imported &= cold.1;
         merge(&mut results, cold.0, run);
-        if desc.state.persists {
+        for &state in desc.state.startup_sessions().iter().skip(1) {
             // Warm: the same, with the server's own caches as the cold
             // session left them (REQ-3937 for a server that keeps none: its
             // warm figures are the later rounds).
             warm_page_cache(&[&clone, &warmed, &plan.jdk]);
-            let stderr = logs.join(format!("run{run}-warm.log"));
-            let warm = session_run(desc, &ctx, &rebased, plan, &stderr, "warm", false);
+            let stderr = logs.join(format!("run{run}-{state}.log"));
+            let warm = session_run(desc, &ctx, &rebased, plan, &stderr, state, false);
             merge(&mut results, warm.0, run);
         }
-        // A3's other first files each need a cold start, so they run last,
-        // after the warm session has used the state the cold one left.
+        // A3's other first files each start cold, then warm where the
+        // server persists state. They run after the main warm session.
         if plan.runs_group('A') {
             let mut kinds = Vec::new();
-            for (kind, site) in first_file_kinds(&rebased) {
+            for (kind, site) in rebased.additional_first_files() {
                 let file = kind.replace(' ', "-");
-                let stderr = logs.join(format!("run{run}-first-{file}.log"));
-                warm_page_cache(&[&clone, &warmed, &plan.jdk]);
-                first_file_session(desc, &ctx, &rebased, &stderr, &site, kind, &mut kinds);
+                for &state in desc.state.startup_sessions() {
+                    let log = if state == "cold" {
+                        format!("run{run}-first-{file}.log")
+                    } else {
+                        format!("run{run}-first-{file}-{state}.log")
+                    };
+                    let stderr = logs.join(log);
+                    warm_page_cache(&[&clone, &warmed, &plan.jdk]);
+                    let (result, started) =
+                        first_file_session(desc, &ctx, &rebased, &stderr, &site, kind, state);
+                    kinds.push(result);
+                    if !started {
+                        break;
+                    }
+                }
             }
             merge(&mut results, kinds, run);
         }
@@ -559,7 +576,8 @@ fn session_run(
             return not_started(judge::failure(&e));
         }
     };
-    milestones::run(&mut session, &first, &planted);
+    let limit = session::milestone_timeout();
+    milestones::run(&mut session, &first, &planted, limit);
     let reached = |results: &[ScenarioResult]| {
         results
             .iter()
@@ -637,36 +655,7 @@ fn opened_after_indexed(session: &mut Session<'_>, facts: &Facts) {
     }
 }
 
-/// The first-file kinds A3 starts with beside the largest file: the
-/// smallest class, a test file and the file deepest in its module.
-fn first_file_kinds(facts: &Facts) -> Vec<(&'static str, Site)> {
-    let files = facts.positions(Category::SourceFile, usize::MAX);
-    let mut kinds = Vec::new();
-    if let Some(site) = facts.smallest_class_file() {
-        kinds.push(("smallest class", site));
-    }
-    let relative = |s: &Site| {
-        s.file
-            .strip_prefix(facts.root())
-            .unwrap_or(&s.file)
-            .to_path_buf()
-    };
-    if let Some(site) = files
-        .iter()
-        .find(|s| relative(s).components().any(|c| c.as_os_str() == "test"))
-    {
-        kinds.push(("test file", site.clone()));
-    }
-    if let Some(site) = files
-        .iter()
-        .max_by_key(|s| relative(s).components().count())
-    {
-        kinds.push(("deepest file", site.clone()));
-    }
-    kinds
-}
-
-/// A3 for one more first-file kind: a cold session timed to that file's
+/// A3 for one more first-file kind: a session timed to that file's
 /// first passing document symbols.
 fn first_file_session(
     desc: &Description,
@@ -675,26 +664,31 @@ fn first_file_session(
     stderr: &Path,
     site: &Site,
     kind: &str,
-    results: &mut Vec<ScenarioResult>,
-) {
+    state: &'static str,
+) -> (ScenarioResult, bool) {
     let figure = format!("first syntax answer, {kind}");
-    let started =
-        clear_state(desc, ctx).and_then(|()| Session::start(desc, ctx, facts, stderr, "cold"));
+    let started = if state == "cold" {
+        clear_state(desc, ctx)
+    } else {
+        Ok(())
+    }
+    .and_then(|()| Session::start(desc, ctx, facts, stderr, state));
     let mut session = match started {
         Ok(session) => session,
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "  {}: {e:#}", desc.id);
-            results.push(once("A3", &figure, "cold").failed(judge::failure(&e)));
-            return;
+            return (once("A3", &figure, state).failed(judge::failure(&e)), false);
         }
     };
     let spawned = session.spawned;
-    let reached = milestones::first_symbols(&mut session, site);
+    let limit = session::milestone_timeout();
+    let reached = milestones::first_symbols(&mut session, site, limit);
     session.finish();
-    results.push(match reached {
-        Ok(at) => once("A3", &figure, "cold").passed(seconds(at, spawned)),
-        Err(outcome) => once("A3", &figure, "cold").failed(outcome),
-    });
+    let result = match reached {
+        Ok(at) => once("A3", &figure, state).passed(seconds(at, spawned)),
+        Err(outcome) => once("A3", &figure, state).failed(outcome),
+    };
+    (result, true)
 }
 
 /// Fold one session's results into the server's, keeping each run's
@@ -726,7 +720,6 @@ pub fn merge(into: &mut Vec<ScenarioResult>, from: Vec<ScenarioResult>, run: usi
     }
 }
 
-/// A once-per-session result under construction.
 /// Builder for a once-per-run recorded figure.
 pub struct Once(ScenarioResult);
 

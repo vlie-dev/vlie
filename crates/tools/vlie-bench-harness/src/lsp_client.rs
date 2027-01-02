@@ -19,24 +19,29 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
+/// Protocol answer decoding and edit application.
+pub mod answers;
 /// Incremental byte framing with first and last byte arrival timestamps.
 pub mod framing;
 mod in_flight;
 /// Queued and deadline-bounded framed message writer.
 pub mod outbox;
 mod process;
+/// UTF-16 document coordinates and edits.
+pub mod text;
 /// Process tree discovery and tracking.
 pub mod tree;
 
 pub use in_flight::InFlight;
 use outbox::Outbox;
-use process::Server;
+pub use process::{Exit, ServerProcess};
 pub use tree::{Tree, refresh};
 
 /// How long a server may leave a message unread before the send fails.
@@ -102,9 +107,25 @@ impl std::error::Error for WaitError {}
 /// The result a client gives each request the server sends it.
 pub type Responder = Box<dyn FnMut(&Value) -> Value + Send>;
 
+/// A monotonic time source for the protocol's byte and process events.
+pub trait EventClock: Send + Sync {
+    /// Observe the current instant.
+    fn now(&self) -> Instant;
+}
+
+/// The host monotonic clock used for benchmark events.
+pub struct SystemEventClock;
+
+impl EventClock for SystemEventClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
 /// A client of one server.
 pub struct Client {
     outbox: Outbox,
+    clock: Arc<dyn EventClock>,
     incoming: Receiver<std::result::Result<Message, WaitError>>,
     /// Why no message arrives any more, once none does.
     ended: Option<WaitError>,
@@ -119,7 +140,7 @@ pub struct Client {
     next_id: i64,
     /// The version of each open document, by URI.
     versions: BTreeMap<String, i32>,
-    server: Option<Server>,
+    server: Option<Box<dyn ServerProcess>>,
     /// Where every message sent and received is written, one JSON line each,
     /// when a run traces its traffic.
     trace: Option<std::io::BufWriter<std::fs::File>>,
@@ -148,9 +169,22 @@ impl Client {
         writer: impl Write + Send + 'static,
         responder: Responder,
     ) -> Self {
+        Self::over_with_clock(reader, writer, responder, Arc::new(SystemEventClock))
+    }
+
+    /// A client whose protocol events use the supplied monotonic clock.
+    pub fn over_with_clock(
+        reader: impl Read + Send + 'static,
+        writer: impl Write + Send + 'static,
+        responder: Responder,
+        clock: Arc<dyn EventClock>,
+    ) -> Self {
         Self {
-            outbox: Outbox::new(writer),
-            incoming: framing::messages(reader),
+            outbox: Outbox::new(writer, Arc::clone(&clock)),
+            incoming: framing::messages_with_decoder(reader, Arc::clone(&clock), |bytes| {
+                serde_json::from_slice(bytes)
+            }),
+            clock,
             ended: None,
             pending: BTreeMap::new(),
             responses: BTreeMap::new(),
@@ -267,13 +301,13 @@ impl Client {
 
     /// The process id of the server this client started, if it started one.
     pub fn pid(&self) -> Option<u32> {
-        self.server.as_ref().map(Server::id)
+        self.server.as_ref().map(|server| server.id())
     }
 
     /// The instant before the server's process was spawned, if this client
     /// started one.
     pub fn started(&self) -> Option<Instant> {
-        self.server.as_ref().map(Server::started)
+        self.server.as_ref().map(|server| server.started())
     }
 
     /// The version the client last sent for `uri`.
@@ -304,7 +338,12 @@ impl Client {
     pub fn exited(&mut self) -> bool {
         self.server
             .as_mut()
-            .is_some_and(|server| server.status().ok().flatten().is_some())
+            .is_some_and(|server| server.exit().ok().flatten().is_some())
+    }
+
+    /// The instant the process is observed to have exited, if it has.
+    pub fn exited_at(&mut self) -> Option<Instant> {
+        self.exited().then(|| self.clock.now())
     }
 
     /// Forget the notifications that arrived so far, so a later wait matches
@@ -433,4 +472,24 @@ pub fn file_uri(path: &Path) -> String {
         }
     }
     uri
+}
+
+/// The `TextDocumentSyncKind` a server advertises for changes.
+pub fn sync_kind(capabilities: &Value) -> u64 {
+    let sync = &capabilities["textDocumentSync"];
+    sync.as_u64()
+        .or_else(|| sync["change"].as_u64())
+        .unwrap_or(0)
+}
+
+/// A context with `triggerKind` 3 after an incomplete list, 2 with the
+/// character before the cursor when it is one of `triggers`, and 1 otherwise.
+pub fn trigger_context(before: Option<char>, triggers: &[String], incomplete: bool) -> Value {
+    if incomplete {
+        return json!({"triggerKind": 3});
+    }
+    match before.map(String::from) {
+        Some(c) if triggers.contains(&c) => json!({"triggerKind": 2, "triggerCharacter": c}),
+        _ => json!({"triggerKind": 1}),
+    }
 }

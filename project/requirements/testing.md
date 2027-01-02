@@ -227,7 +227,7 @@ in one call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/parse.rs]
 
 The lexer SHOULD lex a 1 MB file in under 5 ms.
 
@@ -353,9 +353,9 @@ diagnostics, regenerated with `UPDATE_EXPECT=1`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/compare.rs,
-  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
-  tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/check.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/compare.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs]
 
 When a cold benchmark result is faster than the warm one or lands within
 the warm spread, `cargo xtask bench check` MUST warn loudly rather than
@@ -1354,7 +1354,7 @@ file differs from what its generator produces from the current grammar.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-bench/src/bench/edit.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/edit.rs]
 
 Each benchmark run MUST measure one build of the analyzer, with one
 build profile, and record that profile beside its figures.

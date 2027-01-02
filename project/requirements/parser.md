@@ -954,7 +954,7 @@ directives.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/parse.rs]
 
 The Java and Kotlin parsers SHOULD reach a cold throughput of at least
 200 MB/s, a hot throughput of at least 400 MB/s, and parse a 50 KB file
@@ -1736,7 +1736,7 @@ declaration even when the preceding accessor has an expression body.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/parse.rs]
 
 A diet parse SHOULD be measurably faster than a full parse on real
 files.

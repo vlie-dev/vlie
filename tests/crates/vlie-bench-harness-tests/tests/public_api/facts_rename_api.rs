@@ -23,7 +23,7 @@ const FAMILY: &str = r#"{"k":"file","file":"A.java","module":":","compilation":"
 {"k":"ref","file":"C.java","range":[5,10,5,13],"name":"run","sym":"p.Base#run()","target_kind":"method","origin":"source","target_file":"A.java","class":"p.Base","type":"void","qualified":true,"ctx":"other"}
 {"k":"ref","file":"C.java","range":[6,10,6,13],"name":"run","sym":"p.Sub#run()","target_kind":"method","origin":"source","target_file":"B.java","class":"p.Sub","type":"void","qualified":true,"ctx":"other"}
 {"k":"ref","file":"C.java","range":[7,10,7,18],"name":"toString","sym":"p.Base#toString()","target_kind":"method","origin":"source","target_file":"A.java","class":"p.Base","type":"java.lang.String","qualified":true,"ctx":"other"}
-{"k":"summary","project":"p","jdk":"25","files":3,"errors":0,"unresolved":0,"max_unresolved":0}"#;
+{"k":"summary","project":"p","jdk":"25","files":3,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#;
 
 fn facts() -> Facts {
     Facts::parse(Path::new("/p"), FAMILY).unwrap()

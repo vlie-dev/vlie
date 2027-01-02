@@ -13,6 +13,7 @@ pub mod text;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -54,7 +55,7 @@ pub struct Scenario {
     maven: &'static [&'static str],
 }
 
-pub const SCENARIOS: &[Scenario] = &[
+const SCENARIOS: &[Scenario] = &[
     Scenario {
         project: "awaitility",
         target: "org.awaitility.core.ConditionFactory#timeoutMessage",
@@ -116,25 +117,33 @@ impl Scenario {
 }
 
 /// What one way of making the change cost, and what it left.
-struct Outcome {
-    calls: usize,
-    sent: usize,
-    received: usize,
-    seconds: f64,
-    changed: BTreeSet<PathBuf>,
-    errors: BTreeSet<String>,
+#[derive(Default)]
+pub struct Outcome {
+    pub calls: usize,
+    pub sent: usize,
+    pub received: usize,
+    pub seconds: f64,
+    pub changed: BTreeSet<PathBuf>,
+    pub errors: BTreeSet<String>,
 }
 
-type Sources = BTreeMap<PathBuf, String>;
+/// Source texts by their path in a project.
+pub type Sources = BTreeMap<PathBuf, String>;
+
+/// The scenarios a run measures: all, or the one `project` names.
+pub fn selected(project: Option<&str>) -> Result<Vec<&'static Scenario>> {
+    let selected: Vec<&Scenario> = SCENARIOS
+        .iter()
+        .filter(|s| project.is_none_or(|name| name == s.project))
+        .collect();
+    ensure!(!selected.is_empty(), "no scenario for that project");
+    Ok(selected)
+}
 
 pub(super) fn run(args: &ApiChangeArgs) -> Result<()> {
     let root = workspace_root()?;
     let (vlie, profile) = benchmark_binary(&root)?;
-    let selected: Vec<&Scenario> = SCENARIOS
-        .iter()
-        .filter(|s| args.project.as_deref().is_none_or(|name| name == s.project))
-        .collect();
-    ensure!(!selected.is_empty(), "no scenario for that project");
+    let selected = selected(args.project.as_deref())?;
     let conditions = Conditions::current(profile, None, true);
     writeln!(std::io::stdout(), "{}\n", conditions.describe()).expect("failed printing to stdout");
     let mut projects = Vec::new();
@@ -213,41 +222,51 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
     let edited = project.sources()?;
     text.errors = project.compile()?;
 
-    let differing = verified
-        .iter()
-        .filter(|(path, source)| edited.get(*path) != Some(*source))
-        .count();
+    let (report, figures) = comparison(scenario, &transaction, &text, &verified, &edited);
+    write!(std::io::stdout(), "{report}").expect("failed printing to stdout");
+    ensure!(
+        transaction.errors.is_empty(),
+        "javac or kotlinc rejects the committed transaction in {}",
+        scenario.project
+    );
+    Ok(ProjectRecord {
+        language: None,
+        invalid_reason: None,
+        name: scenario.project.to_owned(),
+        figures,
+    })
+}
+
+/// The table that compares the transaction with the text edits, then the
+/// compiler errors each left, and the same values as figures. `verified` and
+/// `edited` are the sources each way left.
+pub fn comparison(
+    scenario: &Scenario,
+    transaction: &Outcome,
+    text: &Outcome,
+    verified: &Sources,
+    edited: &Sources,
+) -> (String, Vec<Figure>) {
+    let differing = changed(verified, edited).len();
     let (missed, excess) = (
         transaction.changed.difference(&text.changed).count(),
         text.changed.difference(&transaction.changed).count(),
     );
-    writeln!(
-        std::io::stdout(),
-        "{}: `{}`",
-        scenario.project,
-        scenario.script()
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "| Measure | Transaction | Text edits |\n| :--- | ---: | ---: |"
-    )
-    .expect("failed printing to stdout");
+    let mut out = format!("{}: `{}`\n", scenario.project, scenario.script());
+    out.push_str("| Measure | Transaction | Text edits |\n| :--- | ---: | ---: |\n");
     let mut figures = Vec::new();
     let mut row = |name: &str, unit: Unit, values: [f64; 2]| {
         let digits = usize::from(unit == Unit::Seconds) * 2;
-        writeln!(
-            std::io::stdout(),
+        let _ = writeln!(
+            out,
             "| {name} | {:.digits$} | {:.digits$} |",
-            values[0],
-            values[1]
-        )
-        .expect("failed printing to stdout");
+            values[0], values[1]
+        );
         for (side, value) in ["transaction", "text"].into_iter().zip(values) {
             figures.push(Figure::new(format!("{side}: {name}"), unit, vec![value]));
         }
     };
-    let both = |count: fn(&Outcome) -> usize| [&transaction, &text].map(|o| count(o) as f64);
+    let both = |count: fn(&Outcome) -> usize| [transaction, text].map(|o| count(o) as f64);
     row("compiler errors", Unit::Count, both(|o| o.errors.len()));
     row("tool calls", Unit::Count, both(|o| o.calls));
     row("bytes sent", Unit::Count, both(|o| o.sent));
@@ -265,28 +284,70 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
         Unit::Seconds,
         [transaction.seconds, text.seconds],
     );
-    for (side, outcome) in [("transaction", &transaction), ("text edits", &text)] {
+    for (side, outcome) in [("transaction", transaction), ("text edits", text)] {
         if !outcome.errors.is_empty() {
-            writeln!(
-                std::io::stdout(),
-                "\nafter the {side}:\n{}",
-                listed(&outcome.errors)
-            )
-            .expect("failed printing to stdout");
+            let _ = writeln!(out, "\nafter the {side}:\n{}", listed(&outcome.errors));
         }
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    out.push('\n');
+    (out, figures)
+}
+
+/// Every file the text edits of `change` rewrite in `original`, with its new
+/// text, and what an agent pays for them.
+pub fn text_pass(original: &Sources, scenario: &Scenario) -> (Outcome, Sources) {
+    let change = &scenario.change;
+    let mut outcome = Outcome {
+        calls: 1,
+        sent: change.old_name.len(),
+        ..Outcome::default()
+    };
+    let mut edits = Sources::new();
+    for (path, source) in original {
+        let kotlin = path.extension() == Some(OsStr::new("kt"));
+        let Some(edited) = text::edit(source, kotlin, change) else {
+            continue;
+        };
+        let shown = path.as_os_str().len();
+        // The search answers with a line per match, the read with the
+        // file, and an edit sends each changed line, old and new.
+        let found = text::matching_lines(source, change.old_name);
+        outcome.received += found.map(|line| shown + line.len() + 2).sum::<usize>();
+        outcome.received += source.len();
+        outcome.calls += 2;
+        outcome.sent += shown * 2;
+        outcome.sent += source
+            .lines()
+            .zip(edited.lines())
+            .filter(|(old, new)| old != new)
+            .map(|(old, new)| old.len() + new.len())
+            .sum::<usize>();
+        outcome.changed.insert(path.clone());
+        edits.insert(path.clone(), edited);
+    }
+    (outcome, edits)
+}
+
+/// Whether the answer of `vlie eval` says the transaction in `project` was
+/// committed. `stderr` explains an answer that isn't JSON.
+pub fn check_committed(stdout: &[u8], stderr: &str, project: &str) -> Result<()> {
+    let answer: Value = serde_json::from_slice(stdout)
+        .with_context(|| format!("vlie eval gave no answer: {stderr}"))?;
     ensure!(
-        transaction.errors.is_empty(),
-        "javac or kotlinc rejects the committed transaction in {}",
-        scenario.project
+        answer["tx"]["status"] == "committed",
+        "the transaction in {project} was not committed: {answer}"
     );
-    Ok(ProjectRecord {
-        language: None,
-        invalid_reason: None,
-        name: scenario.project.to_owned(),
-        figures,
-    })
+    Ok(())
+}
+
+/// The compiler errors of a build that ended with `success` and printed `log`.
+/// A failed build with none tells nothing about the sources.
+pub fn build_errors(success: bool, log: &str, root: &Path) -> Result<BTreeSet<String>> {
+    let errors = compiler_errors(log, root);
+    if !success && errors.is_empty() {
+        bail!("the build failed without a compiler error:\n{}", tail(log));
+    }
+    Ok(errors)
 }
 
 /// A working copy of one project.
@@ -330,13 +391,7 @@ impl Project<'_> {
             .output()
             .context("starting vlie")?;
         let seconds = started.elapsed().as_secs_f64();
-        let answer: Value = serde_json::from_slice(&output.stdout)
-            .with_context(|| format!("vlie eval gave no answer: {}", stderr(&output)))?;
-        ensure!(
-            answer["tx"]["status"] == "committed",
-            "the transaction in {} was not committed: {answer}",
-            self.scenario.project
-        );
+        check_committed(&output.stdout, &stderr(&output), self.scenario.project)?;
         Ok(Outcome {
             calls: 1,
             sent: script.len(),
@@ -350,38 +405,11 @@ impl Project<'_> {
     /// Makes the change by its text: one search, then one read and one edit
     /// of each file with a match.
     fn text_edits(&self, original: &Sources) -> Result<Outcome> {
-        let change = &self.scenario.change;
         let started = Instant::now();
-        let mut outcome = Outcome {
-            calls: 1,
-            sent: change.old_name.len(),
-            received: 0,
-            seconds: 0.0,
-            changed: BTreeSet::new(),
-            errors: BTreeSet::new(),
-        };
-        for (path, source) in original {
-            let kotlin = path.extension() == Some(OsStr::new("kt"));
-            let Some(edited) = text::edit(source, kotlin, change) else {
-                continue;
-            };
-            let shown = path.as_os_str().len();
-            // The search answers with a line per match, the read with the
-            // file, and an edit sends each changed line, old and new.
-            let found = text::matching_lines(source, change.old_name);
-            outcome.received += found.map(|line| shown + line.len() + 2).sum::<usize>();
-            outcome.received += source.len();
-            outcome.calls += 2;
-            outcome.sent += shown * 2;
-            outcome.sent += source
-                .lines()
-                .zip(edited.lines())
-                .filter(|(old, new)| old != new)
-                .map(|(old, new)| old.len() + new.len())
-                .sum::<usize>();
-            fs::write(self.root.join(path), edited)
+        let (mut outcome, edits) = text_pass(original, self.scenario);
+        for (path, edited) in edits {
+            fs::write(self.root.join(&path), edited)
                 .with_context(|| format!("writing {}", path.display()))?;
-            outcome.changed.insert(path.clone());
         }
         outcome.seconds = started.elapsed().as_secs_f64();
         Ok(outcome)
@@ -402,11 +430,7 @@ impl Project<'_> {
             .output()
             .context("starting mvn")?;
         let log = String::from_utf8_lossy(&output.stdout);
-        let errors = compiler_errors(&log, &self.root);
-        if !output.status.success() && errors.is_empty() {
-            bail!("the build failed without a compiler error:\n{}", tail(&log));
-        }
-        Ok(errors)
+        build_errors(output.status.success(), &log, &self.root)
     }
 
     /// Every Java and Kotlin source by its path in the project.
@@ -438,7 +462,7 @@ impl Project<'_> {
 }
 
 /// The files whose text differs between `before` and `after`.
-fn changed(before: &Sources, after: &Sources) -> BTreeSet<PathBuf> {
+pub fn changed(before: &Sources, after: &Sources) -> BTreeSet<PathBuf> {
     before
         .iter()
         .filter(|(path, text)| after.get(*path) != Some(*text))
@@ -447,7 +471,7 @@ fn changed(before: &Sources, after: &Sources) -> BTreeSet<PathBuf> {
 }
 
 /// Whether a directory holds build output or metadata and no source.
-fn is_output(name: &OsStr) -> bool {
+pub fn is_output(name: &OsStr) -> bool {
     name == "target" || name == ".git" || name == ".vlie"
 }
 
@@ -477,7 +501,7 @@ pub fn compiler_errors(log: &str, root: &Path) -> BTreeSet<String> {
 }
 
 /// Up to ten of `errors`, a line each.
-fn listed(errors: &BTreeSet<String>) -> String {
+pub fn listed(errors: &BTreeSet<String>) -> String {
     let mut lines: Vec<&str> = errors.iter().take(10).map(String::as_str).collect();
     let more = errors.len() - lines.len();
     let more = format!("and {more} more");

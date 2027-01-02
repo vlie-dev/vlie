@@ -6,11 +6,11 @@
 //! removed import breaks each use of its type.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::Facts;
-use super::positions::{Location, Site};
-use super::schema::{Call, Decl};
+use super::positions::{Expected, Location, Site};
+use super::schema::{Call, Decl, Pos};
 
 /// Whether adding a parameter to `method` makes javac reject each of its
 /// `calls` (REQ-3994). A method that overrides, implements or hides a
@@ -72,4 +72,42 @@ impl Facts {
             .collect();
         lines.into_iter().collect()
     }
+}
+
+/// What completing after a removed import needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportRemoval<'s> {
+    /// The type's simple name.
+    pub name: &'s str,
+    /// The type's package, empty for the unnamed one.
+    pub package: &'s str,
+    /// The end of the type's first use once the import's line is gone.
+    pub cursor: Pos,
+}
+
+/// The removal of the import on line `line` of a site expecting `expected`,
+/// or `None` when the type has no use below it.
+pub fn import_removal<'a>(
+    expected: &'a Expected,
+    file: &Path,
+    line: u32,
+) -> Option<ImportRemoval<'a>> {
+    let Expected::Target(target) = expected else {
+        return None;
+    };
+    let used = target
+        .occurrences
+        .iter()
+        .filter(|o| o.file == file && o.range.0 > line && o.range.2 >= o.range.0)
+        .min_by_key(|o| o.range)?;
+    let package = target
+        .class_name
+        .as_deref()
+        .and_then(|c| c.rsplit_once('.'))
+        .map_or("", |(package, _)| package);
+    Some(ImportRemoval {
+        name: &target.name,
+        package,
+        cursor: Pos(used.range.2 - 1, used.range.3),
+    })
 }

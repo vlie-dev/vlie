@@ -174,7 +174,8 @@ fn registered_watcher(messages: &[Message]) -> bool {
 pub fn package_line(text: &str) -> String {
     text.lines()
         .find_map(|l| l.trim().strip_prefix("package "))
-        .map(|p| format!("package {};\n", p.trim_end_matches(';').trim()))
+        .map(|p| p.split(';').next().unwrap_or(p).trim())
+        .map(|p| format!("package {p};\n"))
         .unwrap_or_default()
 }
 
@@ -262,10 +263,13 @@ pub fn created(session: &mut Session<'_>, id: &str, notify: bool) {
 }
 
 /// Whether two paths name one file, comparing canonical parents so a
-/// deleted file still compares.
+/// deleted file still compares; a parent that doesn't exist compares as
+/// spelled.
 pub fn same_path(a: &Path, b: &Path) -> bool {
     let canonical = |p: &Path| {
-        let parent = p.parent().and_then(|d| d.canonicalize().ok());
+        let parent = p
+            .parent()
+            .map(|d| d.canonicalize().unwrap_or_else(|_| d.to_path_buf()));
         (parent, p.file_name().map(ToOwned::to_owned))
     };
     canonical(a) == canonical(b)

@@ -20,10 +20,10 @@ use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::record::Unit;
 
-use super::text::{
+use super::{Doc, document, judge_since, not_offered, offered, offers_option, per_document};
+use vlie_bench_harness::lsp_client::answers::{
     Token, apply_token_delta, decode_tokens, lsp_position, lsp_range, read_range, token_data,
 };
-use super::{Doc, document, judge_since, not_offered, offered, offers_option, per_document};
 
 const FULL: &str = "textDocument/semanticTokens/full";
 const DELTA: &str = "textDocument/semanticTokens/full/delta";
@@ -97,13 +97,7 @@ fn selection(session: &mut Session<'_>, plan: &Plan) {
             "textDocument/selectionRange",
             |uri: &str, site: &Site| json!({"textDocument": {"uri": uri}, "positions": [lsp_position(site.position)]}),
         ),
-        |site, a| {
-            let first = &a[0];
-            first["range"].is_object()
-                && read_range(&first["range"])
-                    .is_some_and(|(s, e)| s <= site.position && site.position <= e)
-                && first.get("parent").is_some_and(Value::is_object)
-        },
+        |site, a| selection_holds(a, site.position),
     );
 }
 
@@ -124,27 +118,7 @@ fn linked_editing(session: &mut Session<'_>, plan: &Plan) {
         spec.title,
         &sites,
         "textDocument/linkedEditingRange",
-        |site, a| {
-            let Expected::Target(target) = &site.expected else {
-                return false;
-            };
-            let ranges: Vec<(Pos, Pos)> = a["ranges"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(read_range)
-                .collect();
-            !ranges.is_empty()
-                && target
-                    .occurrences
-                    .iter()
-                    .filter(|o| o.file == site.file)
-                    .all(|o| {
-                        ranges
-                            .iter()
-                            .any(|(s, e)| *s <= o.range.start() && o.range.start() < *e)
-                    })
-        },
+        |site, a| linked_ranges_cover(a, site),
     );
 }
 
@@ -186,10 +160,73 @@ fn links(session: &mut Session<'_>, plan: &Plan) {
     record_counts(session, spec, "links in the list", counts.into_inner());
 }
 
-/// Whether `answer` is semantic tokens: a `data` array of whole tokens,
-/// five integers each.
-fn are_tokens(answer: &Value) -> bool {
+/// K2: whether the innermost range of a selection-range answer holds `at` and
+/// has a parent.
+pub fn selection_holds(answer: &Value, at: Pos) -> bool {
+    let first = &answer[0];
+    read_range(&first["range"]).is_some_and(|(s, e)| s <= at && at <= e)
+        && first.get("parent").is_some_and(Value::is_object)
+}
+
+/// K3: whether the linked editing ranges cover each occurrence of the site's
+/// label in its file.
+pub fn linked_ranges_cover(answer: &Value, site: &Site) -> bool {
+    let Expected::Target(target) = &site.expected else {
+        return false;
+    };
+    let ranges: Vec<(Pos, Pos)> = answer["ranges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(read_range)
+        .collect();
+    !ranges.is_empty()
+        && target
+            .occurrences
+            .iter()
+            .filter(|o| o.file == site.file)
+            .all(|o| {
+                ranges
+                    .iter()
+                    .any(|(s, e)| *s <= o.range.start() && o.range.start() < *e)
+            })
+}
+
+/// K5: whether `answer` is semantic tokens: a non-empty `data` array of whole
+/// tokens, five integers each.
+pub fn are_tokens(answer: &Value) -> bool {
     token_data(answer).is_some_and(|d| !d.is_empty() && decode_tokens(&d).is_some())
+}
+
+/// K6: whether a delta answer turns the `previous` data into the `fresh`
+/// full request's: by its edits, or by data of its own.
+pub fn delta_matches(answer: &Value, previous: &[u64], fresh: Option<&[u64]>) -> bool {
+    let next = match answer.get("edits").and_then(Value::as_array) {
+        Some(edits) => apply_token_delta(previous, edits),
+        None => token_data(answer),
+    };
+    next.is_some_and(|next| fresh == Some(next.as_slice()))
+}
+
+/// K7: the first lines of the windows asked for in a file of `lines` lines,
+/// up to `count` of them spread from its start to its last whole window.
+pub fn range_starts(lines: u32, count: usize) -> Vec<u32> {
+    let starts: Vec<u32> = (0..lines.saturating_sub(RANGE_LINES).max(1)).collect();
+    super::evenly(&starts, count)
+}
+
+/// K7: whether the answer holds every token the `full` request has in the
+/// window of 100 lines from `start`.
+pub fn window_is_complete(answer: &Value, full: Option<&[Token]>, start: u32) -> bool {
+    let (Some(full), Some(found)) = (full, token_data(answer).and_then(|d| decode_tokens(&d)))
+    else {
+        return false;
+    };
+    let found: BTreeSet<Token> = found.into_iter().collect();
+    let window = u64::from(start)..u64::from(start) + u64::from(RANGE_LINES);
+    full.iter()
+        .filter(|t| window.contains(&t.0))
+        .all(|t| found.contains(t))
 }
 
 /// K5: full semantic tokens on the largest file, each after an edit.
@@ -282,11 +319,7 @@ fn delta_once(
         Err(e) => return failed(&e),
     };
     let outcome = judge_since(edited, response, |a| {
-        let next = match a.get("edits").and_then(Value::as_array) {
-            Some(edits) => apply_token_delta(&data, edits),
-            None => token_data(a),
-        };
-        next.is_some_and(|next| fresh.as_ref().is_some_and(|(data, _)| *data == next))
+        delta_matches(a, &data, fresh.as_ref().map(|(data, _)| data.as_slice()))
     });
     *previous = fresh;
     outcome
@@ -313,8 +346,7 @@ fn range_tokens(session: &mut Session<'_>, plan: &Plan, file: Option<&std::path:
     };
     let full = full.and_then(|(data, _)| decode_tokens(&data));
     let lines = doc.text.lines().count() as u32;
-    let starts: Vec<u32> = (0..lines.saturating_sub(RANGE_LINES).max(1)).collect();
-    let starts = super::evenly(&starts, plan.positions);
+    let starts = range_starts(lines, plan.positions);
     for round in 0..plan.rounds {
         for &start in &starts {
             let outcome = range_once(session, spec, &doc, full.as_deref(), start);
@@ -336,13 +368,6 @@ fn range_once(
     let params = json!({"textDocument": {"uri": doc.uri}, "range": range});
     let response = session.request(RANGE, params);
     judge::judge(response, super::to_last_byte(spec), |a| {
-        let (Some(full), Some(found)) = (full, token_data(a).and_then(|d| decode_tokens(&d)))
-        else {
-            return false;
-        };
-        let found: BTreeSet<Token> = found.into_iter().collect();
-        full.iter()
-            .filter(|t| (u64::from(start)..u64::from(end)).contains(&t.0))
-            .all(|t| found.contains(t))
+        window_is_complete(a, full, start)
     })
 }

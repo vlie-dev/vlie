@@ -256,7 +256,6 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 61.
     ("vlie-agent-setup-tests", 61),
     ("vlie-analysis-tests", 61),
-    ("vlie-bench-harness-tests", 61),
     ("vlie-bench-interactive-tests", 61),
     ("vlie-bench-tests", 61),
     ("vlie-binary-library-tests", 61),
@@ -334,8 +333,10 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-test-mocks", 66),
     ("vlied-engine", 66),
     // Layer 67.
+    ("vlie-bench-harness-tests", 67),
     ("vlied", 67),
     // Layer 68.
+    ("vlie-bench-servers-tests", 68),
     ("vlie-bench", 68),
 ];
 

@@ -12,6 +12,8 @@ description = "Public interactive LSP budget and sampling contract tests."
 workspace = true
 
 [dev-dependencies]
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["benchmark"] }
+parking_lot = { workspace = true }
 anyhow = "1"
 vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness" }
 vlie-bench-harness-tests = { path = "../vlie-bench-harness-tests" }

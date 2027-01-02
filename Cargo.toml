@@ -185,6 +185,7 @@ members = [
     "tests/crates/vlie-lsp-watch-tests",
     "tests/crates/vlie-analysis-tests",
     "tests/crates/vlie-bench-harness-tests",
+    "tests/crates/vlie-bench-servers-tests",
     "tests/crates/vlie-bench-tests",
     "tests/crates/vlie-bench-interactive-tests",
     "tests/crates/vlie-cfg-tests",

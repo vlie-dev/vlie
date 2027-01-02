@@ -77,11 +77,11 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Owning crates / modules | `crates/tools/vlie-bench-harness/src/lsp_client.rs`, `crates/tools/vlie-bench-harness/src/lsp_client/` (`framing.rs`, `in_flight.rs`, `outbox.rs`, `process.rs`, `tree.rs`), `crates/tools/vlie-bench-harness/src/servers.rs`, `crates/tools/vlie-bench-harness/src/install.rs`, `crates/tools/vlie-bench-harness/src/facts/`, `crates/tools/vlie-bench-servers/src/servers/`, `crates/tools/vlie-bench-harness/servers/`, `tools/javac-oracle/JavacOracle.java` |
-| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning crates / modules | `crates/tools/vlie-bench-harness/src/lsp_client.rs`, `crates/tools/vlie-bench-harness/src/lsp_client/` (`answers.rs`, `framing.rs`, `in_flight.rs`, `outbox.rs`, `process.rs`, `text.rs`, `tree.rs`), `crates/tools/vlie-bench-harness/src/servers.rs`, `crates/tools/vlie-bench-harness/src/install.rs`, `crates/tools/vlie-bench-harness/src/filesystem.rs`, `crates/tools/vlie-bench-harness/src/java_source.rs`, `crates/tools/vlie-bench-harness/src/facts/`, `crates/tools/vlie-bench-servers/src/servers/`, `crates/tools/vlie-bench-harness/servers/`, `tools/javac-oracle/JavacOracle.java` |
+| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Scope
 
@@ -251,7 +251,7 @@ before any measurement clock starts (`REQ-3971`, `REQ-3973`):
   `JAVA_HOME`/`PATH` (`REQ-3974`), with `--heap` (default `8g`) and
   `-XX:+UseG1GC` (`REQ-3940`).
 - Downloads archives/VSIX/Git tarballs via `curl --compressed`
-  (`crates/tools/vlie-bench-harness/src/install.rs::fetch`) so
+  (`crates/tools/vlie-bench-harness/src/install.rs::fetch_within`) so
   gzip-encoded downloads (such as VS Marketplace VSIXs) are decoded
   before SHA-256 verification, verifies SHA-256 (deleting and skipping
   the server on mismatch, `REQ-3972`), unpacks via `tar` or `unzip`,
@@ -310,10 +310,11 @@ For each of `--runs` iterations per server:
    (without repeating groups `C`–`Q`). If `state.persists` is false
    (`java-language-server`), no second session runs; warm request
    figures come from rounds `1..` in the same process (`REQ-3937`).
-4. **Additional `A3` first-file cold sessions:** When group `A` is
-   enabled, runs cold sessions after the warm session (so warm state is
-   preserved) for the smallest class, a test file, and the deepest file
-   (`REQ-3953`).
+4. **Additional `A3` first-file sessions:** When group `A` is enabled,
+   runs a cold session for the smallest class, a test file, and the
+   deepest file after the main warm session. Each cold session is
+   followed by a warm session with the same first file when the server
+   persists its state (`REQ-3953`).
 5. **End-to-end `A8` totals (`REQ-3981`):** Synthesizes `A8` for cold
    milestones `B2`–`B6` by adding `A7` for `model` servers and copying
    `B2`–`B6` unchanged for `self`-importing servers.
@@ -378,15 +379,18 @@ JDK's `javac` compiler API with source roots and classpath from
 format version, `JavacOracle.java` bytes, `java -version`, the model's
 modules and jar pool, the path and bytes of each classpath archive and
 class-directory file (or that it is absent), and source paths/bytes. A
-damaged cached file is derived again. Derivation fails when `javac`
-compiles no file or the scan of a file stops. Because `JavacOracle.java`
-reads `.vlie/project.json`, derivation fails if `javac` reports more
-unresolved symbols than `--max-unresolved`, guarding against grading all
-servers against a broken `vlie sync` classpath (if `--max-unresolved`
-fires persistently, reading each build tool's classpath directly is the
-fallback). Revisit `JavacOracle` facts or matching rules if more than 1%
-of samples on a reference project fail for every compared server
-simultaneously due to `javac`/server disagreement.
+damaged cached file is derived again. The reader rejects unknown fields,
+missing required fields and malformed positions or ranges. Serialized
+facts are grouped by kind with the summary last. Derivation fails when
+`javac` compiles no file or the scan of a file stops. Because
+`JavacOracle.java` reads `.vlie/project.json`, derivation fails if
+`javac` reports more unresolved symbols than `--max-unresolved`,
+guarding against grading all servers against a broken `vlie sync`
+classpath (if `--max-unresolved` fires persistently, reading each build
+tool's classpath directly is the fallback). Revisit `JavacOracle` facts
+or matching rules if more than 1% of samples on a reference project fail
+for every compared server simultaneously due to `javac`/server
+disagreement.
 
 Position selection
 (`crates/tools/vlie-bench-harness/src/facts/positions.rs`, `REQ-3951`)
@@ -502,7 +506,9 @@ to `CATALOG` and the table below; unit test
 
 Groups `F`–`L` cover every Java editing request advertised by at least
 one compared server (`REQ-3960`), and all edits flow through
-`textDocument/didChange` (`REQ-3954`).
+`textDocument/didChange` (`REQ-3954`). A `willSaveWaitUntil` answer
+passes only if it is null or contains text edits that apply to the
+current document.
 
 ### Resources
 
@@ -515,7 +521,10 @@ and a page two processes share counts in each. A process is counted
 while its start time is the one it was first seen with, so a reused PID
 joins no tree, and it stays counted when its parent exits first. A
 reading after the server exited is no sample, and the CPU time of a
-child that exited stays in the sum.
+child that exited stays in the sum. Each completed editing window uses
+the last RSS sample taken within that window. A missing reading records
+a failed sample with the memory unit. The growth verdict requires both
+the first and last window readings.
 
 - Reports peak process-tree RSS (`N1`) and RSS at each milestone
   (`REQ-3967`).
@@ -552,21 +561,16 @@ summarize and serialize every run:
   project that was asked for and not measured, with the reason. The
   report lists scenarios in catalog order. Saved to
   `target/bench/<revision>-servers-<label>.json`.
-- **Unit tests:** `vlie-bench` tests verify client byte-level
-  timestamping within 1 ms at p50 over TCP sockets, split first-byte vs.
-  last-byte timing on large answers, out-of-order request multiplexing,
-  server-initiated `workspace/configuration` replies, description
-  validation (OSI license allowlist, SHA-256 presence,
-  `{state}`/`{project}` confinement, committed TOML validation),
-  catalog-to-spec parity (`the_catalog_matches_the_specification`),
-  facts cache hashing, position-rule determinism, progress JSONL output,
-  sampler settling/CPU math, one count of a multi-threaded process's
-  memory, malformed framing, the end of a server's process tree, and
-  record serialization. The nightly Vlie-only LSP budget gate is
-  specified in SPC-0830. Its Java and Kotlin sessions share the
-  comparison soak schedule, process-tree sampler, and RSS growth
-  threshold. The gate tests verify that 20% injected RSS growth fails
-  the budget.
+- **Unit tests:** the companion crates `vlie-bench-harness-tests`,
+  `vlie-bench-interactive-tests`, and `vlie-bench-servers-tests`
+  exercise framing, timestamp boundaries, request multiplexing,
+  description validation, facts schema and cache keys, deterministic
+  position selection, scenario judges, sampler arithmetic, record
+  serialization, and budget decisions. The inventory in each owning
+  crate's root module links to the tests. The nightly Vlie-only LSP
+  budget gate is specified in SPC-0830. Its Java and Kotlin sessions
+  share the comparison soak schedule, process-tree sampler, and RSS
+  growth threshold.
 
 ## Failure paths
 

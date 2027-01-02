@@ -13,10 +13,10 @@
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::documents::{Fold, VarHint};
-use super::positions::Location;
+use super::positions::{Expected, Location};
 use super::schema::{Pos, Span};
 
 /// A subset check's outcome: whether every expected item was found, and how
@@ -29,16 +29,26 @@ pub struct Subset {
     pub count: usize,
 }
 
-/// The path a `file:` URI names, percent-decoded.
+/// The path a `file:` URI names, percent-decoded. The slash before a Windows
+/// drive letter belongs to the URI and not to the path.
 pub fn uri_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    let bytes = rest.as_bytes();
+    let out = percent_decoded(rest);
+    let path = String::from_utf8(out).ok()?;
+    let drive = matches!(path.as_bytes(), [b'/', letter, b':', ..] if letter.is_ascii_alphabetic());
+    Some(PathBuf::from(if drive { &path[1..] } else { &path }))
+}
+
+/// Decode complete URI hex escapes, leaving malformed escapes unchanged.
+pub(crate) fn percent_decoded(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         let escaped = bytes
             .get(i + 1..i + 3)
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
             .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
         match (bytes[i], escaped) {
             (b'%', Some(byte)) => {
@@ -51,7 +61,7 @@ pub fn uri_path(uri: &str) -> Option<PathBuf> {
             }
         }
     }
-    Some(PathBuf::from(String::from_utf8(out).ok()?))
+    out
 }
 
 /// What identifies the file at `path`: its canonical path, or `path` as given
@@ -262,12 +272,19 @@ pub fn symbols_contain(answer: &Value, names: &[String]) -> Subset {
     }
 }
 
+/// The simple name of a type's binary name: its last segment, without the
+/// number javac puts before a local class's name.
+pub(super) fn simple_binary_name(binary: &str) -> &str {
+    let last = binary.rsplit(['.', '$']).next().unwrap_or(binary);
+    last.trim_start_matches(|c: char| c.is_ascii_digit())
+}
+
 /// A supertypes answer passes when it names each expected supertype by its
 /// simple name, since `TypeHierarchyItem` carries no binary name.
 pub fn supertypes_contain(answer: &Value, binary_names: &[String]) -> Subset {
     let simple: Vec<String> = binary_names
         .iter()
-        .map(|b| b.rsplit(['.', '$']).next().unwrap_or(b).to_string())
+        .map(|b| simple_binary_name(b).to_string())
         .collect();
     symbols_contain(answer, &simple)
 }
@@ -319,21 +336,25 @@ pub fn signature_names(answer: &Value, name: &str) -> bool {
         })
 }
 
-/// A signature-help answer passes when its active parameter, or the active
-/// signature's own, is `index`.
+/// A signature-help answer passes when it holds a signature and its active
+/// parameter, or the active signature's own, is `index`. One that states
+/// neither means 0, as LSP defines it.
 pub fn active_parameter_is(answer: &Value, index: u32) -> bool {
-    let active_signature = answer
+    let Some(signatures) = answer.get("signatures").and_then(Value::as_array) else {
+        return false;
+    };
+    let active = answer
         .get("activeSignature")
         .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let own = answer
-        .get("signatures")
-        .and_then(Value::as_array)
-        .and_then(|s| s.get(usize::try_from(active_signature).ok()?))
-        .and_then(|s| s.get("activeParameter"))
-        .and_then(Value::as_u64);
-    let top = answer.get("activeParameter").and_then(Value::as_u64);
-    own.or(top) == Some(u64::from(index))
+        .and_then(|i| usize::try_from(i).ok());
+    let Some(signature) = active
+        .and_then(|i| signatures.get(i))
+        .or_else(|| signatures.first())
+    else {
+        return false;
+    };
+    let stated = |v: &Value| v.get("activeParameter").and_then(Value::as_u64);
+    stated(signature).or_else(|| stated(answer)).unwrap_or(0) == u64::from(index)
 }
 
 /// The text of a hover answer's contents: `MarkupContent`, a `MarkedString`,
@@ -354,25 +375,58 @@ fn hover_text(answer: &Value) -> String {
     answer.get("contents").map(text).unwrap_or_default()
 }
 
+/// Skips an annotation's parenthesized arguments, whose string and character
+/// literals may hold parentheses.
+fn skip_arguments(chars: &mut impl Iterator<Item = char>) {
+    let mut depth = 0u32;
+    let mut quote = None;
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(_), '\\') => {
+                chars.next();
+            }
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => depth = depth.saturating_sub(1),
+            (None, _) => {}
+        }
+        if depth == 0 {
+            break;
+        }
+    }
+}
+
 /// The names and punctuation of a type, or of text that holds one, without
-/// spaces: each qualified name cut to its last segment, and the `...` javac
-/// prints for a variable arity parameter as the `[]` it stands for, so
-/// `java.util.List<java.lang.String>...` gives `List`, `<`, `String`, `>`,
-/// `[` and `]`.
+/// spaces or annotations: each qualified name cut to its last segment, and
+/// the `...` javac prints for a variable arity parameter as the `[]` it
+/// stands for, so `java.util.List<java.lang.@a.Nn String>...` gives `List`,
+/// `<`, `String`, `>`, `[` and `]`.
 pub fn type_tokens(text: &str) -> Vec<String> {
     let text = text.replace("...", "[]");
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$' || c == '.';
     let mut out = Vec::new();
-    let mut word = String::new();
-    for c in text.chars().chain(std::iter::once(' ')) {
-        if c.is_alphanumeric() || c == '_' || c == '$' || c == '.' {
-            word.push(c);
-            continue;
-        }
-        if let Some(name) = word.rsplit('.').find(|segment| !segment.is_empty()) {
-            out.push(name.to_string());
-        }
-        word.clear();
-        if !c.is_whitespace() {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '@' {
+            while chars.next_if(|c| part(*c)).is_some() {}
+            if chars.peek() == Some(&'(') {
+                skip_arguments(&mut chars);
+            }
+        } else if part(c) {
+            let mut word = String::from(c);
+            while let Some(next) = chars.next_if(|c| part(*c)) {
+                word.push(next);
+            }
+            // A package before an annotation, as in `java.lang.@a.Nn`.
+            if word.ends_with('.') && chars.peek() == Some(&'@') {
+                continue;
+            }
+            if let Some(name) = word.rsplit('.').find(|segment| !segment.is_empty()) {
+                out.push(name.to_string());
+            }
+        } else if !c.is_whitespace() {
             out.push(c.to_string());
         }
     }
@@ -451,29 +505,11 @@ fn items(answer: &Value) -> &[Value] {
     answer.as_array().map_or(&[], Vec::as_slice)
 }
 
-/// The byte offset of the UTF-16 position `at` in `text`, or `None` past its
-/// line's end.
-fn byte_offset(text: &str, at: Pos) -> Option<usize> {
-    let mut start = 0;
-    for _ in 0..at.line() {
-        start += text[start..].find('\n')? + 1;
-    }
-    let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
-    let mut units = 0;
-    for (i, c) in text[start..end].char_indices() {
-        if units == at.character() {
-            return Some(start + i);
-        }
-        units += c.len_utf16() as u32;
-    }
-    (units == at.character()).then_some(end)
-}
-
 /// The text `span` covers in `text`.
 fn span_text(text: &str, span: Span) -> Option<&str> {
     let (from, to) = (
-        byte_offset(text, span.start())?,
-        byte_offset(text, span.end())?,
+        crate::lsp_client::text::offset(text, span.start())?,
+        crate::lsp_client::text::offset(text, span.end())?,
     );
     text.get(from..to)
 }
@@ -509,7 +545,7 @@ pub fn folds_start(answer: &Value, folds: &[Fold]) -> Subset {
 /// trailing `/` is ignored on both sides. The count is the links it holds.
 pub fn links_match(answer: &Value, text: &str, urls: &[String]) -> Subset {
     let links = items(answer);
-    let found: Vec<&str> = links
+    let mut found: Vec<&str> = links
         .iter()
         .filter_map(|l| {
             l.get("target")
@@ -520,9 +556,12 @@ pub fn links_match(answer: &Value, text: &str, urls: &[String]) -> Subset {
         .collect();
     Subset {
         passed: links.len() == urls.len()
-            && urls
-                .iter()
-                .all(|u| found.contains(&u.trim_end_matches('/'))),
+            && urls.iter().all(|u| {
+                // Each link answers for one URL, so a URL written twice
+                // needs two.
+                let at = found.iter().position(|f| *f == u.trim_end_matches('/'));
+                at.map(|i| found.swap_remove(i)).is_some()
+            }),
         count: links.len(),
     }
 }
@@ -593,4 +632,109 @@ pub fn inline_values_cover(answer: &Value, text: &str, names: &[String]) -> Subs
         passed: names.iter().all(|n| entries.iter().any(|e| covers(e, n))),
         count: entries.len(),
     }
+}
+
+/// Whether a resolved completion item still carries its label.
+pub fn completion_label(resolved: &Value) -> bool {
+    resolved.get("label").and_then(Value::as_str).is_some()
+}
+
+/// A list with nothing to judge it against: whether it is a list or `null`,
+/// and how many items it holds.
+pub fn list_answer(answer: &Value) -> (bool, f64) {
+    (
+        answer.is_array() || answer.is_null(),
+        list_count(answer) as f64,
+    )
+}
+
+/// The `WorkspaceEdit` an action carries: its `edit`, or one passed as an
+/// argument of its command, as some servers apply it.
+pub fn action_edit(action: &Value) -> Option<&Value> {
+    if let Some(edit) = action.get("edit") {
+        return Some(edit);
+    }
+    let arguments = match action.get("command") {
+        Some(Value::Object(command)) => command.get("arguments"),
+        _ => action.get("arguments"),
+    };
+    arguments
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|a| a.get("changes").is_some() || a.get("documentChanges").is_some())
+}
+
+/// Whether the resolved item, or the item as the list gave it, adds the
+/// import from `package`.
+pub fn resolves_with_import(resolved: &Value, listed: &Value, package: &str) -> bool {
+    has_import_edit(resolved, package) || has_import_edit(listed, package)
+}
+
+/// Whether a hover answer names the type the site uses.
+pub fn hover_names_target(answer: &Value, expected: &Expected) -> bool {
+    match expected {
+        Expected::Target(target) => hover_contains(answer, &target.name),
+        _ => false,
+    }
+}
+
+/// Whether a completion answer is a list marked incomplete.
+pub fn is_incomplete(result: &std::result::Result<Value, Value>) -> bool {
+    result
+        .as_ref()
+        .is_ok_and(|a| a["isIncomplete"].as_bool() == Some(true))
+}
+
+/// The item labeled `label` in a completion answer, preferring one whose
+/// detail or label details name `package`.
+pub fn find_item(answer: &Value, label: &str, package: &str) -> Option<Value> {
+    let items = match answer {
+        Value::Array(items) => items.as_slice(),
+        _ => answer["items"].as_array().map_or(&[][..], Vec::as_slice),
+    };
+    let matching: Vec<&Value> = items
+        .iter()
+        .filter(|item| completion_has(&json!([item]), label))
+        .collect();
+    let names_package = |item: &Value| {
+        !package.is_empty()
+            && [&item["detail"], &item["labelDetails"]["description"]]
+                .iter()
+                .filter_map(|v| v.as_str())
+                .any(|text| text.contains(package))
+    };
+    matching
+        .iter()
+        .find(|item| names_package(item))
+        .or(matching.first())
+        .map(|item| (*item).clone())
+}
+
+/// The item labeled `label` in the first list that holds it, with the
+/// characters of `label` typed when it was asked: `list(k)` answers with
+/// the first `k` typed, from none to the whole label, so a server that cuts
+/// a long list by its ranking still lists the label once its prefix narrows
+/// the list (REQ-4008).
+pub fn listed_after_prefix(
+    label: &str,
+    mut list: impl FnMut(usize) -> Option<Value>,
+) -> Option<(usize, Value)> {
+    for k in 0..=label.chars().count() {
+        let answer = list(k)?;
+        if let Some(item) = find_item(&answer, label, "") {
+            return Some((k, item));
+        }
+    }
+    None
+}
+
+/// Whether an item's `additionalTextEdits` add an import naming `package`.
+fn has_import_edit(item: &Value, package: &str) -> bool {
+    item["additionalTextEdits"].as_array().is_some_and(|edits| {
+        edits
+            .iter()
+            .filter_map(|e| e["newText"].as_str())
+            .any(|text| text.contains("import") && text.contains(package))
+    })
 }

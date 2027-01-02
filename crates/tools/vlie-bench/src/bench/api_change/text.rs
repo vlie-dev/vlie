@@ -125,22 +125,74 @@ fn closing_parenthesis(text: &str, open: usize) -> Option<usize> {
 fn is_declaration(before: &str, kotlin: bool) -> bool {
     let word = |text: &str| {
         let text = text.trim_end();
-        let start = text
-            .char_indices()
-            .rev()
-            .take_while(|&(_, c)| is_word(c))
-            .last();
-        start.map_or("", |(start, _)| &text[start..]).to_owned()
+        text[word_start(text)..].to_owned()
     };
     if kotlin {
-        return word(before) == "fun";
+        return word(before_receiver_and_type_parameters(before)) == "fun";
     }
     if !before.ends_with(char::is_whitespace) {
         return false;
     }
     let before = before.trim_end();
-    let type_end = before.ends_with(['>', ']']) && !before.ends_with("->");
+    // `List<A> name` declares, and `a > name()` compares.
+    let type_end = before.ends_with(']')
+        || before.ends_with('>')
+            && without_type_arguments(before, false)
+                .is_some_and(|rest| rest.ends_with(|c: char| is_word(c)));
     let previous = word(before);
-    let keyword = ["return", "throw", "else", "do", "yield", "assert", "case"];
+    let keyword = [
+        "return", "throw", "else", "do", "yield", "assert", "case", "new",
+    ];
     type_end || !previous.is_empty() && !keyword.contains(&previous.as_str())
+}
+
+/// The offset where the word that ends `text` starts, or its length when it
+/// ends in none.
+fn word_start(text: &str) -> usize {
+    text.char_indices()
+        .rev()
+        .take_while(|&(_, c)| is_word(c))
+        .last()
+        .map_or(text.len(), |(start, _)| start)
+}
+
+/// `text`, which ends in `>`, without the `<...>` list that `>` closes, or
+/// `None` when no `<` opens it.
+fn without_type_arguments(text: &str, kotlin: bool) -> Option<&str> {
+    if !text.ends_with('>') {
+        return None;
+    }
+    let mut depth = 0_usize;
+    for (offset, c) in text.char_indices().rev() {
+        match c {
+            '>' => depth += 1,
+            '<' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(&text[..offset]);
+                }
+            }
+            c if is_word(c)
+                || c.is_whitespace()
+                || ".?,[]@".contains(c)
+                || kotlin && ":*".contains(c) => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// `before` without the extension receiver, such as `List<A>?.`, and the type
+/// parameters that a Kotlin declaration puts between `fun` and its name.
+fn before_receiver_and_type_parameters(before: &str) -> &str {
+    let mut rest = before.trim_end();
+    while let Some(receiver) = rest.strip_suffix('.') {
+        let receiver = receiver.strip_suffix('?').unwrap_or(receiver);
+        let receiver = without_type_arguments(receiver, true).unwrap_or(receiver);
+        rest = &receiver[..word_start(receiver)];
+    }
+    rest = rest.trim_end();
+    without_type_arguments(rest, true)
+        .unwrap_or(rest)
+        .trim_end()
 }

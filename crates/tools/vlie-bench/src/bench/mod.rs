@@ -34,7 +34,6 @@ pub mod parse;
 pub mod probe;
 pub mod references;
 pub mod workspace;
-mod worktree_pair;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
@@ -108,7 +107,10 @@ pub fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Flow(args) => flow::run(args),
         BenchCommand::Format(args) => format::run(args),
         BenchCommand::Infer(args) => infer::run(&args),
-        BenchCommand::Compare(args) => vlie_bench_harness::compare::run(&args),
+        BenchCommand::Compare(args) => {
+            let (base, change) = args.load()?;
+            vlie_bench_harness::compare::report(&base, &change, &mut std::io::stdout())
+        }
         BenchCommand::Workspace(args) => workspace::run(&args),
         BenchCommand::Lsp(args) => vlie_bench_interactive::lsp::run(args, &lsp_hooks::lsp_hooks()),
         BenchCommand::References(args) => references::run(args),

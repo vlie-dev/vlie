@@ -21,11 +21,15 @@ use serde_json::{Value, json};
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
 use super::super::session::{REQUEST_TIMEOUT, Session, file_uri, provider_options};
-use super::requests::text::apply_edits;
+use super::completion::content_change;
+use super::stress::files::package_line;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::java_source::{code, scan};
 use vlie_bench_harness::judge::{failed, failure, judge, judge_from, satisfies};
-use vlie_bench_harness::lsp_client::{Message, Response};
+use vlie_bench_harness::lsp_client::answers::apply_edits;
+use vlie_bench_harness::lsp_client::{Message, Response, sync_kind};
 use vlie_bench_harness::outcome::Outcome;
 
 /// What C1 types into a method body, one keystroke per character.
@@ -120,7 +124,7 @@ fn typing(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: us
         session.record(spec, spec.title, round, (Outcome::NotOffered, None));
         return;
     };
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     for site in session
         .facts
         .positions(Category::UnqualifiedName, plan.positions)
@@ -164,7 +168,7 @@ fn typing_in_each_sync_kind(
     let Some(site) = in_largest.get(in_largest.len() / 2) else {
         return;
     };
-    for full in sync_kinds(change_kind(&session.capabilities)) {
+    for full in sync_kinds(sync_kind(&session.capabilities)) {
         let figure = format!(
             "typing in the largest file, {} sync",
             if full { "full" } else { "incremental" }
@@ -287,7 +291,7 @@ fn typing_with_completion(
     spec: &'static Spec,
     round: usize,
 ) {
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     for site in session
         .facts
         .positions(Category::MemberSelect, plan.positions)
@@ -363,7 +367,7 @@ fn typing_with_completion(
 /// errors to clear.
 fn signature_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
     let facts = session.facts;
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     let mode = default_mode(session);
     for site in facts.positions(Category::SignatureEdit, plan.positions) {
         let Expected::Callers(calls) = &site.expected else {
@@ -383,11 +387,13 @@ fn signature_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
             Ok(doc) => doc,
             Err(e) => {
                 session.record(spec, spec.title, round, failed(&e));
+                close_all(session, &opened);
                 continue;
             }
         };
         let Some(insert) = parameter_insertion(&doc.text, site.position) else {
             session.record(spec, spec.title, round, (Outcome::NoSite, None));
+            close_all(session, &opened);
             continue;
         };
         let call_lines = |file: &Path| -> Vec<u32> {
@@ -450,9 +456,11 @@ pub fn parameter_insertion(
     name: vlie_bench_harness::facts::schema::Pos,
 ) -> Option<(usize, String)> {
     let start = offset_at(text, name.line(), name.character())?;
-    let paren = start + text[start..].find('(')?;
-    let after = paren + 1;
-    let empty = text[after..].trim_start().starts_with(')');
+    let mut rest = code(text)
+        .into_iter()
+        .filter(|c| c.at >= start && !c.byte.is_ascii_whitespace());
+    let after = rest.find(|c| c.byte == b'(')?.at + 1;
+    let empty = rest.next().is_some_and(|c| c.byte == b')');
     let insert = if empty {
         ADDED_PARAMETER.to_string()
     } else {
@@ -472,7 +480,7 @@ fn import_removed_and_added(
     round: usize,
 ) {
     let facts = session.facts;
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     let mode = default_mode(session);
     for site in facts.positions(Category::ImportedType, plan.positions) {
         let uses: Vec<u32> = facts
@@ -582,11 +590,8 @@ fn new_buffer(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round
 /// `used` on [`NEW_BUFFER_USE_LINE`] and with a type error on
 /// [`NEW_BUFFER_ERROR_LINE`].
 pub fn new_buffer_text(existing: &str, name: &str, used: &str) -> String {
-    let package = existing
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("package "))
-        .map(|p| format!("package {};", p.trim_end_matches(';').trim()))
-        .unwrap_or_default();
+    let package = package_line(existing);
+    let package = package.trim_end();
     format!(
         "{package}\nclass {name} {{\n    {used} vlieBenchUse;\n    int vlieBenchError = \"text\";\n}}\n"
     )
@@ -603,7 +608,7 @@ pub fn paste_and_undo(session: &mut Session<'_>, plan: &Plan, spec: &'static Spe
         return;
     };
     let facts = session.facts;
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     let mode = default_mode(session);
     let scenarios = [spec, undo];
     for site in facts.positions(Category::OverrideSite, plan.positions) {
@@ -671,27 +676,34 @@ fn paste_source(facts: &vlie_bench_harness::facts::Facts, target: &Path) -> Stri
 }
 
 /// Exactly `count` lines taken from the type bodies of `sources`, in order:
-/// each source's lines after its first line ending in `{`, up to the brace
-/// that closes it, with the braces the cut leaves open closed, so the block
-/// pastes into a class body with balanced braces. Blank lines pad the block
-/// when the sources run out.
+/// each source's lines after its first line that opens a brace at its end, up
+/// to the brace that closes it, cut only where no comment or text block is
+/// open and with the braces the cut leaves open closed, so the block pastes
+/// into a class body with balanced braces. Blank lines pad the block when the
+/// sources run out.
 pub fn paste_block(sources: &[&str], count: usize) -> String {
     let mut out: Vec<String> = Vec::with_capacity(count);
     for source in sources {
-        let body = source
-            .lines()
-            .skip_while(|l| !l.trim_end().ends_with('{'))
+        let body = source_lines(source)
+            .into_iter()
+            .skip_while(|l| !l.opens)
             .skip(1);
         let mut depth: i64 = 0;
+        // The block's length and depth where it may last be cut.
+        let mut cut = (out.len(), depth);
         for line in body {
-            let after = depth + braces(line);
-            if after < 0 || out.len() + 1 + after.max(0) as usize > count {
+            let after = depth + line.braces;
+            if after < 0 || out.len() + 1 + after as usize > count {
                 break;
             }
             depth = after;
-            out.push(line.to_string());
+            out.push(line.text.to_string());
+            if line.ends_in_code {
+                cut = (out.len(), depth);
+            }
         }
-        out.extend((0..depth).map(|_| "}".to_string()));
+        out.truncate(cut.0);
+        out.extend((0..cut.1).map(|_| "}".to_string()));
         if out.len() >= count {
             break;
         }
@@ -702,13 +714,49 @@ pub fn paste_block(sources: &[&str], count: usize) -> String {
     block
 }
 
-/// The opening braces of `line` less its closing ones.
-pub fn braces(line: &str) -> i64 {
-    line.chars().fold(0, |n, c| match c {
-        '{' => n + 1,
-        '}' => n - 1,
-        _ => n,
-    })
+/// A line of Java source, as a paste cuts it.
+struct SourceLine<'a> {
+    text: &'a str,
+    /// The opening braces of its code less the closing ones.
+    braces: i64,
+    /// Whether its code ends with an opening brace.
+    opens: bool,
+    /// Whether no comment or text block goes on past it.
+    ends_in_code: bool,
+}
+
+fn source_lines(source: &str) -> Vec<SourceLine<'_>> {
+    let (code, closed) = scan(source);
+    let mut code = code.into_iter().peekable();
+    let mut start = 0;
+    source
+        .split_inclusive('\n')
+        .map(|line| {
+            let end = start + line.len();
+            start = end;
+            let mut braces = 0;
+            let mut last = None;
+            let mut newline = false;
+            while let Some(c) = code.next_if(|c| c.at < end) {
+                braces += match c.byte {
+                    b'{' => 1,
+                    b'}' => -1,
+                    _ => 0,
+                };
+                newline |= c.byte == b'\n';
+                if !c.byte.is_ascii_whitespace() {
+                    last = Some(c.byte);
+                }
+            }
+            let text = line.strip_suffix('\n').unwrap_or(line);
+            SourceLine {
+                text: text.strip_suffix('\r').unwrap_or(text),
+                braces,
+                opens: last == Some(b'{'),
+                ends_in_code: newline || (!line.ends_with('\n') && closed),
+            }
+        })
+        .collect()
 }
 
 /// Reopen `doc` with `text` and return the error lines its diagnostics
@@ -770,7 +818,7 @@ pub fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: 
         return;
     };
     let will_save = will_save_wait_until(&session.capabilities);
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     let mode = default_mode(session);
     for site in session
         .facts
@@ -840,16 +888,18 @@ pub fn will_save_edits(
         "textDocument/willSaveWaitUntil",
         json!({"textDocument": {"uri": doc.uri}, "reason": 1}),
     );
-    let edits = match &response {
-        Ok(Response {
-            result: Ok(Value::Array(edits)),
-            ..
-        }) => Some(edits.clone()),
-        _ => None,
-    };
-    let sample = judge(response, false, |a| a.is_null() || a.is_array());
+    let mut edited = None;
+    let sample = judge(response, false, |answer| {
+        if answer.is_null() {
+            return true;
+        }
+        edited = answer
+            .as_array()
+            .and_then(|edits| apply_edits(&doc.text, edits));
+        edited.is_some()
+    });
     session.record(spec, "willSaveWaitUntil answer", round, sample);
-    if let Some(edited) = edits.and_then(|e| apply_edits(&doc.text, &e))
+    if let Some(edited) = edited
         && edited != doc.text
     {
         let changes = doc.replace_all(&edited);
@@ -874,7 +924,7 @@ pub fn burst(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round:
         session.record(spec, spec.title, round, (Outcome::NotOffered, None));
         return;
     };
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     let pace = Duration::from_secs(1) / BURST_EDITS as u32;
     let typed: String = "vlieBenchBurst += 1; "
         .chars()
@@ -1031,7 +1081,7 @@ fn plant_and_fix(
     mode: Mode,
     prefix: &str,
 ) -> Option<()> {
-    let full = change_kind(&session.capabilities) == 1;
+    let full = sync_kind(&session.capabilities) == 1;
     let scenarios: Vec<&'static Spec> = std::iter::once(spec).chain(fixed).collect();
     let mut doc = match Doc::open(session, &site.file, full) {
         Ok(doc) => doc,
@@ -1174,19 +1224,15 @@ impl Doc {
     /// Replace the bytes `start..end` with `insert`, returning the
     /// `contentChanges` that say so.
     pub fn edit(&mut self, start: usize, end: usize, insert: &str) -> Value {
-        let change = if self.full {
-            None
-        } else {
-            Some(json!({
-                "range": {
-                    "start": position_json(&self.text, start),
-                    "end": position_json(&self.text, end),
-                },
-                "text": insert,
-            }))
-        };
+        let (start_line, start_column) = position_at(&self.text, start);
+        let (end_line, end_column) = position_at(&self.text, end);
         self.text.replace_range(start..end, insert);
-        json!([change.unwrap_or_else(|| json!({"text": self.text}))])
+        content_change(
+            self.full,
+            &self.text,
+            (Pos(start_line, start_column), Pos(end_line, end_column)),
+            insert,
+        )
     }
 
     /// Change the whole text to `new`, as one range over what differs.
@@ -1235,16 +1281,8 @@ pub fn offset_at(text: &str, line: u32, character: u32) -> Option<usize> {
 
 /// The 0-based line and UTF-16 character of byte `offset` in `text`.
 pub fn position_at(text: &str, offset: usize) -> (u32, u32) {
-    let before = &text[..offset];
-    let line = before.matches('\n').count() as u32;
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    let character = before[start..].encode_utf16().count() as u32;
-    (line, character)
-}
-
-fn position_json(text: &str, offset: usize) -> Value {
-    let (line, character) = position_at(text, offset);
-    json!({"line": line, "character": character})
+    let at = vlie_bench_harness::lsp_client::text::pos_of(text, offset);
+    (at.line(), at.character())
 }
 
 /// Where `old` and `new` differ: the length of their common prefix, and
@@ -1291,16 +1329,6 @@ pub fn identifier_at(text: &str, at: usize) -> &str {
 }
 
 // ---- Capabilities ----
-
-/// The `TextDocumentSyncKind` the server advertises: 0 none, 1 full, 2
-/// incremental, as a number or as the `change` of an options object.
-pub fn change_kind(capabilities: &Value) -> u64 {
-    match &capabilities["textDocumentSync"] {
-        Value::Number(n) => n.as_u64().unwrap_or(0),
-        Value::Object(o) => o.get("change").and_then(Value::as_u64).unwrap_or(0),
-        _ => 0,
-    }
-}
 
 /// The sync kinds C6 types in, as whether each sends the whole text: a
 /// full server takes only whole texts, and an incremental one takes ranges
@@ -1586,7 +1614,7 @@ pub fn pull(
     }
 }
 
-fn is_retry(error: &Value) -> bool {
+pub(crate) fn is_retry(error: &Value) -> bool {
     error["code"]
         .as_i64()
         .is_some_and(|c| RETRY_CODES.contains(&c))

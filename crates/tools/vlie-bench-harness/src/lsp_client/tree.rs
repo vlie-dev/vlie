@@ -85,3 +85,65 @@ pub fn refresh(system: &mut System, kind: ProcessRefreshKind) -> Vec<Running> {
         })
         .collect()
 }
+
+/// How often [`Processes::end_tree`] looks for processes it hasn't seen yet, for each
+/// signal: a tree that keeps growing can't hold the benchmark up.
+const LOOKS: usize = 8;
+
+/// What [`Processes::end_tree`] tells a process.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// Suspend it, so it starts nothing more and keeps its parent.
+    Stop,
+    /// End it.
+    Kill,
+}
+
+/// The machine's processes, as [`Processes::end_tree`] reads and signals them.
+pub trait Processes {
+    /// Every process running now.
+    fn running(&mut self) -> Vec<Running>;
+
+    /// Send `ending` to the process that has the number `pid` and started at
+    /// `start`, and to no other that got the number since.
+    fn signal(&mut self, pid: Pid, start: u64, ending: Ending);
+
+    /// End `root`, which wasn't waited for yet, and every process it started,
+    /// directly or not, except `own`, the caller's process.
+    ///
+    /// The tree is stopped before it is killed, because what a process started
+    /// gets another parent as soon as it ends and can't be found from it any
+    /// more. Each signal goes to a process that has the number and the start
+    /// time it was found with. A process whose own parent had already exited
+    /// isn't found, and Windows has no stop signal, so there one started between
+    /// the look and the kill is found only while its parent's number is unused.
+    fn end_tree(&mut self, root: Pid, own: Pid) {
+        let mut tree = None;
+        for ending in [Ending::Stop, Ending::Kill] {
+            let mut everything = ending == Ending::Kill;
+            for _ in 0..LOOKS {
+                let running = self.running();
+                let mut new = Vec::new();
+                if tree.is_none() {
+                    // It wasn't waited for, so its number is still its own.
+                    let start = running.iter().find(|p| p.pid == root).map(|p| p.start);
+                    new.extend(start.map(|_| root));
+                    tree = start.map(|start| Tree::new(root, start));
+                }
+                let Some(tree) = &mut tree else {
+                    break;
+                };
+                new.extend(tree.grow(&running));
+                if new.is_empty() && !everything {
+                    break;
+                }
+                for (pid, start) in tree.members() {
+                    if (everything || new.contains(&pid)) && pid != own {
+                        self.signal(pid, start, ending);
+                    }
+                }
+                everything = false;
+            }
+        }
+    }
+}

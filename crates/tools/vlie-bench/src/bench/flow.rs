@@ -117,7 +117,7 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
         conditions,
         projects,
     };
-    report(&record);
+    write!(std::io::stdout(), "{}", render_report(&record)).expect("failed printing to stdout");
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
@@ -140,7 +140,7 @@ pub fn measure_on_analysis_stack(project: &Selected, args: &FlowArgs) -> Result<
 
 /// One run's per-body latency of each pass, in seconds, indexed like
 /// [`PASSES`].
-type RunSamples = [Vec<f64>; 4];
+pub type RunSamples = [Vec<f64>; 4];
 
 /// Every body of `project`, timed `args.runs` times, as one figure per pass
 /// and percentile with one sample per run, plus the body count.
@@ -167,11 +167,13 @@ pub fn measure(project: &Selected, args: &FlowArgs) -> Result<Vec<Figure>> {
     }
 
     let runs: Vec<RunSamples> = (0..args.runs).map(|_| time_bodies(&bodies)).collect();
-    let mut figures = vec![Figure::new(
-        "bodies",
-        Unit::Count,
-        vec![bodies.len() as f64],
-    )];
+    Ok(pass_figures(bodies.len(), &runs))
+}
+
+/// The body count, then one figure per pass and percentile with one sample per
+/// run.
+pub fn pass_figures(bodies: usize, runs: &[RunSamples]) -> Vec<Figure> {
+    let mut figures = vec![Figure::new("bodies", Unit::Count, vec![bodies as f64])];
     for (index, pass) in PASSES.iter().enumerate() {
         for (label, quantile) in PERCENTILES {
             let samples = runs
@@ -185,7 +187,7 @@ pub fn measure(project: &Selected, args: &FlowArgs) -> Result<Vec<Figure>> {
             ));
         }
     }
-    Ok(figures)
+    figures
 }
 
 /// The latency of each pass on every body, once.
@@ -211,28 +213,22 @@ fn time_bodies(bodies: &[FlowBody<'_>]) -> RunSamples {
     samples
 }
 
-fn report(record: &Record) {
-    writeln!(std::io::stdout(), "{}", record.conditions.describe())
-        .expect("failed printing to stdout");
+/// Each project's passes with their percentiles beside the budgets.
+pub fn render_report(record: &Record) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", record.conditions.describe());
     for project in &record.projects {
-        writeln!(std::io::stdout()).expect("failed printing to stdout");
+        let _ = writeln!(out);
         let bodies = project
             .figure("bodies")
             .and_then(Figure::stats)
             .map_or(0.0, |stats| stats.min);
-        writeln!(std::io::stdout(), "{} ({bodies:.0} bodies)", project.name)
-            .expect("failed printing to stdout");
-        writeln!(
-            std::io::stdout(),
+        let _ = writeln!(out, "{} ({bodies:.0} bodies)", project.name);
+        let _ = writeln!(
+            out,
             "  {:<20} {:>9} {:>9} {:>9} {:>9}  {:>9}",
-            "pass",
-            "p50",
-            "p95",
-            "p99",
-            "max",
-            "budget"
-        )
-        .expect("failed printing to stdout");
+            "pass", "p50", "p95", "p99", "max", "budget"
+        );
         for pass in &PASSES {
             let mut line = format!("  {:<20}", pass.name);
             let mut worst_spread = 0.0_f64;
@@ -256,18 +252,18 @@ fn report(record: &Record) {
                 pass.budget * 1e6,
                 worst_spread * 100.0
             );
-            writeln!(std::io::stdout(), "{line}").expect("failed printing to stdout");
+            let _ = writeln!(out, "{line}");
         }
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "budgets: {} — targets measured locally; nothing gates on them",
         PASSES
             .iter()
             .map(|pass| format!("{} {}", pass.name, pass.requirement))
             .collect::<Vec<_>>()
             .join(", ")
-    )
-    .expect("failed printing to stdout");
+    );
+    out
 }

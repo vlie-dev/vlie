@@ -22,11 +22,13 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use vlie_core::process::{ProcessOutput, ProcessRequest, ProcessRunner};
 
+use crate::filesystem::{Filesystem, OsFilesystem};
 use crate::servers::{Description, Download, Source, validate_download};
 
 /// The shared JDK's pin, compiled in so every run reads the same one.
-pub const JDK_PIN: &str = include_str!("../servers/jdk.toml");
+const JDK_PIN: &str = include_str!("../servers/jdk.toml");
 
 /// The directory the JDK installs under, beside the servers' identifiers.
 const JDK_DIR: &str = "jdk";
@@ -36,7 +38,42 @@ const JDK_DIR: &str = "jdk";
 const MARKER: &str = ".vlie-bench-installed";
 
 /// The install cache size above which a run prints a notice.
-pub const NOTICE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+const NOTICE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
+/// Runs the `curl`, `tar`, `unzip` and build commands of an installation, with
+/// no input and their output on stderr, so a person sees the progress and
+/// stdout keeps the report.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct InstallRunner;
+
+impl ProcessRunner for InstallRunner {
+    fn output(&self, request: &ProcessRequest) -> std::io::Result<ProcessOutput> {
+        let mut command = Command::new(&request.program);
+        command
+            .args(&request.args)
+            .envs(request.envs.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .stdout(std::io::stderr());
+        if let Some(dir) = &request.current_dir {
+            command.current_dir(dir);
+        }
+        let status = command.status()?;
+        Ok(ProcessOutput {
+            success: status.success(),
+            code: status.code(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
+    }
+}
+
+/// How a failed command ended, for its error message.
+fn ended(output: &ProcessOutput) -> String {
+    output.code.map_or_else(
+        || "terminated by a signal".to_string(),
+        |code| format!("exit status: {code}"),
+    )
+}
 
 /// The pinned JDK, as `servers/jdk.toml` holds it.
 #[derive(Deserialize)]
@@ -88,7 +125,7 @@ pub fn root() -> PathBuf {
 /// incomplete. A server built from the checkout is built in `repo_root`,
 /// and that is its installation. `jdk` is the JDK a build runs with.
 pub fn ensure(desc: &Description, repo_root: &Path, jdk: Option<&Path>) -> Result<PathBuf> {
-    ensure_in(&root(), desc, repo_root, jdk)
+    ensure_in(&root(), desc, repo_root, jdk, &InstallRunner)
 }
 
 /// Installs or reuses a described server under an explicit cache root.
@@ -97,6 +134,7 @@ pub fn ensure_in(
     desc: &Description,
     repo_root: &Path,
     jdk: Option<&Path>,
+    runner: &dyn ProcessRunner,
 ) -> Result<PathBuf> {
     let Some(download) = desc.install.source.download() else {
         let _ = writeln!(
@@ -106,7 +144,7 @@ pub fn ensure_in(
             desc.version,
             repo_root.display()
         );
-        build(&desc.install.build, repo_root, jdk)
+        build(runner, &desc.install.build, repo_root, jdk)
             .with_context(|| format!("building {}", desc.name))?;
         desc.entry(repo_root)?;
         return Ok(repo_root.to_path_buf());
@@ -125,8 +163,8 @@ pub fn ensure_in(
         dir.display()
     );
     let unzip = matches!(desc.install.source, Source::Vsix(_));
-    fetch_and_unpack(download, &dir, unzip)?;
-    let built = build(&desc.install.build, &dir, jdk)
+    fetch_and_unpack(runner, download, &dir, unzip)?;
+    let built = build(runner, &desc.install.build, &dir, jdk)
         .with_context(|| format!("building {}", desc.name))
         .and_then(|()| desc.entry(&dir));
     if let Err(error) = built {
@@ -140,11 +178,11 @@ pub fn ensure_in(
 /// The home of the pinned Temurin JDK for this machine, installing it first
 /// when it is missing. On macOS the home is the archive's `Contents/Home`.
 pub fn ensure_jdk() -> Result<PathBuf> {
-    ensure_jdk_in(&root(), &jdk_pin()?)
+    ensure_jdk_in(&root(), &jdk_pin()?, &InstallRunner)
 }
 
 /// Installs or reuses a pinned JDK under an explicit cache root.
-pub fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
+pub fn ensure_jdk_in(root: &Path, pin: &JdkPin, runner: &dyn ProcessRunner) -> Result<PathBuf> {
     let key = platform_key();
     let platform = pin.platforms.get(&key).with_context(|| {
         format!(
@@ -169,7 +207,7 @@ pub fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
         pin.release,
         dir.display()
     );
-    fetch_and_unpack(&download, &dir, false)?;
+    fetch_and_unpack(runner, &download, &dir, false)?;
     if !java.is_file() {
         let _ = fs::remove_dir_all(&dir);
         bail!("{} has no bin/java after unpacking", home.display());
@@ -190,7 +228,6 @@ pub fn jdk_pin() -> Result<JdkPin> {
 
 /// This machine as `servers/jdk.toml` keys its platforms, such as
 /// `macos-aarch64` or `linux-x64`.
-/// Current host OS and architecture key used by JDK pins.
 pub fn platform_key() -> String {
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x64",
@@ -247,28 +284,43 @@ pub fn prune_in(root: &Path, descs: &[Description], jdk_release: &str) -> Result
     Ok(removed)
 }
 
-/// The install cache's size on disk, in bytes.
-pub fn cache_size() -> u64 {
-    size(&root())
+/// Measure the installed cache under `path` using the filesystem metadata.
+pub fn cache_usage(path: &Path, filesystem: &dyn Filesystem) -> CacheUsage {
+    CacheUsage {
+        path: path.to_path_buf(),
+        bytes: filesystem.file_lengths(path).into_iter().sum(),
+    }
 }
 
-/// The notice a run prints once when the install cache exceeds 10 GB.
-pub fn size_notice() -> Option<String> {
-    let bytes = cache_size();
-    (bytes > NOTICE_BYTES).then(|| {
-        format!(
-            "The server install cache {} holds {:.1} GB; `bench servers --prune` removes \
-             versions no description pins",
-            root().display(),
-            bytes as f64 / 1e9
-        )
-    })
+/// The measured disk usage of an installation cache.
+pub struct CacheUsage {
+    /// Directory measured.
+    pub path: PathBuf,
+    /// Sum of the file lengths.
+    pub bytes: u64,
+}
+
+impl CacheUsage {
+    /// A notice when the cache exceeds the pruning threshold.
+    pub fn notice(&self) -> Option<String> {
+        (self.bytes > NOTICE_BYTES).then(|| {
+            format!(
+                "The server install cache {} holds {:.1} GB; `bench servers --prune` removes versions no description pins",
+                self.path.display(), self.bytes as f64 / 1e9
+            )
+        })
+    }
 }
 
 /// Download `download` and unpack it into `dir`, replacing whatever is
 /// there. A download whose SHA-256 differs from the pin is deleted and
 /// refused (REQ-3972).
-fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Result<()> {
+fn fetch_and_unpack(
+    runner: &dyn ProcessRunner,
+    download: &Download,
+    dir: &Path,
+    force_unzip: bool,
+) -> Result<()> {
     let parent = dir.parent().context("an install directory has a parent")?;
     fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     let name = dir
@@ -282,7 +334,7 @@ fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Resul
             fs::remove_dir_all(stale).with_context(|| format!("removing {}", stale.display()))?;
         }
     }
-    fetch(&download.url, &archive)?;
+    fetch_within(&download.url, &archive, STALL_SECONDS, runner)?;
     let expected = download.sha256.as_deref().unwrap_or_default();
     let actual = sha256_file(&archive)?;
     if actual != expected {
@@ -294,6 +346,7 @@ fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Resul
         );
     }
     let unpacked = unpack(
+        runner,
         &archive,
         &staging,
         &download.url,
@@ -314,43 +367,41 @@ fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Resul
     Ok(())
 }
 
-/// Download `url` to `to` with `curl`, showing its progress on stderr. A
-/// content encoding is decoded, because a description pins the digest of the
-/// file, and the Visual Studio Marketplace sends a package gzip-encoded. A
-/// host that doesn't answer, or sends nothing for `STALL_SECONDS`, fails
-/// the download; a slow one may take as long as it needs.
-/// Downloads an archive into a local file.
-pub fn fetch(url: &str, to: &Path) -> Result<()> {
-    fetch_within(url, to, STALL_SECONDS)
-}
-
 /// How long a download may stand still.
 const STALL_SECONDS: u32 = 60;
 
-/// Downloads an archive with a maximum stall interval in seconds.
-pub fn fetch_within(url: &str, to: &Path, stall: u32) -> Result<()> {
+/// Download `url` to `to` with `curl`, showing its progress on stderr. A
+/// content encoding is decoded, because a description pins the digest of the
+/// file, and the Visual Studio Marketplace sends a package gzip-encoded. A
+/// host that doesn't answer, or sends nothing for `stall` seconds, fails the
+/// download; a slow one may take as long as it needs.
+pub fn fetch_within(url: &str, to: &Path, stall: u32, runner: &dyn ProcessRunner) -> Result<()> {
     let _ = writeln!(std::io::stderr(), "Downloading {url}");
     let stall = stall.to_string();
-    let status = Command::new("curl")
-        .args(["-fL", "--compressed", "--retry", "2", "--progress-bar"])
-        .args(["--connect-timeout", &stall])
-        .args(["--speed-limit", "1", "--speed-time", &stall])
-        .arg("-o")
-        .arg(to)
-        .arg(url)
-        .stdout(Stdio::null())
-        .status()
-        .context("running curl")?;
-    if !status.success() {
+    let mut request = ProcessRequest::new("curl")
+        .arg("-fL")
+        .arg("--compressed")
+        .arg("--retry")
+        .arg("2")
+        .arg("--progress-bar")
+        .arg("--connect-timeout")
+        .arg(&stall)
+        .arg("--speed-limit")
+        .arg("1")
+        .arg("--speed-time")
+        .arg(&stall)
+        .arg("-o");
+    request = request.arg(to).arg(url);
+    let output = runner.output(&request).context("running curl")?;
+    if !output.success {
         let _ = fs::remove_file(to);
-        bail!("curl couldn't download {url} ({status})");
+        bail!("curl couldn't download {url} ({})", ended(&output));
     }
     Ok(())
 }
 
 /// The lowercase hex SHA-256 of the file at `path`.
-/// Computes the SHA-256 digest of a local file.
-pub fn sha256_file(path: &Path) -> Result<String> {
+fn sha256_file(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 20];
@@ -371,6 +422,7 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 /// Unpack `archive` into `staging` with the system `tar` or `unzip`, and
 /// return the directory `strip` single top-level directories down.
 fn unpack(
+    runner: &dyn ProcessRunner,
     archive: &Path,
     staging: &Path,
     url: &str,
@@ -379,23 +431,30 @@ fn unpack(
 ) -> Result<PathBuf> {
     fs::create_dir_all(staging).with_context(|| format!("creating {}", staging.display()))?;
     let lower = url.to_ascii_lowercase();
-    let mut command = if force_unzip || lower.ends_with(".zip") || lower.ends_with(".vsix") {
-        let mut command = Command::new("unzip");
-        command.arg("-q").arg(archive).arg("-d").arg(staging);
-        command
+    let request = if force_unzip || lower.ends_with(".zip") || lower.ends_with(".vsix") {
+        ProcessRequest::new("unzip")
+            .arg("-q")
+            .arg(archive)
+            .arg("-d")
+            .arg(staging)
     } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        let mut command = Command::new("tar");
-        command.arg("-xzf").arg(archive).arg("-C").arg(staging);
-        command
+        ProcessRequest::new("tar")
+            .arg("-xzf")
+            .arg(archive)
+            .arg("-C")
+            .arg(staging)
     } else {
         bail!("{url} is neither a .tar.gz nor a .zip archive");
     };
-    let status = command
-        .stdout(Stdio::null())
-        .status()
+    let output = runner
+        .output(&request)
         .with_context(|| format!("unpacking {}", archive.display()))?;
-    if !status.success() {
-        bail!("unpacking {} failed ({status})", archive.display());
+    if !output.success {
+        bail!(
+            "unpacking {} failed ({})",
+            archive.display(),
+            ended(&output)
+        );
     }
     let mut top = staging.to_path_buf();
     for _ in 0..strip {
@@ -417,7 +476,12 @@ fn unpack(
 
 /// Run each build command in `dir`, with `jdk` as `JAVA_HOME` and first on
 /// `PATH`, its output on stderr.
-fn build(commands: &[Vec<String>], dir: &Path, jdk: Option<&Path>) -> Result<()> {
+fn build(
+    runner: &dyn ProcessRunner,
+    commands: &[Vec<String>],
+    dir: &Path,
+    jdk: Option<&Path>,
+) -> Result<()> {
     for args in commands {
         let args: Vec<String> = args.iter().map(|arg| expand(arg, dir, jdk)).collect();
         let Some((program, rest)) = args.split_first() else {
@@ -429,24 +493,21 @@ fn build(commands: &[Vec<String>], dir: &Path, jdk: Option<&Path>) -> Result<()>
             args.join(" "),
             dir.display()
         );
-        let mut command = Command::new(program);
-        command
-            .args(rest)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(std::io::stderr());
+        let mut request = ProcessRequest::new(program);
+        request.args = rest.iter().map(Into::into).collect();
+        request.current_dir = Some(dir.to_path_buf());
         if let Some(jdk) = jdk {
             let path = std::env::var_os("PATH").unwrap_or_default();
             let paths = std::iter::once(jdk.join("bin")).chain(std::env::split_paths(&path));
-            command
+            request = request
                 .env("JAVA_HOME", jdk)
                 .env("PATH", std::env::join_paths(paths)?);
         }
-        let status = command
-            .status()
+        let output = runner
+            .output(&request)
             .with_context(|| format!("running {program}"))?;
-        if !status.success() {
-            bail!("`{}` failed ({status})", args.join(" "));
+        if !output.success {
+            bail!("`{}` failed ({})", args.join(" "), ended(&output));
         }
     }
     Ok(())
@@ -515,13 +576,6 @@ fn remove(path: &Path) -> Result<u64> {
 }
 
 /// The bytes the files under `path` hold.
-/// Total bytes of files under a cache path.
-pub fn size(path: &Path) -> u64 {
-    walkdir::WalkDir::new(path)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .filter_map(|entry| entry.metadata().ok())
-        .map(|meta| meta.len())
-        .sum()
+fn size(path: &Path) -> u64 {
+    cache_usage(path, &OsFilesystem).bytes
 }

@@ -219,8 +219,8 @@ work performed.
 - status: approved
 - revised: 2026-12-28
 - verification: evaluation
-- tests: [tests/crates/vlied-tests/tests/it/body_edit.rs,
-  crates/tools/vlie-bench/src/bench/edit.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/edit.rs,
+  tests/crates/vlied-tests/tests/it/body_edit.rs]
 
 When a file changes, the engine MUST recompute the changed file's engine
 diagnostics incrementally in under 50 ms.

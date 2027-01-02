@@ -19,6 +19,7 @@ use crate::servers::catalog::{self, Spec};
 use crate::servers::session::{REQUEST_TIMEOUT, Session, seconds};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::java_source::code;
 use vlie_bench_harness::judge::{failed, judge_from, satisfies};
 use vlie_bench_harness::outcome::Outcome;
 
@@ -118,81 +119,48 @@ fn cases(session: &Session<'_>, count: usize) -> Vec<Case> {
     cases
 }
 
-/// One byte of code, outside comments and literals, with the brace depth
-/// before it.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-struct Code {
-    at: usize,
-    byte: u8,
-    depth: u32,
-}
-
-/// Every byte of Java `text` outside comments, string and character
-/// literals and text blocks.
-fn code(text: &str) -> Vec<Code> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut depth = 0u32;
-    let mut i = 0;
-    while i < bytes.len() {
-        let rest = &bytes[i..];
-        if rest.starts_with(b"//") {
-            i += rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
-        } else if rest.starts_with(b"/*") {
-            i += 2 + find(&rest[2..], b"*/").map_or(rest.len() - 2, |end| end + 2);
-        } else if rest.starts_with(b"\"\"\"") {
-            i += 3 + literal_end(&rest[3..], b"\"\"\"");
-        } else if rest[0] == b'"' || rest[0] == b'\'' {
-            i += 1 + literal_end(&rest[1..], &rest[..1]);
-        } else {
-            out.push(Code {
-                at: i,
-                byte: rest[0],
-                depth,
-            });
-            match rest[0] {
-                b'{' => depth += 1,
-                b'}' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            i += 1;
-        }
-    }
-    out
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|w| w == needle)
-}
-
-/// The length of a literal's body and its closing `quote`, skipping
-/// escapes; the rest of `bytes` when it never closes.
-fn literal_end(bytes: &[u8], quote: &[u8]) -> usize {
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            i += 2;
-        } else if bytes[i..].starts_with(quote) {
-            return i + quote.len();
-        } else if bytes[i] == b'\n' && quote.len() == 1 {
-            return i;
-        } else {
-            i += 1;
-        }
-    }
-    bytes.len()
-}
-
 /// Whether the code of a class body between two members, before a `{`,
 /// declares a method or constructor rather than a type, an initializer or
 /// a field.
 pub fn is_method_header(header: &str) -> bool {
+    let header = without_annotation_arguments(header);
     let words = header.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'));
     header.contains('(')
         && !header.contains('=')
         && !words
             .into_iter()
             .any(|w| ["class", "interface", "enum", "record", "new"].contains(&w))
+}
+
+/// `header` without the argument list of each annotation, whose `=` and
+/// class literals say nothing about what the header declares.
+fn without_annotation_arguments(header: &str) -> String {
+    let mut kept = String::with_capacity(header.len());
+    let mut rest = header;
+    while let Some(at) = rest.find('@') {
+        let (before, annotation) = rest.split_at(at + 1);
+        kept.push_str(before);
+        let name = annotation.trim_start();
+        let after = name
+            .trim_start_matches(|c: char| c.is_alphanumeric() || "_$.".contains(c))
+            .trim_start();
+        kept.push_str(&annotation[..annotation.len() - after.len()]);
+        rest = after;
+        if after.starts_with('(') {
+            let mut depth = 0usize;
+            let close = code(after).into_iter().find(|c| {
+                match c.byte {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            });
+            rest = close.map_or("", |close| &after[close.at + 1..]);
+        }
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// The offset of the closing brace of the top-level type's first method.
@@ -240,11 +208,8 @@ pub fn broken(text: &str, kind: Break, member: usize) -> Option<(String, u32)> {
         return None;
     }
     let reported_from = match kind {
-        Break::Brace => text[..at]
-            .trim_end()
-            .len()
-            .checked_sub(1)
-            .map_or(line, |last| position_of(text, last).0),
+        // The end of the token before it is on the line the token is on.
+        Break::Brace => position_of(text, text[..at].trim_end().len()).0,
         Break::Semicolon => line,
     };
     let mut copy = text.to_string();

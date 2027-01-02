@@ -23,11 +23,11 @@ use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::record::Unit;
 
-use super::text::lsp_range;
 use super::{
     Doc, document, not_offered, nothing_to_resolve, offered, offers_option, to_last_byte,
     whole_document,
 };
+use vlie_bench_harness::lsp_client::answers::lsp_range;
 
 /// The lines on each side of a local's use that L5 asks inline values for.
 const INLINE_VALUE_LINES: u32 = 5;
@@ -56,8 +56,7 @@ pub fn run(session: &mut Session<'_>, plan: &Plan) {
             rule: None,
             count_figure: "hints in the list",
             check: Box::new(move |file, a| {
-                let found = check::hints_cover(a, expected.get(file).map_or(&[], Vec::as_slice));
-                (found.passed, found.count as f64)
+                hint_list(a, expected.get(file).map_or(&[], Vec::as_slice))
             }),
         }
     };
@@ -67,7 +66,7 @@ pub fn run(session: &mut Session<'_>, plan: &Plan) {
         &hints,
         &judging,
         |hint| Some(hint.clone()),
-        |a| a.get("label").is_some(),
+        hint_resolved,
     );
     let lenses = Listing {
         list: "L3",
@@ -91,11 +90,7 @@ pub fn run(session: &mut Session<'_>, plan: &Plan) {
             files: test_files.into_iter().map(|e| e.file).collect(),
             rule: Some("at least one lens per test method"),
             count_figure: "lenses beyond one per test method",
-            check: Box::new(move |file, a| {
-                let lenses = check::list_count(a);
-                let methods = tests.get(file).copied().unwrap_or(0);
-                (lenses >= methods, lenses as f64 - methods as f64)
-            }),
+            check: Box::new(move |file, a| lens_list(a, tests.get(file).copied().unwrap_or(0))),
         }
     };
     run_listing(
@@ -103,8 +98,8 @@ pub fn run(session: &mut Session<'_>, plan: &Plan) {
         plan,
         &lenses,
         &judging,
-        |lens| lens.get("command").is_none().then(|| lens.clone()),
-        |a| a.get("command").is_some_and(Value::is_object),
+        unresolved_lens,
+        lens_resolved,
     );
     inline_values(session, plan);
 }
@@ -141,7 +136,7 @@ impl Judging {
             files,
             rule: Some(why),
             count_figure: "items in the list",
-            check: Box::new(|_, a| (a.is_array() || a.is_null(), check::list_count(a) as f64)),
+            check: Box::new(|_, a| check::list_answer(a)),
         }
     }
 
@@ -152,6 +147,43 @@ impl Judging {
             None => spec.title.to_string(),
         }
     }
+}
+
+/// L1: whether the hints cover every `var` declaration `expected` of the
+/// file, and how many hints there are.
+pub fn hint_list(answer: &Value, expected: &[VarHint]) -> (bool, f64) {
+    let found = check::hints_cover(answer, expected);
+    (found.passed, found.count as f64)
+}
+
+/// L3: whether there is a lens for each of the file's `methods` test methods,
+/// and how many lenses there are beyond them.
+pub fn lens_list(answer: &Value, methods: usize) -> (bool, f64) {
+    let lenses = check::list_count(answer);
+    (lenses >= methods, lenses as f64 - methods as f64)
+}
+
+/// L2: whether a resolved hint still has its label.
+pub fn hint_resolved(answer: &Value) -> bool {
+    answer.get("label").is_some()
+}
+
+/// The lens to resolve: one the list gave without its command.
+pub fn unresolved_lens(lens: &Value) -> Option<Value> {
+    lens.get("command").is_none().then(|| lens.clone())
+}
+
+/// L4: whether resolving gave the lens its command.
+pub fn lens_resolved(answer: &Value) -> bool {
+    answer.get("command").is_some_and(Value::is_object)
+}
+
+/// Whether `file` is under a directory named `test` below `root`.
+pub fn under_test_directory(root: &Path, file: &Path) -> bool {
+    let relative = file.strip_prefix(root).unwrap_or(file);
+    relative
+        .parent()
+        .is_some_and(|dir| dir.components().any(|c| c.as_os_str() == "test"))
 }
 
 /// The position rule's spread of the project's files.
@@ -169,14 +201,11 @@ fn source_files(session: &Session<'_>, plan: &Plan) -> Vec<PathBuf> {
 fn test_files_first(session: &Session<'_>, plan: &Plan) -> Vec<PathBuf> {
     let all = session.facts.positions(Category::SourceFile, usize::MAX);
     let root = session.facts.root();
-    let is_test = |s: &Site| {
-        s.file
-            .strip_prefix(root)
-            .unwrap_or(&s.file)
-            .components()
-            .any(|c| c.as_os_str() == "test")
-    };
-    let tests: Vec<Site> = all.iter().filter(|s| is_test(s)).cloned().collect();
+    let tests: Vec<Site> = all
+        .iter()
+        .filter(|s| under_test_directory(root, &s.file))
+        .cloned()
+        .collect();
     let chosen = if tests.is_empty() { all } else { tests };
     super::evenly(&chosen, plan.positions)
         .into_iter()
@@ -331,7 +360,7 @@ pub fn inline_value_lines(at: Pos) -> (u32, u32) {
 
 /// The length of line `line` of `text` in UTF-16 code units, without its
 /// line break.
-fn line_length(text: &str, line: u32) -> u32 {
+pub fn line_length(text: &str, line: u32) -> u32 {
     text.split('\n').nth(line as usize).map_or(0, |l| {
         l.trim_end_matches('\r').encode_utf16().count() as u32
     })

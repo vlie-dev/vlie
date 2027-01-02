@@ -98,7 +98,7 @@ pub(crate) fn run(args: &InferArgs) -> Result<()> {
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(&profile, args.jobs, false);
     let record = build_record(&selected, args, conditions)?;
-    report(&record);
+    write!(std::io::stdout(), "{}", render_report(&record)).expect("failed printing to stdout");
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
@@ -187,11 +187,12 @@ fn measure_database(
         );
     }
 
-    let mut figures = vec![Figure::new(
-        "bodies",
-        Unit::Count,
-        vec![bodies.len() as f64],
-    )];
+    Ok(body_figures(bodies.len(), &run_samples))
+}
+
+/// The body count, then one figure per percentile with one sample per run.
+pub fn body_figures(bodies: usize, run_samples: &[Vec<f64>]) -> Vec<Figure> {
+    let mut figures = vec![Figure::new("bodies", Unit::Count, vec![bodies as f64])];
     for (label, quantile) in PERCENTILES {
         let samples = run_samples
             .iter()
@@ -203,7 +204,7 @@ fn measure_database(
             samples,
         ));
     }
-    Ok(figures)
+    figures
 }
 
 /// Force workspace-wide item trees and shared queries untimed, then collect
@@ -289,10 +290,7 @@ where
     })
 }
 
-fn report(record: &Record) {
-    write!(std::io::stdout(), "{}", render_report(record)).expect("failed printing to stdout");
-}
-
+/// Each project's body percentiles beside the target.
 pub fn render_report(record: &Record) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", record.conditions.describe());

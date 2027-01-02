@@ -115,32 +115,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     for project in &projects {
         let (file, offset) = target(project)?;
         let mut figures = Vec::new();
-        let check = vec![
-            "check".into(),
-            "--no-sync".into(),
-            "--file".into(),
-            file.clone().into_os_string(),
-            "--project".into(),
-            project.dir.clone().into_os_string(),
-        ];
-        let query = |operation: &str| {
-            vec![
-                "bench".into(),
-                "query".into(),
-                project.dir.clone().into_os_string(),
-                operation.into(),
-                "--file".into(),
-                file.clone().into_os_string(),
-                "--offset".into(),
-                offset.to_string().into(),
-            ]
-        };
-        for (name, command) in [
-            ("check", check),
-            ("references", query("references")),
-            ("rename", query("rename")),
-            ("symbols", query("symbols")),
-        ] {
+        for (name, command) in operations(&file, &project.dir, offset) {
             let (answer, _) = call(&daemon, &command, false, false)?;
             let mut cold = Vec::new();
             let mut warm = Vec::new();
@@ -152,22 +127,10 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
                 ensure!(warm_answer == answer, "warm {name} answer changed");
                 warm.push(elapsed);
             }
-            let cold = Figure::new(format!("{name} cold"), Unit::Seconds, cold);
-            let warm = Figure::new(format!("{name} warm"), Unit::Seconds, warm);
-            let cold_stats = cold.stats().context("missing cold samples")?;
-            let warm_stats = warm.stats().context("missing warm samples")?;
-            all_faster &= warm_stats.min < cold_stats.min;
-            writeln!(
-                std::io::stdout(),
-                "{} {name}: cold {:.3}s ({:.1}% spread), warm {:.3}s ({:.1}% spread)",
-                project.name,
-                cold_stats.min,
-                cold_stats.spread() * 100.0,
-                warm_stats.min,
-                warm_stats.spread() * 100.0
-            )
-            .expect("failed printing to stdout");
-            figures.extend([cold, warm]);
+            let compared = compare(&project.name, name, cold, warm)?;
+            all_faster &= compared.faster;
+            writeln!(std::io::stdout(), "{}", compared.line).expect("failed printing to stdout");
+            figures.extend(compared.figures);
         }
         records.push(ProjectRecord {
             language: project.language,
@@ -206,31 +169,98 @@ fn call(
     let started = Instant::now();
     let answer = command.args(args).output()?;
     let elapsed = started.elapsed().as_secs_f64();
+    let code = accept_answer(
+        args.first().is_some_and(|arg| arg == "bench"),
+        answer.status.code(),
+        &answer.stdout,
+        &answer.stderr,
+        expect_warm,
+    )?;
+    Ok(((answer.stdout, code), elapsed))
+}
+
+/// The four commands REQ-0774 compares, for the member that `file` declares at
+/// `offset` in the project at `project`.
+pub fn operations(file: &Path, project: &Path, offset: u32) -> [(&'static str, Vec<OsString>); 4] {
+    let check = vec![
+        "check".into(),
+        "--no-sync".into(),
+        "--file".into(),
+        file.into(),
+        "--project".into(),
+        project.into(),
+    ];
+    let query = |operation: &str| {
+        vec![
+            "bench".into(),
+            "query".into(),
+            project.into(),
+            operation.into(),
+            "--file".into(),
+            file.into(),
+            "--offset".into(),
+            offset.to_string().into(),
+        ]
+    };
+    [
+        ("check", check),
+        ("references", query("references")),
+        ("rename", query("rename")),
+        ("symbols", query("symbols")),
+    ]
+}
+
+/// The exit code of one measured command, if its answer is one to measure. A
+/// warm call has to say it reused the workspace, and a `service` query has to
+/// answer a positive count.
+pub fn accept_answer(
+    service: bool,
+    code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+    expect_warm: bool,
+) -> Result<i32> {
+    let said = String::from_utf8_lossy(stderr);
     if expect_warm {
         ensure!(
-            String::from_utf8_lossy(&answer.stderr).contains("Warm run"),
-            "daemon did not reuse the workspace: {}",
-            String::from_utf8_lossy(&answer.stderr)
+            said.contains("Warm run"),
+            "daemon did not reuse the workspace: {said}"
         );
     }
-    let code = answer
-        .status
-        .code()
-        .context("benchmark command terminated by signal")?;
-    ensure!(
-        code <= 1,
-        "benchmark command failed: {}",
-        String::from_utf8_lossy(&answer.stderr)
-    );
-    if args.first().is_some_and(|arg| arg == "bench") {
+    let code = code.context("benchmark command terminated by signal")?;
+    ensure!(matches!(code, 0 | 1), "benchmark command failed: {said}");
+    if service {
         ensure!(
-            code == 0
-                && String::from_utf8_lossy(&answer.stdout)
-                    .trim()
-                    .parse::<usize>()?
-                    > 0,
+            code == 0 && String::from_utf8_lossy(stdout).trim().parse::<usize>()? > 0,
             "empty service result"
         );
     }
-    Ok(((answer.stdout, code), elapsed))
+    Ok(code)
+}
+
+/// One operation's cold and warm runs side by side.
+pub struct Compared {
+    pub line: String,
+    /// Whether the fastest warm run beat the fastest cold one.
+    pub faster: bool,
+    pub figures: [Figure; 2],
+}
+
+/// Compare the `cold` and `warm` run times, in seconds, of `operation`.
+pub fn compare(project: &str, operation: &str, cold: Vec<f64>, warm: Vec<f64>) -> Result<Compared> {
+    let cold = Figure::new(format!("{operation} cold"), Unit::Seconds, cold);
+    let warm = Figure::new(format!("{operation} warm"), Unit::Seconds, warm);
+    let cold_stats = cold.stats().context("missing cold samples")?;
+    let warm_stats = warm.stats().context("missing warm samples")?;
+    Ok(Compared {
+        line: format!(
+            "{project} {operation}: cold {:.3}s ({:.1}% spread), warm {:.3}s ({:.1}% spread)",
+            cold_stats.min,
+            cold_stats.spread() * 100.0,
+            warm_stats.min,
+            warm_stats.spread() * 100.0
+        ),
+        faster: warm_stats.min < cold_stats.min,
+        figures: [cold, warm],
+    })
 }

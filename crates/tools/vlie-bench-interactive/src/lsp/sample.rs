@@ -179,19 +179,9 @@ fn expected_refusal(method: &str, error: &Value) -> bool {
 }
 
 /// Send every method's requests for the open document `uri`, asking for
-/// references to a private symbol at each of `private`.
+/// references to a private symbol at each of `private`. A `checks_only` run
+/// keeps a zero for each answer it would time.
 pub fn sample(
-    client: &mut Client,
-    uri: &str,
-    text: &str,
-    positions: usize,
-    private: &[Pos],
-    short_uri: Option<&str>,
-) -> Result<Sampled> {
-    sample_mode(client, uri, text, positions, private, short_uri, false)
-}
-
-pub(super) fn sample_mode(
     client: &mut Client,
     uri: &str,
     text: &str,

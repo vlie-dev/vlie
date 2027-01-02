@@ -17,6 +17,7 @@ workspace = true
 [dev-dependencies]
 vlied-check = { path = "../../../crates/app/vlied-check" }
 anyhow = "1"
+clap = { version = "4", features = ["derive"] }
 parking_lot = { workspace = true }
 rowan = "0.17"
 salsa = "0.28"
@@ -41,4 +42,5 @@ vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-test-support = { path = "../vlie-test-support" }
+vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
 vlied = { path = "../../../crates/app/vlied" }

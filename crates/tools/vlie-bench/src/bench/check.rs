@@ -21,8 +21,10 @@
 //! report of `VLIE_PHASES=1`, the only worker count where phase times compare
 //! (REQ-3917).
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
+use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -97,14 +99,10 @@ pub fn run(args: &CheckArgs) -> Result<()> {
         projects.push(measured);
     }
 
-    let label = args.label.clone().unwrap_or_else(|| {
-        format!(
-            "check-{}-j{}",
-            conditions.cache,
-            args.jobs
-                .map_or_else(|| "auto".to_string(), |n| n.to_string())
-        )
-    });
+    let label = args
+        .label
+        .clone()
+        .unwrap_or_else(|| default_label(&conditions.cache, args.jobs));
     let mut record = Record {
         kind: "check".to_string(),
         label,
@@ -114,9 +112,13 @@ pub fn run(args: &CheckArgs) -> Result<()> {
     };
     if args.checks_only {
         record.retain_checks();
-        record.print_checks();
+        record.write_checks(&mut std::io::stdout().lock());
     } else {
-        report(&record, &selected);
+        for warning in invalid_warnings(&record) {
+            writeln!(std::io::stderr(), "{warning}").expect("failed printing to stderr");
+        }
+        write!(std::io::stdout(), "{}", render_report(&record, &selected))
+            .expect("failed printing to stdout");
     }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
@@ -186,16 +188,7 @@ fn measure(
         // [`vlie_real_project_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
         // work here, and why the reporter is optional.
         let mut command = vlie_real_project_corpus::rusage::command_reporting_peak_rss(binary)?;
-        command
-            .args(["check", "--all", "--project"])
-            .arg(&project.dir)
-            .env("VLIE_MEMORY", "1");
-        if let Some(jobs) = args.jobs {
-            command.arg("--jobs").arg(jobs.to_string());
-        }
-        if phases {
-            command.env("VLIE_PHASES", "1");
-        }
+        configure_check(&mut command, &project.dir, args.jobs, phases);
         let out = command.output().with_context(|| {
             format!("running {} on {}", binary.display(), project.dir.display())
         })?;
@@ -212,6 +205,42 @@ fn measure(
         stub_cache.push(probe::stub_cache_bytes()? as f64);
     }
 
+    Ok(ProjectRecord {
+        language: project.language,
+        invalid_reason: None,
+        name: project.name.clone(),
+        figures: project_figures(&samples, stub_cache),
+    })
+}
+
+/// The name a run is saved under when `--label` gives none: the cache mode and
+/// the worker count, which two runs must share to be compared.
+pub fn default_label(cache: &str, jobs: Option<usize>) -> String {
+    format!(
+        "check-{cache}-j{}",
+        jobs.map_or_else(|| "auto".to_string(), |n| n.to_string())
+    )
+}
+
+/// Add the arguments and settings of one measured `vlie check` run to
+/// `command`.
+pub fn configure_check(command: &mut Command, project: &Path, jobs: Option<usize>, phases: bool) {
+    command
+        .args(["check", "--all", "--project"])
+        .arg(project)
+        .env("VLIE_MEMORY", "1");
+    if let Some(jobs) = jobs {
+        command.arg("--jobs").arg(jobs.to_string());
+    }
+    if phases {
+        command.env("VLIE_PHASES", "1");
+    }
+}
+
+/// The figures of a project's runs: every run's timings and memory, and the
+/// source size, counters and prefetch state of the last one. A figure no run
+/// gave a value for is left out.
+pub fn project_figures(samples: &[Sample], stub_cache: Vec<f64>) -> Vec<Figure> {
     let series =
         |f: &dyn Fn(&Sample) -> Option<f64>| -> Vec<f64> { samples.iter().filter_map(f).collect() };
     let mut figures = vec![
@@ -260,12 +289,7 @@ fn measure(
         }
     }
     figures.retain(|f| !f.samples.is_empty());
-    Ok(ProjectRecord {
-        language: project.language,
-        invalid_reason: None,
-        name: project.name.clone(),
-        figures,
-    })
+    figures
 }
 
 /// Pull one run's figures out of `vlie check`'s report on stderr.
@@ -352,128 +376,7 @@ fn leading_number(field: Option<&str>) -> Option<f64> {
     field?.split_whitespace().next()?.parse().ok()
 }
 
-fn report(record: &Record, selected: &[Selected]) {
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "`vlie check` on the probe set — minimum of runs"
-    )
-    .expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "{}", record.conditions.describe())
-        .expect("failed printing to stdout");
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "{:<18} {:>7} {:>9} {:>5} {:>9} {:>9} {:>7} {:>10} {:>8} {:>9} {:>9} {:>9}  probe",
-        "project",
-        "files",
-        "lines",
-        "jars",
-        "analysis",
-        "total",
-        "spread",
-        "lines/s",
-        "decode",
-        "peak RSS",
-        "memos",
-        "stubs"
-    )
-    .expect("failed printing to stdout");
-    let min = |p: &ProjectRecord, name: &str| p.figure(name).and_then(Figure::stats).map(|s| s.min);
-    let mut noisy = Vec::new();
-    for (p, project) in record.projects.iter().zip(selected) {
-        if let Some(reason) = &p.invalid_reason {
-            writeln!(
-                std::io::stderr(),
-                "WARNING: {}: invalid cold measurement: {reason}",
-                p.name
-            )
-            .expect("failed printing to stderr");
-            continue;
-        }
-        let analysis = p.figure("file_analysis").and_then(Figure::stats);
-        let spread = analysis.map_or(0.0, |s| s.spread());
-        let lines = min(p, "lines").unwrap_or(0.0);
-        let best = analysis.map_or(0.0, |s| s.min);
-        writeln!(std::io::stdout(),
-            "{:<18} {:>7} {:>9} {:>5} {:>8.3}s {:>8.3}s {:>6.1}% {:>10.0} {:>7.3}s {:>9} {:>9} {:>9} {}",
-            p.name,
-            min(p, "files").unwrap_or(0.0),
-            lines,
-            min(p, "jars").unwrap_or(0.0),
-            best,
-            min(p, "total").unwrap_or(0.0),
-            100.0 * spread,
-            if best > 0.0 { lines / best } else { 0.0 },
-            min(p, "stub_decode").unwrap_or(0.0),
-            probe::format_mb(min(p, "peak_rss")),
-            probe::format_mb(min(p, "memos")),
-            probe::format_mb(min(p, "stub_cache")),
-            if project.expect_movement {
-                ""
-            } else {
-                "falsification"
-            }
-        ).expect("failed printing to stdout");
-        if spread > 0.05 {
-            noisy.push((p.name.as_str(), spread));
-        }
-    }
-
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    for project in selected {
-        writeln!(
-            std::io::stdout(),
-            "  {:<18} {}",
-            project.name,
-            project.question
-        )
-        .expect("failed printing to stdout");
-    }
-
-    if !noisy.is_empty() {
-        writeln!(std::io::stdout()).expect("failed printing to stdout");
-        writeln!(
-            std::io::stdout(),
-            "warning: {} project(s) varied more than 5% across runs — a difference \
-             smaller than a project's spread is noise:",
-            noisy.len()
-        )
-        .expect("failed printing to stdout");
-        for (name, spread) in noisy {
-            writeln!(std::io::stdout(), "  {name:<18} {:.1}%", 100.0 * spread)
-                .expect("failed printing to stdout");
-        }
-    }
-
-    report_phases(record);
-
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "Projects marked `falsification` are expected NOT to move. A change that \
-         improves every project is evidence the measurement is wrong."
-    )
-    .expect("failed printing to stdout");
-}
-
-/// Time per phase, minimum of runs, for a `--jobs 1` record.
-fn report_phases(record: &Record) {
-    let rows = phase_rows(&record.projects);
-    if rows.is_empty() {
-        return;
-    }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "Self time per phase, minimum of runs (spread):"
-    )
-    .expect("failed printing to stdout");
-    for row in rows {
-        writeln!(std::io::stdout(), "{row}").expect("failed printing to stdout");
-    }
-}
-
+/// One line per valid project with its time per phase, for a `--jobs 1` record.
 pub fn phase_rows(projects: &[ProjectRecord]) -> Vec<String> {
     let mut rows = Vec::new();
     for project in projects.iter().filter(|p| p.invalid_reason.is_none()) {
@@ -495,4 +398,117 @@ pub fn phase_rows(projects: &[ProjectRecord]) -> Vec<String> {
         }
     }
     rows
+}
+
+/// One warning per project whose cold measurement is invalid.
+pub fn invalid_warnings(record: &Record) -> Vec<String> {
+    record
+        .projects
+        .iter()
+        .filter_map(|p| {
+            let reason = p.invalid_reason.as_ref()?;
+            Some(format!(
+                "WARNING: {}: invalid cold measurement: {reason}",
+                p.name
+            ))
+        })
+        .collect()
+}
+
+/// The table of a run, its questions, its noisy projects and its phase times.
+/// An invalid project has no row.
+pub fn render_report(record: &Record, selected: &[Selected]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out);
+    let _ = writeln!(out, "`vlie check` on the probe set — minimum of runs");
+    let _ = writeln!(out, "{}", record.conditions.describe());
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "{:<18} {:>7} {:>9} {:>5} {:>9} {:>9} {:>7} {:>10} {:>8} {:>9} {:>9} {:>9}  probe",
+        "project",
+        "files",
+        "lines",
+        "jars",
+        "analysis",
+        "total",
+        "spread",
+        "lines/s",
+        "decode",
+        "peak RSS",
+        "memos",
+        "stubs"
+    );
+    let min = |p: &ProjectRecord, name: &str| p.figure(name).and_then(Figure::stats).map(|s| s.min);
+    let mut noisy = Vec::new();
+    for (p, project) in record.projects.iter().zip(selected) {
+        if p.invalid_reason.is_some() {
+            continue;
+        }
+        let analysis = p.figure("file_analysis").and_then(Figure::stats);
+        let spread = analysis.map_or(0.0, |s| s.spread());
+        let lines = min(p, "lines").unwrap_or(0.0);
+        let best = analysis.map_or(0.0, |s| s.min);
+        let _ = writeln!(
+            out,
+            "{:<18} {:>7} {:>9} {:>5} {:>8.3}s {:>8.3}s {:>6.1}% {:>10.0} {:>7.3}s {:>9} {:>9} {:>9} {}",
+            p.name,
+            min(p, "files").unwrap_or(0.0),
+            lines,
+            min(p, "jars").unwrap_or(0.0),
+            best,
+            min(p, "total").unwrap_or(0.0),
+            100.0 * spread,
+            if best > 0.0 { lines / best } else { 0.0 },
+            min(p, "stub_decode").unwrap_or(0.0),
+            probe::format_mb(min(p, "peak_rss")),
+            probe::format_mb(min(p, "memos")),
+            probe::format_mb(min(p, "stub_cache")),
+            if project.expect_movement {
+                ""
+            } else {
+                "falsification"
+            }
+        );
+        // Compare the bounds directly so an exact 5% increase is not
+        // rounded above the threshold by subtracting and dividing.
+        if analysis.is_some_and(|s| s.min > 0.0 && s.max > s.min * 1.05) {
+            noisy.push((p.name.as_str(), spread));
+        }
+    }
+
+    let _ = writeln!(out);
+    for project in selected {
+        let _ = writeln!(out, "  {:<18} {}", project.name, project.question);
+    }
+
+    if !noisy.is_empty() {
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "warning: {} project(s) varied more than 5% across runs — a difference \
+             smaller than a project's spread is noise:",
+            noisy.len()
+        );
+        for (name, spread) in noisy {
+            let _ = writeln!(out, "  {name:<18} {:.1}%", 100.0 * spread);
+        }
+    }
+
+    let rows = phase_rows(&record.projects);
+    if !rows.is_empty() {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "Self time per phase, minimum of runs (spread):");
+        for row in rows {
+            let _ = writeln!(out, "{row}");
+        }
+    }
+
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "Projects marked `falsification` are expected NOT to move. A change that \
+         improves every project is evidence the measurement is wrong."
+    );
+    out
 }

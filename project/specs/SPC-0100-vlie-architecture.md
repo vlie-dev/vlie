@@ -565,6 +565,7 @@ the companion test boundaries.
 | `vlie-bench-tests`                               | Compiler-backed benchmark workload and result contract tests.                                                         |
 | `vlie-bench-harness-tests`                       | Public benchmark harness facts, answer judging, protocol client, process lifecycle, and comparison contract tests.    |
 | `vlie-bench-interactive-tests`                   | Public interactive LSP budget and sampling contract tests.                                                            |
+| `vlie-bench-servers-tests`                       | Public server comparison scenario, judge and session contract tests.                                                  |
 | `vlie-binary-library-tests`                      | Public binary declarations, class-file decoding, Kotlin metadata, archive, and library index tests.                   |
 | `vlie-cfg-tests`                                 | Control-flow graph model, query, and flow diagnostic contract tests.                                                  |
 | `vlie-compiler-options-tests`                    | Public compiler option parser and filesystem probe contract tests.                                                    |

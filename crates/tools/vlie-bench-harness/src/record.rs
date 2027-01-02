@@ -16,6 +16,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use vlie_core::process::{OsProcessRunner, ProcessRequest, ProcessRunner};
 
 /// The language category of a corpus probe project.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -322,10 +323,8 @@ impl Record {
         }
     }
 
-    /// Display only the retained non-time figures of a checks-only run.
-    pub fn print_checks(&self) {
-        use std::io::Write as _;
-        let mut out = std::io::stdout().lock();
+    /// Write to `out` the retained non-time figures of a checks-only run.
+    pub fn write_checks(&self, out: &mut dyn std::io::Write) {
         for project in &self.projects {
             let _ = writeln!(out, "{}", project.name);
             for figure in &project.figures {
@@ -401,25 +400,27 @@ impl Stats {
     }
 }
 
-/// The commit the checkout of `dir` is at, marked `-dirty` when the tree has
-/// uncommitted changes, so a figure taken on a working tree says so. It's this
-/// checkout's whatever directory the benchmark runs from.
-/// Git revision of the given checkout, or unknown.
+/// The commit the checkout of `dir` is at, or `unknown`, marked `-dirty` when
+/// the tree has uncommitted changes, so a figure taken on a working tree says
+/// so. It's this checkout's whatever directory the benchmark runs from.
 pub fn revision(dir: &Path) -> String {
-    let head = Command::new("git")
-        .current_dir(dir)
-        .args(["rev-parse", "--short=12", "HEAD"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    let dirty = Command::new("git")
-        .current_dir(dir)
-        .args(["status", "--porcelain", "--untracked-files=no"])
-        .output()
-        .ok()
-        .is_some_and(|out| out.status.success() && !out.stdout.is_empty());
+    revision_with(&OsProcessRunner, dir)
+}
+
+/// [`revision`], asking `git` through `runner`.
+pub fn revision_with(runner: &dyn ProcessRunner, dir: &Path) -> String {
+    let git = |args: &[&str]| {
+        let mut request = ProcessRequest::new("git");
+        request.current_dir = Some(dir.to_path_buf());
+        request.args = args.iter().map(Into::into).collect();
+        runner.output(&request).ok().filter(|out| out.success)
+    };
+    let head = git(&["rev-parse", "--short=12", "HEAD"]).map_or_else(
+        || "unknown".to_string(),
+        |out| String::from_utf8_lossy(&out.stdout).trim().to_string(),
+    );
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no"])
+        .is_some_and(|out| !out.stdout.is_empty());
     if dirty { format!("{head}-dirty") } else { head }
 }
 

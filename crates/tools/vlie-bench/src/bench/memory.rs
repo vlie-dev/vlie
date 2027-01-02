@@ -116,26 +116,36 @@ pub fn rss_figure(name: String, bytes: Option<u64>, limit: u64) -> Figure {
         .with_budget(Bound::below(limit as f64))
 }
 
+/// The Java class and the Kotlin class that calls it, pair `index` of
+/// `package`, each as its file name and text.
+pub fn reference_pair(package: usize, index: usize) -> [(String, String); 2] {
+    let name = format!("bench.p{package:03}");
+    [
+        (
+            format!("Java{index:02}.java"),
+            format!(
+                "package {name};\npublic class Java{index:02} {{\n    \
+                 public int value(int x) {{ return x + {index}; }}\n}}\n"
+            ),
+        ),
+        (
+            format!("Kotlin{index:02}.kt"),
+            format!(
+                "package {name}\nclass Kotlin{index:02} {{\n    \
+                 fun value(x: Int): Int = Java{index:02}().value(x)\n}}\n"
+            ),
+        ),
+    ]
+}
+
 fn generate(root: &Path) -> Result<()> {
     for package in 0..PACKAGES {
-        let name = format!("bench.p{package:03}");
         let dir = root.join(format!("src/main/java/bench/p{package:03}"));
         fs::create_dir_all(&dir)?;
         for index in 0..PAIRS_PER_PACKAGE {
-            fs::write(
-                dir.join(format!("Java{index:02}.java")),
-                format!(
-                    "package {name};\npublic class Java{index:02} {{\n    \
-                     public int value(int x) {{ return x + {index}; }}\n}}\n"
-                ),
-            )?;
-            fs::write(
-                dir.join(format!("Kotlin{index:02}.kt")),
-                format!(
-                    "package {name}\nclass Kotlin{index:02} {{\n    \
-                     fun value(x: Int): Int = Java{index:02}().value(x)\n}}\n"
-                ),
-            )?;
+            for (file, text) in reference_pair(package, index) {
+                fs::write(dir.join(file), text)?;
+            }
         }
     }
     Ok(())
@@ -222,17 +232,41 @@ fn edit_documents(client: &mut Client, root: &Path) -> Result<Vec<String>> {
         let uri = lsp::file_uri(&path);
         client.open(&uri, language, &text)?;
         for edit in 1..=EDITS / 2 {
-            let replacement = match language {
-                "java" => format!("return x + {edit};"),
-                _ => format!("Java00().value(x + {edit})"),
-            };
-            let changed = text.replacen(value, &replacement, 1);
+            let changed = text.replacen(value, &edited_value(language, edit), 1);
             client.change(&uri, json!([{"text": changed}]))?;
             document_diagnostics(client, &uri)?;
         }
         documents.push(uri);
     }
     Ok(documents)
+}
+
+/// What the `edit`th edit of the reference file of `language` puts in place of
+/// the value it computes.
+pub fn edited_value(language: &str, edit: usize) -> String {
+    match language {
+        "java" => format!("return x + {edit};"),
+        _ => format!("Java00().value(x + {edit})"),
+    }
+}
+
+/// Whether a pull of diagnostics is answered: `true` with a full report, and
+/// `false` when the server cancelled it and `retry` is still allowed.
+pub fn diagnostics_answered(
+    result: &std::result::Result<Value, Value>,
+    retry: bool,
+) -> Result<bool> {
+    match result {
+        Ok(result) => {
+            ensure!(
+                result["kind"] == "full",
+                "unexpected diagnostic result: {result}"
+            );
+            Ok(true)
+        }
+        Err(error) if matches!(error["code"].as_i64(), Some(-32801 | -32802)) && retry => Ok(false),
+        Err(error) => bail!("textDocument/diagnostic: {error}"),
+    }
 }
 
 fn document_diagnostics(client: &mut Client, uri: &str) -> Result<()> {
@@ -243,18 +277,8 @@ fn document_diagnostics(client: &mut Client, uri: &str) -> Result<()> {
             json!({"textDocument": {"uri": uri}}),
             deadline.saturating_duration_since(Instant::now()),
         )?;
-        match response.result {
-            Ok(result) => {
-                ensure!(
-                    result["kind"] == "full",
-                    "unexpected diagnostic result: {result}"
-                );
-                return Ok(());
-            }
-            Err(error)
-                if matches!(error["code"].as_i64(), Some(-32801 | -32802))
-                    && Instant::now() < deadline => {}
-            Err(error) => bail!("textDocument/diagnostic: {error}"),
+        if diagnostics_answered(&response.result, Instant::now() < deadline)? {
+            return Ok(());
         }
     }
 }
@@ -307,23 +331,34 @@ pub fn sample(
             .result
             .map_err(|error| anyhow::anyhow!("{phase}: vlie/metrics: {error}"))?;
         let metrics: Metrics = serde_json::from_value(result).context("reading LSP metrics")?;
-        ensure!(
-            metrics.availability == "FullSemantic"
-                && metrics.files == FILES
-                && metrics.open_documents == open_documents,
-            "{phase}: expected {FILES} files and {open_documents} open documents at FullSemantic, \
-             got {} files and {} open documents at {}",
-            metrics.files,
-            metrics.open_documents,
-            metrics.availability,
-        );
-        if let Some(memory) = metrics.memory {
+        if let Some(memory) = settled_memory(metrics, phase, open_documents)? {
             return Ok(memory);
         }
         thread::sleep(
             Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),
         );
     }
+}
+
+/// The memory reading of `metrics`, once the server reports the whole
+/// workspace at full availability with `open_documents` open. `None` while it
+/// has no reading yet.
+pub fn settled_memory(
+    metrics: Metrics,
+    phase: &str,
+    open_documents: usize,
+) -> Result<Option<Memory>> {
+    ensure!(
+        metrics.availability == "FullSemantic"
+            && metrics.files == FILES
+            && metrics.open_documents == open_documents,
+        "{phase}: expected {FILES} files and {open_documents} open documents at FullSemantic, \
+         got {} files and {} open documents at {}",
+        metrics.files,
+        metrics.open_documents,
+        metrics.availability,
+    );
+    Ok(metrics.memory)
 }
 
 /// One checkpoint's figures: the resident memory with its limit, then what
@@ -401,25 +436,29 @@ fn batch(binary: &Path, figures: &mut Vec<Figure>) -> Result<()> {
         .env("LC_ALL", "C")
         .output()
         .context("running the batch check")?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    ensure!(
+    let peak = batch_peak(
         output.status.success(),
-        "vlie check exited with {}\n{stderr}",
-        output.status
-    );
-    let expected = format!("Analyzed {FILES} file(s),");
-    ensure!(
-        stderr.lines().any(|line| line.starts_with(&expected)),
-        "vlie check did not analyze all {FILES} files\n{stderr}"
-    );
-    let peak =
-        probe::parse_peak_rss(&stderr).context("missing batch peak RSS from external time")?;
+        &output.status.to_string(),
+        &String::from_utf8_lossy(&output.stderr),
+    )?;
     figures.push(rss_figure(BATCH_PEAK.to_string(), Some(peak), BATCH_LIMIT));
     let mut output = format!("\n### Cold batch check ({ANALYSIS_JOBS} workers)\n\n");
     let within_budget = budget(&mut output, "Batch peak RSS", peak, BATCH_LIMIT)?;
     write!(std::io::stdout(), "{output}").expect("failed printing to stdout");
     ensure!(within_budget, "batch check exceeded the peak RSS budget");
     Ok(())
+}
+
+/// The peak resident memory of a batch check that ended with `status` and
+/// printed `stderr`, if it analyzed the whole reference workspace.
+pub fn batch_peak(success: bool, status: &str, stderr: &str) -> Result<u64> {
+    ensure!(success, "vlie check exited with {status}\n{stderr}");
+    let expected = format!("Analyzed {FILES} file(s),");
+    ensure!(
+        stderr.lines().any(|line| line.starts_with(&expected)),
+        "vlie check did not analyze all {FILES} files\n{stderr}"
+    );
+    probe::parse_peak_rss(stderr).context("missing batch peak RSS from external time")
 }
 
 pub fn budget(

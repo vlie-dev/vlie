@@ -5,10 +5,11 @@
 //! delivered its first byte and the read that delivered its last.
 
 use std::io::Read;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
-use super::{Message, WaitError};
+use super::{EventClock, Message, WaitError};
 
 /// The longest header block taken for one. A server sends one or two short
 /// headers, so more bytes than this without the block's end aren't framing.
@@ -18,23 +19,17 @@ const MAX_HEADER: usize = 16 * 1024;
 /// an answer to wait for.
 const MAX_BODY: usize = 1 << 30;
 
-/// Read `reader` until it ends, on a thread that only splits it into frames,
-/// and parse each frame on a second one, so the time to parse a message
-/// isn't in the stamp of the message behind it. The receiver gets each
-/// message, then the reason the messages ended when it isn't the end of the
-/// output.
-pub(super) fn messages(reader: impl Read + Send + 'static) -> Receiver<Result<Message, WaitError>> {
-    messages_with_decoder(reader, |bytes| serde_json::from_slice(bytes))
-}
-
 /// Read and frame each message independently of its decoding. The decoder
 /// runs on the consumer thread and may block without delaying the next read.
 pub fn messages_with_decoder(
     reader: impl Read + Send + 'static,
+    clock: Arc<dyn EventClock>,
     mut decode: impl FnMut(&[u8]) -> serde_json::Result<serde_json::Value> + Send + 'static,
 ) -> Receiver<Result<Message, WaitError>> {
     let (framed, frames) = channel();
-    std::thread::spawn(move || read_frames(reader, |frame| framed.send(frame).is_ok()));
+    std::thread::spawn(move || {
+        read_frames(reader, clock.as_ref(), |frame| framed.send(frame).is_ok());
+    });
     let (parsed, incoming) = channel();
     std::thread::spawn(move || {
         for frame in frames {
@@ -62,7 +57,11 @@ pub fn messages_with_decoder(
 
 /// Hand each frame of `reader` to `deliver` until the output ends, its
 /// framing breaks or `deliver` returns false.
-fn read_frames(mut reader: impl Read, mut deliver: impl FnMut(Result<Frame, WaitError>) -> bool) {
+fn read_frames(
+    mut reader: impl Read,
+    clock: &dyn EventClock,
+    mut deliver: impl FnMut(Result<Frame, WaitError>) -> bool,
+) {
     let mut framer = Framer::default();
     let mut buffer = vec![0; 64 * 1024];
     loop {
@@ -71,7 +70,7 @@ fn read_frames(mut reader: impl Read, mut deliver: impl FnMut(Result<Frame, Wait
             Ok(0) | Err(_) => return,
             Ok(read) => read,
         };
-        let at = Instant::now();
+        let at = clock.now();
         let mut frames = Vec::new();
         let framing = framer.feed(&buffer[..read], at, &mut frames);
         for frame in frames {

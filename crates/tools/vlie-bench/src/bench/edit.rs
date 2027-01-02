@@ -25,6 +25,7 @@
 //! `vlie sync` is not measured: it shells out to Maven or Gradle, takes
 //! minutes and runs once per project, and the corpus projects are synced.
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -102,12 +103,7 @@ pub fn run(args: EditArgs) -> Result<()> {
     let profile = probe::own_profile();
     let binary = root.join("target").join(&profile).join("vlie");
     if !binary.exists() {
-        bail!(
-            "no vlie binary at {}; build it with the profile this benchmark runs in: \
-             cargo build --profile {} -p vlie -p vlied",
-            binary.display(),
-            if profile == "debug" { "dev" } else { &profile }
-        );
+        bail!("{}", missing_binary(&binary, &profile));
     }
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(&profile, args.jobs, args.cold);
@@ -162,9 +158,14 @@ pub fn run(args: EditArgs) -> Result<()> {
     };
     if args.checks_only {
         record.retain_checks();
-        record.print_checks();
+        record.write_checks(&mut std::io::stdout().lock());
     } else {
-        report(&record, args.all_diagnostics);
+        write!(
+            std::io::stdout(),
+            "{}",
+            render_report(&record, args.all_diagnostics)
+        )
+        .expect("failed printing to stdout");
     }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
@@ -179,6 +180,16 @@ pub fn run(args: EditArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The error for a build profile whose `vlie` binary is missing.
+pub fn missing_binary(binary: &Path, profile: &str) -> String {
+    format!(
+        "no vlie binary at {}; build it with the profile this benchmark runs in: \
+         cargo build --profile {} -p vlie -p vlied",
+        binary.display(),
+        if profile == "debug" { "dev" } else { profile }
+    )
 }
 
 /// The name a run is saved under when `--label` gives none. It names the
@@ -262,24 +273,26 @@ pub fn representative_file(project: &Path) -> Result<Option<PathBuf>> {
     let vfs = vlie_vfs::Vfs::new();
     let root = vlie_vfs::Vfs::canonical_path(project);
     let discovered = vlie_workspace::discover_workspace(&root, &vfs.disk_reader());
-    median_with_a_body(
-        discovered
-            .source_files()
-            .filter(|path| path.extension().is_some_and(|e| e == "java" || e == "kt")),
-    )
-}
-
-/// The one of `paths` nearest the median size that has a block body to edit.
-/// A file that isn't UTF-8 has none, as a session can't edit it.
-pub fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<Option<PathBuf>> {
-    let mut sources = paths
+    let sources = discovered
+        .source_files()
+        .filter(|path| path.extension().is_some_and(|e| e == "java" || e == "kt"))
         .map(|path| {
             let size = std::fs::metadata(path)
                 .with_context(|| format!("reading {}", path.display()))?
                 .len();
-            Ok((size, path))
+            Ok((size, path.to_path_buf()))
         })
         .collect::<Result<Vec<_>>>()?;
+    median_with_a_body(sources, |path| std::fs::read_to_string(path))
+}
+
+/// The one of `sources`, each with its size, nearest the median size that has a
+/// block body to edit, as `read` gives its text. A file that isn't UTF-8 has
+/// none, as a session can't edit it.
+pub fn median_with_a_body(
+    mut sources: Vec<(u64, PathBuf)>,
+    mut read: impl FnMut(&Path) -> std::io::Result<String>,
+) -> Result<Option<PathBuf>> {
     sources.sort_unstable();
     // Walk outward from the median until a file has a method body to edit.
     let mid = sources.len() / 2;
@@ -289,10 +302,10 @@ pub fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<O
         } else {
             mid.wrapping_sub(step / 2 + 1)
         };
-        let Some(&(_, path)) = sources.get(index) else {
+        let Some((_, path)) = sources.get(index) else {
             continue;
         };
-        let text = match std::fs::read_to_string(path) {
+        let text = match read(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::InvalidData => continue,
             Err(error) => {
@@ -300,7 +313,7 @@ pub fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<O
             }
         };
         if edit(path, &text, EditKind::Body).is_some() {
-            return Ok(Some(path.to_path_buf()));
+            return Ok(Some(path.clone()));
         }
     }
     Ok(None)
@@ -373,40 +386,60 @@ fn open_figures(
     file: &Path,
     args: &EditArgs,
 ) -> Result<Vec<Figure>> {
-    let (mut total, mut fixed, mut analysis) = (Vec::new(), Vec::new(), Vec::new());
+    let mut runs = Vec::with_capacity(args.runs);
     for _ in 0..args.runs {
         if args.cold {
             probe::clear_stub_cache()?;
         }
         let mut command = std::process::Command::new(binary);
-        command
-            .args(["check", "--file"])
-            .arg(file)
-            .arg("--project")
-            .arg(&project.dir)
-            .env("VLIE_NO_DAEMON", "1");
-        if let Some(jobs) = args.jobs {
-            command.arg("--jobs").arg(jobs.to_string());
-        }
+        configure_open(&mut command, file, &project.dir, args.jobs);
         let out = command.output().with_context(|| {
             format!("running {} on {}", binary.display(), project.dir.display())
         })?;
         let stderr = String::from_utf8_lossy(&out.stderr);
-        let (run_total, run_analysis) = parse_open(&stderr).with_context(|| {
+        runs.push(parse_open(&stderr).with_context(|| {
             format!(
                 "could not parse the timing for {}; stderr:\n{stderr}",
                 project.name
             )
-        })?;
-        total.push(run_total.as_secs_f64());
-        analysis.push(run_analysis.as_secs_f64());
-        fixed.push(run_total.saturating_sub(run_analysis).as_secs_f64());
+        })?);
     }
-    Ok(vec![
-        Figure::new("open:total", Unit::Seconds, total),
-        Figure::new("open:fixed", Unit::Seconds, fixed),
-        Figure::new("open:analysis", Unit::Seconds, analysis),
-    ])
+    Ok(open_run_figures(&runs))
+}
+
+/// Add the arguments of one timed `vlie check --file` run to `command`.
+pub fn configure_open(
+    command: &mut std::process::Command,
+    file: &Path,
+    project: &Path,
+    jobs: Option<usize>,
+) {
+    command
+        .args(["check", "--file"])
+        .arg(file)
+        .arg("--project")
+        .arg(project)
+        .env("VLIE_NO_DAEMON", "1");
+    if let Some(jobs) = jobs {
+        command.arg("--jobs").arg(jobs.to_string());
+    }
+}
+
+/// The open figures of `runs`, each the whole time and the analysis time. The
+/// fixed part of a run is what's left, never negative.
+pub fn open_run_figures(runs: &[(Duration, Duration)]) -> Vec<Figure> {
+    let seconds = |pick: fn(&(Duration, Duration)) -> Duration| -> Vec<f64> {
+        runs.iter().map(|run| pick(run).as_secs_f64()).collect()
+    };
+    vec![
+        Figure::new("open:total", Unit::Seconds, seconds(|run| run.0)),
+        Figure::new(
+            "open:fixed",
+            Unit::Seconds,
+            seconds(|run| run.0.saturating_sub(run.1)),
+        ),
+        Figure::new("open:analysis", Unit::Seconds, seconds(|run| run.1)),
+    ]
 }
 
 /// The whole run and its analysis phase, from `vlie check`'s `Cold run` line.
@@ -514,44 +547,35 @@ pub fn rerun_figures(edit: &str, scope: &str, work: &[WorkCount]) -> Vec<Figure>
         .collect()
 }
 
-fn report(record: &Record, all_diagnostics: bool) {
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "Editor path — minimum of runs")
-        .expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "{}", record.conditions.describe())
-        .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+/// The table of a run, each body edit's verdict and the work each edit re-ran.
+pub fn render_report(record: &Record, all_diagnostics: bool) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Editor path — minimum of runs");
+    let _ = writeln!(out, "{}", record.conditions.describe());
+    let _ = writeln!(
+        out,
         "diagnostics: {}",
         if all_diagnostics {
             "every one enabled"
         } else {
             "as the project configures them"
         }
-    )
-    .expect("failed printing to stdout");
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
-        "project",
-        "open",
-        "fixed",
-        "analysis",
-        "body file",
-        "body proj",
-        "sig file",
-        "sig proj"
-    )
-    .expect("failed printing to stdout");
+        "project", "open", "fixed", "analysis", "body file", "body proj", "sig file", "sig proj"
+    );
     let min = |p: &ProjectRecord, name: &str| {
         p.figure(name)
             .and_then(Figure::stats)
             .map_or_else(|| "-".to_string(), |s| format!("{:.4}s", s.min))
     };
     for p in &record.projects {
-        writeln!(
-            std::io::stdout(),
+        let _ = writeln!(
+            out,
             "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
             p.name,
             min(p, "open:total"),
@@ -561,20 +585,17 @@ fn report(record: &Record, all_diagnostics: bool) {
             min(p, "body:project"),
             min(p, "signature:file"),
             min(p, "signature:project"),
-        )
-        .expect("failed printing to stdout");
+        );
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "Body edit to the file's diagnostics against the {:.0} ms budget:",
         EDIT_BUDGET.limit * 1000.0
-    )
-    .expect("failed printing to stdout");
+    );
     for p in &record.projects {
         let Some(stats) = p.figure("body:file").and_then(Figure::stats) else {
-            writeln!(std::io::stdout(), "  {:<18} missing", p.name)
-                .expect("failed printing to stdout");
+            let _ = writeln!(out, "  {:<18} missing", p.name);
             continue;
         };
         let verdict = if EDIT_BUDGET.admits(stats.min) {
@@ -582,17 +603,15 @@ fn report(record: &Record, all_diagnostics: bool) {
         } else {
             "OVER"
         };
-        writeln!(
-            std::io::stdout(),
+        let _ = writeln!(
+            out,
             "  {:<18} {:.1} ms, {verdict}",
             p.name,
             stats.min * 1000.0
-        )
-        .expect("failed printing to stdout");
+        );
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "Work re-run per phase after each edit:")
-        .expect("failed printing to stdout");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Work re-run per phase after each edit:");
     for p in &record.projects {
         for edit in [EditKind::Body, EditKind::Signature] {
             for scope in ["file", "project"] {
@@ -620,23 +639,16 @@ fn report(record: &Record, all_diagnostics: bool) {
                     .map(|(phase, cells)| format!("{phase}: {}", cells.join(" ")))
                     .collect();
                 let label = format!("{}:{scope}", edit.name());
-                writeln!(
-                    std::io::stdout(),
-                    "  {:<18} {:<17} {}",
-                    p.name,
-                    label,
-                    line.join("; ")
-                )
-                .expect("failed printing to stdout");
+                let _ = writeln!(out, "  {:<18} {:<17} {}", p.name, label, line.join("; "));
             }
         }
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "`fixed` is everything before the opened file can be analyzed, which an editor \
          pays once per session; `file` is the time to the edited file's diagnostics and \
          `proj` to every file's."
-    )
-    .expect("failed printing to stdout");
+    );
+    out
 }

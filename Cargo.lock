@@ -5203,10 +5203,10 @@ dependencies = [
  "tempfile",
  "toml",
  "vlie-bench-harness",
- "vlie-bench-servers",
  "vlie-core",
  "vlie-fixtures",
  "vlie-sync-dispatch",
+ "vlie-test-mocks",
  "vlie-test-support",
  "walkdir",
  "xxhash-rust",
@@ -5229,11 +5229,13 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
+ "parking_lot 0.13.0",
  "serde_json",
  "tempfile",
  "vlie-bench-harness",
  "vlie-bench-harness-tests",
  "vlie-bench-interactive",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -5251,10 +5253,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-bench-servers-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "parking_lot 0.13.0",
+ "serde_json",
+ "tempfile",
+ "vlie-bench-harness",
+ "vlie-bench-harness-tests",
+ "vlie-bench-servers",
+ "vlie-test-mocks",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-bench-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
+ "clap",
  "parking_lot 0.13.0",
  "rowan",
  "salsa",
@@ -5278,6 +5297,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-sync-dispatch",
  "vlie-test-support",
+ "vlie-workspace-git",
  "vlied",
  "vlied-check",
  "walkdir",
@@ -9362,6 +9382,7 @@ dependencies = [
  "serde_json",
  "smol_str",
  "vlie-analysis",
+ "vlie-bench-harness",
  "vlie-binary-archives",
  "vlie-compiler-options",
  "vlie-core",

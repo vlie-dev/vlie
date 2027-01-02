@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use rustc_hash::FxHashMap;
 
 use super::Facts;
+use super::check::simple_binary_name;
 use super::schema::{Decl, Pos, Ref, Span};
 
 mod private;
@@ -234,7 +235,7 @@ fn signature_name(call: &super::schema::Call) -> String {
         return call.name.clone();
     }
     let owner = call.callee.split('#').next().unwrap_or(&call.callee);
-    owner.rsplit(['.', '$']).next().unwrap_or(owner).to_string()
+    simple_binary_name(owner).to_string()
 }
 
 /// The position rule, as the comparison's record states it.
@@ -389,6 +390,35 @@ impl Facts {
         Some(self.file_site(&file.file))
     }
 
+    /// The other first-file kinds for the startup comparison (REQ-3953):
+    /// the smallest class, the first test file, and the deepest file.
+    pub fn additional_first_files(&self) -> Vec<(&'static str, Site)> {
+        let files = self.positions(Category::SourceFile, usize::MAX);
+        let mut kinds = Vec::new();
+        if let Some(site) = self.smallest_class_file() {
+            kinds.push(("smallest class", site));
+        }
+        let relative = |s: &Site| {
+            s.file
+                .strip_prefix(self.root())
+                .unwrap_or(&s.file)
+                .to_path_buf()
+        };
+        if let Some(site) = files
+            .iter()
+            .find(|s| relative(s).components().any(|c| c.as_os_str() == "test"))
+        {
+            kinds.push(("test file", site.clone()));
+        }
+        if let Some(site) = files
+            .iter()
+            .max_by_key(|s| relative(s).components().count())
+        {
+            kinds.push(("deepest file", site.clone()));
+        }
+        kinds
+    }
+
     fn file_site(&self, file: &str) -> Site {
         Site {
             file: self.absolute(file),
@@ -399,7 +429,7 @@ impl Facts {
 
     /// The names of the types, methods and fields a file declares as members,
     /// sorted: what a document outline lists. A declaration inside a method,
-    /// a constructor or a field's initializer, such as an anonymous or a local
+    /// a constructor, an initializer block or a field's initializer, such as an anonymous or a local
     /// class's member, isn't one, because no outline lists the inside of a
     /// body.
     fn declared_names(&self, file: &str) -> Vec<String> {
@@ -413,6 +443,13 @@ impl Facts {
             .iter()
             .filter(|d| ["method", "constructor", "field"].contains(&d.kind.as_str()))
             .map(|d| d.range)
+            .chain(
+                // Initializer blocks, which no declaration covers.
+                self.blocks
+                    .iter()
+                    .filter(|b| b.file == file && b.kind == "block")
+                    .map(|b| b.range),
+            )
             .collect();
         bodies.sort_unstable();
         in_file.sort_by_key(|d| d.range);

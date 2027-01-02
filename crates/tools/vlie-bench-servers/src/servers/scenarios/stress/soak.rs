@@ -31,18 +31,23 @@ pub(super) fn run(session: &mut Session<'_>) {
         Ok(doc) => doc,
         Err(e) => return session.record(spec, &window_figure(0), ONCE, failed(&e)),
     };
+    let started = Instant::now();
     let window_ends = type_for_a_working_day(session, spec, &mut doc, &site, &label);
     let _ = doc.restore(session);
     // The sampler reads every 100 ms; wait for the reading after the last
     // window's end.
     std::thread::sleep(Duration::from_millis(150));
     let mut resident = Vec::new();
+    let mut previous = started;
     for (window, at) in window_ends {
-        if let Some(bytes) = session.resident_at(at) {
-            let figure = format!("resident memory, {}", window_figure(window));
+        let figure = format!("resident memory, {}", window_figure(window));
+        if let Some(bytes) = session.resident_in_window(previous, at) {
             session.record_once_in("O1", &figure, Unit::Bytes, bytes as f64);
             resident.push((window, bytes));
+        } else {
+            session.record_once_failed_in("O1", &figure, Unit::Bytes, Outcome::Failed);
         }
+        previous = at;
     }
     if let Some(outcome) = flat_memory_outcome(&resident) {
         session.record(spec, FLAT_MEMORY_FIGURE, ONCE, (outcome, None));

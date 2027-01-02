@@ -4,7 +4,7 @@
 //! Group H: document symbols on the largest and the smallest file, and
 //! workspace symbol by exact name, prefix, abbreviation and broad queries.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
@@ -15,8 +15,8 @@ use vlie_bench_harness::judge::{self, satisfies};
 use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::record::Unit;
 
-use super::text::{abbreviation, count};
 use super::{document, offered, per_document, to_last_byte};
+use vlie_bench_harness::lsp_client::answers::abbreviation;
 
 pub fn run(session: &mut Session<'_>, plan: &Plan) {
     let largest = session.facts.largest_file(u32::MAX);
@@ -28,12 +28,10 @@ pub fn run(session: &mut Session<'_>, plan: &Plan) {
     workspace_symbol(session, plan, "H3", spec_title("H3"), &exact, |n| {
         Some(n.to_string())
     });
-    workspace_symbol(session, plan, "H4", spec_title("H4"), &exact, |n| {
-        (n.chars().count() > 3).then(|| n.chars().take(3).collect())
-    });
+    workspace_symbol(session, plan, "H4", spec_title("H4"), &exact, prefix_query);
     let abbreviated: Vec<Site> = types
         .iter()
-        .filter(|s| abbreviation(&name(s)).is_some())
+        .filter(|s| abbreviation(&type_name(s)).is_some())
         .cloned()
         .collect();
     let abbreviated = super::evenly(&abbreviated, plan.positions);
@@ -60,8 +58,19 @@ fn spec_title(id: &str) -> &'static str {
     catalog::find(id).map_or("", |s| s.title)
 }
 
+/// H4's query: the first three letters of `name`, or `None` when the name is
+/// no longer than that and so is its own prefix.
+pub fn prefix_query(name: &str) -> Option<String> {
+    (name.chars().count() > 3).then(|| name.chars().take(3).collect())
+}
+
+/// H6: whether a broad query's answer holds a symbol at all.
+pub fn holds_a_symbol(answer: &Value) -> bool {
+    check::list_count(answer) > 0
+}
+
 /// The simple name a top-level type site expects.
-fn name(site: &Site) -> String {
+fn type_name(site: &Site) -> String {
     match &site.expected {
         Expected::Target(t) => t.name.clone(),
         _ => String::new(),
@@ -105,13 +114,13 @@ fn workspace_symbol(
     };
     for round in 0..plan.rounds {
         for site in sites {
-            let Some(query) = query(&name(site)) else {
+            let Some(query) = query(&type_name(site)) else {
                 session.record(spec, figure, round, (Outcome::NoSite, None));
                 continue;
             };
             let response = session.request("workspace/symbol", json!({"query": query}));
             let outcome = judge::judge(response, to_last_byte(spec), |a| {
-                check::symbols_contain(a, &[name(site)]).passed
+                check::symbols_contain(a, &[type_name(site)]).passed
             });
             session.record(spec, figure, round, outcome);
         }
@@ -136,8 +145,8 @@ pub fn broad_queries(session: &mut Session<'_>, plan: &Plan, types: &[Site]) {
                 .as_ref()
                 .ok()
                 .and_then(|r| r.result.as_ref().ok())
-                .map(count);
-            let outcome = judge::judge(response, to_last_byte(spec), |a| count(a) > 0);
+                .map(check::list_count);
+            let outcome = judge::judge(response, to_last_byte(spec), holds_a_symbol);
             session.record(spec, &figure, round, outcome);
             if let Some(found) = found {
                 record_count(session, spec, &figure, found);
@@ -155,11 +164,12 @@ fn record_count(session: &mut Session<'_>, spec: &Spec, figure: &str, found: usi
     );
 }
 
-/// The lowercase letter the most type names start with.
-fn most_common_initial(types: &[Site]) -> String {
+/// The lowercase letter the most type names start with, the first in order
+/// among equals, and `a` with no type.
+pub fn most_common_initial(types: &[Site]) -> String {
     let mut counts = std::collections::BTreeMap::new();
     for site in types {
-        if let Some(c) = name(site).chars().next() {
+        if let Some(c) = type_name(site).chars().next() {
             *counts.entry(c.to_ascii_lowercase()).or_insert(0usize) += 1;
         }
     }

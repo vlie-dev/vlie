@@ -27,6 +27,10 @@ use vlie_gold::layer::workspace_root;
 /// Crates that must carry a `# Testing` section. Each crate's inventory PR
 /// adds the crate.
 const REQUIRED: &[&str] = &[
+    "vlie-bench",
+    "vlie-bench-harness",
+    "vlie-bench-interactive",
+    "vlie-bench-servers",
     "vlie-lsp-editor-state",
     "vlie-lsp-build-state",
     "vlie-lsp-execution",

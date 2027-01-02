@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The facts file's lines, as `tools/javac-oracle/JavacOracle.java` writes them:
-//! its header comment is the reference for every field.
+//! its header comment is the reference for every field. A line that lacks a
+//! field the oracle always writes, or holds one it never writes, is rejected.
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// A 0-based `[line, character]` position, the character in UTF-16 code units,
 /// as LSP counts it.
@@ -69,6 +71,7 @@ pub enum Fact {
 
 /// A compiled source file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FileFact {
     pub file: String,
     pub module: String,
@@ -79,6 +82,7 @@ pub struct FileFact {
 
 /// A declaration and where its name is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Decl {
     pub file: String,
     pub kind: String,
@@ -116,6 +120,7 @@ pub struct Decl {
 
 /// A supertype method a method overrides or implements.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Overridden {
     pub sym: String,
     /// `source`, `jdk` or `classpath`, as a ref's origin: a method of the
@@ -125,6 +130,7 @@ pub struct Overridden {
 
 /// A statement label and the `break` and `continue` statements naming it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Label {
     pub file: String,
     pub name: String,
@@ -136,6 +142,7 @@ pub struct Label {
 /// A pair of braces around a body or a block whose `}` is on a later line
 /// than its `{`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Block {
     pub file: String,
     /// `type`, `method` or `block`.
@@ -148,6 +155,7 @@ pub struct Block {
 
 /// A comment, read from the source text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Comment {
     pub file: String,
     pub range: Span,
@@ -162,6 +170,7 @@ pub struct Comment {
 
 /// An identifier javac resolved to a symbol.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Ref {
     pub file: String,
     pub range: Span,
@@ -185,6 +194,7 @@ pub struct Ref {
 
 /// A completion site after `.` or `::`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Select {
     pub file: String,
     pub pos: Pos,
@@ -198,6 +208,7 @@ pub struct Select {
 
 /// The names in scope at a statement's start.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScopeFact {
     pub file: String,
     pub pos: Pos,
@@ -207,6 +218,7 @@ pub struct ScopeFact {
 
 /// A named class or interface and its direct supertypes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SuperFact {
     pub file: String,
     pub sym: String,
@@ -220,6 +232,7 @@ pub struct SuperFact {
 
 /// A method or constructor invocation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Call {
     pub file: String,
     pub range: Span,
@@ -239,6 +252,7 @@ pub struct Call {
 
 /// A single-type or static import.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Import {
     pub file: String,
     pub name: String,
@@ -256,6 +270,7 @@ pub struct Import {
 
 /// An identifier in an import that names a type.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImportedName {
     /// The type's binary name.
     pub sym: String,
@@ -264,6 +279,7 @@ pub struct ImportedName {
 
 /// A string literal or text block.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Lit {
     pub file: String,
     pub range: Span,
@@ -271,6 +287,7 @@ pub struct Lit {
 
 /// A block tag in a documentation comment.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tag {
     pub file: String,
     pub at: Pos,
@@ -279,6 +296,7 @@ pub struct Tag {
 
 /// An error or warning javac reported.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Diag {
     pub file: String,
     pub line: u32,
@@ -296,7 +314,46 @@ pub struct Summary {
     pub errors: u64,
     pub unresolved: u64,
     pub max_unresolved: u64,
-    /// The count of each fact kind, and of the compilations.
-    #[serde(flatten)]
+    /// The count of each fact kind the project has, of the compilations,
+    /// and `scan_failures`.
+    #[serde(flatten, deserialize_with = "summary_counts")]
     pub counts: BTreeMap<String, u64>,
+}
+
+/// The counts a summary line may hold beside its own fields.
+const SUMMARY_COUNTS: &[&str] = &[
+    "compilations",
+    "file",
+    "decl",
+    "block",
+    "comment",
+    "ref",
+    "select",
+    "scope",
+    "super",
+    "call",
+    "import",
+    "lit",
+    "tag",
+    "label",
+    "diag",
+    "scan_failures",
+];
+
+/// Reads a summary's counts: `compilations`, which the oracle always writes,
+/// and no name it never writes.
+fn summary_counts<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, u64>, D::Error> {
+    let counts = BTreeMap::<String, u64>::deserialize(deserializer)?;
+    if let Some(unknown) = counts
+        .keys()
+        .find(|key| !SUMMARY_COUNTS.contains(&key.as_str()))
+    {
+        return Err(D::Error::custom(format_args!("unknown field `{unknown}`")));
+    }
+    if !counts.contains_key("compilations") {
+        return Err(D::Error::missing_field("compilations"));
+    }
+    Ok(counts)
 }

@@ -66,10 +66,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/base/vlie-runtime/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/analysis/vlie-analysis-symbols/src/counters.rs`, `crates/analysis/vlie-analysis/src/driver.rs`, `crates/base/vlie-salsa/src/lib.rs`, `crates/app/vlied/src/{main,lib,bench}.rs`, `crates/app/vlied-logging/src/logging.rs`, `crates/tools/vlie-bench/src/bench/`, `crates/tools/vlie-xtask/src/main.rs`, `crates/tools/vlie-xtask-verify/src/check_jobs.rs`, `crates/tools/vlie-xtask-release/src/pgo.rs`, `crates/tools/vlie-xtask-release/src/pgo/`, `crates/tools/vlie-xtask-release/src/release/pgo_train.rs`, `crates/tools/vlie-xtask-release/src/release/pgo_train/`, `crates/tools/vlie-real-project-corpus/src/rusage.rs`, `tests/crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/analysis/vlie-cfg-model/src/{bitset,counters}.rs`, `crates/frontend/vlie-hir-model/src/scope_index.rs`, `crates/app/vlie-lsp-protocol/src/logging.rs`, `Cargo.toml`, `crates/tools/vlie-xtask-release/src/release/first_use.rs`, `crates/tools/vlie-xtask-release/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly,memory}.yml` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Owning crates / modules | `crates/base/vlie-runtime/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/analysis/vlie-analysis-symbols/src/counters.rs`, `crates/analysis/vlie-analysis/src/driver.rs`, `crates/base/vlie-salsa/src/lib.rs`, `crates/app/vlied/src/{main,lib,bench}.rs`, `crates/app/vlied-logging/src/logging.rs`, `crates/tools/vlie-bench/src/bench/`, `crates/tools/vlie-bench-harness/src/{compare,worktree_pair,budgets,record,soak}.rs`, `crates/tools/vlie-bench-interactive/src/lsp.rs`, `crates/tools/vlie-bench-servers/src/servers/`, `crates/tools/vlie-xtask/src/main.rs`, `crates/tools/vlie-xtask-verify/src/check_jobs.rs`, `crates/tools/vlie-xtask-release/src/pgo.rs`, `crates/tools/vlie-xtask-release/src/pgo/`, `crates/tools/vlie-xtask-release/src/release/pgo_train.rs`, `crates/tools/vlie-xtask-release/src/release/pgo_train/`, `crates/tools/vlie-real-project-corpus/src/rusage.rs`, `tests/crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/analysis/vlie-cfg-model/src/{bitset,counters}.rs`, `crates/frontend/vlie-hir-model/src/scope_index.rs`, `crates/app/vlie-lsp-protocol/src/logging.rs`, `Cargo.toml`, `crates/tools/vlie-xtask-release/src/release/first_use.rs`, `crates/tools/vlie-xtask-release/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly,memory}.yml` |
 
 ## Scope
 
@@ -121,32 +121,35 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 | `cargo xtask bench format`                             | `vlie-bench/src/bench/format.rs`                                                                                        | In-process formatting latency of one file, parse through print, against the 100 ms budget for 1,000 lines                                                                                                                              |
 | `cargo xtask bench keystroke`                          | `vlie-bench/src/bench/keystroke.rs`                                                                                     | In-process incremental reparse latency (`Full` and `Diet` trees, minimum/p50/p95 vs. whole parse, declined count)                                                                                                                      |
 | `cargo xtask bench workspace` + `vlie bench workspace` | `vlie-bench/src/bench/workspace.rs`, `crates/app/vlied/src/bench.rs`                                                    | Workspace startup against the 50,000-file targets, peak/closed RSS, edit re-analysis time, and per-file retained bytes for never-evicted queries                                                                                       |
-| `cargo xtask bench lsp`                                | `vlie-bench/src/bench/lsp.rs`                                                                                           | End-to-end `vlie lsp` stdio session latencies: cold start, index time, keystroke p95, warm-up, and p50/p95 for 23 LSP requests                                                                                                         |
+| `cargo xtask bench lsp`                                | `vlie-bench-interactive/src/lsp.rs`                                                                                     | End-to-end `vlie lsp` stdio session latencies: cold start, index time, keystroke p95, warm-up, and p50/p95 for 23 LSP requests                                                                                                         |
 | `vlie-bench bench references`                          | `vlie-bench/src/bench/references.rs`                                                                                    | Exact-answer Java, Kotlin, and mixed references, index wait, time to first partial result, complete answer, repeat p50/p95, and edit latency                                                                                           |
 | `vlie-bench bench memory --binary <vlie>`              | `vlie-bench/src/bench/memory.rs`, `vlie-lsp/src/debug.rs`                                                               | Three LSP RSS checkpoints with ranked query memos and cold batch peak RSS on 50,000 sources                                                                                                                                            |
-| `cargo xtask bench compare <base> <change>`            | `vlie-bench/src/bench/compare.rs`                                                                                       | Markdown regression table, changed work counters, condition mismatch warnings, and `cargo flamegraph` commands                                                                                                                         |
-| `cargo xtask bench servers`                            | `vlie-bench/src/bench/servers/`                                                                                         | Cross-server Java LSP comparison (delegated to `SPC-0831`)                                                                                                                                                                             |
+| `cargo xtask bench compare <base> <change>`            | `vlie-bench-harness/src/compare.rs`                                                                                     | Markdown regression table, changed work counters, condition mismatch warnings, and `cargo flamegraph` commands                                                                                                                         |
+| `cargo xtask bench servers`                            | `vlie-bench-servers/src/servers/`                                                                                       | Cross-server Java LSP comparison (delegated to `SPC-0831`)                                                                                                                                                                             |
 | `tests/counting/counts.txt`                            | `tests/crates/vlie-testsuite/tests/counts.rs`                                                                           | Exact CI expectation for phase work counters and check executions on `tests/counting/`                                                                                                                                                 |
 | `disabled_checks` test                                 | `tests/crates/vlie-testsuite/tests/disabled_checks.rs`                                                                  | Exact CI gate proving every configurable diagnostic executes zero times when turned off                                                                                                                                                |
 | `release` and `dist` profiles                          | `Cargo.toml`, `.github/workflows/release-build.yml`                                                                     | Thin LTO for development (`release`), fat LTO + single codegen unit for shipped binaries and quoted benchmarks (`dist`)                                                                                                                |
 
 `cargo xtask bench delta` generates a committed repository of 10,000
 Java files and a linked worktree with 10 of them modified, in a
-temporary directory, with `git`. It runs
-`vlie_workspace::worktree_delta` once untimed, to warm the file system
-cache, and then `--runs` times (default 20). Every run must use the Git
-indexes and report exactly the 10 modified paths. It prints the median,
-minimum and maximum and the number of runs within 20 ms, and saves every
-sample with the machine conditions and build profile to `target/bench/`
-under `--label` (default `delta`). It gates nothing.
+temporary directory, with `git`. The attach and delta workloads share
+the worktree preparation port in
+`vlie-bench-harness/src/worktree_pair.rs`. They use a fixed benchmark
+identity and disable Git signing and hooks for the generated repository.
+The delta workload runs `vlie_workspace::worktree_delta` once untimed,
+to warm the file system cache, and then `--runs` times (default 20).
+Every run must use the Git indexes and report exactly the 10 modified
+paths. It prints the median, minimum and maximum and the number of runs
+within 20 ms, and saves every sample with the machine conditions and
+build profile to `target/bench/` under `--label` (default `delta`). It
+gates nothing.
 
 ### Targets, budgets, and reporting rules
 
 Elapsed-time targets are benchmark goals. The automated checks of CI,
 nightly runs and release verification exercise correctness, memory and
 counted work. Manual benchmark commands retain their measurement and
-comparison behavior. A separate benchmark run is tracked in
-[#4142](https://github.com/vlie-dev/vlie/issues/4142).
+comparison behavior.
 
 #### Component targets
 
@@ -765,6 +768,13 @@ When built with `--features alloc-stats` (~2.7% overhead):
 Workspace edit measurement aborts if initial or post-edit analysis
 fails.
 
+The benchmark crates keep their unit-test inventories in their root
+module documentation. The companion test crates `vlie-bench-tests`,
+`vlie-bench-harness-tests`, `vlie-bench-interactive-tests`, and
+`vlie-bench-servers-tests` exercise workload construction, record
+calculations, budget judgments, and protocol responses through the
+owning public interfaces.
+
 `cargo xtask bench <subcommand>` (`crates/tools/vlie-xtask/src/main.rs`)
 forwards to `crates/tools/vlie-bench`, while `mise.toml` invokes
 `vlie-bench` directly in hot-loop tasks to avoid nested `cargo run`
@@ -1231,28 +1241,29 @@ from javac facts or a Kotlin member-select from its parsed syntax tree.
 It validates the expected completion label and runs 5,000 edits with the
 shared soak schedule and memory budget in
 `crates/tools/vlie-bench-harness/src/soak.rs` (SPC-0831). The benchmark
-records process-tree peak and milestone RSS at each 500-edit window and
-fails if in any session the final RSS exceeds the first by more than
-10%, a window is missing, or a completion is incorrect. Manual
-benchmarks also record completion p95 and evaluate the typing goal. If
-the soak fails, already measured latency figures and completed soak
-windows are retained. A failed completion reports the server error or
-the missing expected completion label. The workflow uploads JSON records
-even on a budget failure and the benchmark writes a Markdown budget
-verdict table to the job summary. The record names the machine, its load
-averages when the run began, and the release profile. The gate uses
-absolute thresholds within its runner class, without reading historical
-measurements from other runners. Gate records have kind `lsp-gate` and
-hold each threshold beside its figure, the RSS growth as
-`soak RSS growth` in percent and an allowance of zero errors for each
-method with a budget. A session that fails leaves its budgeted latency
-and soak figures without samples and records no semantic-token figure,
-which a record also lacks when no file is eligible. Each session that
-finished its soak gives the growth one sample, from its own first and
-last window. A session that stops early gives none, and a completion
-window or a growth that no session measured is recorded without samples.
-`bench compare` rejects gate records that don't compare, instead of
-warning.
+records process-tree peak and milestone RSS at each 500-edit window. A
+window requires a reading within that window, so a stopped sampler or a
+reading after its end cannot supply its RSS. The gate fails if in any
+session the final RSS exceeds the first by more than 10%, a window is
+missing, or a completion is incorrect. Manual benchmarks also record
+completion p95 and evaluate the typing goal. If the soak fails, already
+measured latency figures and completed soak windows are retained. A
+failed completion reports the server error or the missing expected
+completion label. The workflow uploads JSON records even on a budget
+failure and the benchmark writes a Markdown budget verdict table to the
+job summary. The record names the machine, its load averages when the
+run began, and the release profile. The gate uses absolute thresholds
+within its runner class, without reading historical measurements from
+other runners. Gate records have kind `lsp-gate` and hold each threshold
+beside its figure, the RSS growth as `soak RSS growth` in percent and an
+allowance of zero errors for each method with a budget. A session that
+fails leaves its budgeted latency and soak figures without samples and
+records no semantic-token figure, which a record also lacks when no file
+is eligible. Each session that finished its soak gives the growth one
+sample, from its own first and last window. A session that stops early
+gives none, and a completion window or a growth that no session measured
+is recorded without samples. `bench compare` rejects gate records that
+don't compare, instead of warning.
 
 The nightly `references` job runs
 `mise run bench:references --gate --checks-only` on 64-file Java and
