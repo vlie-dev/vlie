@@ -24,4 +24,5 @@ vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-inference-branch-coverage = { path = "../../../crates/infer/vlie-inference-branch-coverage" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
 vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
 vlie-core = { path = "../../../crates/base/vlie-core" }

@@ -193,15 +193,21 @@ later statement starts a path of its own, a loop other than `do`, an
 `if` without `else` or a `switch`, and `BodyReachability::reaches_end`
 answers that; `J20006` reads it too.
 
-An exhaustive Java switch completes normally only through its arms
-(REQ-9730): every switch expression, and any enhanced switch statement
-(one with a pattern or `null` label, or a resolved selector type other
-than `char`, `byte`, `short`, `int`, their wrapper classes, `String`,
-and enums, matching javac's `patternSwitch`). An unresolved selector
-type does not make a switch enhanced, and a legacy constant switch over
-an enum retains its normal-completion edge so a method ending in one
-still reports `J20003`. Suppressed on bodies containing `Expr::Missing`
-(`!clean_parse`).
+An exhaustive non-empty Java switch completes normally only through its
+arms (REQ-9730): every switch expression, and any non-empty enhanced
+switch statement (one with a pattern or `null` label, or a resolved
+selector type other than `char`, `byte`, `short`, `int`, direct
+`String`, direct enum types, and reference, type-variable, captured, or
+intersection selectors convertible by unboxing conversion under JLS
+5.1.8 to `char`, `byte`, `short`, or `int`, matching javac's
+`patternSwitch`). Under JLS 14.22, an empty enhanced switch statement
+(`switch (x) {}`) has no switch block statement groups or switch rules
+and therefore completes normally (reporting `J22002` and, in a
+value-returning method, `J20003` rather than `J20001`). An unresolved,
+cyclic, or erroneous selector type does not make a switch enhanced, and
+a legacy constant switch over an enum retains its normal-completion edge
+so a method ending in one still reports `J20003`. Suppressed on bodies
+containing `Expr::Missing` (`!clean_parse`).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.missing.ret.stmt`
@@ -386,6 +392,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20003` | `member-class-method-falls-off`                          | a value method of a static nested class returns only inside an `if`                                                                                                                                                                                               |
 | `J20003` | `catch-completes-normally`                               | a value method's `try` returns and its `catch` falls through, with no call in the `try`                                                                                                                                                                           |
 | `J20003` | `legacy-enum-switch`                                     | a value method ends in a constant switch over an enum whose arms all return                                                                                                                                                                                       |
+| `J20003` | `empty-enhanced-switch-completes-normally`               | an empty enhanced switch statement (`switch (o) {}`) completes normally under JLS 14.22, leaving following statements reachable and reporting `J20003` alongside `J22002` in a value-returning method                                                             |
 | `J20003` | `enhanced-switch-arms-only`                              | near miss: a value method ends in an enhanced switch whose arms all return: sealed and `Object` selectors, a `null` label, a sealed selector with qualified enum constants, and the colon form                                                                    |
 | `J20003` | `annotated-value-result`                                 | a generic value method with an annotation between its type parameters and its result returns only inside an `if`                                                                                                                                                  |
 | `J20003` | `annotated-void-result`                                  | near miss: generic `void` methods in a class and an interface with annotations targeting `METHOD`, `TYPE_USE` or both between their type parameters and `void`                                                                                                    |

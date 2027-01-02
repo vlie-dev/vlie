@@ -44,5 +44,6 @@ vlie-inference-type-lookup = { path = "../vlie-inference-type-lookup" }
 vlie-inference-candidate-preparation = { path = "../vlie-inference-candidate-preparation" }
 vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
 vlie-inference-expression-disambiguation = { path = "../vlie-inference-expression-disambiguation" }
+vlie-inference-operand-attribution = { path = "../vlie-inference-operand-attribution" }
 vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
 vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }

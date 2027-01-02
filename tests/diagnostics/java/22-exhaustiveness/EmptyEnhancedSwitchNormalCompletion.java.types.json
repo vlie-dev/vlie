@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5537e6c9d91eaae8",
+"files":["EmptyEnhancedSwitchNormalCompletion.java"],
+"records":[
+["7:16-19","e","java.lang.Object"],
+["7:17-18","e","java.lang.Object"],
+["9:21-22","e",":int"],
+["9:21-22","x",":int"],
+["13:16-19","e","java.lang.Object"],
+["13:17-18","e","java.lang.Object"]
+]
+}

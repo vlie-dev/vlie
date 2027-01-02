@@ -604,8 +604,8 @@ report `LossyConversion` (`J08002`).
 
 **Casting conversion (JLS §5.5, §5.1.6)**:
 `vlie_inference_bodies::castability`
-(`crates/infer/vlie-type-relations/src/castability.rs`, mirroring
-`javac`'s `Types.isCastable`) is the single relation returning
+(`crates/infer/vlie-type-relations/src/castability/{mod,patterns,helpers}.rs`,
+mirroring `javac`'s `Types.isCastable`) is the single relation returning
 `Castability::{Never, Checked, Unchecked, Unknown}` for `J08007`,
 `J09012`, and `J09020` (`InstanceofReifiableNotSafe`):
 
@@ -614,18 +614,34 @@ report `LossyConversion` (`J08002`).
   convert). Among primitive types, numeric primitives cast to one
   another (`Checked`), `boolean` casts only to `boolean` (`Checked`),
   and casting between `boolean` and a numeric primitive returns `Never`.
-- Callers treat `Unknown` as `Checked` so unjudgeable cases (boxing or
-  unboxing casts, intersections, sealed hierarchies, `Error`,
-  `InferVar`) never false-positive.
+- Between primitive and reference types, a primitive casts to a
+  reference only by boxing followed by widening (`boxed(p) <: target`),
+  and a reference (including type variables, captures, and
+  intersections) casts to a primitive only by unboxing a wrapper
+  followed by primitive widening or when the target wrapper is a subtype
+  of the reference type (`boxed(p) <: from`).
+- Intersections on either side cast as each of their component types
+  does (`all_of`, mirroring `javac`'s `visitCompoundType`): `Never` if
+  any component fails, `Unknown` if any component is unjudgeable,
+  `Unchecked` if any component is unchecked, and `Checked` otherwise.
+- Callers treat `Unknown` as `Checked` so unjudgeable cases (sealed
+  hierarchies without complete information, unreadable local, anonymous,
+  source, or bytecode origins, `Error`, `InferVar`, function types)
+  never false-positive.
 - Subclass-related class types meet at the superclass and return `Never`
   when any argument pair (including enclosing types' arguments) is
   disjoint (`disjoint_params`); an allowed cast returns `Unchecked` when
   `give_warning`/`as_sub` finds the target's arguments not contained in
   what the operand implies, or when casting to a type variable.
-- Two unrelated classes return `Never`; a `final` class casts to an
-  interface only if it implements it with non-disjoint arguments
-  (`sideCastFinal`); non-final side casts meet at common superinterfaces
-  via `super_closure`.
+- Two unrelated classes return `Never`; a `final` class, record, or enum
+  (including local declarations) casts to an interface only if it
+  implements it with non-disjoint arguments (`sideCastFinal`); non-final
+  classes and anonymous classes (which `javac` does not mark `FINAL` for
+  interface sidecasts) meet at common superinterfaces via
+  `super_closure`.
+- `is_unconditional_pattern_match` expands readable compound types
+  (`TypeParam`, `Captured`, `Intersection`, `Flexible`) through the
+  shared `vlie_type_hierarchy::expand_java_upper_bounds` helper.
 - Subtyping inside `castability` treats every type variable in either
   type as a distinct unknown type of its own, rewrites captures in
   type-argument positions to their underlying wildcards (`as_wildcard` /
@@ -754,10 +770,14 @@ in `vlie-inference-member-attribution`, and `upward_projection` in
   type parameter, substituting the receiver's arguments, including a
   capture of another type parameter named directly as a bound
   (REQ-2062).
-- Multiple resolved bounds produce `TypeKind::Intersection`; a single
-  bound retains its own type rather than a one-element `Intersection`
-  (avoiding printing and equality churn); no bound yields `Object`
-  (REQ-2060, REQ-2061).
+- Multiple resolved bounds produce `TypeKind::Intersection` (preserving
+  all-nullable intersection nullability in `CaptureMode::Kotlin`); a
+  single bound retains its own type rather than a one-element
+  `Intersection` (avoiding printing and equality churn); an absent bound
+  yields `java.lang.Object` under `CaptureMode::Java` (or for a
+  Java-declared owner) and nullable `kotlin.Any?` under
+  `CaptureMode::Kotlin` for a Kotlin-declared owner (REQ-2060,
+  REQ-2061).
 - `capture_java_type` mints `TypeKind::Captured` per `CaptureSite`,
   meeting `? extends B` with declared bounds via `meet_wildcard_bounds`.
   It reads every declared bound with `Type::capture_self_placeholder`

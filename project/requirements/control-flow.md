@@ -346,14 +346,23 @@ unreachable statement as an error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenBinaryEnumSubject.kt,
+  [tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_conditions.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_domains.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_exclusions.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_subjects.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/kotlin_type_params.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenBinaryEnumSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenNullableBoundAndCapture.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenStatementOverFiniteSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenUnboundedTypeParameter.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_declared_subject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenCompanionAndFunctionAliasAreClean.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenNullableBoundAndCaptureAreClean.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt,
-  tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenUnboundedTypeParameterIsClean.kt,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/refinements_conditions/equality_cases.rs]

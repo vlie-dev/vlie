@@ -172,7 +172,7 @@ following modules:
 | `receivers.rs`, `receivers/{class_scope,type_var_bounds}.rs`             | Kotlin implicit receivers in force (`receivers_in_force`, resolving member-extension receiver types in enclosing class scope via `resolve_type_ref_to_id_in_class_scope`), `@DslMarker` discovery (`dsl_markers_of`), `TypeRef` resolution in the scope of a class (`resolve_type_ref_to_id_in_class_scope`, `resolve_type_ref_in_class`, `resolve_type_ref_in_class_in`, `resolve_supertype_ref`, `resolve_supertype_ref_in`, `enclosing_member_type_is_ambiguous`), and type-variable bound member lookup (`type_var_member_type`, `type_var_offers_member`, `bound_offers_member`).                                                                        |
 | `hierarchy.rs`, `hierarchy/{supertypes,scopes,nested}.rs`                | Direct superclass, interface and member-type answers in a reader's view for source and bytecode declarations, over one tracked query with Salsa cycle recovery, and the `DeclarationResolver` entry for class names and direct supertypes `vlie-declaration-index` reads them through.                                                                                                                                                                                                                                                                                                                                                                        |
 | `type_imports.rs`                                                        | The class a written type names through its file's imports (`resolve_type_ref_to_id`, `on_demand_types`, `aliased_class`), over a `FileImportMap` in a body and over the written imports (`HeaderScope`) in a class header.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `completion.rs`, `completion/reader.rs`                                  | JLS 14.22 normal completion and reachability from the structural HIR graph (`completion`, `can_complete_normally`, `selector_type_is_enhanced`, `introduction_in_force`, `local_named_in_force`, `scopes_in_force`, `body_reachability`, `body_ends_alive`, `body_walks`) for JLS 6.3.2 pattern-variable scoping.                                                                                                                                                                                                                                                                                                                                             |
+| `completion.rs`, `completion/reader.rs`                                  | JLS 14.22 normal completion and reachability from the structural HIR graph (`completion`, `can_complete_normally`, `introduction_in_force`, `local_named_in_force`, `scopes_in_force`, `body_reachability`, `body_ends_alive`, `body_walks`) for JLS 6.3.2 pattern-variable scoping.                                                                                                                                                                                                                                                                                                                                                                          |
 | `constant.rs`                                                            | Shared constant evaluation entry points and field-constant queries.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `constant/java.rs`                                                       | Java evaluation (JLS 15.29) for body-wide and on-demand queries.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `constant/kotlin.rs`, `constant/kotlin/{intrinsics,literals,resolve}.rs` | Kotlin constant expression, intrinsic, literal-context, and property evaluation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -910,27 +910,31 @@ innermost `ScopeIdx<'db>` (`REQ-2510`, `REQ-2511`).
   `introduction_in_force`, `local_named_in_force`, and `scopes_in_force`
   take an on-demand `is_enhanced` predicate answering whether a Java
   `switch` statement is enhanced by its selector's inferred type
-  (`completion::selector_type_is_enhanced`, JLS 14.11.2), which cannot
-  complete normally by matching no label. Break and continue ownership
-  comes from the structural HIR `JumpTargets` relation (`SPC-0610`). The
-  completion reader uses a heap worklist over the graph’s regions for
-  blocks, loop bodies, switch arms, and cleanup, without re-lowering
-  HIR. Separate read states isolate recovery-only regions and switch
-  expression arm roots. It reads switch expressions in `if` conditions,
-  monitor locks, switch selectors and label operands at their graph
-  regions, preserving abrupt recovery targets across those evaluations.
-  It consults `is_enhanced` only for a switch statement with no
-  `default`, no pattern or `null` label, no completing arm, and no
-  reachable `break`. Inside an active inference walk
-  (`vlie-inference-bodies`), `WalkFacts` answers `switch_is_enhanced`
-  for the current body from the selector types already recorded in
-  lexical order in `in_progress.expr_tys` (and for enclosing creating
-  bodies via `inference_cyclic`), avoiding any Salsa query cycle.
-  Callers above inference (`vlie-cfg-queries`, `vlie-analysis`, and the
-  IDE owner crates) supply either `vlie_inference_bodies::InferredFacts`
-  or `SwitchFacts` over `InferenceResult::java_exhaustive_switches`
-  (read by `vlie_cfg_queries::SwitchCoverage`), so resolution, constant
-  folding, inference, flow analysis, and IDE services agree on every
+  (`vlie_inference_context::resolution_facts::selector_type_is_enhanced`,
+  JLS 14.11.2, JLS 5.1.8, backed by shared
+  `vlie_type_hierarchy::expand_java_upper_bounds`), which for a
+  non-empty switch cannot complete normally by matching no label (an
+  empty enhanced switch statement completes normally under JLS 14.22).
+  Break and continue ownership comes from the structural HIR
+  `JumpTargets` relation (`SPC-0610`). The completion reader uses a heap
+  worklist over the graph’s regions for blocks, loop bodies, switch
+  arms, and cleanup, without re-lowering HIR. Separate read states
+  isolate recovery-only regions and switch expression arm roots. It
+  reads switch expressions in `if` conditions, monitor locks, switch
+  selectors and label operands at their graph regions, preserving abrupt
+  recovery targets across those evaluations. It consults `is_enhanced`
+  only for a switch statement with no `default`, no pattern or `null`
+  label, no completing arm, and no reachable `break`. Inside an active
+  inference walk (`vlie-inference-bodies`), `WalkFacts` answers
+  `switch_is_enhanced` for the current body from the selector types
+  already recorded in lexical order in `in_progress.expr_tys` (and for
+  enclosing creating bodies via `inference_cyclic`), avoiding any Salsa
+  query cycle. Callers above inference (`vlie-cfg-queries`,
+  `vlie-analysis`, and the IDE owner crates) supply either
+  `vlie_inference_bodies::InferredFacts` or `SwitchFacts` over
+  `InferenceResult::java_exhaustive_switches` (read by
+  `vlie_cfg_queries::SwitchCoverage`), so resolution, constant folding,
+  inference, flow analysis, and IDE services agree on every
   introduction. Callers below inference (such as the memoized
   `body_constants` query) pass `WrittenFacts` (returning `false` for
   `switch_is_enhanced`) and read case labels alone.

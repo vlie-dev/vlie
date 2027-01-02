@@ -23,3 +23,5 @@ pub mod java_accessor_candidates;
 pub mod member_access_and_type_resolution;
 /// Detects recursively inferred properties and resolves their body declarations.
 pub mod property_cycles;
+/// Record-pattern component instantiation and receiver wildcard/capture projections.
+pub mod record_patterns_and_projections;

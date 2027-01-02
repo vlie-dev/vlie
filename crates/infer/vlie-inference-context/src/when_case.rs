@@ -72,7 +72,14 @@ pub fn case_in_progress<'db>(
             .flatten(),
     };
     let referenced = ctx.in_progress.type_name(expr).or_else(|| match resolved? {
-        ResolvedName::Type(id) => Some(*id),
+        ResolvedName::Type(id) => ctx
+            .table
+            .peek_resolved(&ctx.expr_ty(expr), ctx.db)
+            .and_then(|ty| match ty.kind(ctx.db) {
+                vlie_type_model::TypeKind::Applied { base, .. } => Some(*base),
+                _ => None,
+            })
+            .or(Some(*id)),
         _ => None,
     });
     when_case(

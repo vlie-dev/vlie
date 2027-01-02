@@ -10,6 +10,8 @@ pub mod declared_bounds;
 pub mod identity;
 /// Java local and anonymous class signature diagnostics.
 pub mod java_body_class_signature;
+/// Validated Java upper-bound expansion and nominal readability checks.
+pub mod java_bounds;
 /// Kotlin type-parameter nullability helpers backed by declared bounds.
 pub mod kotlin_nullability;
 /// Qualified anonymous class name resolution.
@@ -24,6 +26,7 @@ pub mod type_resolve;
 pub use declared_bounds::{
     bound_is_erroneous, declared_bounds_as_written, type_parameter_upper_bounds,
 };
+pub use java_bounds::{expand_java_upper_bounds, nominal_type_is_readable};
 pub use kotlin_nullability::{definitely_non_null, holds_null, non_null};
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,

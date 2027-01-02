@@ -154,11 +154,12 @@ J09009 MalformedTypeParameterBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java]
+- tests: [tests/crates/vlie-inference-tests/tests/it/castability.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast_intersection_and_local_classes.java]
 
 When an allowed Java cast whose operand is neither a lambda expression
 nor a method reference converts to a parameterized type with a type
@@ -382,8 +383,10 @@ CannotCreateArrayWithTypeArguments at the type arguments, because JLS
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-tests/tests/it/castability.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/InstanceofReifiableNotSafe_intersection_and_local_classes.java]
 
 When a Java `instanceof` with a type pattern or no pattern tests a
 parameterized type whose type arguments are not all unbounded wildcards,

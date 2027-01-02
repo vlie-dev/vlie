@@ -38,7 +38,10 @@ use vlie_extension_abi::{
     CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
 };
 use vlie_release_check::{Clock, ReleaseTransport};
-use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
+use vlie_salsa::{
+    ArchiveLookup, ClassArchiveReader, CompilationId, JarEntry, PersistedReader, TextLoad,
+    TextLoader,
+};
 
 pub use vlie_salsa::TestDb;
 
@@ -599,6 +602,191 @@ impl vlie_ide_declaration_rendering::library::LibrarySourceReader for MemoryLibr
 
     fn archive_exists(&self, archive: &Path) -> bool {
         self.archives.lock().contains(archive)
+    }
+}
+
+struct MemoryArchiveSnapshot {
+    hash: [u8; 16],
+    entries: Vec<(smol_str::SmolStr, smol_str::SmolStr)>,
+    classes: FxHashMap<String, (String, Vec<u8>)>,
+}
+
+impl MemoryArchiveSnapshot {
+    fn from_classes(classes: FxHashMap<String, (String, Vec<u8>)>) -> Self {
+        let mut items: Vec<(&str, &str, &[u8])> = classes
+            .iter()
+            .map(|(entry_path, (fqn, bytes))| (entry_path.as_str(), fqn.as_str(), bytes.as_slice()))
+            .collect();
+        items.sort_unstable_by_key(|(entry_path, _, _)| *entry_path);
+        let mut buf = Vec::new();
+        let mut entries = Vec::with_capacity(items.len());
+        for (entry_path, fqn, bytes) in items {
+            buf.extend_from_slice(entry_path.as_bytes());
+            buf.push(0);
+            buf.extend_from_slice(bytes);
+            buf.push(0);
+            entries.push((
+                smol_str::SmolStr::new(fqn),
+                smol_str::SmolStr::new(entry_path),
+            ));
+        }
+        entries.sort_unstable();
+        let hash = *ContentHash::of_bytes(&buf).as_bytes();
+        Self {
+            hash,
+            entries,
+            classes,
+        }
+    }
+}
+
+/// Content-addressed in-memory [`ClassArchiveReader`] substitute supplying
+/// `.class` bytes for virtual classpath archives without touching the
+/// filesystem or ZIP adapters.
+///
+/// Each update to an archive path builds a fresh immutable snapshot with a new
+/// content hash so stale [`JarEntry`] hashes receive
+/// [`ArchiveLookup::Missing`] with `replaced: true` (REQ-3108).
+#[derive(Default)]
+pub struct MemoryClassArchive {
+    archives: Mutex<FxHashMap<PathBuf, Arc<MemoryArchiveSnapshot>>>,
+}
+
+impl MemoryClassArchive {
+    /// Creates an empty in-memory class archive store.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers or replaces a `.class` entry (`internal_name` uses `/`
+    /// separators, e.g. `"p/Foo"`) under virtual archive `archive`, publishing
+    /// a fresh content-hashed snapshot.
+    pub fn add_class(&self, archive: impl Into<PathBuf>, internal_name: &str, bytes: Vec<u8>) {
+        let archive = archive.into();
+        let entry_path = format!("{internal_name}.class");
+        let fqn = internal_name.replace('/', ".");
+        let mut guard = self.archives.lock();
+        let mut classes = guard
+            .get(&archive)
+            .map(|snapshot| snapshot.classes.clone())
+            .unwrap_or_default();
+        classes.insert(entry_path, (fqn, bytes));
+        guard.insert(
+            archive,
+            Arc::new(MemoryArchiveSnapshot::from_classes(classes)),
+        );
+    }
+
+    /// Registers a minimal valid Java 21 `.class` file carrying a class-level
+    /// `Signature` attribute under virtual archive `archive`.
+    pub fn add_signed_class(
+        &self,
+        archive: impl Into<PathBuf>,
+        internal_name: &str,
+        signature: &str,
+    ) {
+        self.add_class(
+            archive,
+            internal_name,
+            Self::minimal_signed_class_bytes(internal_name, signature),
+        );
+    }
+
+    /// Builds a deterministic content-hashed [`JarEntry`] for the current
+    /// snapshot of `archive`.
+    pub fn jar_entry(&self, archive: impl Into<PathBuf>) -> JarEntry {
+        let archive = archive.into();
+        let hash = self
+            .archives
+            .lock()
+            .get(&archive)
+            .map(|snapshot| snapshot.hash)
+            .unwrap_or_else(|| *ContentHash::of_bytes(&[]).as_bytes());
+        JarEntry::new(archive, hash)
+    }
+
+    /// Constructs minimal valid JVM class-file bytes (`major = 65`) with
+    /// `java/lang/Object` as superclass and a `Signature` attribute.
+    pub fn minimal_signed_class_bytes(internal_name: &str, signature: &str) -> Vec<u8> {
+        struct Cp {
+            count: u16,
+            bytes: Vec<u8>,
+        }
+        impl Cp {
+            fn utf8(&mut self, s: &str) -> u16 {
+                let idx = self.count;
+                self.count += 1;
+                self.bytes.push(1u8);
+                let len = u16::try_from(s.len()).unwrap_or(u16::MAX);
+                self.bytes.extend(len.to_be_bytes());
+                self.bytes
+                    .extend_from_slice(&s.as_bytes()[..usize::from(len)]);
+                idx
+            }
+            fn class(&mut self, internal: &str) -> u16 {
+                let name_idx = self.utf8(internal);
+                let idx = self.count;
+                self.count += 1;
+                self.bytes.push(7u8);
+                self.bytes.extend(name_idx.to_be_bytes());
+                idx
+            }
+        }
+        let mut cp = Cp {
+            count: 1,
+            bytes: Vec::new(),
+        };
+        let this_cls = cp.class(internal_name);
+        let super_cls = cp.class("java/lang/Object");
+        let sig_attr = cp.utf8("Signature");
+        let sig_val = cp.utf8(signature);
+
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65];
+        out.extend(cp.count.to_be_bytes());
+        out.extend(cp.bytes);
+        out.extend(0x0021u16.to_be_bytes());
+        out.extend(this_cls.to_be_bytes());
+        out.extend(super_cls.to_be_bytes());
+        out.extend([0, 0, 0, 0, 0, 0, 0, 1]);
+        out.extend(sig_attr.to_be_bytes());
+        out.extend(2u32.to_be_bytes());
+        out.extend(sig_val.to_be_bytes());
+        out
+    }
+}
+
+impl ClassArchiveReader for MemoryClassArchive {
+    fn class_entries(
+        &self,
+        path: &Path,
+        hash: [u8; 16],
+        _release: Option<u16>,
+    ) -> ArchiveLookup<Vec<(smol_str::SmolStr, smol_str::SmolStr)>> {
+        let Some(snapshot) = self.archives.lock().get(path).cloned() else {
+            return ArchiveLookup::Unhandled;
+        };
+        if hash != [0; 16] && snapshot.hash != hash {
+            return ArchiveLookup::Missing { replaced: true };
+        }
+        ArchiveLookup::Found(snapshot.entries.clone())
+    }
+
+    fn read_class_bytes(
+        &self,
+        path: &Path,
+        hash: [u8; 16],
+        entry_path: &str,
+    ) -> ArchiveLookup<Vec<u8>> {
+        let Some(snapshot) = self.archives.lock().get(path).cloned() else {
+            return ArchiveLookup::Unhandled;
+        };
+        if hash != [0; 16] && snapshot.hash != hash {
+            return ArchiveLookup::Missing { replaced: true };
+        }
+        match snapshot.classes.get(entry_path) {
+            Some((_, bytes)) => ArchiveLookup::Found(bytes.clone()),
+            None => ArchiveLookup::Missing { replaced: false },
+        }
     }
 }
 

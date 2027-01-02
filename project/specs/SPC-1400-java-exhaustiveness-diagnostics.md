@@ -40,7 +40,8 @@ states:
   diagnostics.
 - **Emitting crates**:
 - `vlie-cfg-queries` (`exhaustiveness.rs`, `exhaustiveness/java.rs`,
-  `flow_diagnostics.rs`): `J22001`, `J22002`, `J22009`.
+  `exhaustiveness/java_types.rs`, `flow_diagnostics.rs`): `J22001`,
+  `J22002`, `J22009`.
 - `vlie-inference-diagnostics` (`switch_labels.rs`): `J22003`, `J22004`,
   `J22006`–`J22008`, `J22012`–`J22015`, `J22017`–`J22019`.
 - `vlie-syntax-check-java` (`switch.rs`): `J22005`, `J22010`, `J22011`,
@@ -162,15 +163,24 @@ Reads the selector's inferred type and checks domain coverage
   REQ-9753), unguarded `true` and `false` constant labels together cover
   the domain, as does a total type pattern.
 - Other open domains require a total type pattern or a complete record
-  pattern set for a record selector. Reference patterns compare the
-  selector and pattern erasures. Under preview, primitive patterns cover
-  primitive or boxed-primitive selectors when the conversion is
-  unconditionally exact (identity, `byte`/`short`/`char` to wider
-  numeric, `int` to `long`/`double`, `float` to `double`), and reference
-  patterns cover a primitive selector when its box is a subtype of the
-  pattern. Type variables with a single upper bound are read through
-  that bound. Compound or unresolved types whose coverage cannot be
-  proved leave the diagnostic suppressed.
+  pattern set for a record selector, including local classes, local
+  enums, local records, and anonymous classes (`DeclOrigin::Local`,
+  `DeclOrigin::Anonymous`). Reference patterns compare the selector and
+  pattern erasures. Under preview, primitive patterns cover primitive or
+  boxed-primitive selectors when the conversion is unconditionally exact
+  (identity, `byte`/`short`/`char` to wider numeric, `int` to
+  `long`/`double`, `float` to `double`), and reference patterns cover a
+  primitive selector when its box is a subtype of the pattern. Captured
+  wildcards, flexible wrappers, single- and multi-bound type parameters,
+  and intersection types expand iteratively (rejecting active-path
+  cycles and erroneous bounds) into their leaf components for both
+  top-level selectors and record columns: a type pattern covers an
+  intersection when it covers any component, sealed leaf expansion
+  filters permitted subtypes against the full intersection via
+  companion-bound castability (`pattern_subtype_applicable`), and
+  covering any sealed component of a multi-sealed intersection covers
+  the column. Unresolved, cyclic, erroneous, or non-Java selector types
+  whose coverage cannot be proved leave the diagnostic suppressed.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.not.exhaustive.details`
@@ -184,12 +194,26 @@ statement lacking a `default` or total pattern (REQ-5051): any switch
 statement with a pattern or `null` label, or a selector type outside
 legacy constant switches (the
 `InferenceResult::java_exhaustive_switches` set computed by
-`vlie-inference-branch-coverage/src/flow_match.rs`). A legacy constant
-enum switch statement is exempt, whereas adding `case null` makes it
-enhanced and requires every constant or `default`. Open selector types
-follow `J22001` (so `switch (o) { case String s -> ... }` over `Object`
-fires). Enum constants are read from the enum's declaration in source or
-bytecode, nested or top-level.
+`vlie-inference-branch-coverage/src/flow_match.rs` via
+`vlie_inference_context::resolution_facts::selector_type_is_enhanced`,
+JLS 14.11.2, JLS 5.1.8). Legacy constant switches accept `char`, `byte`,
+`short`, `int`, direct `String`, direct enum types (top-level, nested,
+or local), and reference, type-variable, captured, or intersection
+selectors convertible by unboxing conversion to `char`, `byte`, `short`,
+or `int`. Every other resolved selector type — including unbounded type
+variables, type variables or captured wildcards bounded by `String` or
+an enum, non-unboxable intersections, arrays, `boolean`, `long`,
+`float`, `double`, and local or anonymous classes — makes the statement
+enhanced, whereas unresolved, cyclic (detected via active-path DFS
+across source, bytecode, local, and capture origins), or erroneous
+selector bounds leave it non-enhanced. An empty enhanced switch
+statement still completes normally under JLS 14.22 while reporting
+`J22002`. A legacy constant enum switch statement is exempt, whereas
+adding `case null` makes it enhanced and requires every constant or
+`default`. Open selector types follow `J22001` (so
+`switch (o) { case String s -> ... }` over `Object` fires). Enum
+constants are read from the enum's declaration in source, bytecode, or
+local scope, nested or top-level.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.not.exhaustive.statement.details`
@@ -523,7 +547,21 @@ report at that case.
 | `J22002` | `default-arm`                                                        | near miss: a pattern switch statement has a `default` arm                                                                                                                     |
 | `J22002` | `null-label-enum-statement`                                          | an enum switch statement made enhanced by `case null` leaves a constant out                                                                                                   |
 | `J22002` | `legacy-enum-statement`                                              | near miss: an enum switch statement without patterns needn't cover every constant                                                                                             |
+| `J22002` | `generic-selector-missing`                                           | an enhanced switch statement over an unbounded or `String`-bounded type variable leaves values uncovered                                                                      |
+| `J22002` | `captured-selector-missing`                                          | an enhanced switch statement over a captured wildcard (`List<? extends String>`) leaves values uncovered                                                                      |
+| `J22002` | `intersection-selector-missing`                                      | an enhanced switch statement over a multi-bound type parameter or cast intersection leaves values uncovered                                                                   |
+| `J22002` | `local-selector-missing`                                             | an enhanced switch statement over a local class, local enum with `case null`, or local record leaves values uncovered                                                         |
+| `J22002` | `anonymous-selector-missing`                                         | an enhanced switch statement over an anonymous class leaves values uncovered                                                                                                  |
+| `J22002` | `generic-and-local-selectors-clean`                                  | near miss: legacy unboxable type-variable/captured/intersection and local enum switches, exhaustive local/anonymous/filtered-intersection switches, and JLS 6.3.2 completion  |
+| `J22002` | `raw-generic-record-compound-selector`                               | a raw generic record pattern over a type-variable, captured-wildcard, or local-generic-record selector leaves a component subtype uncovered                                   |
+| `J22002` | `raw-generic-record-compound-selector-covered`                       | near miss: raw generic record patterns cover every component subtype of type-variable, captured-wildcard, and local-generic-record selectors                                  |
+| `J22002` | `multi-param-generic-record-missing`                                 | a raw multi-parameter generic record pattern over a sealed generic or captured wildcard selector leaves a component combination uncovered                                     |
+| `J22002` | `multi-param-generic-record-covered`                                 | near miss: raw multi-parameter generic record patterns cover every component combination of sealed generic and captured wildcard selectors                                    |
+| `J22002` | `empty-enhanced-switch-completes-normally`                           | an empty enhanced switch statement (`switch (o) {}`) reports `J22002` while completing normally under JLS 14.22                                                               |
 | `J22003` | `supertype-pattern-first`                                            | a type pattern follows an unguarded pattern of one of its supertypes                                                                                                          |
+| `J22003` | `compound-selector-dominated-pattern`                                | on an intersection selector (`Runnable & Serializable`), a later pattern matching a non-erasure bound after `Object` is dominated rather than duplicate unconditional         |
+| `J22003` | `compound-selector-dominated-constant`                               | on an unboxable boxed intersection selector (`Integer & Serializable`), an unguarded `Integer` pattern dominates a later integral constant label                              |
+| `J22003` | `compound-selector-guarded-constant-clean`                           | near miss: on `Integer & Serializable`, a guarded `Integer` pattern does not dominate a later integral constant label                                                         |
 | `J22003` | `subtype-pattern-first`                                              | near miss: the subtype pattern comes before its supertype's                                                                                                                   |
 | `J22003` | `guarded-earlier-pattern`                                            | near miss: a guarded supertype pattern doesn't dominate a later subtype pattern                                                                                               |
 | `J22004` | `equal-constant-values`                                              | `case 1:` after `case K:` with `K` a constant `1`, `case 97` after `case 'a'` in a `char` switch, and a repeated string                                                       |
@@ -537,6 +575,8 @@ report at that case.
 | `J22004` | `repeated-null-label`                                                | `case null, default` after `case null`                                                                                                                                        |
 | `J22004` | `qualified-and-simple-enum-label`                                    | `case Color.RED` after `case RED` in a switch over `Color`                                                                                                                    |
 | `J22004` | `plugin-constant-value`                                              | a string label equal to an upper-case `@FieldNameConstants` constant, which holds the field's name, beside two fields with one upper-case name                                |
+| `J22004` | `compound-selector-duplicate-constant`                               | repeated integral constant labels on an unboxable boxed intersection selector (`Integer & Serializable`)                                                                      |
+| `J22004` | `compound-selector-guarded-constant-clean`                           | near miss: distinct integral constant labels on `Integer & Serializable`                                                                                                      |
 | `J22001` | `integral-selector-without-default`                                  | a switch expression over `int` with no `default`                                                                                                                              |
 | `J22001` | `string-selector-without-default`                                    | a switch expression over `String` with no `default`                                                                                                                           |
 | `J22001` | `object-selector-without-unconditional-pattern`                      | a switch expression over `Object` whose one pattern is `String t`                                                                                                             |
@@ -546,7 +586,11 @@ report at that case.
 | `J22005` | `second-default`                                                     | a second bare `default` in a colon-form switch                                                                                                                                |
 | `J22005` | `default-after-case-null-default`                                    | `default` after `case null, default`                                                                                                                                          |
 | `J22006` | `second-unconditional-pattern`                                       | `case Object other` after `case Object obj` over `Object`                                                                                                                     |
+| `J22006` | `compound-selector-duplicate-unconditional`                          | a second unconditional pattern on a type-variable or intersection selector (`Runnable` / `Object`)                                                                            |
+| `J22006` | `compound-selector-non-erasure-bound-clean`                          | near miss: a pattern matching only a non-erasure intersection bound or a guarded unconditional pattern does not trigger `J22006`                                              |
 | `J22007` | `default-after-unconditional-pattern`                                | `default:` and `case null, default` after an unconditional pattern, over `Object` and over `String`                                                                           |
+| `J22007` | `compound-selector-unconditional-and-default`                        | an unconditional pattern paired with `default` on a type-variable, intersection, captured-wildcard, or boxed-type-variable selector                                           |
+| `J22007` | `compound-selector-non-erasure-bound-clean`                          | near miss: a pattern matching only a non-erasure intersection bound or a guarded pattern paired with `default` does not trigger `J22007`                                      |
 | `J22007` | `unconditional-pattern-after-default`                                | an unconditional pattern after `default:`                                                                                                                                     |
 | `J22007` | `guarded-pattern-with-default`                                       | near miss: a guarded `Object obj` and a `CharSequence cs` over `Object`, each with a `default`                                                                                |
 | `J22008` | `false-literal-guard`                                                | `when false`                                                                                                                                                                  |
@@ -567,8 +611,11 @@ report at that case.
 | `J22011` | `constant-with-pattern`                                              | `case 1, Integer x ->`                                                                                                                                                        |
 | `J22011` | `null-default`                                                       | near miss: `case 1, 2:` and `case null, default:`                                                                                                                             |
 | `J22012` | `variable-label-in-pattern-switch`                                   | `case EA ->` over `Object` with `EA` a `static final` field of an enum type                                                                                                   |
+| `J22012` | `compound-selector-variable-label`                                   | a non-constant variable of type `T` used as a case label on a type-variable selector `<T extends Runnable>`                                                                   |
 | `J22013` | `int-constant-on-object`                                             | `case 0:` as the trailing label-only case and `case K ->` with `K` an `int` constant, over `Object`                                                                           |
 | `J22013` | `string-constant-on-charsequence`                                    | `case "x":` over `CharSequence`                                                                                                                                               |
+| `J22013` | `compound-selector-incompatible-constant`                            | a `String` constant on `String & Serializable` and an `int` constant on `Number & Serializable`                                                                               |
+| `J22013` | `compound-selector-guarded-constant-clean`                           | near miss: integral constants on `Integer & Serializable` are accepted by unboxing                                                                                            |
 | `J22013` | `qualified-enum-constant-on-object`                                  | near miss: `case E.A ->` over `Object`                                                                                                                                        |
 | `J22014` | `qualified-enum-label-below-21`                                      | `case E.A:` over an enum at release 20                                                                                                                                        |
 | `J22014` | `qualified-enum-label-at-21`                                         | near miss: the same label at release 21                                                                                                                                       |
@@ -577,6 +624,7 @@ report at that case.
 | `J22016` | `empty-switch-expression`                                            | `switch (e) { }` as an expression over an enum with no constants                                                                                                              |
 | `J22017` | `non-constant-int-label`                                             | `case i:` over an `int`, `i` an instance field                                                                                                                                |
 | `J22017` | `non-constant-string-label`                                          | `case s:` over a `String`, `s` an instance field                                                                                                                              |
+| `J22017` | `compound-selector-non-constant-label`                               | a non-constant `int` parameter label on an unboxable boxed intersection selector (`Integer & Serializable`)                                                                   |
 | `J22017` | `captured-constant-local`                                            | near miss: `case host ->` in an anonymous or a local class's method, `host` a `final` local of the enclosing method with a constant initializer                               |
 | `J22017` | `qualified-nested-constant`                                          | near miss: `case Renderer.ForMethodName.SYMBOL:` and `case Origin.Renderer.Plain.OTHER:`, constants named through a qualified type name                                       |
 | `J22018` | `default-after-both-values`                                          | a `default` after `case true` and `case false` over a `boolean` and a `Boolean`                                                                                               |

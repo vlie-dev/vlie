@@ -2,7 +2,7 @@
 id: SPC-1730
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [REQ-6652, REQ-6653, REQ-6654, REQ-6655, REQ-6656, REQ-6657, REQ-7557]
 ---
@@ -138,12 +138,35 @@ lint category, and `Counterpart::Kotlinc` in
   literal counts as unused; the body of a local or anonymous function
   does not. A `when` with no entries whose value is used is `K22004`.
   (REQ-7557, REQ-9717)
-- **Covered values**: only a literal `true` or `false`, an enum entry,
-  an object or a type test covers a case; a constant or another
-  expression covers none. No branch covers an `expect` type. An
-  unresolved subject, condition or tested type and an unreadable
-  hierarchy report nothing, except that a nullable subject without a
-  `null` branch is reported.
+- **Covered values**: only a literal `true`, `false` or `null`, an
+  expression of type `Nothing?`, an enum entry, an object (including a
+  bare class name denoting its companion object) or a type test
+  (including positive and negated function-type aliases mapped to
+  `FunctionN` or `SuspendFunctionN` and flexible platform types
+  unwrapped to their lower bound) covers a case; a constant or another
+  expression covers none. Unbounded Kotlin type parameters (and star
+  projections over them) carry Kotlin's implicit `kotlin.Any?` upper
+  bound. Each declared type-parameter bound keeps its own nullability
+  (matching `kotlinc`'s `unwrapTypeParameterAndIntersectionTypes`),
+  while a nullable captured type carries its nullability onto its upper
+  bound unless overridden by a non-null intersection such as `T & Any`.
+  Unavailable or out-of-range type-parameter declarations, capture
+  self-placeholders, empty intersections, and unresolved compound parts
+  mark the expansion incomplete so uncovered matches stay
+  `WhenCoverage::Unknown` while preserving positive
+  `WhenCoverage::Exhaustive` proofs from sibling components. No branch
+  covers an `expect` type other than `kotlin.Boolean`.
+- **`None` vs. `WhenCoverage::Unknown` contract**:
+  `in_progress_when_coverage` and `kotlin_when_coverage` return `None`
+  (or omit the match from the published list) for non-`Match`
+  expressions, matches with an unguarded `else` branch, synthetic
+  non-`LocalRef` subjects absent from `source_map`, unattributed
+  published subjects, and in-progress subjects carrying transient solver
+  state (`SOLVER_STATE`). They return `WhenCoverage::Unknown` (reporting
+  nothing) when a subject, condition, or tested type is unresolved, a
+  hierarchy is unreadable, or a type-parameter owner/index is missing or
+  corrupt and no other component of a compound subject is proven
+  exhaustive.
 - **Data flow**: from language version 2.3, or under
   `-Xdata-flow-based-exhaustiveness`, an enum entry, object, `Boolean`
   or type that an earlier comparison, type test, `when` branch or
@@ -181,59 +204,64 @@ Each condition for `K22006` of a `when` with a subject, paired with its
 fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 (`REQ-9433`). The table of the theme lists those without a subject.
 
-| Code     | Condition                                    | Kind         | Fixture and what it shows                                                                                     |
-| -------- | -------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------- |
-| `K22006` | `non-constant-conditions`                    | `fires`      | `NoElseInWhenBooleanSubject.kt`: comparisons cover no `Boolean` value                                         |
-| `K22006` | `const-val-is-not-a-literal`                 | `fires`      | `NoElseInWhenBooleanSubject.kt`: a constant beside `false`                                                    |
-| `K22006` | `one-literal-branch`                         | `fires`      | `NoElseInWhenBooleanSubject.kt`: one literal of two                                                           |
-| `K22006` | `const-vals-only`                            | `fires`      | `NoElseInWhenBooleanSubject.kt`: only constants                                                               |
-| `K22006` | `repeated-const-val`                         | `fires`      | `NoElseInWhenBooleanSubject.kt`: a constant twice                                                             |
-| `K22006` | `static-field-is-not-an-entry`               | `fires`      | `NoElseInWhenJavaEnumSubject.kt`: a static field of a Java enum                                               |
-| `K22006` | `any-subject`                                | `fires`      | `NoElseInWhenNonEnumSubject.kt`: entries of an `Any` subject                                                  |
-| `K22006` | `any-subject-asserted`                       | `fires`      | `NoElseInWhenNonEnumSubject.kt`: the same behind `!!`                                                         |
-| `K22006` | `string-subject`                             | `fires`      | `NoElseInWhenNonEnumSubject.kt`: a `String` subject                                                           |
-| `K22006` | `sampled-shape`                              | `fires`      | `NoElseInWhenSampledShapes.kt`: constant and comparison conditions, open and Java enum subjects               |
-| `K22006` | `top-level-initializer`                      | `fires`      | `NoElseInWhenSealedAcrossFiles.kt`: a top-level property over another file's type                             |
-| `K22006` | `property-initializer`                       | `fires`      | `NoElseInWhenSealedAcrossFiles.kt`: a class property                                                          |
-| `K22006` | `enum-statement`                             | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a statement over an enum                                         |
-| `K22006` | `sealed-statement`                           | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a statement over a sealed type                                   |
-| `K22006` | `nullable-boolean-without-null`              | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: no `null` branch                                                 |
-| `K22006` | `empty-statement`                            | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: no entries                                                       |
-| `K22006` | `lambda-result-over-enum`                    | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`, `NoElseInWhenFunctionValue.kt`: a finite subject ending a lambda |
-| `K22006` | `value-of-a-branch`                          | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a `when` as another branch's value                               |
-| `K22006` | `write-forgets-the-comparison`               | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: an assignment after the comparison                               |
-| `K22006` | `compared-on-one-path`                       | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a comparison on one path only                                    |
-| `K22006` | `local-function-body`                        | `fires`      | `NoElseInWhenFunctionValue.kt`: a local `fun` uses its value                                                  |
-| `K22006` | `anonymous-function-body`                    | `fires`      | `NoElseInWhenFunctionValue.kt`: an anonymous `fun` uses its value                                             |
-| `K22006` | `mutable-property`                           | `fires`      | `NoElseInWhenUnstableSubject.kt`: a `var` property is not stable                                              |
-| `K22006` | `custom-getter`                              | `fires`      | `NoElseInWhenUnstableSubject.kt`: a computed property is not stable                                           |
-| `K22006` | `mutable-property-copy`                      | `fires`      | `NoElseInWhenUnstableSubject.kt`: a copy of a `var` property is no alias                                      |
-| `K22006` | `reassigned-alias`                           | `fires`      | `NoElseInWhenUnstableSubject.kt`: a write ends an alias                                                       |
-| `K22006` | `joined-alias`                               | `fires`      | `NoElseInWhenUnstableSubject.kt`: an alias of one path only                                                   |
-| `K22006` | `closure-write`                              | `fires`      | `NoElseInWhenUnstableSubject.kt`: a closure writes the variable                                               |
-| `K22006` | `closure-write-read-in-class`                | `fires`      | `NoElseInWhenUnstableSubject.kt`: the same, read in a local class                                             |
-| `K22006` | `class-body-unchecked-value`                 | `fires`      | `NoElseInWhenUnstableSubject.kt`: a local class reads a value nothing compared                                |
-| `K22006` | `expect-sealed`                              | `fires`      | `NoElseInWhenExpectSubject.kt`: an `expect` sealed type                                                       |
-| `K22006` | `expect-enum`                                | `fires`      | `NoElseInWhenExpectSubject.kt`: an `expect` enum                                                              |
-| `K22006` | `expect-statement`                           | `fires`      | `NoElseInWhenExpectSubject.kt`: a statement over an `expect` sealed type                                      |
-| `K22006` | `context-sensitive-missing-entry`            | `fires`      | `NoElseInWhenContextSensitiveNames.kt`: a bare entry leaves another                                           |
-| `K22006` | `context-sensitive-missing-subclass`         | `fires`      | `NoElseInWhenContextSensitiveNames.kt`: a bare subclass leaves an object                                      |
-| `K22006` | `context-sensitive-missing-after-comparison` | `fires`      | `NoElseInWhenContextSensitiveNames.kt`: a bare comparison excludes the wrong entry                            |
-| `K22006` | `context-sensitive-names`                    | `near-miss`  | `WhenContextSensitiveNamesAreClean.kt`: bare entries and subclasses in branches, `is` checks and comparisons  |
-| `K22006` | `both-boolean-literals`                      | `near-miss`  | `WhenBooleanSubjectWithBothLiteralsIsClean.kt`: both literals                                                 |
-| `K22006` | `every-java-entry`                           | `near-miss`  | `WhenJavaEnumSubjectWithAllEntriesIsClean.kt`: every entry                                                    |
-| `K22006` | `else-branch`                                | `near-miss`  | `WhenNonEnumSubjectWithElseIsClean.kt`, `NoElseInWhen_else_branch.kt`: `else`                                 |
-| `K22006` | `ruled-out-by-data-flow`                     | `near-miss`  | `WhenRuledOutByDataFlowIsClean.kt`: values earlier checks excluded                                            |
-| `K22006` | `ruled-out-through-alias`                    | `near-miss`  | `WhenRuledOutThroughAliasIsClean.kt`: exclusions through copies, assignments and class bodies                 |
-| `K22006` | `open-subject-lambda-result`                 | `near-miss`  | `NoElseInWhenFunctionValue.kt`: an open subject ending a lambda or a block body                               |
-| `K22006` | `unresolved-types`                           | `unknown`    | `NoElseInWhenUnknownSubject.kt`: unresolved subject type, tested type and entry                               |
-| `K22006` | `condition-that-resolves-to-nothing`         | `unknown`    | `NoElseInWhenSealedAcrossFiles.kt`: an unresolved condition reports nothing                                   |
-| `K22006` | `comparison-rules-nothing-out`               | `gate`       | `NoElseInWhenBelowDataFlowExhaustiveness.kt`: language version 2.2 ignores data flow                          |
-| `K22006` | `data-flow-flag`                             | `gate`       | `WhenRuledOutByFlagIsClean.kt`: the flag turns data flow on at 2.2                                            |
-| `K22006` | `binary-enum`                                | `binary`     | `NoElseInWhenBinaryEnumSubject.kt`: an enum read from a class file                                            |
-| `K22006` | `report-after-unknown`                       | `recovery`   | `NoElseInWhenUnknownSubject.kt`: a later `when` is still reported, once                                       |
-| `K22006` | -                                            | `configured` | Does not apply: a compiler error cannot be turned off                                                         |
-| `K22006` | -                                            | `suppressed` | Does not apply: a compiler error cannot be suppressed                                                         |
+| Code     | Condition                                    | Kind         | Fixture and what it shows                                                                                                                 |
+| -------- | -------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `K22006` | `non-constant-conditions`                    | `fires`      | `NoElseInWhenBooleanSubject.kt`: comparisons cover no `Boolean` value                                                                     |
+| `K22006` | `const-val-is-not-a-literal`                 | `fires`      | `NoElseInWhenBooleanSubject.kt`: a constant beside `false`                                                                                |
+| `K22006` | `one-literal-branch`                         | `fires`      | `NoElseInWhenBooleanSubject.kt`: one literal of two                                                                                       |
+| `K22006` | `const-vals-only`                            | `fires`      | `NoElseInWhenBooleanSubject.kt`: only constants                                                                                           |
+| `K22006` | `repeated-const-val`                         | `fires`      | `NoElseInWhenBooleanSubject.kt`: a constant twice                                                                                         |
+| `K22006` | `static-field-is-not-an-entry`               | `fires`      | `NoElseInWhenJavaEnumSubject.kt`: a static field of a Java enum                                                                           |
+| `K22006` | `any-subject`                                | `fires`      | `NoElseInWhenNonEnumSubject.kt`: entries of an `Any` subject                                                                              |
+| `K22006` | `any-subject-asserted`                       | `fires`      | `NoElseInWhenNonEnumSubject.kt`: the same behind `!!`                                                                                     |
+| `K22006` | `string-subject`                             | `fires`      | `NoElseInWhenNonEnumSubject.kt`: a `String` subject                                                                                       |
+| `K22006` | `sampled-shape`                              | `fires`      | `NoElseInWhenSampledShapes.kt`: constant and comparison conditions, open and Java enum subjects                                           |
+| `K22006` | `top-level-initializer`                      | `fires`      | `NoElseInWhenSealedAcrossFiles.kt`: a top-level property over another file's type                                                         |
+| `K22006` | `property-initializer`                       | `fires`      | `NoElseInWhenSealedAcrossFiles.kt`: a class property                                                                                      |
+| `K22006` | `enum-statement`                             | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a statement over an enum                                                                     |
+| `K22006` | `sealed-statement`                           | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a statement over a sealed type                                                               |
+| `K22006` | `nullable-boolean-without-null`              | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: no `null` branch                                                                             |
+| `K22006` | `empty-statement`                            | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: no entries                                                                                   |
+| `K22006` | `lambda-result-over-enum`                    | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`, `NoElseInWhenFunctionValue.kt`: a finite subject ending a lambda                             |
+| `K22006` | `value-of-a-branch`                          | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a `when` as another branch's value                                                           |
+| `K22006` | `write-forgets-the-comparison`               | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: an assignment after the comparison                                                           |
+| `K22006` | `compared-on-one-path`                       | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a comparison on one path only                                                                |
+| `K22006` | `local-function-body`                        | `fires`      | `NoElseInWhenFunctionValue.kt`: a local `fun` uses its value                                                                              |
+| `K22006` | `anonymous-function-body`                    | `fires`      | `NoElseInWhenFunctionValue.kt`: an anonymous `fun` uses its value                                                                         |
+| `K22006` | `mutable-property`                           | `fires`      | `NoElseInWhenUnstableSubject.kt`: a `var` property is not stable                                                                          |
+| `K22006` | `custom-getter`                              | `fires`      | `NoElseInWhenUnstableSubject.kt`: a computed property is not stable                                                                       |
+| `K22006` | `mutable-property-copy`                      | `fires`      | `NoElseInWhenUnstableSubject.kt`: a copy of a `var` property is no alias                                                                  |
+| `K22006` | `reassigned-alias`                           | `fires`      | `NoElseInWhenUnstableSubject.kt`: a write ends an alias                                                                                   |
+| `K22006` | `joined-alias`                               | `fires`      | `NoElseInWhenUnstableSubject.kt`: an alias of one path only                                                                               |
+| `K22006` | `closure-write`                              | `fires`      | `NoElseInWhenUnstableSubject.kt`: a closure writes the variable                                                                           |
+| `K22006` | `closure-write-read-in-class`                | `fires`      | `NoElseInWhenUnstableSubject.kt`: the same, read in a local class                                                                         |
+| `K22006` | `class-body-unchecked-value`                 | `fires`      | `NoElseInWhenUnstableSubject.kt`: a local class reads a value nothing compared                                                            |
+| `K22006` | `expect-sealed`                              | `fires`      | `NoElseInWhenExpectSubject.kt`: an `expect` sealed type                                                                                   |
+| `K22006` | `expect-enum`                                | `fires`      | `NoElseInWhenExpectSubject.kt`: an `expect` enum                                                                                          |
+| `K22006` | `expect-statement`                           | `fires`      | `NoElseInWhenExpectSubject.kt`: a statement over an `expect` sealed type                                                                  |
+| `K22006` | `context-sensitive-missing-entry`            | `fires`      | `NoElseInWhenContextSensitiveNames.kt`: a bare entry leaves another                                                                       |
+| `K22006` | `context-sensitive-missing-subclass`         | `fires`      | `NoElseInWhenContextSensitiveNames.kt`: a bare subclass leaves an object                                                                  |
+| `K22006` | `context-sensitive-missing-after-comparison` | `fires`      | `NoElseInWhenContextSensitiveNames.kt`: a bare comparison excludes the wrong entry                                                        |
+| `K22006` | `unbounded-type-parameter-missing-null`      | `fires`      | `NoElseInWhenUnboundedTypeParameter.kt`: unbounded `T`, chained `U : T`, and `Box<*>.v` without `null`                                    |
+| `K22006` | `nullable-bound-and-capture-missing-null`    | `fires`      | `NoElseInWhenNullableBoundAndCapture.kt`: `T : S?`, `U : T`, `BoxNull<*>.v`, and nullable `BoxOpt` captures without `null`                |
+| `K22006` | `context-sensitive-names`                    | `near-miss`  | `WhenContextSensitiveNamesAreClean.kt`: bare entries and subclasses in branches, `is` checks and comparisons                              |
+| `K22006` | `unbounded-type-parameter-covered`           | `near-miss`  | `WhenUnboundedTypeParameterIsClean.kt`: `is Any` + `null` on `T`, `U : T`, `Box<*>.v`, and `is Any` on `T & Any`                          |
+| `K22006` | `nullable-bound-and-capture-covered`         | `near-miss`  | `WhenNullableBoundAndCaptureAreClean.kt`: nullable bounds and captures with `null` or `T & Any`, plus use-site `T?` over non-null `T : S` |
+| `K22006` | `companion-and-function-alias-covered`       | `near-miss`  | `WhenCompanionAndFunctionAliasAreClean.kt`: bare companion objects, function aliases, and flexible exclusions                             |
+| `K22006` | `both-boolean-literals`                      | `near-miss`  | `WhenBooleanSubjectWithBothLiteralsIsClean.kt`: both literals                                                                             |
+| `K22006` | `every-java-entry`                           | `near-miss`  | `WhenJavaEnumSubjectWithAllEntriesIsClean.kt`: every entry                                                                                |
+| `K22006` | `else-branch`                                | `near-miss`  | `WhenNonEnumSubjectWithElseIsClean.kt`, `NoElseInWhen_else_branch.kt`: `else`                                                             |
+| `K22006` | `ruled-out-by-data-flow`                     | `near-miss`  | `WhenRuledOutByDataFlowIsClean.kt`: values earlier checks excluded                                                                        |
+| `K22006` | `ruled-out-through-alias`                    | `near-miss`  | `WhenRuledOutThroughAliasIsClean.kt`: exclusions through copies, assignments and class bodies                                             |
+| `K22006` | `open-subject-lambda-result`                 | `near-miss`  | `NoElseInWhenFunctionValue.kt`: an open subject ending a lambda or a block body                                                           |
+| `K22006` | `unresolved-types`                           | `unknown`    | `NoElseInWhenUnknownSubject.kt`: unresolved subject type, tested type and entry                                                           |
+| `K22006` | `condition-that-resolves-to-nothing`         | `unknown`    | `NoElseInWhenSealedAcrossFiles.kt`: an unresolved condition reports nothing                                                               |
+| `K22006` | `comparison-rules-nothing-out`               | `gate`       | `NoElseInWhenBelowDataFlowExhaustiveness.kt`: language version 2.2 ignores data flow                                                      |
+| `K22006` | `data-flow-flag`                             | `gate`       | `WhenRuledOutByFlagIsClean.kt`: the flag turns data flow on at 2.2                                                                        |
+| `K22006` | `binary-enum`                                | `binary`     | `NoElseInWhenBinaryEnumSubject.kt`: an enum read from a class file                                                                        |
+| `K22006` | `report-after-unknown`                       | `recovery`   | `NoElseInWhenUnknownSubject.kt`: a later `when` is still reported, once                                                                   |
+| `K22006` | -                                            | `configured` | Does not apply: a compiler error cannot be turned off                                                                                     |
+| `K22006` | -                                            | `suppressed` | Does not apply: a compiler error cannot be suppressed                                                                                     |
 
 ### K22007 WhenStructureError
 

@@ -7,24 +7,18 @@ use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, ScopeIdx};
 use vlie_name_resolution::{Namespace, ResolvedName, UseSite, resolve_matching_value_in_body};
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_type_model::{CaptureBounds, CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_hierarchy::supertypes::nested_type_in;
 
-use vlie_inference_context::utils::object_type;
-
-/// Bound recursive type traversals and body alias expansions against
-/// pathologically nested or cyclic types.
 use vlie_declaration_types::FieldScope;
 use vlie_inference_context::utils::CaptureMode;
-use vlie_inference_context::utils::capture_java_type;
+use vlie_inference_context::utils::object_type;
 use vlie_inference_context::utils::star_capture_bound_in_mode;
 use vlie_inference_type_attribution::member_type_projection::KtQualifier;
 use vlie_inference_type_attribution::member_type_projection::MAX_DEPTH;
-use vlie_inference_type_attribution::member_type_projection::Narrower;
 use vlie_inference_type_attribution::member_type_projection::QualifierOutcome;
-use vlie_inference_type_attribution::member_type_projection::WildcardProjector;
 use vlie_inference_type_attribution::member_type_projection::body_class_signature_type_name;
 use vlie_inference_type_attribution::member_type_projection::body_value_member;
 use vlie_inference_type_attribution::member_type_projection::check_top_level_visible_at;
@@ -67,13 +61,16 @@ use vlie_inference_type_lookup::body_scope_type_lookup::lexical_enclosing_classe
 use vlie_inference_type_lookup::body_scope_type_lookup::local_class_type_id;
 use vlie_inference_type_lookup::body_scope_type_lookup::member_alias_in_body;
 use vlie_inference_type_lookup::body_scope_type_lookup::mentions_local_class;
-use vlie_inference_type_lookup::body_scope_type_lookup::narrower_bound;
 use vlie_inference_type_lookup::body_scope_type_lookup::report_inaccessible_enclosing_type;
 use vlie_inference_type_lookup::body_scope_type_lookup::resolve_in_method_scope;
-use vlie_inference_type_lookup::body_scope_type_lookup::resolve_member_type_ref;
 use vlie_inference_type_lookup::body_scope_type_lookup::resolve_name_as_type_id;
 use vlie_inference_type_lookup::body_scope_type_lookup::resolve_qualifier_as_type_id;
 use vlie_inference_type_lookup::body_scope_type_lookup::resolve_via_method_type_param_scope;
+
+pub use crate::record_patterns_and_projections::{
+    capture_receiver, java_captured_type_args, meet_wildcard_bounds, meet_with_declared_bound,
+    project_wildcard_args, record_component_types,
+};
 
 /// Access denied.
 pub fn access_denied<'db>(
@@ -137,47 +134,6 @@ pub fn access_denied<'db>(
         });
     }
     !vlie_name_resolution::visible_by_origin(ctx.db, owner, visibility, from_file, &from_package)
-}
-
-/// JLS §4.10.2 capture conversion at the receiver of a member access, followed
-/// immediately by upward projection (`SPC-0580`, "Capture conversion").
-///
-/// Each top-level `?` argument of `receiver` becomes the corresponding type
-/// parameter's declared bound. This has to happen *before* the supertype walk:
-/// the wildcard belongs to the receiver's own class, so the bound that applies
-/// is the receiver's (`EnumSet<E extends Enum<E>>`), not that of whichever
-/// ancestor declares the member (`AbstractCollection<E>`, unbounded). Capturing
-/// after the walk made `EnumSet<?>.iterator()` an `Iterator<Object>`.
-///
-/// An unbounded parameter captures to `Object`, which is exactly what the
-/// substitution after the walk produced, so only bounded parameters change.
-/// `? extends X` and `? super X` are left as written; that substitution already
-/// takes their `X`.
-pub fn capture_receiver<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> Type<'db> {
-    let TypeKind::Applied { base, args, outer } = receiver.kind(ctx.db) else {
-        return receiver;
-    };
-    if !args.iter().any(|a| matches!(a, TypeArg::Star)) {
-        return receiver;
-    }
-    let solved = type_args_as_solved(ctx, *base, args);
-    let captured: Box<[TypeArg<'db>]> = args
-        .iter()
-        .zip(solved)
-        .map(|(a, ty)| match a {
-            TypeArg::Star => TypeArg::Invariant(ty),
-            other => other.clone(),
-        })
-        .collect();
-    Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: *base,
-            args: captured,
-            outer: *outer,
-        },
-        receiver.nullability(ctx.db),
-    )
 }
 
 /// K04002 at `range` for a Kotlin operator that calls `function`, a member
@@ -569,41 +525,6 @@ pub fn inner_signature_type_name<'db>(
     name: &str,
 ) -> Option<vlie_inference_context::context::BodyTypeName<'db>> {
     innermost_class(ctx).and_then(|class| body_class_signature_type_name(ctx, class, name))
-}
-
-/// `owner`'s type arguments as a Java call through `receiver` sees them in its
-/// candidates' parameter types: the receiver capture-converted (JLS 5.1.10),
-/// then walked to `owner`. `None` when the receiver doesn't reach `owner` as a
-/// parameterized type, a raw receiver among them, so the parameters stay as
-/// declared.
-///
-/// The capture happens before the walk because a wildcard belongs to the
-/// receiver's own class, whose declared bound is the one met with it.
-pub fn java_captured_type_args<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    receiver: Type<'db>,
-) -> Option<Vec<Type<'db>>> {
-    if vlie_hir_queries::class_type_params(ctx.db, ctx.view, owner).is_empty() {
-        return None;
-    }
-    let captured = capture_java_type(ctx, receiver, CaptureSite::Receiver);
-    let args = match captured.kind(ctx.db) {
-        TypeKind::Applied { base, args, .. } if *base == owner => args.clone(),
-        TypeKind::Applied { .. } | TypeKind::Intersection(_) => {
-            vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, captured)
-                .iter()
-                .find_map(|s| match s.kind(ctx.db) {
-                    TypeKind::Applied { base, args, .. } if *base == owner => Some(args.clone()),
-                    _ => None,
-                })?
-        }
-        _ => return None,
-    };
-    if args.is_empty() {
-        return None;
-    }
-    Some(type_args_as_solved(ctx, owner, &args))
 }
 
 /// Whether the Kotlin body under inference can't access member
@@ -1010,115 +931,6 @@ pub fn local_or_anon_member_type<'db>(
     }
 }
 
-/// The declared bounds `declared` of the captures of `args`, with the bound
-/// of each `? extends` / `out` projection met (JLS 5.1.10 / K2). Which of the
-/// two bounds is the narrower is decided with the other captures in place of
-/// their placeholders, bounded by both.
-pub fn meet_wildcard_bounds<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    args: &[TypeArg<'db>],
-    site: CaptureSite,
-    declared: Vec<CaptureBounds<'db>>,
-    mode: CaptureMode,
-) -> Vec<CaptureBounds<'db>> {
-    let written = |b: &CaptureBounds<'db>| match &args[usize::from(b.index)] {
-        TypeArg::Covariant(t) => Some(match mode {
-            CaptureMode::Java => t.with_nullability_stripped(ctx.db),
-            CaptureMode::Kotlin => *t,
-        }),
-        _ => None,
-    };
-    if !declared.iter().any(|b| written(b).is_some()) {
-        return declared;
-    }
-    let both = |bound: Type<'db>, declared: Type<'db>| {
-        let nullability = match mode {
-            CaptureMode::Java => Nullability::Unknown,
-            CaptureMode::Kotlin
-                if vlie_type_hierarchy::kotlin_nullability::holds_null(ctx.db, ctx.view, bound)
-                    && vlie_type_hierarchy::kotlin_nullability::holds_null(
-                        ctx.db, ctx.view, declared,
-                    ) =>
-            {
-                Nullability::Nullable
-            }
-            CaptureMode::Kotlin => Nullability::NotNull,
-        };
-        Type::new(
-            ctx.db,
-            TypeKind::Intersection(Box::new([bound, declared])),
-            nullability,
-        )
-    };
-    let unmet: Vec<CaptureBounds<'db>> = declared
-        .iter()
-        .map(|b| CaptureBounds {
-            upper: written(b).map_or(b.upper, |bound| both(bound, b.upper)),
-            ..*b
-        })
-        .collect();
-    let capture_null = match mode {
-        CaptureMode::Java => Nullability::Unknown,
-        CaptureMode::Kotlin => Nullability::NotNull,
-    };
-    let captures: Vec<Type<'db>> = Type::capture_group(ctx.db, owner, site, &unmet, capture_null);
-    declared
-        .iter()
-        .map(|b| {
-            let Some(bound) = written(b) else {
-                return *b;
-            };
-            let others = |i: u16| {
-                let at = unmet.iter().position(|b| b.index == i)?;
-                (i != b.index).then(|| captures[at])
-            };
-            let known = b.upper.replace_capture_placeholders(ctx.db, owner, &others);
-            let upper = match narrower_bound(ctx, owner, bound, known, mode) {
-                Some(Narrower::Written) => bound,
-                Some(Narrower::Declared) => b.upper,
-                None => both(bound, b.upper),
-            };
-            CaptureBounds { upper, ..*b }
-        })
-        .collect()
-}
-
-/// The greatest lower bound of a wildcard's bound and the declared bound of
-/// the parameter of `owner` it stands for (JLS 5.1.10): the narrower of the
-/// two when one is a subtype of the other, and their intersection otherwise.
-pub fn meet_with_declared_bound<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    bound: Type<'db>,
-    declared: Type<'db>,
-    mode: CaptureMode,
-) -> Type<'db> {
-    match narrower_bound(ctx, owner, bound, declared, mode) {
-        Some(Narrower::Written) => bound,
-        Some(Narrower::Declared) => declared,
-        None => {
-            let nullability = match mode {
-                CaptureMode::Kotlin
-                    if vlie_type_hierarchy::kotlin_nullability::holds_null(
-                        ctx.db, ctx.view, bound,
-                    ) && vlie_type_hierarchy::kotlin_nullability::holds_null(
-                        ctx.db, ctx.view, declared,
-                    ) =>
-                {
-                    Nullability::Nullable
-                }
-                _ => Nullability::NotNull,
-            };
-            Type::new(
-                ctx.db,
-                TypeKind::Intersection(Box::new([bound, declared])),
-                nullability,
-            )
-        }
-    }
-}
-
 /// Whether code in the function under inference may not use a member of
 /// `owner` declared with `visibility`, a constructor excepted, which
 /// [`constructor_access_denied`] decides.
@@ -1320,50 +1132,6 @@ pub fn path_candidates_for_use<'db>(
     )
 }
 
-/// The upward projection (JLS 4.10.5) of `ty`, a member's type read through a
-/// receiver whose `owner` arguments `receiver_args` include wildcards, in its
-/// type-argument positions. Capture makes each such type parameter of
-/// `owner` a fresh variable, and a type argument that is the variable
-/// projects to a wildcard: `? super L` for a `? super L` receiver argument,
-/// else `? extends U` with `U` its upper bound, `?` for `Object`. A type
-/// argument that mentions the variable deeper projects to `? extends` its own
-/// projection, and a `? super` of the variable with no lower bound to `?`.
-/// So `BoundedLocalCache<?, ?>.removalListener()` is a
-/// `RemovalListener<?, ?>` and `Class<?>.getSuperclass()` a `Class<?>`,
-/// where substituting each variable's bound gave `RemovalListener<Object,
-/// Object>` and `Class<? super Object>`, types the member's value never has.
-/// A variable outside every type argument is left for the substitution that
-/// follows, which gives it its upper bound, its projection there.
-///
-/// It is Kotlin's approximation of a star-projected receiver. A Java
-/// receiver is captured before its members are read (ADR-0610), so its
-/// arguments are all its captures and this leaves its member's type alone;
-/// Java reaches the projection only where a diamond's selection reads a
-/// constructor with its class's type parameters as wildcards (ADR-0541).
-pub fn project_wildcard_args<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    ty: Type<'db>,
-    receiver_args: &[TypeArg<'db>],
-) -> Type<'db> {
-    if receiver_args
-        .iter()
-        .all(|a| matches!(a, TypeArg::Invariant(_)))
-    {
-        return ty;
-    }
-    let solved = type_args_as_solved(ctx, owner, receiver_args);
-    let mut projector = WildcardProjector {
-        db: ctx.db,
-        owner,
-        receiver_args,
-        solved: &solved,
-        mentions_memo: rustc_hash::FxHashMap::default(),
-        project_memo: rustc_hash::FxHashMap::default(),
-    };
-    projector.project_type(ty, 0)
-}
-
 /// Whether the Kotlin body under inference can call `candidate`, a member
 /// function, through a receiver of the class `site`.
 pub fn reaches_candidate<'db>(
@@ -1377,105 +1145,6 @@ pub fn reaches_candidate<'db>(
             ResolvedName::Member { owner, member_index }
                 if kotlin_member_hidden(ctx, site, owner, member_index)
         )
-}
-
-/// The component types of the record a record pattern names (JLS 14.30.1),
-/// in declaration order, with the record's type arguments substituted from
-/// the pattern's own type or, for a raw pattern, from the matched value's
-/// type through the record's corresponding supertype. A class-file record
-/// answers from its `Record` attribute. `None` for
-/// a generic record no type argument reaches, so its component patterns stay
-/// untyped. `record` is the record type resolved in the pattern's scope.
-pub fn record_component_types<'db>(
-    ctx: &InferenceContext<'db>,
-    record: Type<'db>,
-    matched: &InferTy<'db>,
-) -> Option<Vec<Type<'db>>> {
-    let TypeKind::Applied { base, args, .. } = record.kind(ctx.db) else {
-        return None;
-    };
-    let declared: Vec<Type<'db>> = match base.origin(ctx.db) {
-        DeclOrigin::Source(file) => {
-            let sf = ctx.db.lookup_file(file)?;
-            let tree = ctx.declarations(sf);
-            let class = vlie_declaration_index::class_item_for_fqn(tree, &base.fqn(ctx.db))?;
-            if class.kind != vlie_item_tree::ClassKind::Record {
-                return None;
-            }
-            let owner_fim = vlie_name_resolution::file_import_map(ctx.db, sf);
-            class
-                .record_components
-                .iter()
-                .map(|c| resolve_member_type_ref(ctx, *base, &owner_fim, &c.type_ref))
-                .collect()
-        }
-        _ => ctx
-            .type_decl(*base)
-            .record_component_type_refs(ctx.db)?
-            .iter()
-            .map(|t| {
-                vlie_inference_context::context::resolve_type_ref_with_owner(
-                    ctx.db,
-                    ctx.fim(),
-                    t,
-                    Some(*base),
-                )
-            })
-            .collect(),
-    };
-    if vlie_hir_queries::class_type_params(ctx.db, ctx.view, *base).is_empty() {
-        return Some(declared);
-    }
-    let instantiated = if args.is_empty() {
-        let InferTy::Resolved(matched) = matched else {
-            return None;
-        };
-        let TypeKind::Applied {
-            base: matched_base,
-            args: matched_args,
-            ..
-        } = matched.kind(ctx.db)
-        else {
-            return None;
-        };
-        // An empty argument list on a non-generic supertype still permits
-        // inferring the record's wildcard arguments from its declared bounds.
-        // A genuinely raw generic matched type supplies no such arguments.
-        if matched_args.is_empty()
-            && !vlie_hir_queries::class_type_params(ctx.db, ctx.view, *matched_base).is_empty()
-        {
-            return None;
-        }
-        if matched_base == base {
-            *matched
-        } else {
-            // A record's arguments can also be fixed by its parameterized
-            // supertype, e.g. Wrapper<T> implements G<T> matched by G<Shape>.
-            if !vlie_inference_context::utils::is_java(ctx)
-                || vlie_type_relations::castability::pattern_subtype_applicable(
-                    ctx.db, ctx.view, *matched, *base,
-                ) != Some(true)
-            {
-                return None;
-            }
-            vlie_type_relations::castability::as_sub(ctx.db, ctx.view, *matched, *base)?
-        }
-    } else {
-        record
-    };
-    let TypeKind::Applied {
-        args: type_args, ..
-    } = instantiated.kind(ctx.db)
-    else {
-        return None;
-    };
-    let solved = type_args_as_solved(ctx, *base, type_args);
-    Some(
-        declared
-            .into_iter()
-            .map(|t| substitute_class_type_params(ctx, *base, t, &solved))
-            .collect(),
-    )
 }
 
 /// Records `expr_id` as the enum entry `entry` of `base`, or as the one
@@ -2198,7 +1867,6 @@ pub fn resolve_with_inner_frames<'db>(
         Some(&scoped),
     )
 }
-
 /// `ty`, a member type `owner` declares, as a receiver whose `owner` type
 /// arguments are `receiver_args` sees it: captured and projected upward, so
 /// a wildcard argument takes its bound and a `? super` of it widens to `?`

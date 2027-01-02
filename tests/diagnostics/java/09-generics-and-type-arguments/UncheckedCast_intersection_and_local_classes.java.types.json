@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d57c173db65e801c",
+"files":["UncheckedCast_intersection_and_local_classes.java"],
+"records":[
+["10:13-14","d","i(java.io.Serializable,java.util.List<java.lang.String>)"],
+["10:17-48","e","i(java.io.Serializable,java.util.List<java.lang.String>)"],
+["10:47-48","e","java.lang.Object"],
+["17:13-17","d","a(java.lang.Object)"],
+["17:20-35","e","a(java.lang.Object)"],
+["17:20-35","s","f(;;:void)"],
+["18:25-51","e","LocalIface"],
+["18:25-51","x","LocalIface"],
+["18:38-51","e","LocalOpen{UncheckedIntersectionCasts}"],
+["18:50-51","e","java.lang.Object"],
+["19:25-42","e","LocalIface"],
+["19:25-42","x","LocalIface"],
+["19:38-42","e","a(java.lang.Object)"],
+["20:13-14","d","i(java.io.Serializable,java.lang.Runnable)"],
+["20:17-44","e","i(java.io.Serializable,java.lang.Runnable)"],
+["20:43-44","e","java.lang.Object"]
+],
+"known_differences":[
+["18:38-51","e",["LocalOpen{UncheckedIntersectionCasts}"],["LocalOpen"],3799,"The nominal type’s lexical enclosing-instance structure differs at the same written value site; retain the attributed outer type and local declaration identity."]
+]
+}

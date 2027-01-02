@@ -38,15 +38,24 @@ coverage, as does a `default` label.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  [tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/java_switch_enhancement.rs,
+  tests/crates/vlie-inference-branch-coverage-tests/src/java_switches.rs,
   tests/diagnostics/java/22-exhaustiveness/CaseConstantIncompatibleWithSelector.java,
+  tests/diagnostics/java/22-exhaustiveness/EmptyEnhancedSwitchNormalCompletion.java,
   tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_ok.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nested_record.java,
-  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nongeneric_sealed.java]
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nongeneric_sealed.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchStatement_generic_and_local_selectors.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchStatement_generic_and_local_selectors_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchStatement_multi_param_generic_record.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchStatement_multi_param_generic_record_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchStatement_raw_generic_record_compound_selectors.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchStatement_raw_generic_record_compound_selectors_negative.java]
 
 When an enhanced switch statement, one with a pattern or `null` label or
 a selector type no constant switch takes, leaves a value of its resolved
@@ -60,11 +69,14 @@ analysis MUST report J22002 NonExhaustiveSwitchStatement at the
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
-  tests/diagnostics/java/22-exhaustiveness/PatternDominated.java]
+  tests/diagnostics/java/22-exhaustiveness/PatternDominated.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_selectors.java]
 
 When a case's resolved type pattern is a subtype of an earlier unguarded
 type pattern in the same switch, the flow analysis MUST report J22003
@@ -112,8 +124,11 @@ contribute a label when the pattern-switch feature is unavailable.
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_selectors.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_selectors_negative.java]
 
 When an unguarded type pattern of a switch matches every value of the
 selector, its type being a supertype of the selector type's erasure, and
@@ -126,8 +141,11 @@ there (Java Language Specification 14.11.1).
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_selectors.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_selectors_negative.java]
 
 When a switch has both a `default` label and an unguarded type pattern
 that matches every value of the selector, type inference MUST report
@@ -190,8 +208,10 @@ unavailable.
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels.java]
 
 When a case label of a switch whose selector is a reference type other
 than an enum, `String` or a box of an integral type names a variable
@@ -205,8 +225,11 @@ PatternOrEnumConstantRequired at the label, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels_negative.java]
 
 When a constant case label of a switch whose selector is a reference
 type other than an enum, `String` or a box of an integral type converts
@@ -261,8 +284,10 @@ Specification 15.28.1).
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels.java]
 
 When a case label of a switch over `char`, `byte`, `short`, `int`, a box
 of one or `String` names a variable that is no constant and whose type
@@ -350,13 +375,15 @@ label whenever `allowPatternSwitch` is false.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
   [tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_constantExpression.java,
   tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_constants.java,
-  tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_distinct_escapes_negative.java]
+  tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_distinct_escapes_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels.java,
+  tests/diagnostics/java/22-exhaustiveness/SwitchLabels_compound_constant_labels_negative.java]
 
 A `case` label of a switch whose value an earlier label of the same
 switch already has, compared as constant values, enum constants or

@@ -134,13 +134,15 @@ the inference MUST report J08006 UnexpectedType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
+- tests: [tests/crates/vlie-inference-tests/tests/it/castability.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast_unrelated_classes.java,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast_switch_same_boxed_results_keep_box_class_negative.java,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast_conditional_same_boxed_operands_keep_box_class_negative.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_intersection_primitive_and_local_classes.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_intersection_primitive_and_local_classes_negative.java,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast_boolean_and_numeric_primitive.java]
 
 When a Java cast's operand type and target type have no casting

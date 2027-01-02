@@ -8,6 +8,7 @@
 
 /// Java pattern-set coverage.
 pub mod java;
+mod java_types;
 
 use rustc_hash::FxHashSet;
 use vlie_cfg_model::SwitchCoverage;
@@ -46,7 +47,7 @@ pub(crate) fn uncovered_groups<'db>(
     let fim = file_import_map(db, file);
     let coverage = java::Coverage::with_body(db, func, &fim, bwsm, infer, file.file_id(db));
     groups
-        .filter(|&(_, scrutinee, arms)| leaves_a_value(db, &coverage, infer, scrutinee, arms))
+        .filter(|&(_, scrutinee, arms)| leaves_a_value(&coverage, infer, scrutinee, arms))
         .map(|(switch, ..)| switch)
         .collect()
 }
@@ -79,7 +80,6 @@ pub(crate) fn group_switch_expressions<'a, 'db>(
 /// Whether `arms` are known to miss a value of the selector `scrutinee`. A
 /// selector or a label that didn't resolve leaves it unknown.
 fn leaves_a_value<'db>(
-    db: &'db dyn Db,
     coverage: &java::Coverage<'_, 'db>,
     infer: &InferenceResult<'db>,
     scrutinee: ExprId<'db>,
@@ -88,7 +88,7 @@ fn leaves_a_value<'db>(
     infer
         .expr_types
         .get(scrutinee)
-        .is_some_and(|ty| coverage.covers(ty.capture_upper_bound(db), arms) == Some(false))
+        .is_some_and(|ty| coverage.covers(ty, arms) == Some(false))
 }
 
 /// Emit `J22001` and `J22002` for Java switches with a known uncovered
@@ -126,7 +126,7 @@ pub(crate) fn collect_exhaustiveness<'db>(
             // Legacy constant switch statements need not be exhaustive.
             continue;
         };
-        if !leaves_a_value(db, &coverage, infer, *scrutinee, arms) {
+        if !leaves_a_value(&coverage, infer, *scrutinee, arms) {
             continue;
         }
         if let Some(ptr) = bwsm

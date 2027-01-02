@@ -1266,9 +1266,10 @@ not one, such as `false && x`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/diagnostics/java/22-exhaustiveness/EmptyEnhancedSwitchNormalCompletion.java,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 An exhaustive Java switch with no default label MUST be treated as

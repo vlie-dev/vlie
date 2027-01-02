@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c5efb9fce7358adf",
+"files":["SwitchLabels_compound_selectors_negative.java"],
+"records":[
+["10:16-45","e","i(java.io.Serializable,java.lang.Runnable)"],
+["10:17-44","e","i(java.io.Serializable,java.lang.Runnable)"],
+["10:43-44","e","java.lang.Object"],
+["17:16-19","e","'T"],
+["17:17-18","e","'T"],
+["24:16-19","e","'T"],
+["24:17-18","e","'T"],
+["25:34-35","e","java.lang.Runnable"],
+["25:34-43","e",":boolean"],
+["25:34-43","x",":boolean"],
+["25:39-43","e",":bottom?"]
+],
+"known_differences":[
+["25:34-43","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

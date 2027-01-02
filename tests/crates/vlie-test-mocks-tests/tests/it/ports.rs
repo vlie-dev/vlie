@@ -1204,3 +1204,320 @@ fn inference_walk_contract_holds_for_mock_and_real_worklist() {
         },
     );
 }
+
+#[test]
+fn class_archive_reader_contract_holds_for_mock_and_zip_adapter() {
+    use vlie_class_file::class_references::top_level_class_key;
+    use vlie_declaration_index::{ClassViewKey, classpath_type_id, type_decl_in};
+    use vlie_library_index::{
+        jar_callable_index, jar_class_index, jar_class_references, jar_symbol_index,
+        lookup_class_stub,
+    };
+    use vlie_salsa::{ClasspathInput, InternedPath, JarEntry, VlieDatabase};
+    use vlie_test_mocks::{MemoryClassArchive, TestDb};
+
+    let class_bytes = MemoryClassArchive::minimal_signed_class_bytes(
+        "p/BinaryDemo",
+        "<T:Ljava/lang/Number;>Ljava/lang/Object;",
+    );
+    let extra_bytes =
+        MemoryClassArchive::minimal_signed_class_bytes("p/SecondDemo", "Ljava/lang/Object;");
+
+    let write_zip = |path: &Path, entries: &[(&str, &[u8])]| {
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for &(name, bytes) in entries {
+            zip.start_file(name, opts).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    };
+
+    let assert_loaded = |db: &VlieDatabase, sf: vlie_salsa::SourceFile, entry: &JarEntry| {
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let tid = classpath_type_id(db, "p", "BinaryDemo").expect("BinaryDemo on classpath");
+        let decl = type_decl_in(db, view, tid);
+        let params = decl.type_params(db);
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].name.as_str(), "T");
+        assert!(classpath_type_id(db, "p", "Absent").is_none());
+
+        let jar = entry.jar_id(db);
+        assert!(jar_class_index(db, jar).contains("p.BinaryDemo"));
+        let stub = lookup_class_stub(
+            db,
+            jar,
+            InternedPath::new(db, smol_str::SmolStr::new_static("p/BinaryDemo.class")),
+        )
+        .expect("BinaryDemo stub");
+        assert_eq!(stub.fqn.as_str(), "p.BinaryDemo");
+        assert!(
+            lookup_class_stub(
+                db,
+                jar,
+                InternedPath::new(db, smol_str::SmolStr::new_static("p/Absent.class")),
+            )
+            .is_none()
+        );
+
+        let symbols = jar_symbol_index(db, jar);
+        assert!(
+            symbols
+                .entries()
+                .iter()
+                .any(|e| e.qualified_name().as_str() == "p.BinaryDemo"),
+            "symbol index must list BinaryDemo"
+        );
+        assert!(
+            jar_callable_index(db, jar).is_none(),
+            "pure Java archive has no Kotlin metadata"
+        );
+
+        let refs = jar_class_references(db, jar);
+        assert!(refs.may_name(top_level_class_key("java/lang/Object")));
+        assert!(!refs.may_name(top_level_class_key("unrelated/NeverNamed")));
+    };
+
+    // 1. In-memory ClassArchiveReader substitute.
+    let archive = Arc::new(MemoryClassArchive::new());
+    let virtual_jar = "/virtual/demo.jar";
+    archive.add_class(virtual_jar, "p/BinaryDemo", class_bytes.clone());
+    let entry = archive.jar_entry(virtual_jar);
+    let (mut mock_fixture, mock_sf) = TestDb::single_java("class Use {}");
+    mock_fixture
+        .db_mut()
+        .set_class_archive_reader(Some(Arc::clone(&archive) as _));
+    let mock_cp = ClasspathInput::new(mock_fixture.db(), vec![entry.clone()].into());
+    mock_fixture.db_mut().set_classpath(mock_cp);
+    mock_fixture.seal_workspace();
+    assert_loaded(mock_fixture.db(), mock_sf, &entry);
+
+    // 2. Real disk ZIP adapter satisfies the identical contract across all 4 archive queries.
+    let dir = tempfile::tempdir().unwrap();
+    let jar_path = dir.path().join("demo.jar");
+    write_zip(&jar_path, &[("p/BinaryDemo.class", &class_bytes)]);
+    let hash = *vlie_runtime::hash_archive(&jar_path).unwrap().as_bytes();
+    let real_entry = JarEntry::new(jar_path.clone(), hash);
+    let (mut real_fixture, real_sf) = TestDb::single_java("class Use {}");
+    let real_cp = ClasspathInput::new(real_fixture.db(), vec![real_entry.clone()].into());
+    real_fixture.db_mut().set_classpath(real_cp);
+    real_fixture.seal_workspace();
+    assert_loaded(real_fixture.db(), real_sf, &real_entry);
+
+    // 3. Stale-hash rejection (REQ-3108): updating an archive after its JarEntry was hashed
+    //    marks jar_class_references open (Replaced) on both mock and real ZIP adapters, and
+    //    never leaks new bytes through the old hash.
+    archive.add_class(virtual_jar, "p/SecondDemo", extra_bytes.clone());
+    let new_mock_entry = archive.jar_entry(virtual_jar);
+    assert_ne!(entry.hash, new_mock_entry.hash);
+    // Warm mock_fixture still holds old revision until a reader or classpath change; verify on
+    // a fresh database carrying the stale entry against the mutated reader.
+    let (mut stale_mock, _) = TestDb::single_java("class Use {}");
+    stale_mock
+        .db_mut()
+        .set_class_archive_reader(Some(Arc::clone(&archive) as _));
+    let stale_mock_jar = entry.jar_id(stale_mock.db());
+    assert!(jar_class_index(stale_mock.db(), stale_mock_jar).is_empty());
+    assert!(
+        lookup_class_stub(
+            stale_mock.db(),
+            stale_mock_jar,
+            InternedPath::new(
+                stale_mock.db(),
+                smol_str::SmolStr::new_static("p/SecondDemo.class"),
+            ),
+        )
+        .is_none()
+    );
+    assert!(
+        jar_class_references(stale_mock.db(), stale_mock_jar)
+            .may_name(top_level_class_key("unrelated/NeverNamed")),
+        "stale-hash mock archive marks references open (IndexState::Replaced)"
+    );
+    let fresh_mock_jar = new_mock_entry.jar_id(stale_mock.db());
+    assert!(jar_class_index(stale_mock.db(), fresh_mock_jar).contains("p.SecondDemo"));
+
+    // Overwrite the real ZIP on disk and query with the stale JarEntry hash.
+    write_zip(
+        &jar_path,
+        &[
+            ("p/BinaryDemo.class", &class_bytes),
+            ("p/SecondDemo.class", &extra_bytes),
+        ],
+    );
+    let (stale_real, _) = TestDb::single_java("class Use {}");
+    let stale_real_jar = real_entry.jar_id(stale_real.db());
+    assert!(
+        jar_class_references(stale_real.db(), stale_real_jar)
+            .may_name(top_level_class_key("unrelated/NeverNamed")),
+        "replaced real ZIP marks references open (IndexState::Replaced)"
+    );
+    let new_real_hash = *vlie_runtime::hash_archive(&jar_path).unwrap().as_bytes();
+    let new_real_entry = JarEntry::new(jar_path, new_real_hash);
+    let fresh_real_jar = new_real_entry.jar_id(stale_real.db());
+    assert!(jar_class_index(stale_real.db(), fresh_real_jar).contains("p.SecondDemo"));
+}
+
+#[test]
+fn class_archive_reader_invalidates_warm_queries_handles_fallback_and_survives_rebuild() {
+    use vlie_class_file::class_references::top_level_class_key;
+    use vlie_library_index::{
+        jar_class_index, jar_class_references, jar_symbol_index, lookup_class_stub,
+    };
+    use vlie_salsa::{ClasspathInput, InternedPath, JarEntry, VlieDatabase};
+    use vlie_test_mocks::{MemoryClassArchive, TestDb};
+
+    let v1_bytes = MemoryClassArchive::minimal_signed_class_bytes("p/One", "Ljava/lang/Object;");
+    let v2_bytes = MemoryClassArchive::minimal_signed_class_bytes("p/Two", "Ljava/lang/Object;");
+    let disk_only_bytes =
+        MemoryClassArchive::minimal_signed_class_bytes("p/DiskOnly", "Ljava/lang/Object;");
+    let shadowed_disk_bytes =
+        MemoryClassArchive::minimal_signed_class_bytes("p/ShadowedOnDisk", "Ljava/lang/Object;");
+
+    let dir = tempfile::tempdir().unwrap();
+    let write_zip = |path: &Path, name: &str, bytes: &[u8]| {
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file(name, opts).unwrap();
+        zip.write_all(bytes).unwrap();
+        zip.finish().unwrap();
+    };
+    let unhandled_zip = dir.path().join("unhandled.jar");
+    write_zip(&unhandled_zip, "p/DiskOnly.class", &disk_only_bytes);
+    let unhandled_hash = *vlie_runtime::hash_archive(&unhandled_zip)
+        .unwrap()
+        .as_bytes();
+    let unhandled_entry = JarEntry::new(unhandled_zip, unhandled_hash);
+
+    // Put a real ZIP at `managed_path` containing `p/ShadowedOnDisk.class`, while the in-memory
+    // reader owns `managed_path` with `p/One.class` only: absent entries must NOT leak to disk.
+    let managed_path = dir.path().join("managed.jar");
+    write_zip(
+        &managed_path,
+        "p/ShadowedOnDisk.class",
+        &shadowed_disk_bytes,
+    );
+
+    let reader_a = Arc::new(MemoryClassArchive::new());
+    reader_a.add_class(&managed_path, "p/One", v1_bytes);
+    let entry_a = reader_a.jar_entry(&managed_path);
+
+    let reader_b = Arc::new(MemoryClassArchive::new());
+    reader_b.add_class(&managed_path, "p/Two", v2_bytes);
+    let entry_b = reader_b.jar_entry(&managed_path);
+
+    // Start with NO reader installed and warm all queries on `entry_a`.
+    let (mut fixture, _) = TestDb::single_java("class Use {}");
+    let cp = ClasspathInput::new(
+        fixture.db(),
+        vec![entry_a.clone(), unhandled_entry.clone()].into(),
+    );
+    fixture.db_mut().set_classpath(cp);
+    fixture.seal_workspace();
+
+    // Before reader install, `managed_path` reads the real ZIP (hash mismatch -> Replaced,
+    // still doesn't hold p.One).
+    {
+        let jar_a = entry_a.jar_id(fixture.db());
+        let one_path =
+            InternedPath::new(fixture.db(), smol_str::SmolStr::new_static("p/One.class"));
+        assert!(!jar_class_index(fixture.db(), jar_a).contains("p.One"));
+        assert!(lookup_class_stub(fixture.db(), jar_a, one_path).is_none());
+    }
+
+    // 1. Install `reader_a`: warm queries invalidate and now serve `p.One` without leaking
+    //    `p.ShadowedOnDisk` from disk, while `unhandled_entry` still reads `p.DiskOnly` from disk.
+    fixture
+        .db_mut()
+        .set_class_archive_reader(Some(Arc::clone(&reader_a) as _));
+    {
+        let jar_a = entry_a.jar_id(fixture.db());
+        let one_path =
+            InternedPath::new(fixture.db(), smol_str::SmolStr::new_static("p/One.class"));
+        let shadowed_path = InternedPath::new(
+            fixture.db(),
+            smol_str::SmolStr::new_static("p/ShadowedOnDisk.class"),
+        );
+        assert!(jar_class_index(fixture.db(), jar_a).contains("p.One"));
+        assert_eq!(
+            lookup_class_stub(fixture.db(), jar_a, one_path)
+                .expect("p.One stub after reader install")
+                .fqn
+                .as_str(),
+            "p.One"
+        );
+        assert!(
+            lookup_class_stub(fixture.db(), jar_a, shadowed_path).is_none(),
+            "handled archive Missing {{ replaced: false }} must never fall back to disk"
+        );
+        let unhandled_jar = unhandled_entry.jar_id(fixture.db());
+        assert!(
+            jar_class_index(fixture.db(), unhandled_jar).contains("p.DiskOnly"),
+            "unhandled path falls back to real ZIP adapter"
+        );
+    }
+
+    // 2. Database rebuild preserves both the reader and its Salsa identity token.
+    let rebuilt = fixture.db().rebuild_into(VlieDatabase::new());
+    assert_eq!(
+        rebuilt.class_archive_reader_id(),
+        fixture.db().class_archive_reader_id()
+    );
+    let rebuilt_jar = entry_a.jar_id(&rebuilt);
+    assert!(jar_class_index(&rebuilt, rebuilt_jar).contains("p.One"));
+    assert_eq!(
+        lookup_class_stub(
+            &rebuilt,
+            rebuilt_jar,
+            InternedPath::new(&rebuilt, smol_str::SmolStr::new_static("p/One.class")),
+        )
+        .expect("rebuilt stub")
+        .fqn
+        .as_str(),
+        "p.One"
+    );
+    assert!(
+        jar_symbol_index(&rebuilt, rebuilt_jar)
+            .entries()
+            .iter()
+            .any(|e| e.qualified_name().as_str() == "p.One")
+    );
+    assert!(
+        jar_class_references(&rebuilt, rebuilt_jar)
+            .may_name(top_level_class_key("java/lang/Object"))
+    );
+
+    // 3. Replace `reader_a` with `reader_b`: warm queries on `entry_a` invalidate (stale hash)
+    //    and queries on `entry_b` serve `p.Two`.
+    fixture
+        .db_mut()
+        .set_class_archive_reader(Some(Arc::clone(&reader_b) as _));
+    {
+        let jar_a = entry_a.jar_id(fixture.db());
+        let one_path =
+            InternedPath::new(fixture.db(), smol_str::SmolStr::new_static("p/One.class"));
+        assert!(jar_class_index(fixture.db(), jar_a).is_empty());
+        assert!(lookup_class_stub(fixture.db(), jar_a, one_path).is_none());
+        let jar_b = entry_b.jar_id(fixture.db());
+        assert!(jar_class_index(fixture.db(), jar_b).contains("p.Two"));
+    }
+
+    // 4. Clear the reader (`None`): warm queries invalidate back to disk behavior.
+    fixture.db_mut().set_class_archive_reader(None);
+    {
+        let jar_b = entry_b.jar_id(fixture.db());
+        assert!(!jar_class_index(fixture.db(), jar_b).contains("p.Two"));
+        assert!(
+            lookup_class_stub(
+                fixture.db(),
+                jar_b,
+                InternedPath::new(fixture.db(), smol_str::SmolStr::new_static("p/Two.class")),
+            )
+            .is_none()
+        );
+    }
+}
