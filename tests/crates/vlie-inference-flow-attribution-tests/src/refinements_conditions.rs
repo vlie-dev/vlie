@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::{KotlinVersion, TargetVersions};
-use vlie_hir_queries::{Expr, HirNode, flow::FlowPoint};
+use vlie_hir_queries::Expr;
 use vlie_inference_context::context::CallContractNarrowings;
 use vlie_inference_flow_attribution::refinements_conditions::extract_narrowings;
 use vlie_inference_flow_facts::{Narrowing, VariableImplications};
@@ -94,11 +94,9 @@ fn diverging_right_operand_keeps_only_the_short_circuit_outcome() {
         let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[root] else {
             panic!("condition");
         };
-        ctx.refinements
-            .record_point(FlowPoint::Exit(HirNode::Expr(lhs)));
+        ctx.refinements.record_exit(lhs);
         ctx.refinements.end_normal_flow();
-        ctx.refinements
-            .record_point(FlowPoint::Exit(HirNode::Expr(rhs)));
+        ctx.refinements.record_exit(rhs);
         assert!(
             ctx.refinements.right_ends_normal_flow(lhs, rhs),
             "{condition}"

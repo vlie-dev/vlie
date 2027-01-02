@@ -42,7 +42,7 @@ fn callback_resolution_preserves_captured_identity_only_for_selected_calls() {
     let changed = binding(&outer, "changed");
     let owner = outer.func;
     let captures = Arc::new(compute_captured_mutated_locals(db, owner, &outer.bwsm));
-    assert!(captures.has_captures(changed));
+    assert!(captures.reassigns(changed, |_| false));
     let nested = vlie_hir_queries::file_functions(db, sf)
         .into_iter()
         .find(|func| {

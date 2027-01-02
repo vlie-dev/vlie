@@ -12,12 +12,12 @@ mod prelude {
     pub use vlie_core::{JavaNullness, JavaQualifier, JavaScopeDefault};
     pub use vlie_declaration_index::ClassViewKey;
     pub use vlie_diagnostics::DiagnosticKind;
-    pub use vlie_hir_queries::{BindingId, Expr, ExprId, InnerClass};
+    pub use vlie_hir_queries::{Expr, InnerClass};
     pub use vlie_inference_callback_attribution::callable_ref_target::TargetKind;
     pub use vlie_inference_constraints::InferenceSession;
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
-    pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
+    pub use vlie_inference_flow_facts::NarrowTarget;
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
